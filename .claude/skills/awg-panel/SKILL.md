@@ -50,6 +50,102 @@ For full file-by-file reference, read [references/architecture.md](references/ar
 4. **Mock-first development** — every new endpoint gets a mock route before
    real integration.
 5. **Theme-aware styling** — all colors via CSS variables, never hardcoded.
+6. **Spec-driven** — every roadmap feature has a numbered spec under `specs/`;
+   work in a dedicated branch, tracked by an issue, merged via a PR. Details
+   below.
+
+## Spec-driven workflow
+
+Every roadmap feature has a numbered spec in `specs/` (e.g.
+`specs/07-peers-search-filter.md`). Each spec is implemented in its own branch,
+tracked by a GitHub issue, and landed via a pull request. Never commit spec
+work directly to `master`.
+
+**GitHub tool selection:** prefer the GitHub MCP server when it is available in
+the session (look for tools prefixed `mcp__github__`). Otherwise use the `gh`
+CLI. Same payloads, same workflow — only the invocation changes.
+
+### 1. Open a tracking issue
+
+Before writing code, open an issue against the repo. Title is the spec's H1
+without the `Spec NN —` prefix. Body links the spec file, pastes the spec's
+**Goal**, and lists the spec's **Acceptance criteria** as a GitHub task list so
+progress is visible from the issue.
+
+With `gh`:
+
+```bash
+gh issue create \
+  --title "Peers list — search, sort, filter" \
+  --label spec \
+  --body "$(cat <<'EOF'
+Tracking issue for [`specs/07-peers-search-filter.md`](../specs/07-peers-search-filter.md).
+
+## Goal
+<paste the spec's Goal section>
+
+## Acceptance criteria
+- [ ] <copy from spec>
+- [ ] ...
+EOF
+)"
+```
+
+Capture the issue number — the PR will reference it.
+
+### 2. Branch off `master`
+
+Branch name mirrors the spec filename minus `.md`:
+
+| Spec file | Branch |
+|---|---|
+| `specs/07-peers-search-filter.md` | `feat/07-peers-search-filter` |
+| `specs/01-auth.md` | `feat/01-auth` |
+
+```bash
+git switch master && git pull
+git switch -c feat/07-peers-search-filter
+```
+
+### 3. Implement against the spec
+
+Follow the spec's **Implementation steps**. Keep commits conventional
+(`feat:`, `fix:`, `docs:`, `chore:`). If the spec turns out to be incomplete or
+wrong, update the spec file in the same PR — the spec is the contract, keep it
+accurate.
+
+### 4. Open a PR
+
+Title matches the issue title. Body starts with `Closes #<issue>` so merging
+the PR closes the tracking issue automatically.
+
+```bash
+gh pr create \
+  --title "Peers list — search, sort, filter" \
+  --body "$(cat <<'EOF'
+Closes #42
+
+Implements [`specs/07-peers-search-filter.md`](../specs/07-peers-search-filter.md).
+
+## Summary
+- ...
+
+## Test plan
+- [ ] ...
+EOF
+)"
+```
+
+### 5. After merge, update ROADMAP
+
+Switch back to `master`, pull, and move the implemented item from "Planned" to
+"Already implemented" in `ROADMAP.md`. Drop the priority tier and difficulty
+markers — the section above the line is a flat list of shipped capabilities.
+Commit as `docs: mark <feature> as shipped`.
+
+If the spec uncovered follow-up work (deferred items, future phases noted in
+the spec), file new issues against the relevant specs or open a fresh spec for
+the follow-up rather than burying it in the merged PR.
 
 ## Adding a New View
 
