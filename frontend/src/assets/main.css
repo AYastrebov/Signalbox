@@ -1,0 +1,188 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap');
+
+:root {
+  /* Typography */
+  --font-display: 'Outfit', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+
+  /* Spacing */
+  --sidebar-width: 260px;
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  /* Shared accent */
+  --accent: #00d4aa;
+  --accent-dim: #00a88a;
+  --online: #00d4aa;
+  --warning: #ffb224;
+  --danger: #ff4757;
+}
+
+/* ── Dark theme (default) ── */
+:root,
+:root[data-theme="dark"] {
+  --bg-deep: #060a12;
+  --bg-primary: #0a0e17;
+  --bg-surface: #0f1520;
+  --bg-elevated: #151d2b;
+  --bg-hover: #1a2436;
+
+  --accent-glow: rgba(0, 212, 170, 0.15);
+  --accent-glow-strong: rgba(0, 212, 170, 0.3);
+
+  --offline: #4a5568;
+
+  --text-primary: #e2e8f0;
+  --text-secondary: #8492a6;
+  --text-muted: #4a5568;
+
+  --border: rgba(255, 255, 255, 0.06);
+  --border-accent: rgba(0, 212, 170, 0.2);
+
+  --grid-opacity: 0.02;
+  --glow-opacity: 0.04;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Light theme ── */
+:root[data-theme="light"] {
+  --bg-deep: #f0f2f5;
+  --bg-primary: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f5f7fa;
+  --bg-hover: #edf0f4;
+
+  --accent: #00a88a;
+  --accent-dim: #008c72;
+  --accent-glow: rgba(0, 168, 138, 0.08);
+  --accent-glow-strong: rgba(0, 168, 138, 0.15);
+
+  --online: #00a88a;
+  --offline: #a0aec0;
+
+  --text-primary: #1a202c;
+  --text-secondary: #5a6577;
+  --text-muted: #a0aec0;
+
+  --border: rgba(0, 0, 0, 0.08);
+  --border-accent: rgba(0, 168, 138, 0.25);
+
+  --grid-opacity: 0.03;
+  --glow-opacity: 0.03;
+  --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-display);
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+  transition: background 0.3s, color 0.3s;
+}
+
+/* Grid background texture */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0, 168, 138, var(--grid-opacity)) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 168, 138, var(--grid-opacity)) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.3s;
+}
+
+/* Subtle radial gradient overlay */
+body::after {
+  content: '';
+  position: fixed;
+  top: -20%;
+  left: -10%;
+  width: 60%;
+  height: 60%;
+  background: radial-gradient(ellipse, rgba(0, 168, 138, var(--glow-opacity)) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.3s;
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+a:hover {
+  color: var(--text-primary);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* Animations */
+@keyframes pulse-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.fade-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
