@@ -88,6 +88,7 @@ const awgParamRows = computed(() => {
 .info-label {
   font-size: 0.82rem;
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .info-value {
@@ -95,6 +96,10 @@ const awgParamRows = computed(() => {
   color: var(--text-primary);
   font-weight: 500;
   text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .info-value.mono {
@@ -139,5 +144,21 @@ const awgParamRows = computed(() => {
 
 .param-val {
   color: var(--text-secondary);
+  word-break: break-all;
+}
+
+@media (max-width: 540px) {
+  .info-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .info-value {
+    text-align: left;
+    width: 100%;
+    white-space: normal;
+    word-break: break-all;
+  }
 }
 </style>

@@ -31,13 +31,13 @@ defineProps<{
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px 12px;
+  padding: 18px 24px 14px;
   border-bottom: 1px solid var(--border);
 }
 
 .card-title {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -45,6 +45,6 @@ defineProps<{
 }
 
 .card-body {
-  padding: 20px;
+  padding: 24px;
 }
 </style>

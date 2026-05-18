@@ -244,7 +244,7 @@ Items 1–7 deliver the core multi-server switch. Items 8–10 are polish that c
 
 ## Risks & open questions
 
-- **CORS for new servers added at runtime.** The browser will refuse cross-origin requests unless each docker-amneziawg API serves the right `Access-Control-Allow-Origin`. The container today serves a permissive `*` when API is enabled — verify and document. Operators behind a reverse proxy need to allow the panel's origin explicitly.
+- **CORS for new servers added at runtime.** The docker-amneziawg API **does not set CORS headers itself** (confirmed in `docker-amneziawg/API.md` § Deployment notes). Cross-origin access is the operator's responsibility — terminate at a reverse proxy that adds `Access-Control-Allow-Origin` / `-Methods` / `-Headers` for the panel's origin. The "Add server" form must surface a clear error message when a CORS preflight fails, with a link to the reverse-proxy guidance in our README.
 - **Mixed-content blocking.** A panel served over `https://` cannot talk to `http://` server APIs. Detect and warn at `addServer` time. Suggest a reverse-proxy guide.
 - **WebSocket reconnect storms** on rapid server switching. The `watch(liveServerId, ...)` debounces by 150 ms before opening the new socket; the close call is immediate.
 - **Health-check API cost.** Each poll cycle hits `/api/v1/server` and `/api/v1/tunnels` per server. For 20 servers + 10 s interval this is 4 req/s. Acceptable; revisit if anyone reports more than 50 servers per panel.

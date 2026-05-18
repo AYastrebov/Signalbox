@@ -1,6 +1,6 @@
 # Spec 14 — Container Logs Viewer
 
-**Status:** planned · **Priority:** P3 · **Difficulty:** M (panel) + M (API) · **Depends on:** API support
+**Status:** planned · **Priority:** P3 · **Difficulty:** M (panel) — API support already shipped
 
 ## Goal
 
@@ -13,41 +13,45 @@ A `/s/:serverId/logs` view that streams the docker-amneziawg container's structu
 - Editing log levels, restarting services, or any control-plane action.
 - Persisted bookmarks or saved filters across sessions.
 
-## API support required
+## API contract
 
-The docker-amneziawg API today has no log surface. This spec depends on two new endpoints — tracked here so the panel-side design is concrete; full API implementation belongs in a separate API-repo spec.
+The API already exposes both endpoints. The container polls `awg show` every 5 s and keeps a 5000-line in-memory ring buffer. `PrivateKey`, `PreSharedKey`, and bearer tokens are scrubbed server-side before lines enter the buffer.
 
 ### `GET /api/v1/logs`
 
-Paginated tail of recent log lines.
+Paginated tail, **newest-first**.
 
-Query params:
+| Param | Default | Description |
+|---|---|---|
+| `limit` | 200 | Max lines (capped at 1000) |
+| `before` | — | Cursor: line `id` (ULID) or RFC3339 timestamp; returns lines older than this |
+| `level` | all | Comma-separated `debug,info,warn,error` |
+| `source` | all | Comma-separated `awg`, `api`, `coredns`, `s6`, … |
 
-- `limit` (default 200, max 1000)
-- `before` (cursor — line id or ISO timestamp)
-- `level` (csv, default all): `debug,info,warn,error`
-- `source` (csv): `awg`, `coredns`, `iptables`, `s6`, ...
-
-Response:
+Response (matches the existing panel types):
 
 ```json
 {
   "data": {
     "lines": [
-      { "id": "01HABC...", "t": "2026-05-18T10:30:00.123Z", "level": "info", "source": "awg", "msg": "peer laptop handshake completed" }
+      { "id": "01HXYZ...", "t": "2026-05-18T10:30:00.123Z", "level": "info", "source": "awg", "msg": "peer laptop handshake completed" }
     ],
-    "next": "01HABC..."
+    "next": "01HXYW..."
   }
 }
 ```
 
-Sensitive fields (PrivateKey, PreSharedKey) are scrubbed server-side before lines leave the container. The API repo owns the scrubbing patterns.
+`next` is empty when the page returned fewer than `limit` lines.
 
-### `WS /api/v1/ws/logs`
+The panel's `useApi.fetchLogs(query)` already wraps this endpoint; `LogLine`, `LogsPage`, and `LogsQuery` types live in `src/types/api.ts`.
 
-Streaming tail. Same line shape as REST, one JSON object per frame. Query params mirror the REST filters and apply server-side.
+### `WS /api/v1/ws/logs?token=…&level=…&source=…`
 
-Backpressure: server may close the socket with code `1013` ("try later") if the client falls behind. Client must reconnect with backoff.
+Streaming tail. One JSON object per frame, same shape as a REST line. Filters apply server-side.
+
+Backpressure: server closes the socket with WebSocket close code **1013 ("Try Again Later")** when a client falls behind. The client reconnects with exponential backoff.
+
+The expected init pattern (called out by the API doc): REST-fetch the most recent ~200 lines, then open the WS. Frames received during the REST call are buffered and merged into the line list once the REST settles.
 
 ## UX
 
@@ -138,23 +142,16 @@ A note in the LogsView's empty state reminds the operator that some lines may be
 
 ## Implementation steps
 
-Panel side:
+API side is already shipped. Panel side:
 
-1. **`LogLine` + `Filters` types** in `types/api.ts`.
-2. **`useLogStream`** composable (Vitest tests against a mock WS).
-3. **Mock data + route** in `src/mock/server.ts` — emits a synthetic line every 1 s and supports the REST tail.
-4. **`LogList`** with `@tanstack/vue-virtual`.
-5. **`LogsToolbar` + `LogRow` + `LogStatusBadge`.**
-6. **`LogsView`** wires them.
-7. **Route + sidebar nav.**
-8. **i18n** strings.
+1. **`useLogStream`** composable (Vitest tests against the existing mock WS). Types and the `fetchLogs` REST wrapper already exist in `src/composables/useApi.ts`.
+2. **`LogList`** with `@tanstack/vue-virtual`.
+3. **`LogsToolbar` + `LogRow` + `LogStatusBadge`.**
+4. **`LogsView`** wires them.
+5. **Route + sidebar nav.**
+6. **i18n** strings.
 
-API side (separate spec, tracked here only as a dependency):
-
-a. Aggregate logs from s6-overlay services and `awg` into a structured stream.
-b. Field scrubbing for keys / tokens.
-c. REST tail + WebSocket handlers.
-d. Swagger docs.
+The mock server (`src/mock/server.ts`) already serves a 200-line backlog via REST and emits one synthetic line every ~1.5 s via the WS, with `level` + `source` filtering applied — no mock work needed when implementing this spec.
 
 ## Risks & open questions
 
@@ -162,7 +159,7 @@ d. Swagger docs.
 - **Time skew.** Server timestamps drive the row time column. If the API server clock drifts, line times look wrong. Acceptable; document.
 - **Log volume privacy.** Operators behind public deployments should set `PANEL_AUTH_MODE=passphrase` (spec 01) — logs can include endpoint IPs and peer ids worth protecting at-rest.
 - **No persistence by design.** Some users will ask. Push back: this is a tail, not a SIEM. Recommend external log forwarding (`docker logs` to journald / loki) for retention.
-- **Read-only API today** doesn't have logs. If this lands before the API does, ship mock-only and disable the route on real servers when the endpoint 404s on first probe.
+- **Ring-buffer size on the API.** The container keeps 5000 lines in memory. A busy server can churn this in a few minutes; the toolbar surfaces "Buffer holds last 5000 lines" so operators don't expect deep history.
 
 ## Acceptance criteria
 

@@ -15,14 +15,14 @@ const txFormatted = computed(() => formatBytes(props.tx))
 <template>
   <div class="traffic" :class="{ compact }">
     <div class="traffic-row">
-      <svg class="traffic-icon rx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
+      <svg aria-hidden="true" class="traffic-icon rx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
         <path d="M6 2v8M3 7l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span class="traffic-label">RX</span>
       <span class="traffic-value">{{ rxFormatted }}</span>
     </div>
     <div class="traffic-row">
-      <svg class="traffic-icon tx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
+      <svg aria-hidden="true" class="traffic-icon tx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
         <path d="M6 10V2M3 5l3-3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span class="traffic-label">TX</span>

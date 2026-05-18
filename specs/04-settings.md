@@ -142,7 +142,7 @@ Multi-line forms (server add/edit) use `v-model` and a local draft `ref()`; comm
 1. **Promote `useTheme` to `useSettingsStore`** with the four state fields, persistence, and the theme side-effect.
 2. **Route + view** — register `/settings`, add nav item to the sidebar.
 3. **`SettingsAppearance.vue`** first — simplest section, validates the `SettingsField` + auto-save pattern.
-4. **`SettingsAbout.vue`** — read-only, surfaces build-time `__APP_VERSION__` and `__GIT_SHA__` from Vite's `define`.
+4. **`SettingsAbout.vue`** — read-only. Panel build info from Vite's `define` (`__APP_VERSION__`, `__GIT_SHA__`, build date). Server side renders `amneziawg_tools` and `amneziawg_go` from `useApi.fetchVersion()` (`GET /api/v1/version`) — cheaper than `/api/v1/server` and exists for exactly this purpose.
 5. **`SettingsAuth.vue`** — needs `useAuthStore` from spec 01. If 01 is not done yet, ship 4 + 5 + about and add 1 + 2 (auth, servers) once those land.
 6. **`SettingsServers.vue`** — composes with spec 05's `useServerRegistryStore`.
 7. **`ConfirmDestructive.vue`** — used by 5 and 6.

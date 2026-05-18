@@ -1,7 +1,7 @@
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
   const value = bytes / Math.pow(1024, i)
   return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`
 }
@@ -21,12 +21,11 @@ export function formatUptime(uptimeStr: string): string {
   return parts.length > 0 ? parts.join(' ') : '< 1m'
 }
 
-export function formatHandshake(isoDate?: string): string {
+// `now` is taken as an argument so callers in time-sensitive UI can pass a
+// reactive clock (see useNow). Defaults to Date.now() for one-shot callers.
+export function formatHandshake(isoDate?: string, now = Date.now()): string {
   if (!isoDate) return 'Never'
-  const date = new Date(isoDate)
-  const now = new Date()
-  const diffMs = now.getTime() - date.getTime()
-  const diffSec = Math.floor(diffMs / 1000)
+  const diffSec = Math.floor((now - new Date(isoDate).getTime()) / 1000)
 
   if (diffSec < 60) return `${diffSec}s ago`
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`
@@ -34,9 +33,7 @@ export function formatHandshake(isoDate?: string): string {
   return `${Math.floor(diffSec / 86400)}d ago`
 }
 
-export function isOnline(handshake?: string): boolean {
+export function isOnline(handshake?: string, now = Date.now()): boolean {
   if (!handshake) return false
-  const date = new Date(handshake)
-  const diffMs = Date.now() - date.getTime()
-  return diffMs < 180_000 // 3 minutes
+  return now - new Date(handshake).getTime() < 180_000 // 3 minutes
 }

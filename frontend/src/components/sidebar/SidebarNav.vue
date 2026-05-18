@@ -8,14 +8,15 @@ const { theme, toggle: toggleTheme } = useTheme()
 
 const isDark = computed(() => theme.value === 'dark')
 
+// `match` is the set of route names that should highlight this nav item.
 const navItems = [
-  { path: '/', label: 'Dashboard', icon: 'grid' },
-  { path: '/peers', label: 'Peers', icon: 'users' },
-]
+  { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
+  { to: { name: 'peers' }, label: 'Peers', icon: 'users', match: ['peers', 'peer-detail'] },
+] as const
 
 const activeIndex = computed(() => {
-  if (route.path.startsWith('/peers')) return 1
-  return 0
+  const name = route.name?.toString() ?? ''
+  return navItems.findIndex((item) => item.match.includes(name as never))
 })
 </script>
 
@@ -23,7 +24,7 @@ const activeIndex = computed(() => {
   <aside class="sidebar">
     <div class="sidebar-header">
       <div class="logo-mark">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none">
           <circle cx="14" cy="14" r="12" stroke="var(--accent)" stroke-width="1.5" opacity="0.4"/>
           <circle cx="14" cy="14" r="6" stroke="var(--accent)" stroke-width="1.5"/>
           <circle cx="14" cy="14" r="2" fill="var(--accent)"/>
@@ -42,18 +43,18 @@ const activeIndex = computed(() => {
     <nav class="sidebar-nav">
       <RouterLink
         v-for="(item, i) in navItems"
-        :key="item.path"
-        :to="item.path"
+        :key="item.label"
+        :to="item.to"
         class="nav-item"
         :class="{ active: activeIndex === i }"
       >
-        <svg v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+        <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
         </svg>
-        <svg v-else-if="item.icon === 'users'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+        <svg aria-hidden="true" v-else-if="item.icon === 'users'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <circle cx="7" cy="5.5" r="3" stroke="currentColor" stroke-width="1.4"/>
           <path d="M1.5 15.5c0-2.5 2.2-4.5 5.5-4.5s5.5 2 5.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
           <circle cx="13.5" cy="6.5" r="2" stroke="currentColor" stroke-width="1.2" opacity="0.6"/>
@@ -67,7 +68,7 @@ const activeIndex = computed(() => {
     <div class="sidebar-footer">
       <button class="theme-toggle" @click="toggleTheme" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
         <!-- Sun icon (shown in dark mode) -->
-        <svg v-if="isDark" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <svg aria-hidden="true" v-if="isDark" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <circle cx="8" cy="8" r="3.5" stroke="currentColor" stroke-width="1.3"/>
           <line x1="8" y1="1" x2="8" y2="3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           <line x1="8" y1="13" x2="8" y2="15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
@@ -79,7 +80,7 @@ const activeIndex = computed(() => {
           <line x1="11.54" y1="4.46" x2="12.95" y2="3.05" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
         <!-- Moon icon (shown in light mode) -->
-        <svg v-else class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <svg aria-hidden="true" v-else class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <path d="M13.5 9.5a5.5 5.5 0 01-7-7 5.5 5.5 0 107 7z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="theme-label">{{ isDark ? 'Light' : 'Dark' }} mode</span>
@@ -272,25 +273,77 @@ const activeIndex = computed(() => {
     align-items: center;
     border-right: none;
     border-bottom: 1px solid var(--border);
+    /* Honor iOS safe-area on notched / Dynamic Island phones */
+    padding-top: env(safe-area-inset-top, 0);
   }
 
   .sidebar-header {
     border-bottom: none;
-    padding: 12px 16px;
+    padding: 10px 14px;
+    flex-shrink: 0;
+  }
+
+  .logo-mark {
+    width: 36px;
+    height: 36px;
   }
 
   .sidebar-nav {
+    flex: 1;
     flex-direction: row;
-    padding: 8px;
-    gap: 2px;
+    padding: 8px 4px;
+    gap: 4px;
+    justify-content: center;
+    overflow-x: auto;
+    /* Hide the scrollbar but keep the scroll area */
+    scrollbar-width: none;
+  }
+
+  .sidebar-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-item {
+    min-height: 44px;
+    padding: 10px 14px;
+    flex-shrink: 0;
   }
 
   .nav-indicator {
     display: none;
   }
 
+  /* Show the footer inline; just the theme toggle, no "Mock Mode" badge. */
   .sidebar-footer {
+    padding: 8px 14px 8px 4px;
+    border-top: none;
+    flex-direction: row;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .theme-label {
     display: none;
+  }
+
+  .footer-badge {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .logo-text {
+    display: none;
+  }
+
+  .sidebar-header {
+    padding: 10px 6px 10px 12px;
   }
 }
 </style>

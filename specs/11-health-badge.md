@@ -18,14 +18,15 @@ Aggregates signals already available on the dashboard but surfaces them everywhe
 
 The badge picks the worst severity among these signals, and shows that color. Hover (or tap on mobile) opens a popover listing each signal with its current state.
 
-| Signal | Green | Amber | Red |
-|---|---|---|---|
-| API reachability | last request < 30 s ago, 2xx | last request 30–60 s ago | last request > 60 s ago OR last request was non-2xx |
-| WebSocket | open, receiving frames | open but no frame in > 10 s | closed or in reconnect backoff |
-| Tunnel handshakes | all tunnels have a peer with handshake in last 5 min | a tunnel has no recent handshake but has online peers from another tunnel | no tunnel has any recent handshake |
-| System CPU | < 70 % | 70–90 % | ≥ 90 % |
-| System RAM | < 80 % | 80–95 % | ≥ 95 % |
-| System disk | < 80 % | 80–95 % | ≥ 95 % |
+| Signal | Source | Green | Amber | Red |
+|---|---|---|---|---|
+| API reachability | `useApi` lastRequest clock | last request < 30 s ago, 2xx | last request 30–60 s ago | last request > 60 s ago OR last request was non-2xx |
+| WebSocket | `useWebSocket` connection state | open, receiving frames | open but no frame in > 10 s | closed or in reconnect backoff |
+| Tunnel handshakes | `/api/v1/tunnels` (or WS frames) | all tunnels have a peer with handshake in last 5 min | a tunnel has no recent handshake but has online peers from another tunnel | no tunnel has any recent handshake |
+| s6 services | `GET /api/v1/services` | every service `status: "up"` | one service `unknown` | any service `down` |
+| CPU pressure | `/api/v1/system` `cpu.load_1m / cores` | < 0.7 | 0.7 – 0.9 | ≥ 0.9 |
+| Memory | `/api/v1/system` `memory.used_percent` | < 80 | 80–95 | ≥ 95 |
+| Disk | `/api/v1/system` `disk.used_percent` | < 80 | 80–95 | ≥ 95 |
 
 Severity ordering: `green < amber < red`. `unknown` (no data yet) is its own neutral grey, shown only on first boot.
 
@@ -47,18 +48,22 @@ Pill text:
 Click / hover opens a popover:
 
 ```
-┌──────────────────────────┐
-│ Server: berlin           │
-│                          │
-│ ● API           OK       │
-│ ● WebSocket     OK       │
-│ ● Handshakes    OK       │
-│ ● CPU           42 %     │
-│ ● RAM           68 %     │
-│ ● Disk          12 %     │
-│ ● Tunnels                │
-│   wg0           OK       │
-└──────────────────────────┘
+┌──────────────────────────────┐
+│ Server: berlin               │
+│                              │
+│ ● API               OK       │
+│ ● WebSocket         OK       │
+│ ● Handshakes        OK       │
+│ ● Services          OK       │
+│   svc-amneziawg     up       │
+│   svc-coredns       up       │
+│   svc-awg-api       up       │
+│ ● CPU pressure      0.42     │
+│ ● Memory            68 %     │
+│ ● Disk              12 %     │
+│ ● Tunnels                    │
+│   wg0               OK       │
+└──────────────────────────────┘
 ```
 
 Each row uses the same coloured-dot component (`StatusDot.vue`, reused with `ServerSwitcher` from spec 05). Numeric signals show their value.
@@ -110,13 +115,12 @@ Popover uses `<Teleport to="body">` plus a small portal-positioning helper (`@fl
 
 ### Polling cadence
 
-No new polling. The composable derives from streams already running:
+- API request liveness — bumped on every `useApi.fetch*` call. No extra polling.
+- WS frames — already 2 s cadence, no change.
+- System stats (`/api/v1/system`) — polled every 10 s when the panel is foreground; pauses when the tab is hidden (`visibilitychange`).
+- Services (`/api/v1/services`) — polled every 30 s. Service state changes less frequently than system metrics, no need to hammer the endpoint.
 
-- API request liveness — updated by every `useApi.fetch*` call.
-- WS frames — already 2 s cadence.
-- System stats — fetched on the dashboard at the existing interval (need to verify it's exposed app-wide; if it's currently only on the dashboard view, we either lift it to a store or accept that CPU/RAM/disk show `unknown` when off the dashboard).
-
-If the dashboard isn't open, system stats stay `unknown` rather than going stale-red. Document this — it's expected behavior.
+System stats and services live in a Pinia store so the dashboard view and the health badge share the same data without duplicate fetches. When neither the dashboard nor the badge is mounted, polling pauses entirely.
 
 ## Implementation steps
 

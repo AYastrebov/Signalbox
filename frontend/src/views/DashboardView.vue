@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { shallowRef, onMounted } from 'vue'
 import type { ServerInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useWebSocket } from '../composables/useWebSocket'
@@ -8,10 +8,10 @@ import TunnelStatsCard from '../components/dashboard/TunnelStatsCard.vue'
 import SystemStatsCard from '../components/dashboard/SystemStatsCard.vue'
 
 const { fetchServer } = useApi()
-const { tunnels, system, connected, connect } = useWebSocket()
+const { tunnels, system, connected } = useWebSocket()
 
-const server = ref<ServerInfo | null>(null)
-const loadError = ref<string | null>(null)
+const server = shallowRef<ServerInfo | null>(null)
+const loadError = shallowRef<string | null>(null)
 
 onMounted(async () => {
   try {
@@ -19,7 +19,6 @@ onMounted(async () => {
   } catch (e) {
     loadError.value = (e as Error).message
   }
-  connect()
 })
 </script>
 
@@ -51,34 +50,6 @@ onMounted(async () => {
 <style scoped>
 .dashboard {
   animation: fade-in 0.4s ease both;
-}
-
-.page-header {
-  margin-bottom: 28px;
-}
-
-.page-title {
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  letter-spacing: -0.02em;
-}
-
-.page-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
-
-.error-banner {
-  background: rgba(255, 71, 87, 0.1);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-  color: var(--danger);
-  padding: 12px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  margin-bottom: 20px;
 }
 
 .dashboard-grid {

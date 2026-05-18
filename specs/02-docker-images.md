@@ -185,6 +185,7 @@ In CI, the workflow itself acts as the smoke test — `docker/build-push-action`
 
 ## Risks & open questions
 
+- **CORS is the deployment's job, not the image's.** The docker-amneziawg API doesn't set CORS headers itself (per `docker-amneziawg/API.md` § Deployment notes). Operators serving the panel and the API on different origins must put a reverse proxy in front and add the headers there. The panel README ships a copy-pasteable nginx + Caddy snippet; the image itself stays origin-agnostic.
 - **Runtime-config approach vs. multiple builds.** Building once and templating at runtime is simpler than baking N flavors of the image. The tradeoff: dev (`import.meta.env`) and prod (`/config.json`) read config from different sources. The `loadRuntimeConfig` shim hides that, but contributors need to know.
 - **Cache invalidation for `/config.json`.** Operators who change env vars on a running container need to restart it (entrypoint regenerates the file). Document this.
 - **First-time GHCR push permissions.** The repo owner must enable "Inherit access from source repository" on the GHCR package after the first push, otherwise it stays private.
