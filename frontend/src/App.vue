@@ -32,6 +32,29 @@ useTheme()
   max-width: 1200px;
 }
 
+/* Large monitors: bump max-width and outer padding so content uses the
+   available real estate instead of sitting in a 1200 px column. */
+@media (min-width: 1920px) {
+  .main-content {
+    max-width: 1440px;
+    padding: 40px 56px;
+  }
+}
+
+@media (min-width: 2560px) {
+  .main-content {
+    max-width: 1680px;
+    padding: 48px 72px;
+  }
+}
+
+@media (min-width: 3440px) {
+  .main-content {
+    max-width: 2000px;
+    padding: 56px 88px;
+  }
+}
+
 @media (max-width: 1024px) {
   .main-content {
     padding: 28px 28px;

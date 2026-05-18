@@ -279,17 +279,26 @@ devices alike. Treat these as load-bearing house rules, not nice-to-haves.
 
 ### Breakpoint table — reuse, don't invent
 
-| Width | Used for |
-|---|---|
-| `1024px` | Tablet portrait / large tablet — main content padding tightens. |
-| `900px` | Two-column dashboard grid collapses to one; live-stats table drops handshake + traffic columns. |
-| `768px` | Sidebar collapses to a horizontal top bar. Detail views go single column. |
-| `600px` | Tabular layouts (e.g. peers table) switch to a stacked card list. |
-| `540px` | Info rows (label + value) stack vertically — long values stop pushing labels off-screen. |
-| `480px` | Phones tighten side padding to 12 px; brand text drops in favor of just the logo mark. |
+| Direction | Width | Used for |
+|---|---|---|
+| Upscale | `min-width: 3440px` | 4K @ DPR=1 / ultrawide — root 21 px, content max 2000 px. |
+| Upscale | `min-width: 2560px` | QHD / 4K@DPR=1.5 — root 19 px, content max 1680 px. |
+| Upscale | `min-width: 1920px` | FHD+ / 4K@DPR=2 — root 17 px, content max 1440 px. |
+| Default | — | 16 px root, 1200 px max content. |
+| Downscale | `max-width: 1024px` | Tablet portrait — main content padding tightens. |
+| Downscale | `max-width: 900px` | Dashboard 2-col grid collapses; live-stats table drops handshake + traffic columns. |
+| Downscale | `max-width: 768px` | Sidebar collapses to horizontal top bar; detail views go single column. |
+| Downscale | `max-width: 600px` | Tabular layouts (e.g. peers table) switch to a stacked card list. |
+| Downscale | `max-width: 540px` | Info rows (label + value) stack vertically. |
+| Downscale | `max-width: 480px` | Phones tighten side padding to 12 px; brand text drops in favor of just the logo mark. |
 
 Stay on this ladder unless you have a strong reason. New components should
 pick the nearest existing breakpoint rather than adding a fresh one.
+
+**Prefer `rem` for grid-column widths and `min(N rem, 100%)` for `minmax`
+floors.** Pixel-fixed column widths don't scale on 4K, so a 300 px sidebar
+column looks pinched next to text that scales with the root. The upscale
+tiers above only help if rems carry the size.
 
 ### Touch targets
 

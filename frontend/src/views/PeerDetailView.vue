@@ -213,7 +213,8 @@ async function downloadConfig() {
 
 .detail-grid {
   display: grid;
-  grid-template-columns: 1fr 280px;
+  /* rem-based so the QR column scales with the root on large monitors. */
+  grid-template-columns: 1fr 17rem;
   gap: 20px;
   align-items: start;
 }

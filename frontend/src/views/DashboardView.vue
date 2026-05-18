@@ -54,7 +54,9 @@ onMounted(async () => {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  /* rem-based so the sidebar column scales with the root font-size on large
+     monitors (see breakpoints in assets/main.css). */
+  grid-template-columns: 18rem 1fr;
   gap: 20px;
   align-items: start;
   margin-top: 20px;
