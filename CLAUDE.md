@@ -54,11 +54,15 @@ Views are thin composition surfaces that wire composables to feature components.
 ## Key patterns
 
 - **Props down, events up** — typed contracts via `defineProps<T>()`. No Options API.
-- **Mock-first** — new endpoints get a mock route in `mock/server.ts` before real integration. Mock data in `mock/data.ts`.
+- **Mock-first** — new endpoints get a mock route in `mock/server.ts` before real integration. Mock data in `mock/data.ts`. Views never import from `src/mock/`; the mock/real branch lives in `useApi` only.
 - **Theme-aware** — all colors via CSS variables. Two themes switch via `data-theme` attribute on `<html>`. Never hardcode hex/rgb in components.
-- **Scoped CSS** — every component uses `<style scoped>` with class selectors (not element selectors).
+- **Scoped CSS** — every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css` — use them, don't redefine.
 - **DataCard wrapper** — all content sections use the `DataCard` component, not raw card markup.
 - **Monospace for data** — `var(--font-mono)` (IBM Plex Mono) for numbers, keys, addresses. `var(--font-display)` (Outfit) for UI text.
+- **Refcounted singletons** — composables that own shared resources (sockets, intervals) refcount consumers via `onScopeDispose`. See `useWebSocket`, `useNow`.
+- **Time-derived UI uses `useNow`** — pass `useNow().value` to formatters like `isOnline(handshake, now)` so values re-evaluate on a clock, not only on data changes.
+- **Responsive by default** — every view is verified at 375 / 768 / ≥1280 px. Touch targets ≥ 44 px on mobile. Auto-fit grids use `minmax(min(N, 100%), 1fr)` to avoid horizontal scroll. Fixed/edge elements honor `env(safe-area-inset-*)`. Breakpoint ladder: 1024 / 900 / 768 / 600 / 540 / 480 — pick the nearest, don't invent new widths.
+- **Accessibility floor** — decorative SVGs get `aria-hidden="true"`. State communicated by color is always paired with text or shape.
 
 ## Adding a new view
 

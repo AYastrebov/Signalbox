@@ -17,34 +17,26 @@ interface Gauge {
 
 const gauges = computed<Gauge[]>(() => {
   const s = props.stats
-  const memPct = s.memory.total > 0 ? (s.memory.used / s.memory.total) * 100 : 0
-  const swapPct = s.swap.total > 0 ? (s.swap.used / s.swap.total) * 100 : 0
-  const diskPct = s.disk.total > 0 ? (s.disk.used / s.disk.total) * 100 : 0
+  const cpuPct = s.cpu.cores > 0 ? Math.min(100, (s.cpu.load_1m / s.cpu.cores) * 100) : 0
 
   return [
     {
       label: 'CPU',
-      percent: s.cpu.usage,
-      detail: `${s.cpu.cores} cores`,
-      color: gaugeColor(s.cpu.usage),
+      percent: cpuPct,
+      detail: `${s.cpu.cores} cores · load ${s.cpu.load_1m.toFixed(2)}`,
+      color: gaugeColor(cpuPct),
     },
     {
       label: 'RAM',
-      percent: memPct,
-      detail: `${formatBytes(s.memory.used)} / ${formatBytes(s.memory.total)}`,
-      color: gaugeColor(memPct),
-    },
-    {
-      label: 'Swap',
-      percent: swapPct,
-      detail: `${formatBytes(s.swap.used)} / ${formatBytes(s.swap.total)}`,
-      color: gaugeColor(swapPct),
+      percent: s.memory.used_percent,
+      detail: `${formatBytes(s.memory.used_bytes)} / ${formatBytes(s.memory.total_bytes)}`,
+      color: gaugeColor(s.memory.used_percent),
     },
     {
       label: 'Disk',
-      percent: diskPct,
-      detail: `${formatBytes(s.disk.used)} / ${formatBytes(s.disk.total)}`,
-      color: gaugeColor(diskPct),
+      percent: s.disk.used_percent,
+      detail: `${formatBytes(s.disk.used_bytes)} / ${formatBytes(s.disk.total_bytes)}`,
+      color: gaugeColor(s.disk.used_percent),
     },
   ]
 })
@@ -63,8 +55,8 @@ function arcStyle(pct: number, color: string) {
 }
 
 const loadAvg = computed(() => {
-  const l = props.stats.load
-  return `${l[0].toFixed(2)}  ${l[1].toFixed(2)}  ${l[2].toFixed(2)}`
+  const c = props.stats.cpu
+  return `${c.load_1m.toFixed(2)}  ${c.load_5m.toFixed(2)}  ${c.load_15m.toFixed(2)}`
 })
 </script>
 
@@ -93,7 +85,7 @@ const loadAvg = computed(() => {
 <style scoped>
 .gauges-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
   margin-bottom: 16px;
 }

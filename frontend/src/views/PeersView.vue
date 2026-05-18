@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import type { PeerInfo, TunnelInfo } from '../types/api'
+import { shallowRef, computed, onMounted } from 'vue'
+import type { PeerInfo, PeerStat } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useWebSocket } from '../composables/useWebSocket'
+import { useNow } from '../composables/useNow'
 import { isOnline } from '../utils/format'
 import PeerCard from '../components/peers/PeerCard.vue'
 
 const { fetchPeers } = useApi()
-const { tunnels, connect } = useWebSocket()
+const { tunnels } = useWebSocket()
+const now = useNow()
 
-const peers = ref<PeerInfo[]>([])
-const loadError = ref<string | null>(null)
+const peers = shallowRef<PeerInfo[]>([])
+const loadError = shallowRef<string | null>(null)
 
 onMounted(async () => {
   try {
@@ -18,22 +20,17 @@ onMounted(async () => {
   } catch (e) {
     loadError.value = (e as Error).message
   }
-  connect()
 })
 
-function findPeerStats(peer: PeerInfo, tunnelList: TunnelInfo[]) {
-  for (const t of tunnelList) {
-    const match = t.peers.find((p) => p.public_key === peer.public_key)
-    if (match) return match
-  }
-  return undefined
-}
+// One pass over all tunnels per WS frame, lookup by public_key is O(1).
+const statsByKey = computed<Map<string, PeerStat>>(() => {
+  const map = new Map<string, PeerStat>()
+  for (const t of tunnels.value) for (const p of t.peers) map.set(p.public_key, p)
+  return map
+})
 
-const onlineCount = computed(() =>
-  peers.value.filter((p) => {
-    const stats = findPeerStats(p, tunnels.value)
-    return isOnline(stats?.latest_handshake)
-  }).length
+const onlineCount = computed(
+  () => peers.value.filter((p) => isOnline(statsByKey.value.get(p.public_key)?.latest_handshake, now.value)).length
 )
 </script>
 
@@ -58,13 +55,13 @@ const onlineCount = computed(() =>
         v-for="peer in peers"
         :key="peer.id"
         :peer="peer"
-        :stats="findPeerStats(peer, tunnels)"
+        :stats="statsByKey.get(peer.public_key)"
       />
     </div>
 
     <div v-else-if="!loadError" class="empty-state">
       <span class="empty-icon">
-        <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+        <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none">
           <circle cx="20" cy="20" r="18" stroke="var(--text-muted)" stroke-width="1.5" stroke-dasharray="4 4"/>
           <circle cx="20" cy="16" r="6" stroke="var(--text-muted)" stroke-width="1.5"/>
           <path d="M10 33c0-5 4-9 10-9s10 4 10 9" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round"/>
@@ -80,44 +77,16 @@ const onlineCount = computed(() =>
   animation: fade-in 0.4s ease both;
 }
 
-.page-header {
-  margin-bottom: 28px;
-}
-
-.page-title {
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  letter-spacing: -0.02em;
-}
-
-.page-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin-top: 4px;
-}
-
 .online-count {
   color: var(--accent);
   font-weight: 500;
   margin-left: 6px;
 }
 
-.error-banner {
-  background: rgba(255, 71, 87, 0.1);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-  color: var(--danger);
-  padding: 12px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  margin-bottom: 20px;
-}
-
 .peers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 18px;
 }
 
 .empty-state {

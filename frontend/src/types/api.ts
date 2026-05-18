@@ -57,23 +57,58 @@ export interface ApiError {
 
 export interface SystemStats {
   cpu: {
-    usage: number
+    load_1m: number
+    load_5m: number
+    load_15m: number
     cores: number
   }
   memory: {
-    used: number
-    total: number
-  }
-  swap: {
-    used: number
-    total: number
+    total_bytes: number
+    used_bytes: number
+    used_percent: number
   }
   disk: {
-    used: number
-    total: number
     path: string
+    total_bytes: number
+    used_bytes: number
+    used_percent: number
   }
-  load: [number, number, number]
+  uptime_seconds: number
+}
+
+export interface VersionInfo {
+  amneziawg_tools: string
+  amneziawg_go: string
+}
+
+export type ServiceStatus = 'up' | 'down' | 'unknown'
+
+export interface ServiceInfo {
+  name: string
+  status: ServiceStatus
+  uptime_seconds: number
+}
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+export interface LogLine {
+  id: string
+  t: string
+  level: LogLevel
+  source: string
+  msg: string
+}
+
+export interface LogsPage {
+  lines: LogLine[]
+  next: string
+}
+
+export interface LogsQuery {
+  limit?: number
+  before?: string
+  level?: LogLevel[]
+  source?: string[]
 }
 
 export interface StatsSnapshot {

@@ -1,4 +1,15 @@
-import type { ServerInfo, PeerInfo, PeerDetail, TunnelInfo, StatsSnapshot, SystemStats } from '../types/api'
+import type {
+  ServerInfo,
+  PeerInfo,
+  PeerDetail,
+  TunnelInfo,
+  StatsSnapshot,
+  SystemStats,
+  VersionInfo,
+  ServiceInfo,
+  LogLine,
+  LogLevel,
+} from '../types/api'
 
 const now = new Date()
 const recentHandshake = new Date(now.getTime() - 45_000).toISOString()
@@ -29,6 +40,17 @@ export const mockServerInfo: ServerInfo = {
     h4: '1610612736-1660612736',
   },
 }
+
+export const mockVersionInfo: VersionInfo = {
+  amneziawg_tools: 'v1.0.20260223',
+  amneziawg_go: 'v0.2.18',
+}
+
+export const mockServices: ServiceInfo[] = [
+  { name: 'svc-amneziawg', status: 'up', uptime_seconds: 3601 },
+  { name: 'svc-coredns', status: 'up', uptime_seconds: 3600 },
+  { name: 'svc-awg-api', status: 'up', uptime_seconds: 3600 },
+]
 
 export const mockPeers: PeerInfo[] = [
   {
@@ -163,33 +185,32 @@ export function mockPeerDetail(id: string): PeerDetail | null {
 let rxDrift = 0
 let txDrift = 0
 
-// CPU drifts slowly between 8% and 65%
-let cpuBase = 23
-let cpuDir = 1
+// Load average drifts slowly between 0.2 and 1.8 on a 4-core mock host
+let loadBase = 0.42
+let loadDir = 1
 
 function mockSystemStats(): SystemStats {
-  cpuBase += cpuDir * (Math.random() * 4 - 1)
-  if (cpuBase > 62) cpuDir = -1
-  if (cpuBase < 10) cpuDir = 1
-  cpuBase = Math.max(3, Math.min(85, cpuBase))
+  loadBase += loadDir * (Math.random() * 0.08)
+  if (loadBase > 1.6) loadDir = -1
+  if (loadBase < 0.2) loadDir = 1
+  loadBase = Math.max(0.05, Math.min(2.4, loadBase))
 
-  const totalMem = 2_147_483_648 // 2 GB
+  const cores = 4
+  const totalMem = 2_147_483_648
   const usedMem = Math.floor(totalMem * (0.42 + Math.random() * 0.08))
-  const totalSwap = 1_073_741_824 // 1 GB
-  const usedSwap = Math.floor(totalSwap * (0.05 + Math.random() * 0.03))
-  const totalDisk = 21_474_836_480 // 20 GB
+  const memPct = Math.round((usedMem / totalMem) * 1000) / 10
+  const totalDisk = 21_474_836_480
   const usedDisk = Math.floor(totalDisk * 0.37)
+  const diskPct = Math.round((usedDisk / totalDisk) * 1000) / 10
+  const load1 = Math.round(loadBase * 100) / 100
+  const load5 = Math.round((loadBase * 0.85) * 100) / 100
+  const load15 = Math.round((loadBase * 0.72) * 100) / 100
 
   return {
-    cpu: { usage: Math.round(cpuBase * 10) / 10, cores: 2 },
-    memory: { used: usedMem, total: totalMem },
-    swap: { used: usedSwap, total: totalSwap },
-    disk: { used: usedDisk, total: totalDisk, path: '/' },
-    load: [
-      Math.round((0.4 + Math.random() * 0.5) * 100) / 100,
-      Math.round((0.35 + Math.random() * 0.3) * 100) / 100,
-      Math.round((0.3 + Math.random() * 0.2) * 100) / 100,
-    ],
+    cpu: { load_1m: load1, load_5m: load5, load_15m: load15, cores },
+    memory: { total_bytes: totalMem, used_bytes: usedMem, used_percent: memPct },
+    disk: { path: '/config', total_bytes: totalDisk, used_bytes: usedDisk, used_percent: diskPct },
+    uptime_seconds: 3601.5,
   }
 }
 
@@ -212,3 +233,69 @@ export function mockStatsSnapshot(): StatsSnapshot {
     timestamp: new Date().toISOString(),
   }
 }
+
+export { mockSystemStats }
+
+// --- Mock logs ---
+
+const LOG_SOURCES = ['awg', 'api', 'coredns', 's6'] as const
+const LOG_TEMPLATES: Array<{ level: LogLevel; source: string; msg: (i: number) => string }> = [
+  { level: 'info', source: 'awg', msg: (i) => `peer peer${(i % 5) + 1} handshake completed (endpoint 203.0.113.${10 + (i % 200)}:${48000 + (i % 1000)})` },
+  { level: 'info', source: 'awg', msg: (i) => `peer peer${(i % 5) + 1} appeared` },
+  { level: 'warn', source: 'coredns', msg: () => 'upstream 1.1.1.1 timed out, retrying with 8.8.8.8' },
+  { level: 'debug', source: 'api', msg: (i) => `GET /api/v1/peers (200) duration=${15 + (i % 50)}ms` },
+  { level: 'error', source: 'awg', msg: () => 'failed to read /proc/net/awg, falling back to userspace' },
+  { level: 'info', source: 's6', msg: () => 'service svc-coredns started (uptime 0s)' },
+]
+
+const seededLines: LogLine[] = (() => {
+  const out: LogLine[] = []
+  const base = Date.now()
+  for (let i = 0; i < 200; i++) {
+    const tpl = LOG_TEMPLATES[i % LOG_TEMPLATES.length]
+    out.push({
+      id: ulidLike(base - (200 - i) * 1500, i),
+      t: new Date(base - (200 - i) * 1500).toISOString(),
+      level: tpl.level,
+      source: tpl.source,
+      msg: tpl.msg(i),
+    })
+  }
+  return out
+})()
+
+function ulidLike(ms: number, seq: number): string {
+  return `${ms.toString(36).toUpperCase().padStart(10, '0')}${seq.toString(36).toUpperCase().padStart(6, '0')}`
+}
+
+export function mockLogPage(opts: {
+  limit: number
+  before?: string
+  level?: LogLevel[]
+  source?: string[]
+}): { lines: LogLine[]; next: string } {
+  let pool = seededLines.slice().reverse() // newest-first
+  if (opts.level?.length) pool = pool.filter((l) => opts.level!.includes(l.level))
+  if (opts.source?.length) pool = pool.filter((l) => opts.source!.includes(l.source))
+  if (opts.before) pool = pool.filter((l) => l.id < opts.before!)
+  const page = pool.slice(0, opts.limit)
+  const next = page.length === opts.limit ? page[page.length - 1].id : ''
+  return { lines: page, next }
+}
+
+let liveLogSeq = seededLines.length
+export function generateLiveLogLine(): LogLine {
+  const tpl = LOG_TEMPLATES[liveLogSeq % LOG_TEMPLATES.length]
+  const t = Date.now()
+  const line: LogLine = {
+    id: ulidLike(t, liveLogSeq),
+    t: new Date(t).toISOString(),
+    level: tpl.level,
+    source: tpl.source,
+    msg: tpl.msg(liveLogSeq),
+  }
+  liveLogSeq++
+  return line
+}
+
+export { LOG_SOURCES }

@@ -41,6 +41,15 @@ frontend/src/
 
 For full file-by-file reference, read [references/architecture.md](references/architecture.md).
 
+Notable shared composables you'll reach for repeatedly:
+
+| Composable | Purpose |
+|---|---|
+| `useApi` | Typed REST client for the docker-amneziawg API. Hides the mock/real branch. |
+| `useWebSocket` | Single shared `/api/v1/ws/stats` connection; refcounted lifecycle. |
+| `useTheme` | Module-level theme ref + DOM/storage side effect (one effect total, not per-consumer). |
+| `useNow` | Refcounted reactive clock for time-derived UI (handshake age, online flag). Use it whenever a value would otherwise re-evaluate only on data change but should also re-evaluate over time. |
+
 ## Core Principles
 
 1. **Composition API only** — `<script setup lang="ts">` everywhere. No Options API.
@@ -237,6 +246,13 @@ If the view needs a new API endpoint:
 If the data should update live, include it in `StatsSnapshot` and the
 `MockWebSocket` tick in `mock/server.ts`.
 
+### 6. Verify on mobile
+
+Open the route in devtools' device toolbar at the three sizes listed under
+**Responsive & accessible by default** (375 px / 768 px / 1280+ px). Fix
+anything that scrolls horizontally, has < 44 px touch targets, or shows
+labels colliding with long values.
+
 ## Styling Rules
 
 Read [references/style-guide.md](references/style-guide.md) for the full
@@ -252,6 +268,124 @@ design system. Key rules:
   rather than writing raw card markup.
 - **Transitions** — use `transition: background 0.3s, ...` on elements that
   change with theme. Gauges and stats use `transition: ... 0.6s ease`.
+- **Page chrome is global** — `.page-header`, `.page-title`, `.page-subtitle`,
+  `.error-banner` are defined once in `assets/main.css`. Use those classes
+  inside views; never redefine them in scoped CSS.
+
+## Responsive & accessible by default
+
+The panel must look right from 360 px through desktop, on touch and pointer
+devices alike. Treat these as load-bearing house rules, not nice-to-haves.
+
+### Breakpoint table — reuse, don't invent
+
+| Width | Used for |
+|---|---|
+| `1024px` | Tablet portrait / large tablet — main content padding tightens. |
+| `900px` | Two-column dashboard grid collapses to one; live-stats table drops handshake + traffic columns. |
+| `768px` | Sidebar collapses to a horizontal top bar. Detail views go single column. |
+| `600px` | Tabular layouts (e.g. peers table) switch to a stacked card list. |
+| `540px` | Info rows (label + value) stack vertically — long values stop pushing labels off-screen. |
+| `480px` | Phones tighten side padding to 12 px; brand text drops in favor of just the logo mark. |
+
+Stay on this ladder unless you have a strong reason. New components should
+pick the nearest existing breakpoint rather than adding a fresh one.
+
+### Touch targets
+
+Every interactive element must be **at least 44 × 44 px** on mobile (WCAG
+2.5.5). Use `min-height: 44px` on `<button>` / link items and add padding
+to reach the target. Don't make the user aim at 28-px-tall chips on a phone.
+
+### Safe-area on fixed elements
+
+Anything that touches the viewport edge on phones (the sidebar bar, the main
+content padding) reads safe-area insets so notched / Dynamic Island devices
+don't clip:
+
+```css
+padding-top: calc(76px + env(safe-area-inset-top, 0px));
+padding-right: max(16px, env(safe-area-inset-right, 0px));
+padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+padding-left: max(16px, env(safe-area-inset-left, 0px));
+```
+
+`env(...)` is `0` on devices without insets, so this is safe everywhere.
+
+### Grid overflow guard
+
+Auto-fit grids must use `min()` for their min cell width, otherwise narrow
+phones get a horizontal scrollbar:
+
+```css
+grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+```
+
+### Accessibility minimums
+
+- Decorative `<svg>` elements get `aria-hidden="true"`. Icon-only buttons
+  must still have a visible label or `aria-label`.
+- Status / state communicated by color is always paired with text or shape
+  (e.g. `StatusBadge` ships the dot + the label).
+- The `theme-color` meta tag in `index.html` is paired (dark + light) — keep
+  it that way if you tweak background colors.
+
+### Before merging a view
+
+Check the route at three viewport widths in browser devtools:
+
+1. **375 × 667** (small phone) — content shouldn't horizontally scroll;
+   touch targets are ≥ 44 px; long values don't push labels off-screen.
+2. **768 × 1024** (tablet portrait) — sidebar bar shows brand + nav + theme
+   toggle without crowding.
+3. **≥ 1280** (desktop) — original 2-column layouts feel natural.
+
+## Common patterns
+
+These are patterns we've already established. Reuse rather than reinvent.
+
+### Refcounted singleton composable
+
+When a composable owns module-level state that needs to start/stop with
+consumer presence (a socket, an interval), use `onScopeDispose` to ref-count:
+
+```ts
+let consumers = 0
+let timer: ReturnType<typeof setInterval> | null = null
+
+export function useThing() {
+  consumers++
+  if (consumers === 1) start()
+  onScopeDispose(() => {
+    consumers--
+    if (consumers === 0) stop()
+  })
+  return shared
+}
+```
+
+`useWebSocket` and `useNow` both follow this shape. `useTheme` is a simpler
+variant where the side effect runs once at module load.
+
+### Time-derived display
+
+For any value that depends on wall-clock time (handshake age, "X ago"
+labels, idle thresholds), pass `useNow().value` into the formatter. Don't
+call `Date.now()` directly inside a `computed` — without the reactive `now`,
+the computed only recalculates when its other deps change.
+
+```ts
+const now = useNow()
+const online = computed(() => isOnline(stats?.latest_handshake, now.value))
+```
+
+### Hiding the mock branch from views
+
+Views must never import from `src/mock/`. Anything mock-vs-real-aware lives
+behind `useApi` (e.g. `getPeerQrSrc(id)` fetches via the auth-bearing client
+and returns an object URL — the caller doesn't know or care which mode).
+If a new use case forces a mock branch in a view, push the branch back into
+`useApi` first.
 
 ## Reactivity Rules
 

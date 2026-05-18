@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { shallowRef, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import type { PeerDetail } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useWebSocket } from '../composables/useWebSocket'
+import { useNow } from '../composables/useNow'
 import { formatHandshake, isOnline } from '../utils/format'
-import { mockFetch } from '../mock/server'
 import DataCard from '../components/common/DataCard.vue'
 import StatusBadge from '../components/common/StatusBadge.vue'
 import TrafficDisplay from '../components/common/TrafficDisplay.vue'
@@ -15,32 +15,28 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
-const { fetchPeer, fetchPeerConfig, getPeerQrUrl } = useApi()
-const { tunnels, connect } = useWebSocket()
+const { fetchPeer, fetchPeerConfig, getPeerQrSrc } = useApi()
+const { tunnels } = useWebSocket()
+const now = useNow()
 
-const peer = ref<PeerDetail | null>(null)
-const loadError = ref<string | null>(null)
-const qrSrc = ref<string | null>(null)
-const showConfig = ref(false)
-
-const useMock = import.meta.env.VITE_MOCK === 'true'
+const peer = shallowRef<PeerDetail | null>(null)
+const loadError = shallowRef<string | null>(null)
+const qrSrc = shallowRef<string | null>(null)
+const showConfig = shallowRef(false)
 
 onMounted(async () => {
   try {
     peer.value = await fetchPeer(props.id)
     if (peer.value?.has_qr) {
-      if (useMock) {
-        const res = await mockFetch(getPeerQrUrl(props.id))
-        const blob = await res.blob()
-        qrSrc.value = URL.createObjectURL(blob)
-      } else {
-        qrSrc.value = getPeerQrUrl(props.id)
-      }
+      qrSrc.value = await getPeerQrSrc(props.id)
     }
   } catch (e) {
     loadError.value = (e as Error).message
   }
-  connect()
+})
+
+onUnmounted(() => {
+  if (qrSrc.value) URL.revokeObjectURL(qrSrc.value)
 })
 
 const liveStats = computed(() => {
@@ -52,7 +48,12 @@ const liveStats = computed(() => {
   return peer.value?.stats ?? null
 })
 
-const online = computed(() => isOnline(liveStats.value?.latest_handshake))
+const online = computed(() => isOnline(liveStats.value?.latest_handshake, now.value))
+
+function goBack() {
+  if (window.history.length > 1) router.back()
+  else router.push({ name: 'peers' })
+}
 
 async function downloadConfig() {
   try {
@@ -72,8 +73,8 @@ async function downloadConfig() {
 
 <template>
   <div class="peer-detail">
-    <button class="back-btn" @click="router.push('/peers')">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+    <button class="back-btn" @click="goBack">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
         <path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       Back to Peers
@@ -110,7 +111,7 @@ async function downloadConfig() {
               </div>
               <div v-if="liveStats" class="info-row">
                 <span class="info-label">Last Handshake</span>
-                <span class="info-value">{{ formatHandshake(liveStats.latest_handshake) }}</span>
+                <span class="info-value">{{ formatHandshake(liveStats.latest_handshake, now) }}</span>
               </div>
             </div>
           </DataCard>
@@ -122,14 +123,14 @@ async function downloadConfig() {
           <DataCard title="Actions">
             <div class="actions">
               <button v-if="peer.has_config" class="action-btn primary" @click="downloadConfig">
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                   <path d="M7 1v9M4 7l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
                   <path d="M1 11v1.5a.5.5 0 00.5.5h11a.5.5 0 00.5-.5V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
                 </svg>
                 Download Config
               </button>
               <button v-if="peer.has_config" class="action-btn" @click="showConfig = !showConfig">
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                   <rect x="1" y="2" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
                   <path d="M4 5.5h6M4 8h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
                 </svg>
@@ -169,30 +170,20 @@ async function downloadConfig() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 0;
+  min-height: 44px;
+  padding: 10px 4px 10px 0;
   background: none;
   border: none;
   color: var(--text-secondary);
   font-family: var(--font-display);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   cursor: pointer;
   transition: color 0.2s;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .back-btn:hover {
   color: var(--accent);
-}
-
-.error-banner {
-  background: rgba(255, 71, 87, 0.1);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-  color: var(--danger);
-  padding: 12px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  margin-bottom: 20px;
 }
 
 .detail-header {
@@ -243,7 +234,7 @@ async function downloadConfig() {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 
 .info-label {
@@ -257,6 +248,7 @@ async function downloadConfig() {
   color: var(--text-primary);
   font-weight: 500;
   text-align: right;
+  min-width: 0;
 }
 
 .info-value.mono {
@@ -266,7 +258,7 @@ async function downloadConfig() {
 
 .key-val {
   word-break: break-all;
-  max-width: 300px;
+  max-width: 320px;
 }
 
 .actions {
@@ -278,14 +270,15 @@ async function downloadConfig() {
 .action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 16px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text-secondary);
   font-family: var(--font-display);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s;
@@ -360,6 +353,55 @@ async function downloadConfig() {
 
   .col-qr {
     order: -1;
+  }
+
+  .qr-image {
+    max-width: 280px;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+
+  .action-btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+}
+
+@media (max-width: 540px) {
+  .info-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .info-value {
+    text-align: left;
+    width: 100%;
+  }
+
+  .key-val {
+    max-width: 100%;
+  }
+
+  .peer-name {
+    font-size: 1.35rem;
+  }
+
+  .detail-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .action-btn {
+    flex: 1 1 100%;
+  }
+
+  .config-block {
+    font-size: 0.72rem;
+    padding: 12px;
   }
 }
 </style>

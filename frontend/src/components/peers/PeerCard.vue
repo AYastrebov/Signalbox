@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PeerInfo, PeerStat } from '../../types/api'
+import { useNow } from '../../composables/useNow'
 import { formatBytes, formatHandshake, isOnline } from '../../utils/format'
 import StatusBadge from '../common/StatusBadge.vue'
 
@@ -9,8 +10,9 @@ const props = defineProps<{
   stats?: PeerStat
 }>()
 
-const online = computed(() => isOnline(props.stats?.latest_handshake))
-const handshake = computed(() => formatHandshake(props.stats?.latest_handshake))
+const now = useNow()
+const online = computed(() => isOnline(props.stats?.latest_handshake, now.value))
+const handshake = computed(() => formatHandshake(props.stats?.latest_handshake, now.value))
 const rxFormatted = computed(() => formatBytes(props.stats?.transfer_rx ?? 0))
 const txFormatted = computed(() => formatBytes(props.stats?.transfer_tx ?? 0))
 </script>
@@ -38,13 +40,13 @@ const txFormatted = computed(() => formatBytes(props.stats?.transfer_tx ?? 0))
 
     <div v-if="stats" class="card-traffic">
       <div class="traffic-item">
-        <svg class="traffic-arrow rx" width="10" height="10" viewBox="0 0 10 10" fill="none">
+        <svg aria-hidden="true" class="traffic-arrow rx" width="10" height="10" viewBox="0 0 10 10" fill="none">
           <path d="M5 1v8M2 6l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="traffic-val">{{ rxFormatted }}</span>
       </div>
       <div class="traffic-item">
-        <svg class="traffic-arrow tx" width="10" height="10" viewBox="0 0 10 10" fill="none">
+        <svg aria-hidden="true" class="traffic-arrow tx" width="10" height="10" viewBox="0 0 10 10" fill="none">
           <path d="M5 9V1M2 4l3-3 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="traffic-val">{{ txFormatted }}</span>
@@ -62,8 +64,8 @@ const txFormatted = computed(() => formatBytes(props.stats?.transfer_tx ?? 0))
 .peer-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px;
+  gap: 16px;
+  padding: 22px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
