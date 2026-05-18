@@ -92,6 +92,22 @@ Views are thin composition surfaces that wire composables to feature components.
 - Component filenames: PascalCase (e.g., `PeerCard.vue`)
 - Composable names: `use` prefix (e.g., `useApi.ts`)
 
+## Spec-driven workflow
+
+Every roadmap feature has a numbered spec in [`specs/`](specs/) and ships through this pipeline:
+
+1. **Open a tracking issue** referencing the spec file. Title = spec H1 minus the `Spec NN —` prefix. Body includes the spec's Goal and an acceptance-criteria checklist.
+2. **Branch off `master`** as `feat/<spec-filename-without-md>` (e.g. spec `07-peers-search-filter.md` → branch `feat/07-peers-search-filter`).
+3. **Implement** against the spec's "Implementation steps". Update the spec in the same PR if reality diverges.
+4. **Open a PR** with `Closes #<issue>` in the body so merging closes the issue.
+5. **After merge** move the item from "Planned" to "Already implemented" in `ROADMAP.md`.
+
+Never commit spec work directly to `master`.
+
+For GitHub operations, use the GitHub MCP server if available (tools prefixed `mcp__github__`). Otherwise use the `gh` CLI.
+
+See [`.claude/skills/awg-panel/SKILL.md`](.claude/skills/awg-panel/SKILL.md) → "Spec-driven workflow" for command examples.
+
 ## Skills
 
 The `.claude/skills/awg-panel/` skill has detailed references for architecture, component patterns, and the style guide. Load it when working on the frontend.
