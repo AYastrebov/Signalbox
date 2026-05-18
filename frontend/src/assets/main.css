@@ -86,6 +86,20 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Upscale on large monitors. Every rem-based dimension scales with the root,
+   so this proportionally bumps text, spacing, and gauges across the panel. */
+@media (min-width: 1920px) {
+  html { font-size: 17px; }
+}
+
+@media (min-width: 2560px) {
+  html { font-size: 19px; }
+}
+
+@media (min-width: 3440px) {
+  html { font-size: 21px; }
+}
+
 body {
   font-family: var(--font-display);
   background: var(--bg-deep);

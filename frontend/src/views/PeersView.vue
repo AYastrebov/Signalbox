@@ -85,7 +85,9 @@ const onlineCount = computed(
 
 .peers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  /* min(20rem, 100%): floor at 20rem so cards scale with the root on 4K,
+     but never wider than the viewport on tiny phones. */
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
   gap: 18px;
 }
 
