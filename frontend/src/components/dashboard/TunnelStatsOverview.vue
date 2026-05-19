@@ -2,12 +2,14 @@
 import { computed } from 'vue'
 import type { TunnelInfo } from '../../types/api'
 import { useNow } from '../../composables/useNow'
+import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, isOnline } from '../../utils/format'
 
 const props = defineProps<{
   tunnels: TunnelInfo[]
 }>()
 
+const settings = useSettingsStore()
 const now = useNow()
 
 const totalPeers = computed(() => props.tunnels.reduce((sum, t) => sum + t.peers.length, 0))
@@ -42,9 +44,9 @@ const totalTx = computed(() =>
     </div>
     <div class="stat-block">
       <div class="stat-traffic">
-        <span class="stat-rx">{{ formatBytes(totalRx) }}</span>
+        <span class="stat-rx">{{ formatBytes(totalRx, settings.byteUnits) }}</span>
         <span class="stat-sep">/</span>
-        <span class="stat-tx">{{ formatBytes(totalTx) }}</span>
+        <span class="stat-tx">{{ formatBytes(totalTx, settings.byteUnits) }}</span>
       </div>
       <span class="stat-label">Total RX / TX</span>
     </div>

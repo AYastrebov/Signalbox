@@ -2,15 +2,9 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import SidebarNav from './components/sidebar/SidebarNav.vue'
-import { useTheme } from './composables/useTheme'
 
 const route = useRoute()
-useTheme()
-
 const isBlank = computed(() => route.meta.blank === true)
-
-// Initialize theme (applies data-theme attribute to <html>)
-useTheme()
 </script>
 
 <template>

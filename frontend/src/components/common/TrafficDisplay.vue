@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useSettingsStore } from '../../stores/settings'
 import { formatBytes } from '../../utils/format'
 
 const props = defineProps<{
@@ -8,8 +9,9 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
-const rxFormatted = computed(() => formatBytes(props.rx))
-const txFormatted = computed(() => formatBytes(props.tx))
+const settings = useSettingsStore()
+const rxFormatted = computed(() => formatBytes(props.rx, settings.byteUnits))
+const txFormatted = computed(() => formatBytes(props.tx, settings.byteUnits))
 </script>
 
 <template>

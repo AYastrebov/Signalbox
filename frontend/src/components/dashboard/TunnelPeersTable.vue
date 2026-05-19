@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TunnelInfo } from '../../types/api'
 import { useNow } from '../../composables/useNow'
+import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatHandshake, isOnline } from '../../utils/format'
 import StatusBadge from '../common/StatusBadge.vue'
 
@@ -8,6 +9,7 @@ defineProps<{
   tunnels: TunnelInfo[]
 }>()
 
+const settings = useSettingsStore()
 const now = useNow()
 </script>
 
@@ -31,11 +33,11 @@ const now = useNow()
         </span>
         <span class="col-key mono">{{ peer.public_key.slice(0, 12) }}...</span>
         <span class="col-endpoint mono">{{ peer.endpoint || '-' }}</span>
-        <span class="col-handshake">{{ formatHandshake(peer.latest_handshake, now) }}</span>
+        <span class="col-handshake">{{ formatHandshake(peer.latest_handshake, now, settings.dateFormat) }}</span>
         <span class="col-traffic mono">
-          <span class="rx-val">{{ formatBytes(peer.transfer_rx) }}</span>
+          <span class="rx-val">{{ formatBytes(peer.transfer_rx, settings.byteUnits) }}</span>
           <span class="traffic-sep">/</span>
-          <span class="tx-val">{{ formatBytes(peer.transfer_tx) }}</span>
+          <span class="tx-val">{{ formatBytes(peer.transfer_tx, settings.byteUnits) }}</span>
         </span>
       </div>
     </template>
