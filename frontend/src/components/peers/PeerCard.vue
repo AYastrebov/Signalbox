@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { PeerInfo, PeerStat } from '../../types/api'
 import { useNow } from '../../composables/useNow'
+import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatHandshake, isOnline } from '../../utils/format'
 import StatusBadge from '../common/StatusBadge.vue'
 
@@ -10,11 +11,12 @@ const props = defineProps<{
   stats?: PeerStat
 }>()
 
+const settings = useSettingsStore()
 const now = useNow()
 const online = computed(() => isOnline(props.stats?.latest_handshake, now.value))
-const handshake = computed(() => formatHandshake(props.stats?.latest_handshake, now.value))
-const rxFormatted = computed(() => formatBytes(props.stats?.transfer_rx ?? 0))
-const txFormatted = computed(() => formatBytes(props.stats?.transfer_tx ?? 0))
+const handshake = computed(() => formatHandshake(props.stats?.latest_handshake, now.value, settings.dateFormat))
+const rxFormatted = computed(() => formatBytes(props.stats?.transfer_rx ?? 0, settings.byteUnits))
+const txFormatted = computed(() => formatBytes(props.stats?.transfer_tx ?? 0, settings.byteUnits))
 </script>
 
 <template>

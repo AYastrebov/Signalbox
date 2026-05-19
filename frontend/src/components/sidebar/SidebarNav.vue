@@ -2,21 +2,20 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
-import { useTheme } from '../../composables/useTheme'
+import { useSettingsStore } from '../../stores/settings'
 
 const route = useRoute()
 const router = useRouter()
-const { theme, toggle: toggleTheme } = useTheme()
 const auth = useAuthStore()
+const settings = useSettingsStore()
 
-const isDark = computed(() => theme.value === 'dark')
 const showLock = computed(() => auth.mode === 'passphrase' && auth.unlocked)
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
-// `match` is the set of route names that should highlight this nav item.
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
   { to: { name: 'peers' }, label: 'Peers', icon: 'users', match: ['peers', 'peer-detail'] },
+  { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 
 const activeIndex = computed(() => {
@@ -28,6 +27,17 @@ function lockPanel() {
   auth.lock()
   router.push({ name: 'unlock' })
 }
+
+function cycleTheme() {
+  const order = ['auto', 'dark', 'light'] as const
+  const idx = order.indexOf(settings.theme)
+  settings.setTheme(order[(idx + 1) % order.length])
+}
+
+const themeLabel = computed(() => {
+  if (settings.theme === 'auto') return 'Auto'
+  return settings.theme === 'dark' ? 'Light' : 'Dark'
+})
 </script>
 
 <template>
@@ -70,6 +80,11 @@ function lockPanel() {
           <circle cx="13.5" cy="6.5" r="2" stroke="currentColor" stroke-width="1.2" opacity="0.6"/>
           <path d="M14 11c1.8.3 3 1.5 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.6"/>
         </svg>
+        <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
         <span class="nav-label">{{ item.label }}</span>
         <span v-if="activeIndex === i" class="nav-indicator" />
       </RouterLink>
@@ -84,9 +99,14 @@ function lockPanel() {
         <span class="lock-label">Lock</span>
       </button>
 
-      <button class="theme-toggle" @click="toggleTheme" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
-        <!-- Sun icon (shown in dark mode) -->
-        <svg aria-hidden="true" v-if="isDark" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <button class="theme-toggle" @click="cycleTheme" :title="`Theme: ${settings.theme}`">
+        <!-- Auto icon -->
+        <svg aria-hidden="true" v-if="settings.theme === 'auto'" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.3"/>
+          <path d="M8 1v2M8 13v2M1 8h2M13 8h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <!-- Sun icon (shown when dark is forced or auto-resolved dark) -->
+        <svg aria-hidden="true" v-else-if="settings.theme === 'dark'" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <circle cx="8" cy="8" r="3.5" stroke="currentColor" stroke-width="1.3"/>
           <line x1="8" y1="1" x2="8" y2="3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           <line x1="8" y1="13" x2="8" y2="15" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
@@ -97,11 +117,11 @@ function lockPanel() {
           <line x1="3.05" y1="12.95" x2="4.46" y2="11.54" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           <line x1="11.54" y1="4.46" x2="12.95" y2="3.05" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
-        <!-- Moon icon (shown in light mode) -->
+        <!-- Moon icon -->
         <svg aria-hidden="true" v-else class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <path d="M13.5 9.5a5.5 5.5 0 01-7-7 5.5 5.5 0 107 7z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="theme-label">{{ isDark ? 'Light' : 'Dark' }} mode</span>
+        <span class="theme-label">{{ themeLabel }} mode</span>
       </button>
 
       <div class="footer-badge">
@@ -327,7 +347,6 @@ function lockPanel() {
     align-items: center;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    /* Honor iOS safe-area on notched / Dynamic Island phones */
     padding-top: env(safe-area-inset-top, 0);
   }
 
@@ -349,7 +368,6 @@ function lockPanel() {
     gap: 4px;
     justify-content: center;
     overflow-x: auto;
-    /* Hide the scrollbar but keep the scroll area */
     scrollbar-width: none;
   }
 
@@ -367,7 +385,6 @@ function lockPanel() {
     display: none;
   }
 
-  /* Show the footer inline; just the theme toggle, no badge */
   .sidebar-footer {
     padding: 8px 14px 8px 4px;
     border-top: none;
