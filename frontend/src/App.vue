@@ -1,15 +1,22 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import SidebarNav from './components/sidebar/SidebarNav.vue'
 import { useTheme } from './composables/useTheme'
+
+const route = useRoute()
+useTheme()
+
+const isBlank = computed(() => route.meta.blank === true)
 
 // Initialize theme (applies data-theme attribute to <html>)
 useTheme()
 </script>
 
 <template>
-  <div class="app-layout">
-    <SidebarNav />
-    <main class="main-content">
+  <div class="app-layout" :class="{ 'blank-layout': isBlank }">
+    <SidebarNav v-if="!isBlank" />
+    <main class="main-content" :class="{ 'full-width': isBlank }">
       <RouterView v-slot="{ Component }">
         <Transition name="fade" mode="out-in">
           <component :is="Component" />
@@ -25,11 +32,21 @@ useTheme()
   min-height: 100vh;
 }
 
+.blank-layout {
+  display: block;
+}
+
 .main-content {
   flex: 1;
   margin-left: var(--sidebar-width);
   padding: 32px 40px;
   max-width: 1200px;
+}
+
+.main-content.full-width {
+  margin-left: 0;
+  max-width: none;
+  padding: 0;
 }
 
 /* Large monitors: bump max-width and outer padding so content uses the
@@ -70,6 +87,10 @@ useTheme()
     padding-right: max(16px, env(safe-area-inset-right, 0px));
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
     padding-left: max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  .main-content.full-width {
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
   }
 }
 

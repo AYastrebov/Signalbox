@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../../stores/auth'
 import { useTheme } from '../../composables/useTheme'
 
 const route = useRoute()
+const router = useRouter()
 const { theme, toggle: toggleTheme } = useTheme()
+const auth = useAuthStore()
 
 const isDark = computed(() => theme.value === 'dark')
+const showLock = computed(() => auth.mode === 'passphrase' && auth.unlocked)
+const useMock = import.meta.env.VITE_MOCK === 'true'
 
 // `match` is the set of route names that should highlight this nav item.
 const navItems = [
@@ -18,6 +23,11 @@ const activeIndex = computed(() => {
   const name = route.name?.toString() ?? ''
   return navItems.findIndex((item) => item.match.includes(name as never))
 })
+
+function lockPanel() {
+  auth.lock()
+  router.push({ name: 'unlock' })
+}
 </script>
 
 <template>
@@ -66,6 +76,14 @@ const activeIndex = computed(() => {
     </nav>
 
     <div class="sidebar-footer">
+      <button v-if="showLock" class="lock-btn" @click="lockPanel" title="Lock panel">
+        <svg aria-hidden="true" class="lock-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
+          <path d="M5 7V4.5a3 3 0 016 0V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <span class="lock-label">Lock</span>
+      </button>
+
       <button class="theme-toggle" @click="toggleTheme" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
         <!-- Sun icon (shown in dark mode) -->
         <svg aria-hidden="true" v-if="isDark" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -85,9 +103,10 @@ const activeIndex = computed(() => {
         </svg>
         <span class="theme-label">{{ isDark ? 'Light' : 'Dark' }} mode</span>
       </button>
+
       <div class="footer-badge">
-        <span class="badge-dot" />
-        <span class="badge-text">Mock Mode</span>
+        <span class="badge-dot" :class="{ mock: useMock }" />
+        <span class="badge-text">{{ useMock ? 'Mock Mode' : 'Live' }}</span>
       </div>
     </div>
   </aside>
@@ -204,6 +223,32 @@ const activeIndex = computed(() => {
   gap: 12px;
 }
 
+.lock-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  width: 100%;
+}
+
+.lock-btn:hover {
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.lock-icon {
+  flex-shrink: 0;
+}
+
 .theme-toggle {
   display: flex;
   align-items: center;
@@ -249,6 +294,10 @@ const activeIndex = computed(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  background: var(--online);
+}
+
+.badge-dot.mock {
   background: var(--warning);
   animation: pulse-glow 2s ease-in-out infinite;
 }
@@ -259,6 +308,11 @@ const activeIndex = computed(() => {
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
 }
 
 @media (max-width: 768px) {
@@ -313,12 +367,24 @@ const activeIndex = computed(() => {
     display: none;
   }
 
-  /* Show the footer inline; just the theme toggle, no "Mock Mode" badge. */
+  /* Show the footer inline; just the theme toggle, no badge */
   .sidebar-footer {
     padding: 8px 14px 8px 4px;
     border-top: none;
     flex-direction: row;
     flex-shrink: 0;
+    gap: 8px;
+  }
+
+  .lock-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .lock-label {
+    display: none;
   }
 
   .theme-toggle {
