@@ -62,6 +62,10 @@ jobs:
 
   docker:
     needs: [validate]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     uses: ./.github/workflows/docker-build-reusable.yml
     with:
       push: true
