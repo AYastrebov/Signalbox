@@ -4,6 +4,7 @@ Web UI for [docker-amneziawg](https://github.com/AYastrebov/docker-amneziawg) VP
 
 Vue 3, TypeScript, talks to the container's REST API. Runs standalone with mock data if you just want to work on the UI.
 
+![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/docker-amneziawg-web-panel)
 ![Dark theme](https://img.shields.io/badge/theme-dark-0a0e17) ![Light theme](https://img.shields.io/badge/theme-light-f0f2f5)
 
 ## What's in it
