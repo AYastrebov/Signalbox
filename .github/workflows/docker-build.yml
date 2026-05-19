@@ -29,9 +29,13 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  # build:
-  #   needs: [lint-and-typecheck]
-  #   uses: ./.github/workflows/docker-build-reusable.yml
-  #   secrets: inherit
-  #   with:
-  #     push: false
+  build:
+    needs: [lint-and-typecheck]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/docker-build-reusable.yml
+    secrets: inherit
+    with:
+      push: false
