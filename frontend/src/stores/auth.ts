@@ -12,6 +12,7 @@ import {
   b64decode,
   type Mode,
 } from '../lib/vault'
+import { getRuntimeAuthMode } from '../lib/runtime-config'
 
 export const useAuthStore = defineStore('auth', () => {
   // State
@@ -66,8 +67,8 @@ export const useAuthStore = defineStore('auth', () => {
       mode.value = undefined
       unlocked.value = false
     }
-    // If build-time mode is forced, override
-    const forced = import.meta.env.VITE_AUTH_MODE as Mode | undefined
+    // If runtime/build-time mode is forced, override
+    const forced = getRuntimeAuthMode()
     if (forced === 'none' || forced === 'passphrase') {
       mode.value = forced
       if (forced === 'none') unlocked.value = true

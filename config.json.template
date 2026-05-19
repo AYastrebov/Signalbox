@@ -1,0 +1,5 @@
+{
+  "apiUrl": "${PANEL_API_URL}",
+  "authMode": "${PANEL_AUTH_MODE}",
+  "basePath": "${PANEL_BASE_PATH}"
+}

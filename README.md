@@ -94,6 +94,41 @@ npm run build
 
 Output goes to `frontend/dist/`. Serve it with any static file server, or mount it into the docker-amneziawg container behind the API reverse proxy.
 
+## Run with Docker
+
+The image is published to GitHub Container Registry for every release:
+
+```bash
+docker run -d \
+  --name awg-panel \
+  -p 8080:80 \
+  -e PANEL_API_URL=http://your-amneziawg-api:8081 \
+  ghcr.io/ayastrebov/docker-amneziawg-web-panel:latest
+```
+
+### Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `PANEL_API_URL` | — | Default API URL preloaded in the server registry. Leave empty to let users add servers manually. |
+| `PANEL_AUTH_MODE` | — | Force auth mode: `none` or `passphrase`. |
+| `PANEL_BASE_PATH` | `/` | Sub-path when running behind a reverse proxy. |
+| `PANEL_PORT` | `80` | nginx listen port inside the container. |
+
+### Multi-arch
+
+Images are built for `linux/amd64` and `linux/arm64`.
+
+### Verify the image signature
+
+Every release image is signed with cosign:
+
+```bash
+cosign verify ghcr.io/ayastrebov/docker-amneziawg-web-panel:latest \
+  --certificate-identity https://github.com/AYastrebov/docker-amneziawg-web-panel/.github/workflows/docker-build-reusable.yml@refs/tags/v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -16,6 +16,9 @@ Scope reminder for the first iteration: **read-only**. Monitoring and convenient
 - REST client (`useApi`) and WebSocket client (`useWebSocket`) wired to the docker-amneziawg API
 - Bearer token authentication via `VITE_API_TOKEN` env var (build-time only)
 - TypeScript interfaces mirroring the Go API structs
+- Docker image build and publish (multi-arch `linux/amd64`, `linux/arm64`) to GHCR with cosign signing
+- GitHub Releases automation: signed-tag-only releases with `dist/` archives, SHA-256 checksums, and changelog highlights
+- Runtime configuration via `/config.json` — env vars applied at container start without rebuilding
 
 ## Planned
 
@@ -27,12 +30,6 @@ Each item lists the dependencies that need to land before it can be tackled. The
 Replace build-time `VITE_API_TOKEN` with a credential model that is **optional** (mode `none` for isolated LANs or panels behind Cloudflare Access) and supports **single unlock for multiple servers** when enabled (mode `passphrase` encrypts every server token with a WebCrypto-derived key).
 
 API-side login endpoints are a follow-up phase, not blocking. The first phase is purely a client-side credential-at-rest concern.
-
-#### 2. Docker image build in GitHub Actions · **S** · [spec](specs/02-docker-images.md)
-The panel repo has no `.github/` directory yet. Multi-arch (`linux/amd64`, `linux/arm64`) build pushed to `ghcr.io/ayastrebov/docker-amneziawg-web-panel`, with cosign keyless signing. Runtime config via `/config.json` template so env vars don't require a rebuild.
-
-#### 3. GitHub Releases automation · **S** · [spec](specs/03-github-releases.md)
-Tag-driven release workflow: built bundle + Docker images + cosign signatures + checksums + extracted `CHANGELOG.md` section, all attached to a signed-tag-only release.
 
 ### P1 — Core read-only UX
 
