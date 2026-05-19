@@ -26,16 +26,17 @@ Opens at [http://localhost:5173](http://localhost:5173) with mock data. No backe
 
 ### Connecting to a real container
 
-Make sure the container has `USE_API=true` and port 8081 exposed. Then:
+Make sure the container has `USE_API=true` and port 8081 exposed.
+
+In development you can still point the panel at a live API:
 
 ```bash
-VITE_MOCK=false \
-VITE_API_URL=http://your-server:8081 \
-VITE_API_TOKEN=your-token-from-container-logs \
-npm run dev
+VITE_MOCK=false npm run dev
 ```
 
-The API token gets generated on first container start and printed in the logs. It's also saved at `/config/server/api_token` inside the container.
+The first time you open the panel you'll be asked to choose an authentication mode and add your server URL + API token. The token is generated on first container start and printed in the logs (also saved at `/config/server/api_token` inside the container).
+
+For backwards compatibility, setting `VITE_API_URL` and `VITE_API_TOKEN` at build time will auto-register a single server on first boot.
 
 ## Project layout
 

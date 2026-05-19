@@ -1,4 +1,6 @@
 import { shallowRef, onScopeDispose } from 'vue'
+import { useServerStore, AuthLockedError } from '../stores/server'
+import router from '../router'
 import type { StatsSnapshot, TunnelInfo, SystemStats } from '../types/api'
 import { MockWebSocket } from '../mock/server'
 
@@ -16,19 +18,41 @@ let ws: WebSocket | MockWebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let manualClose = false
 let consumers = 0
+let openingPromise: Promise<void> | null = null
 
-function open() {
+async function open() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return
+  if (openingPromise) return openingPromise
 
+  openingPromise = doOpen()
+  try {
+    await openingPromise
+  } finally {
+    openingPromise = null
+  }
+}
+
+async function doOpen() {
   manualClose = false
-  const token = import.meta.env.VITE_API_TOKEN || ''
 
   if (useMock) {
     ws = new MockWebSocket('mock:///api/v1/ws/stats')
   } else {
-    const base = import.meta.env.VITE_API_URL || window.location.origin
-    const wsBase = base.replace(/^http/, 'ws')
-    ws = new WebSocket(`${wsBase}/api/v1/ws/stats?token=${encodeURIComponent(token)}`)
+    try {
+      const serverStore = useServerStore()
+      const token = await serverStore.getResolvedToken()
+      const base = serverStore.getResolvedUrl() || window.location.origin
+      const wsBase = base.replace(/^http/, 'ws')
+      const url = token
+        ? `${wsBase}/api/v1/ws/stats?token=${encodeURIComponent(token)}`
+        : `${wsBase}/api/v1/ws/stats`
+      ws = new WebSocket(url)
+    } catch (e) {
+      if (e instanceof AuthLockedError) {
+        router.push({ name: 'unlock', query: { redirect: router.currentRoute.value.fullPath } })
+      }
+      throw e
+    }
   }
 
   ws.onopen = () => {
@@ -83,3 +107,5 @@ export function useWebSocket() {
 
   return { tunnels, system, connected, lastUpdate }
 }
+
+export { AuthLockedError }
