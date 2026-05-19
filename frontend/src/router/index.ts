@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useServerStore } from '../stores/server'
+import { getRuntimeApiUrl } from '../lib/runtime-config'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -48,7 +49,7 @@ router.beforeEach(async (to) => {
 
   // Compat: auto-create server from VITE_API_TOKEN if vault is empty
   const compatToken = import.meta.env.VITE_API_TOKEN
-  const compatUrl = import.meta.env.VITE_API_URL
+  const compatUrl = getRuntimeApiUrl()
   if (compatToken && !server.hasServers()) {
     await server.addServerAsync({
       name: 'Default Server',
