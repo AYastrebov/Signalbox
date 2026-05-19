@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SystemStats } from '../../types/api'
+import { useSettingsStore } from '../../stores/settings'
 import { formatBytes } from '../../utils/format'
 import DataCard from '../common/DataCard.vue'
 
@@ -14,6 +15,8 @@ interface Gauge {
   detail: string
   color: string
 }
+
+const settings = useSettingsStore()
 
 const gauges = computed<Gauge[]>(() => {
   const s = props.stats
@@ -29,13 +32,13 @@ const gauges = computed<Gauge[]>(() => {
     {
       label: 'RAM',
       percent: s.memory.used_percent,
-      detail: `${formatBytes(s.memory.used_bytes)} / ${formatBytes(s.memory.total_bytes)}`,
+      detail: `${formatBytes(s.memory.used_bytes, settings.byteUnits)} / ${formatBytes(s.memory.total_bytes, settings.byteUnits)}`,
       color: gaugeColor(s.memory.used_percent),
     },
     {
       label: 'Disk',
       percent: s.disk.used_percent,
-      detail: `${formatBytes(s.disk.used_bytes)} / ${formatBytes(s.disk.total_bytes)}`,
+      detail: `${formatBytes(s.disk.used_bytes, settings.byteUnits)} / ${formatBytes(s.disk.total_bytes, settings.byteUnits)}`,
       color: gaugeColor(s.disk.used_percent),
     },
   ]

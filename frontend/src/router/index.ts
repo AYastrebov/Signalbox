@@ -34,6 +34,12 @@ const router = createRouter({
       component: () => import('../views/UnlockView.vue'),
       meta: { blank: true },
     },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('../views/SettingsView.vue'),
+      meta: { requiresUnlock: true },
+    },
   ],
 })
 
@@ -78,6 +84,11 @@ router.beforeEach(async (to) => {
   // If on welcome/unlock but already ready, redirect home
   if (auth.isReady && to.meta.blank === true && to.name !== 'welcome') {
     return { path: '/' }
+  }
+
+  // Settings requires unlock
+  if (to.meta.requiresUnlock && !auth.isReady) {
+    return { name: 'unlock', query: { redirect: to.fullPath } }
   }
 })
 

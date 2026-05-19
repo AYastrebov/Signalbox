@@ -83,6 +83,31 @@ export const useServerStore = defineStore('server', () => {
     }
   }
 
+  function updateServer(id: string, patch: Partial<Omit<VaultServer, 'id'>>) {
+    const idx = servers.value.findIndex((s) => s.id === id)
+    if (idx >= 0) {
+      servers.value[idx] = { ...servers.value[idx], ...patch }
+      persist()
+    }
+  }
+
+  async function updateServerAsync(id: string, patch: Partial<Omit<VaultServer, 'id'>>) {
+    const auth = useAuthStore()
+    const vault = loadVault()
+    const mode = vault?.mode ?? 'none'
+
+    let token = patch.token
+    if (mode === 'passphrase' && auth.cryptoKey && token) {
+      token = await sealToken(token, auth.cryptoKey)
+    }
+
+    const idx = servers.value.findIndex((s) => s.id === id)
+    if (idx >= 0) {
+      servers.value[idx] = { ...servers.value[idx], ...patch, ...(token !== undefined ? { token } : {}) }
+      persist()
+    }
+  }
+
   function setActive(id: string) {
     if (servers.value.some((s) => s.id === id)) {
       activeServerId.value = id
@@ -127,6 +152,8 @@ export const useServerStore = defineStore('server', () => {
     addServer,
     addServerAsync,
     removeServer,
+    updateServer,
+    updateServerAsync,
     setActive,
     getResolvedToken,
     getResolvedUrl,

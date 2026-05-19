@@ -5,6 +5,7 @@ import type { PeerDetail } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useWebSocket } from '../composables/useWebSocket'
 import { useNow } from '../composables/useNow'
+import { useSettingsStore } from '../stores/settings'
 import { formatHandshake, isOnline } from '../utils/format'
 import DataCard from '../components/common/DataCard.vue'
 import StatusBadge from '../components/common/StatusBadge.vue'
@@ -14,6 +15,7 @@ const props = defineProps<{
   id: string
 }>()
 
+const settings = useSettingsStore()
 const router = useRouter()
 const { fetchPeer, fetchPeerConfig, getPeerQrSrc } = useApi()
 const { tunnels } = useWebSocket()
@@ -111,7 +113,7 @@ async function downloadConfig() {
               </div>
               <div v-if="liveStats" class="info-row">
                 <span class="info-label">Last Handshake</span>
-                <span class="info-value">{{ formatHandshake(liveStats.latest_handshake, now) }}</span>
+                <span class="info-value">{{ formatHandshake(liveStats.latest_handshake, now, settings.dateFormat) }}</span>
               </div>
             </div>
           </DataCard>

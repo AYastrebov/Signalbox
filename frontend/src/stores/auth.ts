@@ -21,6 +21,15 @@ export const useAuthStore = defineStore('auth', () => {
   const cryptoKey = shallowRef<CryptoKey | null>(null)
   const idleTimeoutMs = ref(15 * 60 * 1000) // 15 minutes
 
+  function setIdleTimeoutMs(value: number) {
+    idleTimeoutMs.value = value
+    // Restart watcher if running so new timeout takes effect immediately
+    if (unlocked.value && mode.value === 'passphrase') {
+      stopIdleWatcher()
+      startIdleWatcher()
+    }
+  }
+
   // Internal: visibility-change idle timer
   let hiddenAt: number | null = null
   let idleTimer: ReturnType<typeof setTimeout> | null = null
@@ -151,6 +160,27 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function changePassphrase(current: string, next: string) {
+    const vault = loadVault()
+    if (!vault || vault.mode !== 'passphrase' || !vault.salt) {
+      throw new Error('Passphrase mode is not active')
+    }
+
+    const saltBytes = b64decode(vault.salt)
+    const oldKey = await deriveKey(current, saltBytes)
+    if (!vault.canary || !(await verifyCanary(vault.canary, oldKey))) {
+      throw new Error('Wrong current passphrase')
+    }
+
+    const newSalt = crypto.getRandomValues(new Uint8Array(16))
+    const newKey = await deriveKey(next, newSalt)
+    const newVault = await migrate(vault, 'passphrase', oldKey, newKey, newSalt)
+    saveVault(newVault)
+    cryptoKey.value = newKey
+    unlocked.value = true
+    startIdleWatcher()
+  }
+
   // Getters
   const isReady = computed(() => mode.value === 'none' || unlocked.value)
 
@@ -165,5 +195,7 @@ export const useAuthStore = defineStore('auth', () => {
     unlock,
     lock,
     changeMode,
+    changePassphrase,
+    setIdleTimeoutMs,
   }
 })
