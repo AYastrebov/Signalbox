@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.github
+specs
+*.md
+!README.md
+.claude
+.agents
+frontend/node_modules
+frontend/dist
+frontend/.vscode

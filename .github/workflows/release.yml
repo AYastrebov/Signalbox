@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release'
+        required: true
+
+env:
+  TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Verify signed tag
+        run: |
+          git verify-tag "$TAG" || exit 1
+
+      - name: Check tag matches package.json
+        run: node tools/check-tag-matches-package.mjs
+        env:
+          TAG: ${{ env.TAG }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build bundle
+        working-directory: frontend
+        run: npm run build
+
+      - name: Extract version
+        id: version
+        working-directory: frontend
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: frontend/dist/
+          retention-days: 1
+
+  docker:
+    needs: [validate]
+    uses: ./.github/workflows/docker-build-reusable.yml
+    with:
+      push: true
+      tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
+        type=semver,pattern={{major}}
+        type=raw,value=latest,enable=${{ !contains(github.ref, '-') }}
+    secrets: inherit
+
+  package-bundle:
+    needs: [validate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Create archives
+        run: |
+          VERSION="${{ needs.validate.outputs.version }}"
+          ZIP="docker-amneziawg-web-panel-${VERSION}-dist.zip"
+          TAR="docker-amneziawg-web-panel-${VERSION}-dist.tar.gz"
+          (cd dist && zip -r "../${ZIP}" .)
+          tar -czf "${TAR}" -C dist .
+          sha256sum "${ZIP}" "${TAR}" > SHA256SUMS
+          echo "zip=${ZIP}" >> "$GITHUB_ENV"
+          echo "tar=${TAR}" >> "$GITHUB_ENV"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            docker-amneziawg-web-panel-*-dist.zip
+            docker-amneziawg-web-panel-*-dist.tar.gz
+            SHA256SUMS
+          retention-days: 1
+
+  release:
+    needs: [validate, docker, package-bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release/
+
+      - name: Build release body
+        id: body
+        run: |
+          VERSION="${{ needs.validate.outputs.version }}"
+          {
+            echo "## Highlights"
+            node tools/extract-changelog-section.mjs "$VERSION"
+            echo ""
+            echo "## Container images"
+            echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${VERSION}\`"
+            if [[ "$VERSION" != *-* ]]; then
+              MAJOR_MINOR="${VERSION%.*}"
+              MAJOR="${VERSION%%.*}"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${MAJOR_MINOR}\`"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${MAJOR}\`"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:latest\`"
+            fi
+            echo ""
+            echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
+            echo ""
+            echo "## Verify"
+            echo '```bash'
+            echo "cosign verify ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${VERSION} \\"
+            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@refs/tags/${{ env.TAG }} \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+            echo ""
+            echo "\`SHA256SUMS\`:"
+            cat release/SHA256SUMS
+            echo ""
+          } > release-body.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ needs.validate.outputs.version }}
+          body_path: release-body.md
+          prerelease: ${{ contains(github.ref, '-') }}
+          generate_release_notes: true
+          files: |
+            release/*.zip
+            release/*.tar.gz
+            release/SHA256SUMS
