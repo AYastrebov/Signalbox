@@ -94,8 +94,8 @@ jobs:
       - name: Create archives
         run: |
           VERSION="${{ needs.validate.outputs.version }}"
-          ZIP="docker-amneziawg-web-panel-${VERSION}-dist.zip"
-          TAR="docker-amneziawg-web-panel-${VERSION}-dist.tar.gz"
+          ZIP="shoes-panel-${VERSION}-dist.zip"
+          TAR="shoes-panel-${VERSION}-dist.tar.gz"
           (cd dist && zip -r "../${ZIP}" .)
           tar -czf "${TAR}" -C dist .
           sha256sum "${ZIP}" "${TAR}" > SHA256SUMS
@@ -107,8 +107,8 @@ jobs:
         with:
           name: release-artifacts
           path: |
-            docker-amneziawg-web-panel-*-dist.zip
-            docker-amneziawg-web-panel-*-dist.tar.gz
+            shoes-panel-*-dist.zip
+            shoes-panel-*-dist.tar.gz
             SHA256SUMS
           retention-days: 1
 
@@ -138,20 +138,20 @@ jobs:
             node tools/extract-changelog-section.mjs "$VERSION"
             echo ""
             echo "## Container images"
-            echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${VERSION}\`"
+            echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${VERSION}\`"
             if [[ "$VERSION" != *-* ]]; then
               MAJOR_MINOR="${VERSION%.*}"
               MAJOR="${VERSION%%.*}"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${MAJOR_MINOR}\`"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${MAJOR}\`"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:latest\`"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${MAJOR_MINOR}\`"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${MAJOR}\`"
+              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:latest\`"
             fi
             echo ""
             echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
             echo ""
             echo "## Verify"
             echo '```bash'
-            echo "cosign verify ghcr.io/${{ github.repository_owner }}/docker-amneziawg-web-panel:${VERSION} \\"
+            echo "cosign verify ghcr.io/${{ github.repository_owner }}/shoes-panel:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@refs/tags/${{ env.TAG }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'

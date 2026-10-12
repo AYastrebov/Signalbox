@@ -1,6 +1,8 @@
 # Spec 04 — Settings Section
 
-**Status:** planned · **Priority:** P1 · **Difficulty:** M · **Related:** [01-auth.md](01-auth.md), [05-multi-server.md](05-multi-server.md)
+**Status:** implemented · **Priority:** P1 · **Difficulty:** M · **Related:** [01-auth.md](01-auth.md), [05-multi-server.md](05-multi-server.md)
+
+> **Note (2026-10-12):** shipped while this panel targeted docker-amneziawg. The implementation is backend-agnostic and carried over to shoes unchanged; AWG-specific wording below is historical.
 
 ## Goal
 

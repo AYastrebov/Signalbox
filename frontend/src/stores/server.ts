@@ -97,7 +97,7 @@ export const useServerStore = defineStore('server', () => {
     const mode = vault?.mode ?? 'none'
 
     let token = patch.token
-    if (mode === 'passphrase' && auth.cryptoKey && token) {
+    if (mode === 'passphrase' && auth.cryptoKey && token !== undefined) {
       token = await sealToken(token, auth.cryptoKey)
     }
 

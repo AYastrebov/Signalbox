@@ -1,6 +1,8 @@
 # Spec 01 — Authentication
 
-**Status:** planned · **Priority:** P0 · **Difficulty:** M (panel) + M (API, follow-up phase)
+**Status:** implemented · **Priority:** P0 · **Difficulty:** M (panel) + M (API, follow-up phase)
+
+> **Note (2026-10-12):** shipped while this panel targeted docker-amneziawg. The implementation is backend-agnostic and carried over to shoes unchanged; AWG-specific wording below is historical.
 
 ## Goal
 

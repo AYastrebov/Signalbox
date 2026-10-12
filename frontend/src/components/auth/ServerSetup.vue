@@ -10,7 +10,7 @@ const url = ref('')
 const token = ref('')
 
 const canSubmit = computed(() => {
-  return name.value.trim().length > 0 && url.value.trim().length > 0 && token.value.trim().length > 0
+  return name.value.trim().length > 0 && url.value.trim().length > 0
 })
 
 function onSubmit() {
@@ -26,17 +26,17 @@ function onSubmit() {
   <form class="server-setup" @submit.prevent="onSubmit">
     <div class="field">
       <label for="srv-name">Server name</label>
-      <input id="srv-name" v-model="name" type="text" placeholder="e.g. Home VPN" />
+      <input id="srv-name" v-model="name" type="text" placeholder="e.g. Frankfurt edge" />
     </div>
 
     <div class="field">
-      <label for="srv-url">API URL</label>
-      <input id="srv-url" v-model="url" type="url" placeholder="https://vpn.example.com:8081" />
+      <label for="srv-url">Controller URL</label>
+      <input id="srv-url" v-model="url" type="url" placeholder="http://127.0.0.1:9090" />
     </div>
 
     <div class="field">
-      <label for="srv-token">API token</label>
-      <input id="srv-token" v-model="token" type="password" placeholder="Paste the token from container logs" />
+      <label for="srv-token">Secret <span class="optional">(optional)</span></label>
+      <input id="srv-token" v-model="token" type="password" placeholder="clash_api.secret — required unless on loopback" />
     </div>
 
     <button type="submit" class="submit-btn" :disabled="!canSubmit">
@@ -46,6 +46,11 @@ function onSubmit() {
 </template>
 
 <style scoped>
+.optional {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .server-setup {
   display: flex;
   flex-direction: column;
@@ -85,7 +90,7 @@ function onSubmit() {
   border-radius: var(--radius-sm);
   border: none;
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 0.9rem;

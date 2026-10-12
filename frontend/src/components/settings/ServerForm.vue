@@ -41,12 +41,12 @@ function onSubmit() {
       <input v-model="name" type="text" placeholder="My Server" required />
     </div>
     <div class="form-field">
-      <label class="form-label">URL</label>
-      <input v-model="url" type="text" placeholder="https://vpn.example.com" required />
+      <label class="form-label">Controller URL</label>
+      <input v-model="url" type="text" placeholder="http://127.0.0.1:9090" required />
     </div>
     <div class="form-field">
-      <label class="form-label">Token</label>
-      <input v-model="token" type="password" placeholder="API token" required />
+      <label class="form-label">Secret</label>
+      <input v-model="token" type="password" placeholder="clash_api.secret (optional)" />
     </div>
     <div class="form-actions">
       <button type="button" class="btn secondary" @click="emit('cancel')">Cancel</button>

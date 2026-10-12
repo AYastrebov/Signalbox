@@ -1,82 +1,77 @@
 # Roadmap
 
-Status of the AmneziaWG Web Panel and what's planned next. Difficulty is rough effort signal, not estimated hours.
+Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/AYastrebov/shoes) multi-protocol proxy, and what's planned next. Difficulty is a rough effort signal, not an estimate of hours.
 
-Legend: **S** small · **M** medium · **L** large · **XL** spans the panel + API repos or introduces a new component.
+Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 
-Scope reminder for the first iteration: **read-only**. Monitoring and convenient configuration access are the goals; editing peers / restarting tunnels is deferred until the docker-amneziawg API grows write endpoints.
+## How the panel talks to shoes
+
+| Phase | Backend | shoes changes |
+|---|---|---|
+| 1 · Observe | shoes' built-in Clash-compatible controller (`clash_api:` block, `clash-api` feature) | none |
+| 2 · Configure | **shoes-admin** sidecar: owns `panel.shoes.yaml`, validates with shoes' own code, keeps revisions | new binary in the shoes repo, never built for mobile |
+| 3 · Users & sharing | shoes-admin + engine changes (multi-user listeners, per-user stats, per-listener reload) | feature-gated; mobile artifacts unaffected (enforced by `scripts/check-mobile-features.sh`) |
+
+The shoes-side designs live in the shoes repo:
+
+- `docs/specs/2026-10-12-shoes-admin.md`
+- `docs/specs/2026-10-12-multi-user-and-per-user-stats.md`
 
 ## Already implemented
 
-- Vue 3 + TypeScript SPA scaffold with Vite, Vue Router, and dual dark/light themes
-- Dashboard view: server info, live tunnel stats over WebSocket, CPU/RAM/swap/disk gauges
-- Peers list with online/offline indicators, traffic counters, last handshake
-- Peer detail view: config text, `.conf` download, QR code render
-- Mock-first dev mode (`VITE_MOCK=true`) — full UI runs without a backend
-- REST client (`useApi`) and WebSocket client (`useWebSocket`) wired to the docker-amneziawg API
-- Bearer token authentication via `VITE_API_TOKEN` env var (build-time only)
-- TypeScript interfaces mirroring the Go API structs
-- Docker image build and publish (multi-arch `linux/amd64`, `linux/arm64`) to GHCR with cosign signing
-- GitHub Releases automation: signed-tag-only releases with `dist/` archives, SHA-256 checksums, and changelog highlights
-- Runtime configuration via `/config.json` — env vars applied at container start without rebuilding
+- Vue 3 + TypeScript SPA: Vite, Vue Router, Pinia, dark and light themes, mock-first development.
+- Optional passphrase-encrypted credential vault, idle auto-lock, onboarding: [01](specs/01-auth.md).
+- Docker image (multi-arch, cosign-signed) and runtime config through `/config.json`: [02](specs/02-docker-images.md).
+- Signed-tag GitHub Releases with dist archives and checksums: [03](specs/03-github-releases.md).
+- Settings: servers, auth, appearance, about: [04](specs/04-settings.md).
+- **Pivot to shoes:** controller client (`useApi`, per-stream refcounted `useStream`), simulated controller in mock mode, live dashboard (traffic chart, instance, active listeners), new brand: [15](specs/15-shoes-pivot.md).
 
-## Planned
+## Phase 1 — Observe (P1, no shoes changes)
 
-Each item lists the dependencies that need to land before it can be tackled. The corresponding spec under [`specs/`](specs/) has the full design + implementation plan.
+#### 16. Controller client hardening · **S** · [spec](specs/16-clash-api-client.md)
+A "Test connection" check with messages you can act on (CORS, mixed content, wrong secret), a stream health badge, stopping on auth failure instead of retrying forever, and tests for `useStream`.
 
-### P0 — Production blockers
+#### 18. Connections · **M** · [spec](specs/18-connections.md)
+A live table of every connection: listener, rule → group → exit breadcrumbs, per-connection rates, URL-persisted filters, a details drawer, close one or close all, and virtualization up to shoes' 4096 cap.
 
-#### 1. Authorization in the UI · **M** (panel) + **M** (API, follow-up) · [spec](specs/01-auth.md)
-Replace build-time `VITE_API_TOKEN` with a credential model that is **optional** (mode `none` for isolated LANs or panels behind Cloudflare Access) and supports **single unlock for multiple servers** when enabled (mode `passphrase` encrypts every server token with a WebCrypto-derived key).
+#### 17. Live dashboard: route flow · **M** · [spec](specs/17-live-dashboard.md)
+An inbound → group → exit flow diagram sized by live bytes/s, idle listeners from `/metrics`, top destinations, and traffic chart stats. Clicking any node opens the filtered Connections view.
 
-API-side login endpoints are a follow-up phase, not blocking. The first phase is purely a client-side credential-at-rest concern.
+#### 19. Outbounds and rules · **S** · [spec](specs/19-outbounds-and-rules.md)
+Exit and group cards with live and lifetime traffic, and an ordered rules table with live hit counts.
 
-### P1 — Core read-only UX
+#### 20. Logs · **S** · [spec](specs/20-logs.md)
+A live tail of `/logs` with level and category filters, follow-tail, pause, and links into Connections.
 
-Smaller items here that together close most of the gap with 3x-ui / wg-easy on monitoring and config access.
-
-#### 4. Settings section · **M** · [spec](specs/04-settings.md)
-A `/settings` route hosting Servers, Authentication, Appearance, Notifications, and About sections. Auto-save on blur/change, single-page scroll, no global save button.
-
-#### 7. Peers list — search / sort / filter · **S** · [spec](specs/07-peers-search-filter.md)
-Substring search across name/id/key/address, sortable by handshake / name / RX / TX, filter chips for online / offline / never / all. URL-persisted filter state.
+#### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
+A sidebar server switcher, ⌘K, and a fleet view with health per server. The registry already exists, and streams already retarget on switch. Needs translating from AWG terms before implementation.
 
 #### 8. Internationalization · **M** · [spec](specs/08-i18n.md)
-`vue-i18n` with English and Russian on day one. Locale auto-detected from `navigator.languages`, switcher in Settings. CI fail when EN and RU key sets diverge.
+English and Russian. Should land before the Phase 2 views add many strings.
 
-#### 9. Bulk config export · **S** · [spec](specs/09-bulk-config-export.md)
-One-click zip of every peer's `.conf` (and optional QR PNGs). Lazy-loaded JSZip, concurrency-limited fetches, cancelable, progress bar.
+## Phase 2 — Configure (P2, needs shoes-admin)
 
-### P2 — Monitoring & operator polish
+#### 21. Config editor · **L** · [spec](specs/21-config-editor.md)
+Edit `panel.shoes.yaml` in CodeMirror (lazy-loaded), validate with shoes' validator across all config files, apply with a diff and optimistic concurrency, see the reload outcome, roll back from history.
 
-#### 5. Multiple-server support · **L** · [spec](specs/05-multi-server.md)
-Server registry (managed in Settings), `/s/:serverId/*` route prefix, sidebar switcher with ⌘K command palette, fleet view with per-server health polling.
+## Phase 3 — Users & sharing (P2, needs shoes engine + shoes-admin)
 
-#### 10. Traffic charts from the WebSocket stream · **M** · [spec](specs/10-traffic-charts.md)
-Per-peer sparklines (last 5 min) and a tunnel-total area chart on the dashboard (last 60 min). Pure client derivation from the existing 2 s WS frames, lazy-loaded uPlot, theme-aware colors.
+#### 22. Inbounds, users and sharing · **XL** · [spec](specs/22-inbounds-and-users.md)
+An inbound wizard (VLESS-Reality, Hysteria2, TUIC, Trojan, SS-2022, AnyTLS presets), user add/remove/rotate, QR codes, share links, subscription URLs, and per-user traffic.
 
-#### 11. Aggregate health badge · **S** · [spec](specs/11-health-badge.md)
-A single coloured pill in the header summarizing API + WS + handshakes + CPU/RAM/disk severity, with a click-to-expand breakdown popover. Reuses the dot component used by the server switcher.
+## Phase 4 — Fleet & polish (P3, to be specced)
 
-#### 12. Browser notifications · **S** · [spec](specs/12-browser-notifications.md)
-Native browser notifications for peer online/offline, tunnel silent, server down/up. Permission gated behind explicit user action; rule toggles + snooze in Settings.
+Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to be re-specced against shoes:
 
-### P3 — Nice-to-haves & ecosystem
-
-#### 13. Endpoint geolocation · **S** · [spec](specs/13-endpoint-geolocation.md)
-Flag + country (+ city) next to each peer's endpoint IP. Default third-party lookup with 7-day localStorage cache and a Settings toggle to disable for privacy.
-
-#### 14. Container logs viewer · **M** (panel) + **M** (API) · [spec](specs/14-container-logs.md)
-Read-only `/s/:serverId/logs` view streaming structured container logs. Server-side field scrubbing, REST tail + WS stream, virtualized list, level + source filters. Depends on new API endpoints.
-
-#### 6. Telegram bot integration · **XL** (new component + API support) · [spec](specs/06-telegram-bot.md)
-Standalone bot in a new `bot/` directory. Phase A (read-only notifications + commands) shippable today; Phase B (write actions: `/add`, `/remove`, `/enable`, `/disable`, `/restart`) waits on API write endpoints.
+- **Traffic history:** persisted charts beyond the in-memory window. Either a Prometheus scrape of `/metrics` or a small store in shoes-admin.
+- **Health badge and browser notifications:** server unreachable, reload failed, untracked connections.
+- **Telegram bot:** read-only alerts first, then user management through shoes-admin.
+- **Geolocation** of connection sources and destinations.
+- **Quotas and expiry** per user. This needs engine enforcement in shoes.
 
 ## Cross-cutting notes
 
-- Items 1, 6, and 14 need API-side work in [`docker-amneziawg`](https://github.com/AYastrebov/docker-amneziawg). Auth (1) and logs (14) are panel-side-first with the API additions as follow-ups; Telegram Phase B (6) blocks on write endpoints landing first.
-- Items 2 and 3 are independent of every other item and can land first as quick wins.
-- Items 7–9 + 11 are the highest-leverage small wins after Docker + auth ship — each is days, not weeks, and together they close most of the gap with 3x-ui / wg-easy on read-only ergonomics.
-- Item 8 (i18n) should land before any large new view (5, 14) so contributors don't keep extracting strings retroactively.
-- Item 10 depends on promoting tunnel + system stats to Pinia stores (which spec 11 also assumes) — the two share infrastructure.
-- No automated tests exist yet; a minimal Vitest setup should land before #5 makes the composables harder to reason about.
+- Phase 1 works with any shoes ≥ 0.5 built with `--features clash-api`. Write features appear only when a server entry has a shoes-admin endpoint, and they're feature-detected through shoes-admin's `/api/v1/status`.
+- Do 16 before the other Phase 1 views. Its stream tests protect everything built on `useStream`.
+- 17 and 18 share rate derivation (`utils/rates.ts`). Build 18 first.
+- Mobile shoes clients (iOS/Android FFI) must never pay for panel features. Every shoes-side item is behind a Cargo feature excluded from mobile builds.
