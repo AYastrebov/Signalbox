@@ -106,7 +106,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
         ├── assets/main.css               Theme tokens, global page chrome, animations
         ├── components/
         │   ├── auth/                     Welcome and unlock flows
-        │   ├── common/                   DataCard, BrandMark, StatusBadge, TrafficDisplay
+        │   ├── common/                   DataCard, BrandMark
         │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, ListenersCard
         │   ├── settings/                 Servers, authentication, appearance, about
         │   └── sidebar/                  SidebarNav

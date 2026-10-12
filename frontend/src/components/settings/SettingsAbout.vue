@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { shallowRef, onMounted } from 'vue'
+import { shallowRef, watch } from 'vue'
 import DataCard from '../common/DataCard.vue'
 import { useApi } from '../../composables/useApi'
+import { useServerStore } from '../../stores/server'
 import type { VersionInfo } from '../../types/api'
 
 const { fetchVersion } = useApi()
+const serverStore = useServerStore()
 const serverVersion = shallowRef<VersionInfo | null>(null)
 
-onMounted(async () => {
-  try {
-    serverVersion.value = await fetchVersion()
-  } catch {
-    // ignore — about card should still render build info
-  }
-})
+// Refetch when the active server changes; Settings shows Servers and About
+// side by side, so "Set active" must update this row.
+watch(
+  () => serverStore.activeServerId,
+  async () => {
+    serverVersion.value = null
+    try {
+      serverVersion.value = await fetchVersion()
+    } catch {
+      // ignore — about card should still render build info
+    }
+  },
+  { immediate: true },
+)
 
 const repoUrl = 'https://github.com/AYastrebov/shoes-panel'
 const shoesUrl = 'https://github.com/AYastrebov/shoes'

@@ -300,7 +300,9 @@ export function mockLogBacklog(): LogFrame[] {
   ]
   for (let i = 0; i < 40; i++) {
     const f = generateLogFrame()
-    lines.push({ ...f, payload: f.payload.replace(/\[\S+ /, `[${localIso(new Date(now - 60_000 + i * 1400))} `) })
+    // Backdate: swap the timestamp inside `category[tag]: [<ts> LEVEL …]`.
+    const ts = localIso(new Date(now - 60_000 + i * 1400))
+    lines.push({ ...f, payload: f.payload.replace(/^(\w+\[[^\]]*\]: \[)\S+ /, `$1${ts} `) })
   }
   return lines
 }

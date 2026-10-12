@@ -37,12 +37,13 @@ That is enough for a useful monitoring panel today. Writing config, managing use
 - **Components:** `PeerCard`, `PeersToolbar`, and the old dashboard cards (`ServerInfoCard`, `SystemStatsCard`, `TunnelStatsCard`, `TunnelStatsOverview`, `TunnelPeersTable`).
 - **Composables:** `usePeerFilter` (with its test) and `useWebSocket`.
 - **Utils:** `formatHandshake`, `isOnline`, `formatUptime`.
+- **Unused components:** `StatusBadge`, `TrafficDisplay` (no callers after the peers views left).
 - **Mock:** the AWG data and routes.
 - **Specs:** 06, 07 and 09–14 moved to [archive/](archive/). Its README records what carries over.
 
 ### Kept unchanged
 
-The auth vault and its flows, the server registry, Settings (Servers, Auth, Appearance, About), `DataCard`, `StatusBadge`, `useNow`, runtime config, the Dockerfile and entrypoint, and the release workflow.
+The auth vault and its flows, the server registry, Settings (Servers, Auth, Appearance, About), `DataCard`, `useNow`, runtime config, the Dockerfile and entrypoint, and the release workflow.
 
 ### Replaced
 

@@ -47,11 +47,11 @@ frontend/src/
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
-│   ├── common/              DataCard, BrandMark, StatusBadge, TrafficDisplay
+│   ├── common/              DataCard, BrandMark
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
 │   ├── settings/            Servers, Auth, Appearance, About sections + form pieces
 │   └── sidebar/             SidebarNav (app shell navigation + theme toggle + lock)
-├── lib/                     runtime-config (/config.json), vault (WebCrypto), migrations
+├── lib/                     endpoint (shared URL/token resolution), runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
 ├── router/                  4 routes: / (dashboard), /settings, /welcome, /unlock
 ├── stores/                  Pinia: auth, server (registry + active server), settings

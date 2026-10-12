@@ -62,9 +62,7 @@ frontend/src/
 ├── components/
 │   ├── common/
 │   │   ├── DataCard.vue             Card wrapper (title + header-actions slot + body)
-│   │   ├── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
-│   │   ├── StatusBadge.vue          Online/offline pill with dot + label
-│   │   └── TrafficDisplay.vue       Down/up byte totals with arrow icons
+│   │   └── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
 │   ├── dashboard/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
 │   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart

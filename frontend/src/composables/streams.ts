@@ -25,8 +25,9 @@ const trafficDef: StreamDef<TrafficFrame, TrafficState> = {
   path: '/traffic',
   initial: () => ({ latest: null, history: [] }),
   reduce: (s, frame) =>
-    // shoes' first frame after connecting is always {0,0}, not a measurement;
-    // plotting it draws a false dip at the start of every session.
+    // shoes' first frame on each socket is always {0,0}, not a measurement;
+    // plotting it draws a false dip. useStream resets state when a socket
+    // opens, so `latest === null` marks exactly that first frame.
     s.latest === null && frame.up === 0 && frame.down === 0
       ? { latest: frame, history: [] }
       : { latest: frame, history: [...s.history, frame].slice(-TRAFFIC_HISTORY) },

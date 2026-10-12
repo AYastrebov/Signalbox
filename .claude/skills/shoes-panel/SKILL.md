@@ -42,7 +42,7 @@ frontend/src/
 ├── composables/             useApi, useStream + streams.ts, useNow, useTheme (deprecated)
 ├── components/
 │   ├── auth/                Welcome / unlock flow pieces
-│   ├── common/              DataCard, BrandMark, StatusBadge, TrafficDisplay
+│   ├── common/              DataCard, BrandMark
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
@@ -317,8 +317,7 @@ design system. Key rules:
   listener labels, hostnames, timestamps.
 - **Display font for UI** — headings, labels, buttons use `var(--font-display)`.
 - **Cards use DataCard**.
-- **Download = accent, upload = warning** everywhere (chart lines, swatches,
-  TrafficDisplay).
+- **Download = accent, upload = warning** everywhere (chart lines, swatches).
 - **Page chrome is global** — use `.page-header` etc., never redefine.
 
 ## Responsive & accessible by default
@@ -364,7 +363,7 @@ grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
 - Decorative `<svg>` gets `aria-hidden="true"` (BrandMark does). Icon-only
   buttons need a visible label or `aria-label`.
 - State shown by color is paired with text or shape (the Traffic card's
-  "Live" / "Reconnecting" label, StatusBadge's dot + text).
+  "Live" / "Reconnecting" label next to its dot).
 - Charts are `role="img"` with an `aria-label` stating current values.
 - The `theme-color` meta tags in `index.html` are paired (dark + light) — keep
   them in sync with `--bg-primary`.

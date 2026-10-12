@@ -59,30 +59,9 @@ visible text ("shoes panel") where it identifies the app.
 only, hardcoded colours since favicons can't read CSS variables); update it
 when the mark changes.
 
-### StatusBadge
-
-Pill with a dot and a label.
-
-```vue
-<StatusBadge :online="connected" />
-<StatusBadge :online="proxy.alive" label="Alive" />
-```
-
-**Props:** `online: boolean`, `label?: string` (overrides "Online"/"Offline").
-The dot pulses via the global `pulse-glow` keyframe. Not used by any view
-right now; reach for it for outbound/server health.
-
-### TrafficDisplay
-
-Down/up byte totals with arrow icons.
-
-```vue
-<TrafficDisplay :down="conn.download" :up="conn.upload" />
-<TrafficDisplay :down="d" :up="u" compact />
-```
-
-**Props:** `down: number`, `up: number` (bytes), `compact?: boolean`
-(horizontal layout). Formats through `formatBytes(n, settings.byteUnits)`.
+StatusBadge and TrafficDisplay were removed in the pivot (no callers). If a
+view needs a status pill or a down/up pair, build it in the feature folder
+first and promote it to `common/` once a second view needs it.
 Down is accent, up is warning. Not used by any view right now; intended for
 connection and outbound rows.
 

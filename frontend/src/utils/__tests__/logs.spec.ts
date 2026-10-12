@@ -37,3 +37,15 @@ describe('parseLogFrame', () => {
     expect(e.time).toBeNull()
   })
 })
+
+describe('mock log backlog', () => {
+  it('produces payloads the parser understands', async () => {
+    const { mockLogBacklog } = await import('../../mock/data')
+    const entries = mockLogBacklog().map((f, i) => parseLogFrame(f, i))
+    expect(entries.length).toBeGreaterThan(0)
+    for (const e of entries) {
+      expect(e.time).not.toBeNull()
+      expect(e.raw).toMatch(/^\w+\[[^\]]*\]: \[/)
+    }
+  })
+})

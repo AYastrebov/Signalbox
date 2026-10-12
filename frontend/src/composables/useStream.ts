@@ -1,6 +1,6 @@
-import { shallowRef, computed, watch, onScopeDispose, type ShallowRef } from 'vue'
-import { useServerStore, AuthLockedError } from '../stores/server'
-import router from '../router'
+import { shallowRef, computed, watch, effectScope, onScopeDispose, type ShallowRef } from 'vue'
+import { useServerStore } from '../stores/server'
+import { resolveEndpoint, redirectToUnlock, AuthLockedError } from '../lib/endpoint'
 import { MockWebSocket } from '../mock/server'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
@@ -44,9 +44,7 @@ let serverWatchInstalled = false
 async function openSocket(path: string): Promise<Socket> {
   if (useMock) return new MockWebSocket(`mock://${path}`)
 
-  const serverStore = useServerStore()
-  const token = await serverStore.getResolvedToken()
-  const base = (serverStore.getResolvedUrl() || window.location.origin).replace(/\/+$/, '')
+  const { base, token } = await resolveEndpoint()
   const url = new URL(`${base.replace(/^http/, 'ws')}${path}`)
   // Browsers can't set headers on a WebSocket handshake; shoes accepts the
   // secret as ?token= on upgrades only.
@@ -73,12 +71,11 @@ async function connect(ch: Channel) {
   try {
     ws = await openSocket(ch.def.path)
   } catch (e) {
-    if (e instanceof AuthLockedError) {
-      ch.status.value = 'error'
-      router.push({ name: 'unlock', query: { redirect: router.currentRoute.value.fullPath } })
-      return
-    }
-    scheduleReconnect(ch)
+    // Failing before a socket exists (locked vault, undecryptable secret,
+    // malformed URL) won't fix itself on a timer. Stop here; the server
+    // watch retries when the server entry changes.
+    ch.status.value = 'error'
+    if (e instanceof AuthLockedError) redirectToUnlock()
     return
   }
 
@@ -91,6 +88,10 @@ async function connect(ch: Channel) {
 
   ws.onopen = () => {
     if (generation !== ch.generation) return
+    // Every new socket starts a fresh session: shoes replays its log backlog
+    // and sends a {0,0} traffic frame first, so state from before a drop
+    // would duplicate or misplot.
+    ch.state.value = ch.def.initial()
     ch.attempts = 0
     ch.status.value = 'open'
   }
@@ -130,7 +131,9 @@ function installServerWatch() {
   if (serverWatchInstalled || useMock) return
   serverWatchInstalled = true
   const serverStore = useServerStore()
-  watch(
+  // Detached scope: the watch must outlive whichever component happened to
+  // create the first stream.
+  effectScope(true).run(() => watch(
     // Editing the active server's URL or secret retargets too, not only switching.
     () => [serverStore.activeServerId, serverStore.activeServer?.url, serverStore.activeServer?.token],
     () => {
@@ -141,7 +144,7 @@ function installServerWatch() {
         connect(ch)
       }
     },
-  )
+  ))
 }
 
 /**
@@ -171,7 +174,7 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
   if (channel.consumers === 1) {
     // Starting from idle: state left over from an earlier subscription is
     // stale (a traffic history with a gap in it), so begin fresh.
-    channel.state.value = def.initial()
+    channel.state.value = channel.def.initial()
     connect(channel as Channel)
   }
 

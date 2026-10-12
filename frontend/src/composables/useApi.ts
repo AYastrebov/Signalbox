@@ -1,6 +1,5 @@
 import { shallowRef } from 'vue'
-import { useServerStore, AuthLockedError } from '../stores/server'
-import router from '../router'
+import { resolveEndpoint, redirectToUnlock, AuthLockedError } from '../lib/endpoint'
 import type {
   Hello,
   VersionInfo,
@@ -25,9 +24,7 @@ export class ApiRequestError extends Error {
 }
 
 function handleError(e: unknown) {
-  if (e instanceof AuthLockedError) {
-    router.push({ name: 'unlock', query: { redirect: router.currentRoute.value.fullPath } })
-  }
+  if (e instanceof AuthLockedError) redirectToUnlock()
 }
 
 /**
@@ -40,9 +37,7 @@ async function request(path: string, serverId?: string, init: RequestInit = {}):
   if (useMock) {
     res = await mockFetch(path, init)
   } else {
-    const serverStore = useServerStore()
-    const token = await serverStore.getResolvedToken(serverId)
-    const base = (serverStore.getResolvedUrl(serverId) || '').replace(/\/+$/, '')
+    const { base, token } = await resolveEndpoint(serverId)
     res = await fetch(`${base}${path}`, {
       ...init,
       headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
