@@ -1,301 +1,308 @@
 import type {
-  ServerInfo,
-  PeerInfo,
-  PeerDetail,
-  TunnelInfo,
-  StatsSnapshot,
-  SystemStats,
+  Configs,
+  Connection,
+  ConnectionsResponse,
+  LeafProxy,
+  GroupProxy,
+  Proxy,
+  LogFrame,
+  MemoryFrame,
+  Rule,
+  TrafficFrame,
   VersionInfo,
-  ServiceInfo,
-  LogLine,
-  LogLevel,
 } from '../types/api'
 
-const now = new Date()
-const recentHandshake = new Date(now.getTime() - 45_000).toISOString()
-const oldHandshake = new Date(now.getTime() - 7200_000).toISOString()
+// A simulated shoes instance: four listeners, six exits, two load-balance
+// groups, and a connection table that churns over time. Everything mutates in
+// place on `tick()` so snapshots and streams agree with each other.
 
-export const mockServerInfo: ServerInfo = {
-  mode: 'server',
-  tunnels: ['wg0'],
-  uptime: '259200.50s',
-  version: {
-    amneziawg_tools: 'v1.0.20260223',
-    amneziawg_go: 'v0.2.18',
-  },
-  server_url: 'vpn.example.com',
-  server_port: '51820',
-  internal_subnet: '10.13.13.0',
-  public_key: 'sB5vMfT3GQx1K+0YFwMvJiGPfVhU0eLsM9JKbwNXY1c=',
-  awg_params: {
-    version: '2.0',
-    jc: '5',
-    jmin: '50',
-    jmax: '200',
-    s1: '86',
-    s2: '12',
-    h1: '90666522-140666522',
-    h2: '536870912-586870912',
-    h3: '1073741824-1123741824',
-    h4: '1610612736-1660612736',
-  },
+export const mockVersion: VersionInfo = { version: '0.5.2', meta: true }
+
+export const mockConfigs: Configs = {
+  port: 0,
+  'socks-port': 1080,
+  'mixed-port': 0,
+  'redir-port': 0,
+  'tproxy-port': 0,
+  'allow-lan': true,
+  'bind-address': '*',
+  mode: 'rule',
+  'log-level': 'info',
+  ipv6: true,
+  tun: { enable: false },
 }
 
-export const mockVersionInfo: VersionInfo = {
-  amneziawg_tools: 'v1.0.20260223',
-  amneziawg_go: 'v0.2.18',
+const INBOUNDS = [
+  { label: 'vless@0.0.0.0:443', type: 'vless', network: 'tcp' as const, weight: 5 },
+  { label: 'hysteria2@[::]:443', type: 'hysteria2', network: 'udp' as const, weight: 3 },
+  { label: 'trojan@0.0.0.0:8443', type: 'trojan', network: 'tcp' as const, weight: 1 },
+  { label: 'socks5@127.0.0.1:1080', type: 'socks5', network: 'tcp' as const, weight: 2 },
+]
+
+function leaf(name: string, type: string, udp = true): LeafProxy {
+  return { name, type, udp, alive: true, history: [], extra: {}, upload: 0, download: 0 }
 }
 
-export const mockServices: ServiceInfo[] = [
-  { name: 'svc-amneziawg', status: 'up', uptime_seconds: 3601 },
-  { name: 'svc-coredns', status: 'up', uptime_seconds: 3600 },
-  { name: 'svc-awg-api', status: 'up', uptime_seconds: 3600 },
+const leaves: LeafProxy[] = [
+  leaf('direct', 'Direct'),
+  leaf('hk-reality', 'Vless'),
+  leaf('jp-tuic', 'Tuic'),
+  leaf('eu-hy2', 'Hysteria2'),
+  leaf('home-wg', 'WireGuard'),
+  leaf('ru-awg', 'AmneziaWG'),
 ]
 
-export const mockPeers: PeerInfo[] = [
-  {
-    id: 'peer1',
-    name: '1',
-    public_key: 'aF3xR9tK7Wp5mN2vLqYh8bZcUdXw4jEi6sGo0HlCfDk=',
-    address: '10.13.13.2',
-    has_config: true,
-    has_qr: true,
-  },
-  {
-    id: 'peer2',
-    name: '2',
-    public_key: 'kP7qW2eR5tY8uI1oA3sD6fG9hJ0lZ4xC7vB2nM5wQk=',
-    address: '10.13.13.3',
-    has_config: true,
-    has_qr: true,
-  },
-  {
-    id: 'peer_laptop',
-    name: 'laptop',
-    public_key: 'mN3bV6cX9zA2sD5fG8hJ1kL4pO7iU0yT3rE6wQ9uPk=',
-    address: '10.13.13.4',
-    has_config: true,
-    has_qr: true,
-  },
-  {
-    id: 'peer_phone',
-    name: 'phone',
-    public_key: 'wE4rT7yU0iO3pA6sD9fG2hJ5kL8zX1cV4bN7mQ0lPk=',
-    address: '10.13.13.5',
-    has_config: true,
-    has_qr: true,
-  },
-  {
-    id: 'peer_tablet',
-    name: 'tablet',
-    public_key: 'qA8sD1fG4hJ7kL0zX3cV6bN9mQ2wE5rT8yU1iO4pPk=',
-    address: '10.13.13.6',
-    has_config: true,
-    has_qr: false,
-  },
+const groups: GroupProxy[] = [
+  { name: 'asia', type: 'LoadBalance', now: '', all: ['hk-reality', 'jp-tuic'], udp: true, history: [], alive: true },
+  { name: 'eu', type: 'LoadBalance', now: '', all: ['eu-hy2', 'home-wg'], udp: true, history: [], alive: true },
 ]
 
-export const mockTunnels: TunnelInfo[] = [
-  {
-    name: 'wg0',
-    interface: {
-      public_key: 'sB5vMfT3GQx1K+0YFwMvJiGPfVhU0eLsM9JKbwNXY1c=',
-      listen_port: 51820,
+export const mockRules: Rule[] = [
+  { type: 'DomainSuffix', payload: 'openai.com', proxy: 'eu', size: -1 },
+  { type: 'DomainSuffix', payload: 'netflix.com', proxy: 'asia', size: -1 },
+  { type: 'RuleSet', payload: '3 masks, sets: geosite-ru', proxy: 'ru-awg', size: -1 },
+  { type: 'IPCIDR', payload: '10.0.0.0/8', proxy: 'REJECT', size: -1 },
+  { type: 'IPCIDR6', payload: 'fc00::/7', proxy: 'REJECT', size: -1 },
+  { type: 'DomainSuffix', payload: 'github.com', proxy: 'hk-reality', size: -1 },
+  { type: 'Match', payload: '', proxy: 'direct', size: -1 },
+]
+
+// Where a connection to a given host ends up: [exit, group?] and the rule.
+const ROUTES: Array<{ host: string; port: string; chains: string[]; rule: Rule['type']; payload: string }> = [
+  { host: 'chat.openai.com', port: '443', chains: ['eu-hy2', 'eu'], rule: 'DomainSuffix', payload: 'openai.com' },
+  { host: 'api.openai.com', port: '443', chains: ['home-wg', 'eu'], rule: 'DomainSuffix', payload: 'openai.com' },
+  { host: 'www.netflix.com', port: '443', chains: ['hk-reality', 'asia'], rule: 'DomainSuffix', payload: 'netflix.com' },
+  { host: 'ipv4-c001.nflxvideo.net', port: '443', chains: ['jp-tuic', 'asia'], rule: 'DomainSuffix', payload: 'netflix.com' },
+  { host: 'yandex.ru', port: '443', chains: ['ru-awg'], rule: 'RuleSet', payload: '3 masks, sets: geosite-ru' },
+  { host: 'gosuslugi.ru', port: '443', chains: ['ru-awg'], rule: 'RuleSet', payload: '3 masks, sets: geosite-ru' },
+  { host: 'github.com', port: '443', chains: ['hk-reality'], rule: 'DomainSuffix', payload: 'github.com' },
+  { host: 'objects.githubusercontent.com', port: '443', chains: ['hk-reality'], rule: 'DomainSuffix', payload: 'github.com' },
+  { host: 'www.google.com', port: '443', chains: ['direct'], rule: 'Match', payload: '' },
+  { host: 'time.apple.com', port: '123', chains: ['direct'], rule: 'Match', payload: '' },
+  { host: '', port: '53', chains: ['direct'], rule: 'Match', payload: '' },
+]
+
+const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9', '127.0.0.1']
+
+let nextId = 48200
+let uploadTotal = 912_345_678
+let downloadTotal = 8_123_456_789
+let rss = 18_874_368
+let lastTraffic: TrafficFrame = { up: 0, down: 0 }
+const startedAt = Date.now()
+
+const connections: Connection[] = []
+
+function pick<T>(list: T[]): T {
+  return list[Math.floor(Math.random() * list.length)]
+}
+
+function pickInbound() {
+  const total = INBOUNDS.reduce((n, i) => n + i.weight, 0)
+  let r = Math.random() * total
+  for (const i of INBOUNDS) {
+    r -= i.weight
+    if (r <= 0) return i
+  }
+  return INBOUNDS[0]
+}
+
+function isoSeconds(ms: number): string {
+  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+}
+
+function openConnection(ageSec = 0): Connection {
+  const inbound = pickInbound()
+  const route = pick(ROUTES)
+  const ip = /^\d/.test(route.host) ? route.host : ''
+  return {
+    id: String(nextId++),
+    metadata: {
+      network: route.port === '53' || route.port === '123' ? 'udp' : inbound.network,
+      type: inbound.type,
+      sourceIP: inbound.label.startsWith('socks5@127') ? '127.0.0.1' : pick(CLIENTS),
+      sourcePort: String(40000 + Math.floor(Math.random() * 25000)),
+      destinationIP: route.port === '53' ? '1.1.1.1' : ip,
+      destinationPort: route.port,
+      host: route.host,
+      dnsMode: 'normal',
+      processPath: '',
+      specialProxy: '',
+      inboundName: inbound.label,
     },
-    peers: [
-      {
-        public_key: 'aF3xR9tK7Wp5mN2vLqYh8bZcUdXw4jEi6sGo0HlCfDk=',
-        endpoint: '203.0.113.10:48721',
-        allowed_ips: '10.13.13.2/32',
-        latest_handshake: recentHandshake,
-        transfer_rx: 156_237_824,
-        transfer_tx: 1_847_293_952,
-      },
-      {
-        public_key: 'kP7qW2eR5tY8uI1oA3sD6fG9hJ0lZ4xC7vB2nM5wQk=',
-        endpoint: '198.51.100.25:51820',
-        allowed_ips: '10.13.13.3/32',
-        latest_handshake: recentHandshake,
-        transfer_rx: 42_891_264,
-        transfer_tx: 398_721_024,
-      },
-      {
-        public_key: 'mN3bV6cX9zA2sD5fG8hJ1kL4pO7iU0yT3rE6wQ9uPk=',
-        endpoint: '192.0.2.100:39182',
-        allowed_ips: '10.13.13.4/32',
-        latest_handshake: oldHandshake,
-        transfer_rx: 8_192_000,
-        transfer_tx: 24_576_000,
-      },
-      {
-        public_key: 'wE4rT7yU0iO3pA6sD9fG2hJ5kL8zX1cV4bN7mQ0lPk=',
-        endpoint: '100.64.0.1:12345',
-        allowed_ips: '10.13.13.5/32',
-        latest_handshake: recentHandshake,
-        transfer_rx: 512_000,
-        transfer_tx: 2_048_000,
-      },
-      {
-        public_key: 'qA8sD1fG4hJ7kL0zX3cV6bN9mQ2wE5rT8yU1iO4pPk=',
-        endpoint: '',
-        allowed_ips: '10.13.13.6/32',
-        latest_handshake: undefined,
-        transfer_rx: 0,
-        transfer_tx: 0,
-      },
-    ],
+    upload: Math.floor(Math.random() * 4000),
+    download: Math.floor(Math.random() * 40000),
+    start: isoSeconds(Date.now() - ageSec * 1000),
+    chains: route.chains,
+    rule: route.rule,
+    rulePayload: route.payload,
+  }
+}
+
+for (let i = 0; i < 18; i++) connections.push(openConnection(Math.floor(Math.random() * 900)))
+
+// Seed some lifetime counters so the outbounds view isn't all zeros.
+for (const l of leaves) {
+  l.upload = Math.floor(Math.random() * 400_000_000)
+  l.download = l.upload * (4 + Math.random() * 8)
+}
+
+/** Advance the simulation by one second. */
+export function tick() {
+  // Churn: close a few, open a few, keep the table between 8 and 40.
+  for (let i = connections.length - 1; i >= 0; i--) {
+    if (Math.random() < 0.06 && connections.length > 8) connections.splice(i, 1)
+  }
+  const opens = Math.floor(Math.random() * 3)
+  for (let i = 0; i < opens && connections.length < 40; i++) connections.push(openConnection())
+
+  // A video stream now and then makes the chart interesting.
+  const burst = Math.random() < 0.15 ? 6 + Math.random() * 10 : 1
+  let up = 0
+  let down = 0
+  for (const c of connections) {
+    const du = Math.floor(Math.random() * 3000 * burst)
+    const dd = Math.floor(Math.random() * 30000 * burst)
+    c.upload += du
+    c.download += dd
+    up += du
+    down += dd
+    const exit = leaves.find((l) => l.name === c.chains[0])
+    if (exit) {
+      exit.upload += du
+      exit.download += dd
+    }
+  }
+  uploadTotal += up
+  downloadTotal += down
+  rss = Math.max(12_000_000, rss + Math.floor((Math.random() - 0.48) * 400_000) + connections.length * 2000 - 30_000)
+  lastTraffic = { up, down }
+}
+
+export function mockConnections(): ConnectionsResponse {
+  return {
+    downloadTotal,
+    uploadTotal,
+    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains] })),
+    memory: rss,
+    untracked: 0,
+  }
+}
+
+export function closeMockConnection(id: string): boolean {
+  const i = connections.findIndex((c) => c.id === id)
+  if (i === -1) return false
+  connections.splice(i, 1)
+  return true
+}
+
+export function closeAllMockConnections() {
+  connections.length = 0
+}
+
+export function mockTraffic(): TrafficFrame {
+  return { ...lastTraffic }
+}
+
+export function mockMemory(): MemoryFrame {
+  return { inuse: rss, oslimit: 0 }
+}
+
+export function mockProxies(): Record<string, Proxy> {
+  const all: Record<string, Proxy> = {}
+  for (const l of leaves) all[l.name] = { ...l }
+  for (const g of groups) all[g.name] = { ...g, all: [...g.all] }
+  const names = leaves.map((l) => l.name).sort()
+  all.GLOBAL = { name: 'GLOBAL', type: 'Selector', now: names[0] ?? '', all: names, udp: true, history: [], alive: true }
+  return all
+}
+
+export function mockGroups(): Record<string, Proxy> {
+  const all = mockProxies()
+  return Object.fromEntries(Object.entries(all).filter(([, p]) => 'all' in p))
+}
+
+export function mockUptimeSeconds(): number {
+  return Math.floor((Date.now() - startedAt) / 1000) + 3 * 86400 + 4 * 3600
+}
+
+// ── Logs ──
+
+const LOG_TEMPLATES: Array<() => { level: LogFrame['type']; category: string; tag: string; target: string; msg: string }> = [
+  () => {
+    const c = connections[connections.length - 1]
+    return {
+      level: 'info',
+      category: 'inbound',
+      tag: '',
+      target: 'shoes::tcp::tcp_server',
+      msg: c ? `accepted ${c.metadata.sourceIP}:${c.metadata.sourcePort} on ${c.metadata.inboundName}` : 'accepted',
+    }
   },
+  () => {
+    const r = pick(ROUTES)
+    return {
+      level: 'debug',
+      category: 'router',
+      tag: '',
+      target: 'shoes::client_proxy_selector',
+      msg: `${r.host || '1.1.1.1'}:${r.port} matched ${r.rule}(${r.payload || '*'}) -> ${r.chains.join(' via ')}`,
+    }
+  },
+  () => ({
+    level: 'debug',
+    category: 'dns',
+    tag: '',
+    target: 'shoes::dns',
+    msg: `resolved ${pick(ROUTES).host || 'example.com'} in ${2 + Math.floor(Math.random() * 40)}ms`,
+  }),
+  () => ({
+    level: 'warning',
+    category: 'outbound',
+    tag: '',
+    target: 'shoes::tcp::tcp_handler',
+    msg: `eu-hy2: handshake timed out after 10s, retrying via home-wg`,
+  }),
+  () => ({
+    level: 'error',
+    category: 'inbound',
+    tag: '',
+    target: 'shoes::vless::vless_server_handler',
+    msg: `${pick(CLIENTS)}: unknown user id, closing`,
+  }),
 ]
 
-const mockPeerConfig = `[Interface]
-PrivateKey = MOCK_PRIVATE_KEY_BASE64
-Address = 10.13.13.2
-DNS = 10.13.13.1
+function localIso(d = new Date()): string {
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
+}
 
-Jc = 5
-Jmin = 50
-Jmax = 200
-S1 = 86
-S2 = 12
-H1 = 90666522-140666522
-H2 = 536870912-586870912
-H3 = 1073741824-1123741824
-H4 = 1610612736-1660612736
+const LEVEL_TAG: Record<LogFrame['type'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG' }
 
-[Peer]
-PublicKey = sB5vMfT3GQx1K+0YFwMvJiGPfVhU0eLsM9JKbwNXY1c=
-PresharedKey = MOCK_PRESHARED_KEY_BASE64
-Endpoint = vpn.example.com:51820
-AllowedIPs = 0.0.0.0/0, ::/0
-`
+function frame(level: LogFrame['type'], category: string, tag: string, target: string, msg: string, at?: Date): LogFrame {
+  return { type: level, payload: `${category}[${tag}]: [${localIso(at)} ${LEVEL_TAG[level]} ${target}] ${msg}` }
+}
 
-export function mockPeerDetail(id: string): PeerDetail | null {
-  const peer = mockPeers.find((p) => p.id === id)
-  if (!peer) return null
+export function generateLogFrame(): LogFrame {
+  // Weighted: mostly info/debug, occasional warning, rare error.
+  const r = Math.random()
+  const t = r < 0.45 ? LOG_TEMPLATES[0] : r < 0.75 ? LOG_TEMPLATES[1] : r < 0.92 ? LOG_TEMPLATES[2] : r < 0.98 ? LOG_TEMPLATES[3] : LOG_TEMPLATES[4]
+  const e = t()
+  return frame(e.level, e.category, e.tag, e.target, e.msg)
+}
 
-  const tunnelPeer = mockTunnels[0]?.peers.find((p) => p.public_key === peer.public_key)
-
-  return {
-    ...peer,
-    config: mockPeerConfig.replace('10.13.13.2', peer.address || '10.13.13.2'),
-    stats: tunnelPeer || undefined,
+export function mockLogBacklog(): LogFrame[] {
+  const now = Date.now()
+  const lines: LogFrame[] = [
+    frame('info', 'runtime', 'shoes::main', 'shoes::main', 'shoes 0.5.2 starting with 4 threads', new Date(now - 90_000)),
+    frame('info', 'runtime', 'shoes::main', 'shoes::main', 'loaded 2 config files (main.yaml, panel.shoes.yaml)', new Date(now - 89_500)),
+    frame('info', 'runtime', 'shoes::clash_api', 'shoes::clash_api', 'controller listening on 127.0.0.1:9090', new Date(now - 89_000)),
+  ]
+  for (let i = 0; i < 40; i++) {
+    const f = generateLogFrame()
+    lines.push({ ...f, payload: f.payload.replace(/\[\S+ /, `[${localIso(new Date(now - 60_000 + i * 1400))} `) })
   }
+  return lines
 }
 
-let rxDrift = 0
-let txDrift = 0
-
-// Load average drifts slowly between 0.2 and 1.8 on a 4-core mock host
-let loadBase = 0.42
-let loadDir = 1
-
-function mockSystemStats(): SystemStats {
-  loadBase += loadDir * (Math.random() * 0.08)
-  if (loadBase > 1.6) loadDir = -1
-  if (loadBase < 0.2) loadDir = 1
-  loadBase = Math.max(0.05, Math.min(2.4, loadBase))
-
-  const cores = 4
-  const totalMem = 2_147_483_648
-  const usedMem = Math.floor(totalMem * (0.42 + Math.random() * 0.08))
-  const memPct = Math.round((usedMem / totalMem) * 1000) / 10
-  const totalDisk = 21_474_836_480
-  const usedDisk = Math.floor(totalDisk * 0.37)
-  const diskPct = Math.round((usedDisk / totalDisk) * 1000) / 10
-  const load1 = Math.round(loadBase * 100) / 100
-  const load5 = Math.round((loadBase * 0.85) * 100) / 100
-  const load15 = Math.round((loadBase * 0.72) * 100) / 100
-
-  return {
-    cpu: { load_1m: load1, load_5m: load5, load_15m: load15, cores },
-    memory: { total_bytes: totalMem, used_bytes: usedMem, used_percent: memPct },
-    disk: { path: '/config', total_bytes: totalDisk, used_bytes: usedDisk, used_percent: diskPct },
-    uptime_seconds: 3601.5,
-  }
-}
-
-export function mockStatsSnapshot(): StatsSnapshot {
-  rxDrift += Math.floor(Math.random() * 50_000)
-  txDrift += Math.floor(Math.random() * 120_000)
-
-  const tunnels = mockTunnels.map((t) => ({
-    ...t,
-    peers: t.peers.map((p) => ({
-      ...p,
-      transfer_rx: p.transfer_rx + rxDrift,
-      transfer_tx: p.transfer_tx + txDrift,
-    })),
-  }))
-
-  return {
-    data: tunnels,
-    system: mockSystemStats(),
-    timestamp: new Date().toISOString(),
-  }
-}
-
-export { mockSystemStats }
-
-// --- Mock logs ---
-
-const LOG_SOURCES = ['awg', 'api', 'coredns', 's6'] as const
-const LOG_TEMPLATES: Array<{ level: LogLevel; source: string; msg: (i: number) => string }> = [
-  { level: 'info', source: 'awg', msg: (i) => `peer peer${(i % 5) + 1} handshake completed (endpoint 203.0.113.${10 + (i % 200)}:${48000 + (i % 1000)})` },
-  { level: 'info', source: 'awg', msg: (i) => `peer peer${(i % 5) + 1} appeared` },
-  { level: 'warn', source: 'coredns', msg: () => 'upstream 1.1.1.1 timed out, retrying with 8.8.8.8' },
-  { level: 'debug', source: 'api', msg: (i) => `GET /api/v1/peers (200) duration=${15 + (i % 50)}ms` },
-  { level: 'error', source: 'awg', msg: () => 'failed to read /proc/net/awg, falling back to userspace' },
-  { level: 'info', source: 's6', msg: () => 'service svc-coredns started (uptime 0s)' },
-]
-
-const seededLines: LogLine[] = (() => {
-  const out: LogLine[] = []
-  const base = Date.now()
-  for (let i = 0; i < 200; i++) {
-    const tpl = LOG_TEMPLATES[i % LOG_TEMPLATES.length]
-    out.push({
-      id: ulidLike(base - (200 - i) * 1500, i),
-      t: new Date(base - (200 - i) * 1500).toISOString(),
-      level: tpl.level,
-      source: tpl.source,
-      msg: tpl.msg(i),
-    })
-  }
-  return out
-})()
-
-function ulidLike(ms: number, seq: number): string {
-  return `${ms.toString(36).toUpperCase().padStart(10, '0')}${seq.toString(36).toUpperCase().padStart(6, '0')}`
-}
-
-export function mockLogPage(opts: {
-  limit: number
-  before?: string
-  level?: LogLevel[]
-  source?: string[]
-}): { lines: LogLine[]; next: string } {
-  let pool = seededLines.slice().reverse() // newest-first
-  if (opts.level?.length) pool = pool.filter((l) => opts.level!.includes(l.level))
-  if (opts.source?.length) pool = pool.filter((l) => opts.source!.includes(l.source))
-  if (opts.before) pool = pool.filter((l) => l.id < opts.before!)
-  const page = pool.slice(0, opts.limit)
-  const next = page.length === opts.limit ? page[page.length - 1].id : ''
-  return { lines: page, next }
-}
-
-let liveLogSeq = seededLines.length
-export function generateLiveLogLine(): LogLine {
-  const tpl = LOG_TEMPLATES[liveLogSeq % LOG_TEMPLATES.length]
-  const t = Date.now()
-  const line: LogLine = {
-    id: ulidLike(t, liveLogSeq),
-    t: new Date(t).toISOString(),
-    level: tpl.level,
-    source: tpl.source,
-    msg: tpl.msg(liveLogSeq),
-  }
-  liveLogSeq++
-  return line
-}
-
-export { LOG_SOURCES }
+export const LOG_LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2, debug: 3, trace: 3 }

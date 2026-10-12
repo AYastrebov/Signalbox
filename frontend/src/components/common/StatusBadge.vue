@@ -32,15 +32,15 @@ const statusText = computed(() => props.label ?? (props.online ? 'Online' : 'Off
 }
 
 .status-online {
-  background: rgba(0, 212, 170, 0.1);
+  background: var(--accent-glow);
   color: var(--online);
-  border: 1px solid rgba(0, 212, 170, 0.2);
+  border: 1px solid var(--border-accent);
 }
 
 .status-offline {
-  background: rgba(74, 85, 104, 0.15);
+  background: var(--offline-glow);
   color: var(--text-muted);
-  border: 1px solid rgba(74, 85, 104, 0.2);
+  border: 1px solid var(--border);
 }
 
 .status-dot {

@@ -1,6 +1,8 @@
 # Spec 03 — GitHub Releases Automation
 
-**Status:** planned · **Priority:** P0 · **Difficulty:** S · **Depends on:** [02-docker-images.md](02-docker-images.md)
+**Status:** implemented · **Priority:** P0 · **Difficulty:** S · **Depends on:** [02-docker-images.md](02-docker-images.md)
+
+> **Note (2026-10-12):** shipped while this panel targeted docker-amneziawg. The implementation is backend-agnostic and carried over to shoes unchanged; AWG-specific wording below is historical.
 
 ## Goal
 

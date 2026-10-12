@@ -1,0 +1,287 @@
+# Architecture Reference
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Vue 3.5+ with Composition API |
+| Language | TypeScript (strict) |
+| Bundler | Vite 8 |
+| Router | Vue Router 5 |
+| State | Pinia 3 (setup stores) |
+| Tests | Vitest 4 + jsdom, `@vue/test-utils` |
+| Styling | Scoped CSS + CSS custom properties |
+| Fonts | IBM Plex Mono (data), Outfit (display) via Google Fonts |
+
+No UI component library and no chart library — everything is custom, including
+the SVG traffic chart.
+
+## Directory Map
+
+```
+frontend/src/
+│
+├── main.ts                          Loads /config.json, creates app + Pinia, wires data-theme, mounts router
+├── App.vue                          Root shell: SidebarNav + RouterView with <Transition name="fade">
+├── vite-env.d.ts                    __APP_VERSION__, __GIT_SHA__, __BUILD_DATE__ globals
+│
+├── assets/
+│   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
+│
+├── router/
+│   └── index.ts                     4 lazy routes + global auth guard
+│
+├── types/
+│   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
+│
+├── composables/
+│   ├── useApi.ts                    REST client; ApiRequestError; mock/real branch
+│   ├── useStream.ts                 StreamDef, refcounted channels, backoff, server retarget
+│   ├── streams.ts                   trafficDef/memoryDef/connectionsDef/logsDef + hooks
+│   ├── useNow.ts                    Refcounted reactive clock
+│   └── useTheme.ts                  Deprecated shim over useSettingsStore
+│
+├── stores/
+│   ├── auth.ts                      Mode (none | passphrase), unlock/lock, idle auto-lock
+│   ├── server.ts                    Server registry, active server, resolved URL/secret
+│   └── settings.ts                  theme, dateFormat, byteUnits, idleTimeoutMinutes
+│
+├── lib/
+│   ├── runtime-config.ts            Fetches /config.json (prod only); env fallbacks
+│   ├── vault.ts                     localStorage vault, PBKDF2 + AES-GCM sealing, canary
+│   └── migrations.ts                Legacy localStorage key migration
+│
+├── mock/
+│   ├── data.ts                      Simulated shoes instance, mutated by tick()
+│   └── server.ts                    mockFetch (REST routes) + MockWebSocket (streams)
+│
+├── utils/
+│   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
+│   └── logs.ts                      parseLogFrame: payload → LogEntry
+│
+├── components/
+│   ├── common/
+│   │   ├── DataCard.vue             Card wrapper (title + header-actions slot + body)
+│   │   ├── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
+│   │   ├── StatusBadge.vue          Online/offline pill with dot + label
+│   │   └── TrafficDisplay.vue       Down/up byte totals with arrow icons
+│   ├── dashboard/
+│   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
+│   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart
+│   │   ├── InstanceCard.vue         Version, controller, RSS, connections, log level, TUN
+│   │   └── ListenersCard.vue        Open connections grouped by inboundName
+│   ├── auth/                        ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
+│   ├── settings/                    SettingsServers/Auth/Appearance/About, ServerForm,
+│   │                                SettingsField, ConfirmDestructive
+│   └── sidebar/
+│       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button
+│
+└── views/
+    ├── DashboardView.vue            TrafficCard + InstanceCard + ListenersCard
+    ├── SettingsView.vue             Settings sections
+    ├── WelcomeView.vue              First run: mode → (passphrase) → server
+    └── UnlockView.vue               Passphrase unlock
+```
+
+Tests sit in `__tests__/` next to the code: `lib/__tests__/vault.spec.ts`,
+`utils/__tests__/logs.spec.ts`.
+
+## Data Flow
+
+### Where the controller URL and secret come from
+
+```
+stores/server.ts  (registry in the vault, localStorage key panel.vault.v1)
+   getResolvedUrl(serverId?)    → controller root, e.g. http://127.0.0.1:9090
+   getResolvedToken(serverId?)  → clash_api.secret (decrypted if passphrase mode;
+                                   throws AuthLockedError while locked)
+```
+
+Omitting `serverId` means the active server.
+
+### REST
+
+```
+useApi(serverId?)
+   │
+   ├─ VITE_MOCK=true  → mockFetch(path, init)   (mock/server.ts)
+   │
+   └─ VITE_MOCK=false → fetch(`${url}${path}`, { Authorization: Bearer <secret> })
+   │
+   ▼
+ !res.ok → throw ApiRequestError(body.message || `HTTP ${status}`, status)
+```
+
+Paths are the controller's own (`/version`, `/proxies`, `/connections`, …) —
+the server URL is the controller root, there's no `/api/v1` prefix.
+
+### Streams
+
+```
+useTraffic() / useMemory() / useConnections() / useLogs(level)
+   │  (composables/streams.ts — each wraps a StreamDef)
+   ▼
+useStream(def)
+   │  channels: Map<key, Channel>   one socket + one shallowRef state per key
+   │
+   ├─ VITE_MOCK=true  → new MockWebSocket(`mock://${path}`)
+   └─ VITE_MOCK=false → new WebSocket(`ws(s)://host${path}?token=<secret>`)
+   │
+   ▼
+ onmessage → state = def.reduce(state, JSON.parse(data))
+ onclose   → reconnect after 1s, 2s, 5s, 10s, then every 30s
+ activeServerId changes → disconnect, state = def.initial(), reconnect
+ last consumer's scope disposed → disconnect
+```
+
+A `generation` counter on each channel discards events from sockets that were
+replaced (late `onclose` after a server switch, token resolved after unmount).
+
+| Stream | Path | Frame | State |
+|---|---|---|---|
+| traffic | `/traffic` | `{ up, down }` bytes in the last second | `{ latest, history[≤120] }`; first `{0,0}` frame dropped |
+| memory | `/memory` | `{ inuse, oslimit }` | latest frame |
+| connections | `/connections?interval=1000` | full `ConnectionsResponse` snapshot | latest frame |
+| logs | `/logs?level=<level>` | `{ type, payload }` (backlog ≤512 first) | `LogEntry[≤1000]` via `parseLogFrame` |
+
+### Mock controller
+
+`mock/data.ts` simulates one instance: four listeners (vless, hysteria2,
+trojan, socks5), six leaf outbounds, two LoadBalance groups, rules, and a
+connection table that churns. `tick()` mutates everything once a second on a
+single shared clock (started lazily by `ensureClock()`), so the `/traffic`
+deltas, the `/connections` totals and the per-outbound counters agree.
+
+`mock/server.ts` follows shoes' `src/clash_api/mod.rs`:
+
+- `GET /`, `/version`, `/configs`, `/proxies`, `/proxies/{n}`, `/group`,
+  `/group/{n}`, `/rules`, `/connections`, `/metrics` (Prometheus text)
+- `DELETE /connections` and `/connections/{id}` → 204 / 404
+  `connection not found`; `PATCH /configs` → 204
+- Unknown proxy → 404 `proxy not found`; wrong method on a known prefix → 405
+  `Method Not Allowed`; unknown prefix → 404 `Not Found`
+- `MockWebSocket` streams send the first frame immediately (traffic's first is
+  `{0,0}`), honour `?interval=` on connections and `?level=` on logs, and
+  replay a log backlog before live lines
+
+`mockFetch` adds a 200 ms delay to every request so loading states are visible.
+
+## Type System
+
+All controller types live in `src/types/api.ts`. Field names and casing match
+what shoes serializes; see `references/clash-api.md` for shapes and quirks.
+
+| Interface | Route / stream | Used by |
+|---|---|---|
+| `Hello` | `GET /` | `useApi.fetchHello` |
+| `VersionInfo` | `GET /version` | InstanceCard |
+| `Configs` | `GET /configs` | InstanceCard (log level, TUN) |
+| `LeafProxy`, `GroupProxy`, `Proxy`, `ProxiesResponse` | `GET /proxies`, `/group` | outbounds (spec 19) |
+| `Rule`, `RulesResponse` | `GET /rules` | rules (spec 19) |
+| `TrafficFrame` | `/traffic` | TrafficCard, TrafficChart |
+| `MemoryFrame` | `/memory` | InstanceCard |
+| `Connection`, `ConnectionMetadata`, `ConnectionsResponse` | `/connections` | ListenersCard, InstanceCard, TrafficCard totals |
+| `LogFrame`, `LogEntry`, `LogCategory` | `/logs` | logs (spec 20) |
+| `ApiError` | every error body | `ApiRequestError` |
+
+Use `isGroup(p)` (`'all' in p`) to tell groups from leaves.
+
+## Composable Contracts
+
+### useApi(serverId?)
+
+```typescript
+{
+  loading: ShallowRef<boolean>
+  error: ShallowRef<string | null>
+  fetchHello(): Promise<Hello>
+  fetchVersion(): Promise<VersionInfo>
+  fetchConfigs(): Promise<Configs>
+  fetchProxies(): Promise<Record<string, Proxy>>
+  fetchProxy(name: string): Promise<Proxy>
+  fetchGroups(): Promise<Record<string, Proxy>>
+  fetchRules(): Promise<Rule[]>
+  fetchConnections(): Promise<ConnectionsResponse>
+  closeConnection(id: string): Promise<void>
+  closeAllConnections(): Promise<void>
+  fetchMetrics(): Promise<string>
+}
+```
+
+`fetchConfigs`, `fetchProxies`, `fetchGroups`, `fetchRules` and
+`fetchConnections` are *tracked*: they set `loading`/`error` on that
+`useApi()` instance. The others (version probe, single proxy, metrics,
+deletes) skip tracking so they don't flicker the UI. Every method still
+throws on failure. `AuthLockedError` from a tracked call redirects to
+`/unlock`.
+
+### useStream(def)
+
+```typescript
+interface StreamDef<F, S> {
+  key: string                       // channel identity
+  path: string                      // path + query
+  initial: () => S
+  reduce: (state: S, frame: F) => S // pure; return a new value
+}
+
+useStream(def): {
+  state: ShallowRef<S>
+  status: ShallowRef<'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'>
+  connected: ComputedRef<boolean>   // status === 'open'
+}
+```
+
+Must be called inside a component setup or effect scope (it registers
+`onScopeDispose`). When a channel goes from zero consumers to one, its state
+is reset to `initial()`.
+
+### useNow(intervalMs = 30_000)
+
+Returns a shared `ShallowRef<number>` (ms epoch). The timer runs at the
+smallest interval any consumer asked for and stops when the last consumer
+unmounts.
+
+### useSettingsStore()
+
+`theme: 'auto' | 'dark' | 'light'`, `dateFormat: 'relative' | 'iso' | 'locale'`,
+`byteUnits: 'binary' | 'decimal'`, `idleTimeoutMinutes`. Persisted to
+`localStorage` key `panel.settings.v1`. `main.ts` applies the resolved theme
+as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
+
+## Route Definitions
+
+| Path | Name | Component | Meta |
+|---|---|---|---|
+| `/` | dashboard | DashboardView | — |
+| `/settings` | settings | SettingsView | `requiresUnlock` |
+| `/welcome` | welcome | WelcomeView | `blank` |
+| `/unlock` | unlock | UnlockView | `blank` |
+
+`meta.blank` routes render full-width without the sidebar. The guard sends
+first-time users to `/welcome`, locked passphrase vaults to `/unlock`, and (in
+real mode) users with no servers back to `/welcome`.
+
+### Route-to-Nav Mapping
+
+`SidebarNav.vue` highlights by route name:
+
+```typescript
+const navItems = [
+  { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
+  { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
+] as const
+```
+
+Add new top-level routes here. Detail routes go in their parent's `match`
+list rather than getting their own nav item.
+
+## Runtime configuration (Docker)
+
+`docker-entrypoint.sh` renders `config.json.template` into
+`/usr/share/nginx/html/config.json` from `PANEL_API_URL`, `PANEL_AUTH_MODE`
+and `PANEL_BASE_PATH`, and substitutes `PANEL_PORT` into `nginx.conf`.
+`lib/runtime-config.ts` fetches it once at boot (skipped in dev and mock
+mode). `authMode` forces the auth mode; `apiUrl` is only used by the
+`VITE_API_TOKEN` compat path in the router guard; `basePath` is read into the
+config type but not consumed yet.

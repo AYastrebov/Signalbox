@@ -4,14 +4,14 @@ import { useSettingsStore } from '../../stores/settings'
 import { formatBytes } from '../../utils/format'
 
 const props = defineProps<{
-  rx: number
-  tx: number
+  down: number
+  up: number
   compact?: boolean
 }>()
 
 const settings = useSettingsStore()
-const rxFormatted = computed(() => formatBytes(props.rx, settings.byteUnits))
-const txFormatted = computed(() => formatBytes(props.tx, settings.byteUnits))
+const rxFormatted = computed(() => formatBytes(props.down, settings.byteUnits))
+const txFormatted = computed(() => formatBytes(props.up, settings.byteUnits))
 </script>
 
 <template>
@@ -20,14 +20,14 @@ const txFormatted = computed(() => formatBytes(props.tx, settings.byteUnits))
       <svg aria-hidden="true" class="traffic-icon rx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
         <path d="M6 2v8M3 7l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span class="traffic-label">RX</span>
+      <span class="traffic-label">Down</span>
       <span class="traffic-value">{{ rxFormatted }}</span>
     </div>
     <div class="traffic-row">
       <svg aria-hidden="true" class="traffic-icon tx-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
         <path d="M6 10V2M3 5l3-3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span class="traffic-label">TX</span>
+      <span class="traffic-label">Up</span>
       <span class="traffic-value">{{ txFormatted }}</span>
     </div>
   </div>
@@ -66,7 +66,7 @@ const txFormatted = computed(() => formatBytes(props.tx, settings.byteUnits))
   font-size: 0.65rem;
   font-weight: 600;
   text-transform: uppercase;
-  width: 20px;
+  width: 30px;
 }
 
 .traffic-value {

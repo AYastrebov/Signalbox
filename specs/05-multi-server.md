@@ -2,6 +2,8 @@
 
 **Status:** planned · **Priority:** P1 · **Difficulty:** L · **Depends on:** [01-auth.md](01-auth.md), [04-settings.md](04-settings.md)
 
+> **Note (2026-10-12):** written when this panel targeted docker-amneziawg. The design carries over to shoes, but "peers", "tunnels" and the `/api/v1` paths need translating to the shoes concepts in [16-clash-api-client.md](16-clash-api-client.md) before implementation.
+
 ## Goal
 
 A single panel installation manages many AmneziaWG servers. The operator unlocks the panel once (per `01-auth.md`) and can:

@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import DataCard from '../common/DataCard.vue'
+import TrafficChart from './TrafficChart.vue'
+import { useSettingsStore } from '../../stores/settings'
+import { formatBytes, formatRate } from '../../utils/format'
+import type { TrafficState } from '../../composables/streams'
+import type { StreamStatus } from '../../composables/useStream'
+
+const props = defineProps<{
+  traffic: TrafficState
+  capacity: number
+  status: StreamStatus
+  uploadTotal: number | null
+  downloadTotal: number | null
+}>()
+
+const settings = useSettingsStore()
+
+const down = computed(() => formatRate(props.traffic.latest?.down ?? 0, settings.byteUnits))
+const up = computed(() => formatRate(props.traffic.latest?.up ?? 0, settings.byteUnits))
+const total = (n: number | null) => (n === null ? '—' : formatBytes(n, settings.byteUnits))
+
+const statusLabel = computed(() => {
+  switch (props.status) {
+    case 'open':
+      return 'Live'
+    case 'connecting':
+    case 'idle':
+      return 'Connecting'
+    case 'reconnecting':
+      return 'Reconnecting'
+    default:
+      return 'Offline'
+  }
+})
+
+const chartLabel = computed(
+  () => `Traffic over the last ${props.capacity} seconds. Now ${down.value} down, ${up.value} up.`,
+)
+</script>
+
+<template>
+  <DataCard title="Traffic">
+    <template #header-actions>
+      <span class="live" :class="{ off: status !== 'open' }">
+        <span class="live-dot" aria-hidden="true" />
+        {{ statusLabel }}
+      </span>
+    </template>
+
+    <div class="rates">
+      <div class="rate">
+        <span class="rate-label"><span class="swatch swatch-down" aria-hidden="true" />Download</span>
+        <span class="rate-value">{{ down }}</span>
+        <span class="rate-total">{{ total(downloadTotal) }} total</span>
+      </div>
+      <div class="rate">
+        <span class="rate-label"><span class="swatch swatch-up" aria-hidden="true" />Upload</span>
+        <span class="rate-value">{{ up }}</span>
+        <span class="rate-total">{{ total(uploadTotal) }} total</span>
+      </div>
+    </div>
+
+    <TrafficChart :history="traffic.history" :capacity="capacity" :label="chartLabel" />
+    <div class="axis" aria-hidden="true">
+      <span>−{{ capacity }}s</span>
+      <span>now</span>
+    </div>
+  </DataCard>
+</template>
+
+<style scoped>
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.live.off {
+  color: var(--warning);
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.rates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  margin-bottom: 18px;
+}
+
+.rate {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.swatch {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid;
+}
+
+.swatch-down {
+  border-color: var(--accent);
+}
+
+.swatch-up {
+  border-color: var(--warning);
+  border-top-style: dashed;
+}
+
+.rate-value {
+  font-family: var(--font-mono);
+  font-size: 1.9rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-total {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 480px) {
+  .rate-value {
+    font-size: 1.5rem;
+  }
+}
+</style>

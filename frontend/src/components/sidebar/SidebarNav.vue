@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from '../common/BrandMark.vue'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
@@ -14,7 +15,6 @@ const useMock = import.meta.env.VITE_MOCK === 'true'
 
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
-  { to: { name: 'peers' }, label: 'Peers', icon: 'users', match: ['peers', 'peer-detail'] },
   { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 
@@ -44,18 +44,10 @@ const themeLabel = computed(() => {
   <aside class="sidebar">
     <div class="sidebar-header">
       <div class="logo-mark">
-        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none">
-          <circle cx="14" cy="14" r="12" stroke="var(--accent)" stroke-width="1.5" opacity="0.4"/>
-          <circle cx="14" cy="14" r="6" stroke="var(--accent)" stroke-width="1.5"/>
-          <circle cx="14" cy="14" r="2" fill="var(--accent)"/>
-          <line x1="14" y1="2" x2="14" y2="8" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-          <line x1="14" y1="20" x2="14" y2="26" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-          <line x1="2" y1="14" x2="8" y2="14" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-          <line x1="20" y1="14" x2="26" y2="14" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-        </svg>
+        <BrandMark />
       </div>
       <div class="logo-text">
-        <span class="logo-title">AmneziaWG</span>
+        <span class="logo-title">shoes</span>
         <span class="logo-subtitle">Control Panel</span>
       </div>
     </div>
@@ -73,12 +65,6 @@ const themeLabel = computed(() => {
           <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'users'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="7" cy="5.5" r="3" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M1.5 15.5c0-2.5 2.2-4.5 5.5-4.5s5.5 2 5.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          <circle cx="13.5" cy="6.5" r="2" stroke="currentColor" stroke-width="1.2" opacity="0.6"/>
-          <path d="M14 11c1.8.3 3 1.5 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.6"/>
         </svg>
         <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>

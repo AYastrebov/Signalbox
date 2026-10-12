@@ -12,17 +12,6 @@ const router = createRouter({
       component: () => import('../views/DashboardView.vue'),
     },
     {
-      path: '/peers',
-      name: 'peers',
-      component: () => import('../views/PeersView.vue'),
-    },
-    {
-      path: '/peers/:id',
-      name: 'peer-detail',
-      component: () => import('../views/PeerDetailView.vue'),
-      props: true,
-    },
-    {
       path: '/welcome',
       name: 'welcome',
       component: () => import('../views/WelcomeView.vue'),
