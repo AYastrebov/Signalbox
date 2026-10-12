@@ -1,0 +1,297 @@
+# Component Patterns & Reuse Guide
+
+## Component Hierarchy
+
+Three tiers:
+
+1. **Common** (`components/common/`) — reusable primitives with generic props
+   and no controller knowledge.
+2. **Feature** (`components/<feature>/`) — domain components grouped by area
+   (dashboard, settings, auth, sidebar; later connections, outbounds, rules,
+   logs).
+3. **Views** (`views/`) — route-level composition surfaces that wire `useApi`,
+   stream hooks and stores to feature components.
+
+Feature components take plain data as props (`Connection[]`, `TrafficState`,
+`VersionInfo | null`). Views own the `useApi()` / `useTraffic()` calls. The
+exception is `useSettingsStore()`, which any component may read for
+`byteUnits` / `dateFormat`.
+
+## Common Components
+
+### DataCard
+
+The card wrapper. Use it for every content section — never write raw card
+markup.
+
+```vue
+<DataCard title="Traffic">
+  <template #header-actions>
+    <!-- optional: live indicator, buttons, filters -->
+  </template>
+  <!-- body -->
+</DataCard>
+```
+
+**Props:** `title?: string` — uppercase mono label in the header (the header
+only renders when a title is set).
+
+**Slots:** `default` (body, padded 24px), `header-actions` (right side of the
+header).
+
+Provides background, border, radius, `--shadow-card`, fade-in animation and
+theme transitions.
+
+### BrandMark
+
+The logo: one inbound node fanning out to two outbounds (one solid, one
+dashed and faded) — the shape of a shoes route. Drawn in `var(--accent)` so it
+follows the theme.
+
+```vue
+<BrandMark />            <!-- 28px, sidebar -->
+<BrandMark :size="32" /> <!-- Welcome / Unlock -->
+```
+
+**Props:** `size?: number` (default 28). Always `aria-hidden` — pair it with
+visible text ("shoes panel") where it identifies the app.
+`public/favicon.svg` is a simplified version on a dark tile (solid route
+only, hardcoded colours since favicons can't read CSS variables); update it
+when the mark changes.
+
+StatusBadge and TrafficDisplay were removed in the pivot (no callers). If a
+view needs a status pill or a down/up pair, build it in the feature folder
+first and promote it to `common/` once a second view needs it.
+Down is accent, up is warning. Not used by any view right now; intended for
+connection and outbound rows.
+
+## Dashboard Components
+
+### TrafficCard
+
+```vue
+<TrafficCard
+  :traffic="traffic"               <!-- TrafficState from useTraffic() -->
+  :capacity="TRAFFIC_HISTORY"      <!-- chart window in samples (seconds) -->
+  :connected="connected"
+  :upload-total="connections?.uploadTotal ?? null"
+  :download-total="connections?.downloadTotal ?? null"
+/>
+```
+
+Shows current down/up rate (`formatRate`), session totals from the
+connections stream (`null` → "—"), the chart, and a `Live` / `Reconnecting`
+indicator in the header (text + colour, not colour alone).
+
+### TrafficChart
+
+Dependency-free SVG chart. Props: `history: TrafficFrame[]`,
+`capacity: number`, `label: string` (becomes `aria-label`).
+
+How it's drawn:
+
+- Fixed `viewBox="0 0 600 120"` with `preserveAspectRatio="none"`; CSS sets
+  `width: 100%; height: 140px`. Strokes use
+  `vector-effect: non-scaling-stroke` so lines stay crisp when stretched.
+- The sample array is left-padded with `null` up to `capacity`, so the newest
+  point is always at the right edge and the chart scrolls in from the right
+  instead of stretching a short history across the width.
+- Y scale is the max of all `up`/`down` samples with a floor of 1024 bytes,
+  so an idle server doesn't amplify noise into a full-height line.
+- Download: accent line plus an area filled with a vertical
+  `linearGradient` (accent at 0.35 → 0). Upload: dashed line in `--warning`.
+  The legend swatches in TrafficCard use the same solid/dashed styles, so the
+  series are told apart by shape as well as colour.
+- Three horizontal gridlines in `--border`.
+- Paths are built in `computed`s from `[x, y]` points (`M…L…`), area closed
+  back along the baseline.
+
+The gradient id is a fixed `traffic-down-fill`. If you ever render two charts
+on one page, make the id unique per instance.
+
+Reuse this approach (fixed viewBox, padded window, non-scaling strokes,
+theme tokens in `stroke`/`stop-color`) for future sparklines rather than
+adding a chart library.
+
+### InstanceCard
+
+Label/value list (`<dl>`): version (`shoes 0.5.2`), controller host (or
+`mock`), memory RSS, open connections, untracked connections (only when > 0,
+styled as a warning), log level and TUN from `/configs`. All props are
+nullable and render "—" until data arrives.
+
+### ListenersCard
+
+Groups `Connection[]` by `metadata.inboundName`, splits the label at `@` into
+protocol and bind address, and shows per-listener connection count with a
+relative bar and bytes on open connections. Only listeners with open
+connections appear — the controller doesn't list idle ones (`/metrics` does).
+Spec 17's flow diagram is planned to replace it.
+
+## Creating a New Feature Component
+
+### File location
+
+```
+src/components/<feature>/MyComponent.vue
+```
+
+Group by feature: a connections table goes in `components/connections/`, not
+`common/`.
+
+### Template
+
+```vue
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Connection } from '../../types/api'
+import DataCard from '../common/DataCard.vue'
+import { useNow } from '../../composables/useNow'
+import { useSettingsStore } from '../../stores/settings'
+import { formatBytes, formatSince } from '../../utils/format'
+
+const props = defineProps<{ connection: Connection }>()
+
+const settings = useSettingsStore()
+const now = useNow(1000)
+
+const target = computed(() => {
+  const m = props.connection.metadata
+  return `${m.host || m.destinationIP}:${m.destinationPort}`
+})
+const age = computed(() => formatSince(props.connection.start, now.value, settings.dateFormat))
+const bytes = computed(() =>
+  formatBytes(props.connection.upload + props.connection.download, settings.byteUnits),
+)
+</script>
+
+<template>
+  <DataCard title="Connection">
+    <div class="info-row">
+      <span class="info-label">Target</span>
+      <span class="info-value mono">{{ target }}</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Open for</span>
+      <span class="info-value mono">{{ age }}</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Transferred</span>
+      <span class="info-value mono">{{ bytes }}</span>
+    </div>
+  </DataCard>
+</template>
+
+<style scoped>
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.info-label {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.info-value {
+  color: var(--text-primary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+</style>
+```
+
+### Key patterns
+
+**Label/value rows** — label `0.8rem` `--text-secondary`, value mono
+`0.82rem` `--text-primary`, right-aligned. Long values (hostnames, listener
+labels like `hysteria2@[::]:443`) need `overflow-wrap: anywhere` or
+ellipsis. Stack at 540 px.
+
+**Listener / outbound labels** — shoes labels inbounds `protocol@bind`
+(`vless@0.0.0.0:443`, or `tun`). Split at the first `@` for display; keep the
+full label as the key.
+
+**Relative bars** — a track in `--bg-elevated` with a fill in `--accent`,
+width as a percentage of the max in the set (`ListenersCard`). Pair with the
+number in text.
+
+**Live indicator** — a mono uppercase label with a pulsing dot in
+`currentColor`; accent when `connected`, warning otherwise, and the text
+changes too (`Live` / `Reconnecting`).
+
+**Action buttons** — `.action-btn` in `SettingsServers.vue` (small bordered
+button, accent on hover) with a `.danger` variant for destructive actions
+behind `ConfirmDestructive`. Button styles are scoped per component today;
+copy the closest one rather than inventing a new look.
+
+**Unsupported controller features** — routes shoes answers with 405 (proxy
+selection, delay tests) should render as disabled/unsupported UI, not as an
+error banner.
+
+## View Composition Patterns
+
+### Page header
+
+```vue
+<header class="page-header">
+  <h1 class="page-title">Connections</h1>
+  <p class="page-subtitle">Open connections across all listeners</p>
+</header>
+```
+
+### Errors
+
+```vue
+<div v-if="loadError" class="error-banner">{{ loadError }}</div>
+```
+
+### Data fetching (REST)
+
+```ts
+const configs = shallowRef<Configs | null>(null)
+const loadError = shallowRef<string | null>(null)
+
+onMounted(async () => {
+  try {
+    configs.value = await fetchConfigs()
+  } catch (e) {
+    loadError.value = (e as Error).message
+  }
+})
+```
+
+### Live data (streams)
+
+Call the hook in setup; there's no `connect()` to call and nothing to clean
+up:
+
+```ts
+const { state: traffic, connected } = useTraffic()
+const { state: connections } = useConnections()
+
+const open = computed(() => connections.value?.connections ?? [])
+```
+
+Stream state starts as `initial()` (`null` / empty) and resets on server
+switch, so templates must handle the empty case.
+
+## Split Rules
+
+Split a component when:
+
+- It renders 2+ independent data sections
+- A section is reused in multiple views (→ `common/`)
+- The template exceeds ~120 lines
+- It both fetches data and renders complex UI (→ view + feature component)
+
+Don't split:
+
+- Small cards with a single data section
+- When the child would need 5+ props just to pass data through

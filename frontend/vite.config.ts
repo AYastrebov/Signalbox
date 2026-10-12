@@ -5,15 +5,17 @@ import { resolve } from 'path'
 
 const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8'))
 
+// The repo root (and its .git) is one level above frontend/.
 let gitSha = 'dev'
 try {
-  gitSha = readFileSync(resolve(__dirname, '.git', 'HEAD'), 'utf-8').trim()
-  if (gitSha.startsWith('ref: ')) {
-    gitSha = readFileSync(resolve(__dirname, '.git', gitSha.slice(5)), 'utf-8').trim()
+  const gitDir = resolve(__dirname, '..', '.git')
+  let head = readFileSync(resolve(gitDir, 'HEAD'), 'utf-8').trim()
+  if (head.startsWith('ref: ')) {
+    head = readFileSync(resolve(gitDir, head.slice(5)), 'utf-8').trim()
   }
-  gitSha = gitSha.slice(0, 7)
+  gitSha = head.slice(0, 7)
 } catch {
-  // fall back to 'dev'
+  // fall back to 'dev' (e.g. Docker builds without .git, or packed refs)
 }
 
 export default defineConfig({

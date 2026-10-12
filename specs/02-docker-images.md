@@ -1,6 +1,8 @@
 # Spec 02 — Docker Image Builds (GitHub Actions → GHCR)
 
-**Status:** planned · **Priority:** P0 · **Difficulty:** S
+**Status:** implemented · **Priority:** P0 · **Difficulty:** S
+
+> **Note (2026-10-12):** shipped while this panel targeted docker-amneziawg. The implementation is backend-agnostic and carried over to shoes unchanged; AWG-specific wording below is historical.
 
 ## Goal
 

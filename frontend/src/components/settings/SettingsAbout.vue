@@ -1,21 +1,31 @@
 <script setup lang="ts">
-import { shallowRef, onMounted } from 'vue'
+import { shallowRef, watch } from 'vue'
 import DataCard from '../common/DataCard.vue'
 import { useApi } from '../../composables/useApi'
+import { useServerStore } from '../../stores/server'
 import type { VersionInfo } from '../../types/api'
 
 const { fetchVersion } = useApi()
+const serverStore = useServerStore()
 const serverVersion = shallowRef<VersionInfo | null>(null)
 
-onMounted(async () => {
-  try {
-    serverVersion.value = await fetchVersion()
-  } catch {
-    // ignore — about card should still render build info
-  }
-})
+// Refetch when the active server changes; Settings shows Servers and About
+// side by side, so "Set active" must update this row.
+watch(
+  () => serverStore.activeServerId,
+  async () => {
+    serverVersion.value = null
+    try {
+      serverVersion.value = await fetchVersion()
+    } catch {
+      // ignore — about card should still render build info
+    }
+  },
+  { immediate: true },
+)
 
-const repoUrl = 'https://github.com/AYastrebov/docker-amneziawg-web-panel'
+const repoUrl = 'https://github.com/AYastrebov/shoes-panel'
+const shoesUrl = 'https://github.com/AYastrebov/shoes'
 
 const buildDate = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : 'dev'
 const version = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'
@@ -47,16 +57,12 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
         <span class="about-value">{{ buildDate === 'dev' ? buildDate : new Date(buildDate).toLocaleString() }}</span>
       </div>
       <div v-if="serverVersion" class="about-row">
-        <span class="about-label">amneziawg-tools</span>
-        <span class="about-value">{{ serverVersion.amneziawg_tools }}</span>
-      </div>
-      <div v-if="serverVersion" class="about-row">
-        <span class="about-label">amneziawg-go</span>
-        <span class="about-value">{{ serverVersion.amneziawg_go }}</span>
+        <span class="about-label">shoes (active server)</span>
+        <span class="about-value">{{ serverVersion.version }}</span>
       </div>
       <div class="about-links">
         <a :href="repoUrl" target="_blank" rel="noopener">GitHub repository</a>
-        <a :href="`${repoUrl}#api`" target="_blank" rel="noopener">API docs</a>
+        <a :href="shoesUrl" target="_blank" rel="noopener">shoes</a>
       </div>
     </div>
   </DataCard>

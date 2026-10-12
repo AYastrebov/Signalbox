@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from '../components/common/BrandMark.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -55,17 +56,9 @@ async function onServerAdded(server: { name: string; url: string; token: string 
     <div class="welcome-card">
       <div class="brand">
         <div class="logo-mark">
-          <svg aria-hidden="true" width="32" height="32" viewBox="0 0 28 28" fill="none">
-            <circle cx="14" cy="14" r="12" stroke="var(--accent)" stroke-width="1.5" opacity="0.4"/>
-            <circle cx="14" cy="14" r="6" stroke="var(--accent)" stroke-width="1.5"/>
-            <circle cx="14" cy="14" r="2" fill="var(--accent)"/>
-            <line x1="14" y1="2" x2="14" y2="8" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-            <line x1="14" y1="20" x2="14" y2="26" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-            <line x1="2" y1="14" x2="8" y2="14" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-            <line x1="20" y1="14" x2="26" y2="14" stroke="var(--accent)" stroke-width="1" opacity="0.5"/>
-          </svg>
+          <BrandMark :size="32" />
         </div>
-        <h1 class="welcome-title">AmneziaWG Panel</h1>
+        <h1 class="welcome-title">shoes panel</h1>
         <p class="welcome-subtitle">Secure your server credentials</p>
       </div>
 
@@ -87,7 +80,7 @@ async function onServerAdded(server: { name: string; url: string; token: string 
       <div v-else-if="step === 'server'" class="step">
         <h2 class="step-title">Add your first server</h2>
         <p class="step-desc">
-          Enter the API URL and token from your docker-amneziawg container.
+          Enter the controller URL and secret from the <code>clash_api</code> block of your shoes config.
         </p>
         <ServerSetup @submit="onServerAdded" />
         <p v-if="setupError" class="setup-error">{{ setupError }}</p>

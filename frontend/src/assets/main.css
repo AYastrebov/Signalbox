@@ -10,10 +10,10 @@
   --radius: 10px;
   --radius-sm: 6px;
 
-  /* Shared accent */
-  --accent: #00d4aa;
-  --accent-dim: #00a88a;
-  --online: #00d4aa;
+  /* Shared accent — "signal" chartreuse, the colour of a live route */
+  --accent: #b8f34a;
+  --accent-dim: #8fc42a;
+  --online: #b8f34a;
   --warning: #ffb224;
   --danger: #ff4757;
 }
@@ -21,53 +21,59 @@
 /* ── Dark theme (default) ── */
 :root,
 :root[data-theme="dark"] {
-  --bg-deep: #060a12;
-  --bg-primary: #0a0e17;
-  --bg-surface: #0f1520;
-  --bg-elevated: #151d2b;
-  --bg-hover: #1a2436;
+  --bg-deep: #070908;
+  --bg-primary: #0b0e0c;
+  --bg-surface: #101411;
+  --bg-elevated: #161b17;
+  --bg-hover: #1c231d;
 
-  --accent-glow: rgba(0, 212, 170, 0.15);
-  --accent-glow-strong: rgba(0, 212, 170, 0.3);
+  --accent-glow: rgba(184, 243, 74, 0.12);
+  --accent-glow-strong: rgba(184, 243, 74, 0.25);
+  --texture-rgb: 184, 243, 74;
 
-  --offline: #4a5568;
+  --offline: #4f584e;
 
-  --text-primary: #e2e8f0;
-  --text-secondary: #8492a6;
-  --text-muted: #4a5568;
+  --text-primary: #e6eae3;
+  --text-secondary: #8c968a;
+  --text-muted: #4f584e;
 
   --border: rgba(255, 255, 255, 0.06);
-  --border-accent: rgba(0, 212, 170, 0.2);
+  --border-accent: rgba(184, 243, 74, 0.22);
+  --on-accent: #0b0e0c;
+  --offline-glow: rgba(140, 150, 138, 0.12);
 
-  --grid-opacity: 0.02;
+  --grid-opacity: 0.07;
   --glow-opacity: 0.04;
   --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 /* ── Light theme ── */
 :root[data-theme="light"] {
-  --bg-deep: #f0f2f5;
+  --bg-deep: #f3f4ef;
   --bg-primary: #ffffff;
   --bg-surface: #ffffff;
-  --bg-elevated: #f5f7fa;
-  --bg-hover: #edf0f4;
+  --bg-elevated: #f6f7f2;
+  --bg-hover: #eceee6;
 
-  --accent: #00a88a;
-  --accent-dim: #008c72;
-  --accent-glow: rgba(0, 168, 138, 0.08);
-  --accent-glow-strong: rgba(0, 168, 138, 0.15);
+  --accent: #4d7c0f;
+  --accent-dim: #3f6212;
+  --accent-glow: rgba(77, 124, 15, 0.08);
+  --accent-glow-strong: rgba(77, 124, 15, 0.16);
+  --texture-rgb: 77, 124, 15;
 
-  --online: #00a88a;
-  --offline: #a0aec0;
+  --online: #4d7c0f;
+  --offline: #9da596;
 
-  --text-primary: #1a202c;
-  --text-secondary: #5a6577;
-  --text-muted: #a0aec0;
+  --text-primary: #171a14;
+  --text-secondary: #5b6356;
+  --text-muted: #9da596;
 
   --border: rgba(0, 0, 0, 0.08);
-  --border-accent: rgba(0, 168, 138, 0.25);
+  --border-accent: rgba(77, 124, 15, 0.25);
+  --on-accent: #ffffff;
+  --offline-glow: rgba(91, 99, 86, 0.1);
 
-  --grid-opacity: 0.03;
+  --grid-opacity: 0.12;
   --glow-opacity: 0.03;
   --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
@@ -109,15 +115,13 @@ body {
   transition: background 0.3s, color 0.3s;
 }
 
-/* Grid background texture */
+/* Dot-matrix texture — a patch board for routes */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(0, 168, 138, var(--grid-opacity)) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 168, 138, var(--grid-opacity)) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-image: radial-gradient(circle, rgba(var(--texture-rgb), var(--grid-opacity)) 1px, transparent 1.5px);
+  background-size: 24px 24px;
   pointer-events: none;
   z-index: 0;
   transition: opacity 0.3s;
@@ -131,7 +135,7 @@ body::after {
   left: -10%;
   width: 60%;
   height: 60%;
-  background: radial-gradient(ellipse, rgba(0, 168, 138, var(--glow-opacity)) 0%, transparent 70%);
+  background: radial-gradient(ellipse, rgba(var(--texture-rgb), var(--glow-opacity)) 0%, transparent 70%);
   pointer-events: none;
   z-index: 0;
   transition: opacity 0.3s;

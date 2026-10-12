@@ -1,21 +1,38 @@
 <script setup lang="ts">
-import { shallowRef, onMounted } from 'vue'
-import type { ServerInfo } from '../types/api'
+import { shallowRef, computed, onMounted } from 'vue'
+import type { Configs, VersionInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
-import { useWebSocket } from '../composables/useWebSocket'
-import ServerInfoCard from '../components/dashboard/ServerInfoCard.vue'
-import TunnelStatsCard from '../components/dashboard/TunnelStatsCard.vue'
-import SystemStatsCard from '../components/dashboard/SystemStatsCard.vue'
+import { useTraffic, useMemory, useConnections, TRAFFIC_HISTORY } from '../composables/streams'
+import { useServerStore } from '../stores/server'
+import TrafficCard from '../components/dashboard/TrafficCard.vue'
+import InstanceCard from '../components/dashboard/InstanceCard.vue'
+import ListenersCard from '../components/dashboard/ListenersCard.vue'
 
-const { fetchServer } = useApi()
-const { tunnels, system, connected } = useWebSocket()
+const { fetchVersion, fetchConfigs } = useApi()
+const { state: traffic, status: trafficStatus } = useTraffic()
+const { state: memory } = useMemory()
+const { state: connections } = useConnections()
+const serverStore = useServerStore()
 
-const server = shallowRef<ServerInfo | null>(null)
+const version = shallowRef<VersionInfo | null>(null)
+const configs = shallowRef<Configs | null>(null)
 const loadError = shallowRef<string | null>(null)
+
+const useMock = import.meta.env.VITE_MOCK === 'true'
+const controller = computed(() => {
+  if (useMock) return 'mock'
+  const url = serverStore.getResolvedUrl()
+  if (!url) return '—'
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+})
 
 onMounted(async () => {
   try {
-    server.value = await fetchServer()
+    ;[version.value, configs.value] = await Promise.all([fetchVersion(), fetchConfigs()])
   } catch (e) {
     loadError.value = (e as Error).message
   }
@@ -26,23 +43,31 @@ onMounted(async () => {
   <div class="dashboard">
     <header class="page-header">
       <h1 class="page-title">Dashboard</h1>
-      <p class="page-subtitle">Server overview and live tunnel statistics</p>
+      <p class="page-subtitle">Live traffic and listener activity</p>
     </header>
 
     <div v-if="loadError" class="error-banner">
       {{ loadError }}
     </div>
 
-    <SystemStatsCard v-if="system" :stats="system" />
+    <TrafficCard
+      :traffic="traffic"
+      :capacity="TRAFFIC_HISTORY"
+      :status="trafficStatus"
+      :upload-total="connections?.uploadTotal ?? null"
+      :download-total="connections?.downloadTotal ?? null"
+    />
 
     <div class="dashboard-grid">
-      <div class="col-sidebar">
-        <ServerInfoCard v-if="server" :server="server" />
-        <div v-else class="skeleton-card" />
-      </div>
-      <div class="col-main">
-        <TunnelStatsCard :tunnels="tunnels" :connected="connected" />
-      </div>
+      <InstanceCard
+        :version="version"
+        :configs="configs"
+        :controller="controller"
+        :memory="memory?.inuse ?? null"
+        :active-connections="connections?.connections.length ?? null"
+        :untracked="connections?.untracked ?? null"
+      />
+      <ListenersCard :connections="connections?.connections ?? []" />
     </div>
   </div>
 </template>
@@ -54,20 +79,12 @@ onMounted(async () => {
 
 .dashboard-grid {
   display: grid;
-  /* rem-based so the sidebar column scales with the root font-size on large
+  /* rem-based so the side column scales with the root font-size on large
      monitors (see breakpoints in assets/main.css). */
-  grid-template-columns: 18rem 1fr;
+  grid-template-columns: 20rem 1fr;
   gap: 20px;
   align-items: start;
   margin-top: 20px;
-}
-
-.skeleton-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  height: 200px;
-  animation: pulse-glow 1.5s ease-in-out infinite;
 }
 
 @media (max-width: 900px) {

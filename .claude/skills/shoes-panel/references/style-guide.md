@@ -1,0 +1,179 @@
+# Style Guide
+
+## Design System
+
+A routing console: near-black green-tinted surfaces, a dot-matrix "patch
+board" texture, and a chartreuse "signal" accent — the colour of a live
+route. Two themes.
+
+### Color Palette
+
+All colors are CSS custom properties in `src/assets/main.css`, switched by the
+`data-theme` attribute on `<html>` (`main.ts` resolves `auto` from
+`prefers-color-scheme`). Dark is the default.
+
+**Surfaces and text:**
+
+| Token | Dark | Light | Purpose |
+|---|---|---|---|
+| `--bg-deep` | `#070908` | `#f3f4ef` | Page background |
+| `--bg-primary` | `#0b0e0c` | `#ffffff` | Sidebar; matches `theme-color` meta |
+| `--bg-surface` | `#101411` | `#ffffff` | Card background |
+| `--bg-elevated` | `#161b17` | `#f6f7f2` | Buttons, chips, inputs, bar tracks |
+| `--bg-hover` | `#1c231d` | `#eceee6` | Hover state |
+| `--text-primary` | `#e6eae3` | `#171a14` | Headings, values |
+| `--text-secondary` | `#8c968a` | `#5b6356` | Labels, body |
+| `--text-muted` | `#4f584e` | `#9da596` | Card titles, axis labels, tertiary |
+| `--border` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.08)` | Subtle borders, chart gridlines |
+| `--shadow-card` | `0 2px 8px rgba(0,0,0,0.3)` | `0 1px 4px rgba(0,0,0,0.06)` | DataCard shadow |
+
+**Accent:**
+
+| Token | Dark | Light | Purpose |
+|---|---|---|---|
+| `--accent` | `#b8f34a` | `#4d7c0f` | Primary interactive colour, download series, BrandMark |
+| `--accent-dim` | `#8fc42a` | `#3f6212` | Darker accent variant |
+| `--accent-glow` | `rgba(184,243,74,0.12)` | `rgba(77,124,15,0.08)` | Soft accent fill (active nav, badges) |
+| `--accent-glow-strong` | `rgba(184,243,74,0.25)` | `rgba(77,124,15,0.16)` | Strong fill, glows |
+| `--border-accent` | `rgba(184,243,74,0.22)` | `rgba(77,124,15,0.25)` | Accent borders, hover borders |
+| `--texture-rgb` | `184, 243, 74` | `77, 124, 15` | Accent as bare RGB triplet for `rgba(var(--texture-rgb), a)` |
+
+The light theme uses a dark olive instead of chartreuse, because chartreuse
+on white fails contrast. When you need a tint at an opacity the tokens don't
+cover, use `rgba(var(--texture-rgb), <alpha>)` rather than a literal.
+
+**Status colors:**
+
+| Token | Value | Purpose |
+|---|---|---|
+| `--online` | `#b8f34a` dark / `#4d7c0f` light | Online / alive / live |
+| `--offline` | `#4f584e` dark / `#9da596` light | Offline indicators |
+| `--warning` | `#ffb224` (both) | Upload series, reconnecting, untracked connections |
+| `--danger` | `#ff4757` (both) | Errors, destructive actions |
+
+**Texture tokens:** `--grid-opacity` (0.07 dark / 0.12 light) and
+`--glow-opacity` (0.04 / 0.03) drive the `body::before` dot grid (24 px pitch)
+and the `body::after` corner glow, both tinted with `--texture-rgb`.
+
+**Never hardcode colors in components.** Reference tokens.
+
+### Traffic series convention
+
+Download is always `--accent` (solid line, filled area); upload is always
+`--warning` (dashed line). Legends repeat the solid/dashed distinction so the
+series don't depend on colour alone.
+
+### Typography
+
+| Variable | Font | Weights | Use |
+|---|---|---|---|
+| `--font-display` | Outfit | 300–700 | Headings, labels, buttons, body |
+| `--font-mono` | IBM Plex Mono | 400–600 | Numbers, rates, addresses, listener labels, hostnames, timestamps |
+
+Size scale (component styles):
+
+| Context | Size | Weight |
+|---|---|---|
+| Page title | `1.5rem` | 600 |
+| Card title | `0.78rem` mono, uppercase, `0.08em` tracking, `--text-muted` | 600 |
+| Labels / body | `0.78–0.85rem` | 400–500 |
+| Data values | `0.72–0.82rem` mono | 400–500 |
+| Live label, badges | `0.65–0.7rem` mono, uppercase | 500 |
+| Hero numbers (rates) | `1.9rem` mono, `tabular-nums`, `-0.03em` tracking (1.5rem ≤ 480 px) | 500 |
+
+Use `font-variant-numeric: tabular-nums` on numbers that update live so they
+don't jitter.
+
+### Spacing & Layout
+
+| Token | Value |
+|---|---|
+| `--sidebar-width` | `260px` |
+| `--radius` | `10px` |
+| `--radius-sm` | `6px` |
+
+- Card header `18px 24px 14px`, card body `24px`
+- Main content `32px 40px`, max-width 1200 px (more on large monitors)
+- Dashboard grid: `20rem 1fr`, gap 20 px, single column ≤ 900 px
+- Component gaps 8–20 px via `gap`
+
+Root font size steps up at 1920 / 2560 / 3440 px (17 / 19 / 21 px), so
+rem-based sizes scale on big screens.
+
+### Animations
+
+Global keyframes in `main.css`:
+
+| Keyframe | Effect | Use |
+|---|---|---|
+| `pulse-glow` | opacity 1 → 0.5 → 1, 2 s infinite | Live dots, status dots |
+| `fade-in` | opacity + translateY(8 → 0), 0.4 s | Views and DataCards on mount |
+| `slide-in-left` | opacity + translateX(-12 → 0) | Defined, currently unused |
+
+`.fade-enter-active` / `.fade-leave-active` drive route transitions in
+`App.vue`. Theme-dependent properties transition over `0.3s`.
+
+## CSS Rules
+
+### Scoped only
+
+Every component uses `<style scoped>`. Global styles live only in
+`assets/main.css` (tokens, resets, body texture, keyframes, `.page-*` chrome,
+`.error-banner`).
+
+### Class selectors
+
+```css
+/* Bad */
+h1 { font-size: 2rem; }
+
+/* Good */
+.page-title { font-size: 2rem; }
+```
+
+### No inline styles (except dynamic)
+
+Only use `:style` for truly dynamic values, like a bar width:
+
+```vue
+<span class="bar-fill" :style="{ width: `${(l.count / maxCount) * 100}%` }" />
+```
+
+### SVG and charts
+
+- Inline SVG only; no icon or chart library.
+- Use tokens directly in SVG attributes: `stroke="var(--accent)"`,
+  `stop-color="var(--accent)"`. They follow the theme.
+- Charts: fixed `viewBox`, `preserveAspectRatio="none"`, and
+  `vector-effect: non-scaling-stroke` on lines (see TrafficChart).
+- Icons: 14–18 px for nav/actions, 10–12 px inline; `stroke="currentColor"`,
+  `stroke-width` 1.3–1.6, round caps and joins, `fill="none"`.
+- Decorative SVGs get `aria-hidden="true"`; data charts get `role="img"` and
+  an `aria-label`.
+
+### Breakpoints
+
+Use the ladder in SKILL.md (1024 / 900 / 768 / 600 / 540 / 480 down;
+1920 / 2560 / 3440 up). Don't add new widths.
+
+```css
+@media (max-width: 900px) {
+  .dashboard-grid { grid-template-columns: 1fr; }
+}
+```
+
+## Theme Considerations
+
+Test every new component in both themes:
+
+1. **Card contrast** — `--bg-surface` is white in light mode; use
+   `--bg-elevated` for inner elements (bar tracks, chips) to separate them.
+2. **Accent on light** — the light accent is dark olive. Text on an accent
+   fill needs to work for both `#b8f34a` and `#4d7c0f`; check it.
+3. **Borders** — `--border` is faint by design; use `--border-accent` for
+   emphasis.
+4. **Shadows** — DataCard's `--shadow-card` covers it; don't add more.
+5. **Glow** — `--accent-glow` is subtle in light mode; never rely on glow
+   alone to show state.
+6. **Text hierarchy** — primary → secondary → muted holds contrast in both
+   themes. Keep `--text-muted` for non-essential text.

@@ -128,7 +128,7 @@ function onSubmit() {
   border-radius: var(--radius-sm);
   border: none;
   background: var(--accent);
-  color: #000;
+  color: var(--on-accent);
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 0.9rem;
