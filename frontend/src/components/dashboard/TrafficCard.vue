@@ -117,8 +117,15 @@ const chartLabel = computed(() => {
       :capacity="capacity"
       :label="chartLabel"
       :cursor="cursor"
+      describedby="traffic-chart-keys"
       @hover="onHover"
     />
+    <p id="traffic-chart-keys" class="visually-hidden">
+      Use the left and right arrow keys to read past seconds; the chart pauses while you do. Escape resumes.
+    </p>
+    <p class="visually-hidden" role="status" aria-live="polite">
+      {{ readout ? `${readout.when === 'now' ? 'Now' : `${readout.when.slice(1)} ago`}: ${readout.down} down, ${readout.up} up` : '' }}
+    </p>
     <div class="axis" aria-hidden="true">
       <span>−{{ capacity }}s</span>
       <span v-if="readout" class="readout">
@@ -235,6 +242,15 @@ const chartLabel = computed(() => {
 
 .up {
   color: var(--warning);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .readout {

@@ -41,7 +41,8 @@ frontend/src/
 │   ├── useConnectionRates.ts        Frame deltas → Map<id, { upRate, downRate }>
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
-│   ├── useInbounds.ts               Listener names from /rules, refetched on a new generation
+│   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
+│   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │

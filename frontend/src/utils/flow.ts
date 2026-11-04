@@ -153,7 +153,7 @@ export function topDestinations(
   rates: ReadonlyMap<string, Rate>,
   limit = 8,
 ): Destination[] {
-  const byHost = new Map<string, Destination & { exits: Map<string, number> }>()
+  const byHost = new Map<string, Destination & { exits: Map<string, { rate: number; bytes: number }> }>()
   for (const c of connections) {
     const host = c.metadata.host || c.metadata.destinationIP
     if (!host) continue
@@ -166,12 +166,20 @@ export function topDestinations(
     }
     add(d, rate, c.upload + c.download)
     const exit = c.chains[0] ?? ''
-    d.exits.set(exit, (d.exits.get(exit) ?? 0) + rate + 1e-9 * (c.upload + c.download))
+    const e = d.exits.get(exit) ?? { rate: 0, bytes: 0 }
+    e.rate += rate
+    e.bytes += c.upload + c.download
+    d.exits.set(exit, e)
   }
   return [...byHost.values()]
     .map(({ exits, ...d }) => ({
       ...d,
-      exit: [...exits.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? '',
+      // Current rate decides; lifetime bytes only break ties (an idle
+      // connection with a big history isn't where the traffic goes now).
+      exit:
+        [...exits.entries()].sort(
+          (a, b) => b[1].rate - a[1].rate || b[1].bytes - a[1].bytes || a[0].localeCompare(b[0]),
+        )[0]?.[0] ?? '',
     }))
     .sort((a, b) => b.rate - a.rate || b.bytes - a.bytes || a.host.localeCompare(b.host))
     .slice(0, limit)

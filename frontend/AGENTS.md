@@ -49,7 +49,8 @@ src/
 │   ├── useConnectionRates.ts  /connections frames → per-connection rates (utils/rates.ts)
 │   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
 │   ├── useMediaQuery.ts     Reactive matchMedia
-│   ├── useInbounds.ts       Listener names from /rules (idle listeners), refetched per generation
+│   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
+│   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/

@@ -65,6 +65,14 @@ describe('RouteFlow', () => {
     expect(router.currentRoute.value.fullPath).toBe('/connections?group=proxy')
   })
 
+  it('flips the tooltip below nodes near the top so the card does not clip it', async () => {
+    const { w } = await setup(RouteFlow)
+    await w.findAll('g.node')[0].trigger('focus') // top listener
+    expect(w.find('.tooltip').classes()).toContain('below')
+    await w.findAll('g.node')[2].trigger('focus') // idle listener at the bottom
+    expect(w.find('.tooltip').classes()).not.toContain('below')
+  })
+
   it('links listeners and exits with their own filters', async () => {
     const { w, router } = await setup(RouteFlow)
     await w.findAll('g.node')[0].trigger('click')
@@ -73,6 +81,22 @@ describe('RouteFlow', () => {
     await w.findAll('g.node')[5].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ exit: 'DIRECT' })
+  })
+})
+
+describe('RouteFlowCard', () => {
+  it('exposes the metric switch as toggle buttons', async () => {
+    const { default: RouteFlowCard } = await import('../RouteFlowCard.vue')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
+    const w = mount(RouteFlowCard, {
+      props: { connections: [], rates: new Map(), inbounds: ['a'], loading: false },
+      global: { plugins: [router] },
+    })
+    const buttons = w.findAll('.metric-btn')
+    expect(w.find('.metric').attributes('role')).toBe('group')
+    expect(buttons.map((b) => b.attributes('aria-pressed'))).toEqual(['true', 'false'])
+    await buttons[1].trigger('click')
+    expect(buttons.map((b) => b.attributes('aria-pressed'))).toEqual(['false', 'true'])
   })
 })
 

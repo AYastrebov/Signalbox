@@ -65,11 +65,17 @@ function hit(b: NodeBox) {
   return { x: b.x - 8, y, w: 150, h }
 }
 
+// Above the node by default; below it for nodes in the top part of the
+// diagram, where the card (overflow: hidden) would clip it.
+const tooltipBelow = computed(() => {
+  const b = activeBox.value
+  return !!b && (b.y + TOP) / viewH.value < 0.45
+})
 const tooltipStyle = computed(() => {
   const b = activeBox.value
   if (!b) return {}
   const x = ((b.x + b.w / 2) / W) * 100
-  const y = ((b.y + TOP) / viewH.value) * 100
+  const y = ((tooltipBelow.value ? b.y + b.h + TOP : b.y + TOP) / viewH.value) * 100
   return { left: `${Math.min(Math.max(x, 12), 88)}%`, top: `${y}%` }
 })
 </script>
@@ -144,7 +150,7 @@ const tooltipStyle = computed(() => {
       </g>
     </svg>
 
-    <div v-if="activeBox" class="tooltip" :style="tooltipStyle" aria-hidden="true">
+    <div v-if="activeBox" class="tooltip" :class="{ below: tooltipBelow }" :style="tooltipStyle" aria-hidden="true">
       <strong class="tt-name">{{ activeBox.node.name }}</strong>
       <span class="tt-kind">{{ columnLabel(activeBox.node.column) }}{{ activeBox.node.protocol ? ` · ${activeBox.node.protocol}` : '' }}</span>
       <template v-if="activeBox.node.idle">
@@ -303,6 +309,10 @@ const tooltipStyle = computed(() => {
   pointer-events: none;
   z-index: 5;
   font-size: 0.76rem;
+}
+
+.tooltip.below {
+  transform: translate(-50%, 10px);
 }
 
 .tt-name {

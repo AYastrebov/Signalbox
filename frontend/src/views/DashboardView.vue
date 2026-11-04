@@ -11,11 +11,12 @@ import RouteFlowCard from '../components/dashboard/RouteFlowCard.vue'
 import TopDestinationsCard from '../components/dashboard/TopDestinationsCard.vue'
 import { useConnectionRates } from '../composables/useConnectionRates'
 import { useInbounds } from '../composables/useInbounds'
+import { useLatestGeneration } from '../composables/useLatestGeneration'
 
 const { fetchVersion, fetchConfigs } = useApi()
 const { state: traffic, status: trafficStatus } = useTraffic()
 const { state: memory } = useMemory()
-const { state: connections } = useConnections()
+const { state: connections, status: connectionsStatus } = useConnections()
 const serverStore = useServerStore()
 
 const version = shallowRef<VersionInfo | null>(null)
@@ -23,14 +24,13 @@ const configs = shallowRef<Configs | null>(null)
 const loadError = shallowRef<string | null>(null)
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
-const generation = computed(() => {
-  const open = connections.value?.connections
-  return open?.length ? Math.max(...open.map((c) => c.shoesGeneration)) : null
-})
+// The newest generation seen; it doesn't drop back when the last
+// post-reload connection closes.
+const generation = useLatestGeneration(connections)
 const open = computed(() => connections.value?.connections ?? [])
 const rates = useConnectionRates(connections)
 /** Listener names from /rules, so idle listeners show too. */
-const { inbounds, error: inboundsError } = useInbounds(generation)
+const { inbounds, error: inboundsError } = useInbounds(generation, connectionsStatus)
 
 const controller = computed(() => {
   if (useMock) return 'mock'

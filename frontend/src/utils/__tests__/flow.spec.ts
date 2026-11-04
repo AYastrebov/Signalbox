@@ -109,6 +109,18 @@ describe('layoutFlow', () => {
 })
 
 describe('topDestinations', () => {
+  it('picks the exit by current rate, not by lifetime bytes', () => {
+    const idleBig = conn({ id: 'big', chains: ['old-exit'], download: 2 ** 40, metadata: { host: 'h.example' } })
+    const busy = conn({ id: 'busy', chains: ['new-exit'], download: 10, metadata: { host: 'h.example' } })
+    const r = new Map<string, Rate>([
+      ['big', rate(0)],
+      ['busy', rate(100)],
+    ])
+    expect(topDestinations([idleBig, busy], r)[0].exit).toBe('new-exit')
+    // With no rate anywhere, bytes break the tie.
+    expect(topDestinations([idleBig, busy], new Map())[0].exit).toBe('old-exit')
+  })
+
   it('ranks hosts by rate with their main exit', () => {
     const top = topDestinations([viaGroup, viaGroup2, direct], rates, 1)
     expect(top.map((d) => [d.host, d.exit, d.count])).toEqual([['chat.openai.com', 'hk-reality', 2]])

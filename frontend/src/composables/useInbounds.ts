@@ -1,13 +1,20 @@
 import { shallowRef, watch, type Ref } from 'vue'
 import { useApi } from './useApi'
+import { useServerStore } from '../stores/server'
+import type { StreamStatus } from './useStream'
 
 /**
  * Listener names from /rules (`shoes.inbound`), so idle listeners can be drawn.
- * Refetched when the config generation changes, since a reload can add or
- * remove listeners. `generation` is the newest `shoesGeneration` seen on connections.
+ *
+ * Loaded on mount, whenever the connections stream (re)opens (a reconnect or
+ * a server switch, even one with no traffic to carry a generation), and when
+ * the config generation changes (a reload can add or remove listeners).
+ * Switching servers clears the old list at once and drops any answer still
+ * in flight from the old server.
  */
-export function useInbounds(generation: Ref<number | null>) {
+export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<StreamStatus>) {
   const { fetchRules } = useApi()
+  const serverStore = useServerStore()
   const inbounds = shallowRef<string[]>([])
   const error = shallowRef<string | null>(null)
   let run = 0
@@ -25,14 +32,23 @@ export function useInbounds(generation: Ref<number | null>) {
   }
 
   watch(
-    generation,
-    (g, old) => {
-      // Load on mount, and again whenever a new generation shows up: a reload,
-      // a server switch or a reconnect (state resets to null, then fills in).
-      if (old === undefined || (g !== null && g !== old)) void load()
+    () => [serverStore.activeServerId, serverStore.activeServer?.url],
+    () => {
+      run++
+      inbounds.value = []
+      error.value = null
     },
-    { immediate: true },
   )
+
+  watch(streamStatus, (s, old) => {
+    if (s === 'open' && old !== 'open') void load()
+  })
+
+  watch(generation, (g, old) => {
+    if (g !== null && old !== null && g !== old) void load()
+  })
+
+  void load()
 
   return { inbounds, error, reload: load }
 }

@@ -124,7 +124,9 @@ data arrives.
 ### RouteFlowCard, RouteFlow, RouteFlowList (spec 17)
 
 `RouteFlowCard` takes `connections`, `rates` (from `useConnectionRates`),
-`inbounds` (from `useInbounds`) and `loading`. It builds the graph with
+`inbounds` (from `useInbounds(generation, connectionsStatus)`, which reloads
+when the stream opens or the generation changes and clears on a server
+switch) and `loading`. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
 `utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
 connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
 (≤768 px). Both take `{ graph, metric }`.
@@ -138,7 +140,8 @@ connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
   Every node gets at least a `labelSlot` of height.
 - **Interaction:** nodes are `<g role="link" tabindex="0">`. Hover or focus
   highlights the bands through the node (thicker, dims the rest) and shows a
-  tooltip. Click, Enter or Space goes to `flowLink(node)` →
+  tooltip. The tooltip sits above the node, or below it in the top part of
+  the diagram so the card doesn't clip it. Click, Enter or Space goes to `flowLink(node)` →
   `/connections?inbound=|group=|exit=`. A visually hidden table carries the
   same numbers.
 - Only band `stroke-width` tweens (600 ms, off under reduced motion). Bars
@@ -152,9 +155,12 @@ count and a relative bar. Each row links to `/connections?q=<host>`.
 ### TrafficCard stats and crosshair
 
 Peak and average per direction come from `utils/trafficStats.ts`.
-`TrafficChart` emits `hover(index | null)` from pointer events and draws a
-crosshair at `cursor`. While hovering, `TrafficCard` freezes the history it
-passes down, so the readout (`−Ns · ↓ · ↑ · paused`) stays put.
+`TrafficChart` emits `hover(index | null)` from pointer events, and from the
+keyboard: it's a tab stop, ←/→ step samples, Home/End and PageUp/PageDown
+jump, and Esc or blur resumes. It draws a crosshair at `cursor`. While
+inspecting, `TrafficCard` freezes the history it passes down, so the readout
+(`−Ns · ↓ · ↑ · paused`) stays put. A visually hidden `role="status"`
+announces each reading.
 
 ## Connections Components (spec 18)
 

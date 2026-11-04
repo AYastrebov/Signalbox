@@ -11,6 +11,8 @@ const props = defineProps<{
   label: string
   /** Sample index (in the padded window) under the pointer, or null. */
   cursor?: number | null
+  /** Id of the element that explains the keyboard controls. */
+  describedby?: string
 }>()
 
 const emit = defineEmits<{ hover: [index: number | null] }>()
@@ -64,6 +66,45 @@ const cursorPoint = computed(() => {
   return { x: i * step.value, down: y(s.down), up: y(s.up) }
 })
 
+/**
+ * Keyboard inspection: ←/→ step through samples (starting from the newest),
+ * Home/End jump to the ends, PageUp/PageDown move 10 s, Esc resumes.
+ */
+function onKey(e: KeyboardEvent) {
+  const n = samples.value.length
+  const first = n - props.history.length
+  if (props.history.length === 0) return
+  const at = props.cursor ?? n - 1
+  let next: number | null
+  switch (e.key) {
+    case 'ArrowLeft':
+      next = props.cursor == null ? n - 1 : Math.max(first, at - 1)
+      break
+    case 'ArrowRight':
+      next = Math.min(n - 1, at + 1)
+      break
+    case 'PageUp':
+      next = Math.max(first, at - 10)
+      break
+    case 'PageDown':
+      next = Math.min(n - 1, at + 10)
+      break
+    case 'Home':
+      next = first
+      break
+    case 'End':
+      next = n - 1
+      break
+    case 'Escape':
+      next = null
+      break
+    default:
+      return
+  }
+  e.preventDefault()
+  emit('hover', next)
+}
+
 function onMove(e: PointerEvent) {
   const el = e.currentTarget as SVGSVGElement
   const box = el.getBoundingClientRect()
@@ -81,6 +122,10 @@ function onMove(e: PointerEvent) {
     preserveAspectRatio="none"
     role="img"
     :aria-label="label"
+    :aria-describedby="describedby"
+    tabindex="0"
+    @keydown="onKey"
+    @blur="emit('hover', null)"
     @pointermove="onMove"
     @pointerdown="onMove"
     @pointerleave="emit('hover', null)"
@@ -137,6 +182,13 @@ function onMove(e: PointerEvent) {
 .traffic-chart {
   touch-action: pan-y;
   cursor: crosshair;
+  outline: none;
+}
+
+.traffic-chart:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
 .cursor-line {

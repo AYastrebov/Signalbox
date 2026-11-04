@@ -29,16 +29,15 @@ const metrics: { value: FlowMetric; label: string }[] = [
 <template>
   <DataCard title="Route flow">
     <template #header-actions>
-      <div class="metric" role="radiogroup" aria-label="Size bands by">
+      <div class="metric" role="group" aria-label="Size bands by">
         <span class="metric-label" aria-hidden="true">by</span>
         <button
           v-for="m in metrics"
           :key="m.value"
           type="button"
-          role="radio"
           class="metric-btn"
           :class="{ on: metric === m.value }"
-          :aria-checked="metric === m.value"
+          :aria-pressed="metric === m.value"
           @click="metric = m.value"
         >
           {{ m.label }}
