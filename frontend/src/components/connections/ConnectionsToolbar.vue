@@ -246,7 +246,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
 
 .btn:hover:not(:disabled) {

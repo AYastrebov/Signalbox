@@ -4,6 +4,13 @@ import App from './App.vue'
 import router from './router'
 import { loadRuntimeConfig } from './lib/runtime-config'
 import { useSettingsStore } from './stores/settings'
+// Fonts are bundled, not fetched from Google: a self-hosted admin panel
+// shouldn't call a third party on every open, or lose its type when that's
+// blocked. unicode-range means only the scripts a page uses are downloaded.
+import '@fontsource-variable/outfit'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import '@fontsource/ibm-plex-mono/600.css'
 import './assets/main.css'
 
 async function bootstrap() {

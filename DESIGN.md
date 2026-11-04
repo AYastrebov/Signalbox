@@ -183,8 +183,10 @@ A green-black console palette with one chartreuse signal, plus amber and red kep
 
 ## Typography
 
-**Display Font:** Outfit (with sans-serif)
-**Label/Mono Font:** IBM Plex Mono (with monospace)
+**Display Font:** Outfit, variable build (with sans-serif)
+**Label/Mono Font:** IBM Plex Mono 400/500/600 (with monospace)
+
+Both are bundled through Fontsource (`main.ts`), never loaded from a font CDN. Outfit has no Cyrillic, so Russian (spec 08) falls back to the system sans for Outfit text until a Cyrillic-capable pairing is chosen.
 
 **Character:** Outfit is the human voice: round, open and calm, for headings, labels and buttons. IBM Plex Mono is the machine voice: every number, address, hostname, rate, timestamp and listener label. The split tells the operator at a glance what they wrote and what the proxy reported.
 

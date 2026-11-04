@@ -238,7 +238,7 @@ const themeLabel = computed(() => {
   color: var(--text-secondary);
   font-size: 0.87rem;
   font-weight: 450;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
   position: relative;
   text-decoration: none;
 }
@@ -289,7 +289,7 @@ const themeLabel = computed(() => {
   font-family: var(--font-display);
   font-size: 0.78rem;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
   width: 100%;
 }
 
@@ -315,7 +315,7 @@ const themeLabel = computed(() => {
   font-family: var(--font-display);
   font-size: 0.78rem;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
   width: 100%;
 }
 

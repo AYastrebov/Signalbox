@@ -133,7 +133,7 @@ function scrollTo(id: string) {
   font-size: 0.82rem;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
   border-left: 2px solid transparent;
 }
 
