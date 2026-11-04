@@ -89,10 +89,10 @@ Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443
 | `--listen ADDR` | Panel address, first install only. Default `0.0.0.0:8443`. |
 | `--upgrade` | Replace the binaries and restart the service; keeps your data and config. |
 | `--uninstall` | Remove the service and binaries; keeps `/var/lib/shoes-admin` and `/etc/shoes`. |
-| `--uninstall --purge` | Also delete the data, the config and the `shoes` user. |
+| `--uninstall --purge` | Also delete the data, the config files it wrote and the `shoes` user if it created it. |
 | `--no-systemd` | Install the unit but do not enable or start it. |
 
-The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, creates the `shoes` system user, runs `init` (it prints the same block as above) and starts the `shoes-admin` service. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
+The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, creates the `shoes` system user, runs `init` (it prints the same block as above) and starts the `shoes-admin` service. It refuses to take over a non-empty `/etc/shoes` or a `/usr/local/bin/shoes` it did not install, and records what it created in `/var/lib/shoes-admin/.installed-by-shoes-admin` so uninstall removes only that. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
 
 ### First sign-in
 
