@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { LOG_LEVELS, type StreamLevel } from '../../utils/logs'
+
+const { t } = useI18n()
 
 defineProps<{
   level: StreamLevel
@@ -17,8 +20,6 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const LABEL: Record<StreamLevel, string> = { error: 'error', warning: 'warning', info: 'info', debug: 'debug', trace: 'trace' }
-
 function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && (e.target as HTMLInputElement).value) {
     e.preventDefault()
@@ -29,7 +30,7 @@ function onSearchKey(e: KeyboardEvent) {
 
 <template>
   <div class="toolbar">
-    <div class="levels" role="group" aria-label="Level and above">
+    <div class="levels" role="group" :aria-label="t('logs.toolbar.levels')">
       <button
         v-for="l in LOG_LEVELS"
         :key="l"
@@ -39,12 +40,13 @@ function onSearchKey(e: KeyboardEvent) {
         :aria-pressed="level === l"
         @click="emit('level', l)"
       >
-        {{ LABEL[l] }}
+        <!-- shoes' own level names, as RUST_LOG and /logs?level= use them. -->
+        {{ l }}
       </button>
     </div>
 
     <label class="search">
-      <span class="visually-hidden">Search log lines</span>
+      <span class="visually-hidden">{{ t('logs.toolbar.search') }}</span>
       <svg aria-hidden="true" class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
         <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" />
         <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
@@ -52,7 +54,7 @@ function onSearchKey(e: KeyboardEvent) {
       <input
         :value="q"
         type="search"
-        placeholder="Text in the message"
+        :placeholder="t('logs.toolbar.searchPlaceholder')"
         autocomplete="off"
         spellcheck="false"
         @input="emit('q', ($event.target as HTMLInputElement).value)"
@@ -62,10 +64,10 @@ function onSearchKey(e: KeyboardEvent) {
 
     <div class="actions">
       <button type="button" class="ui-btn" :aria-pressed="paused" @click="emit('togglePause')">
-        {{ paused ? 'Resume' : 'Pause' }}<template v-if="paused && pending"> ({{ pending }})</template>
+        {{ !paused ? t('logs.toolbar.pause') : pending ? t('logs.toolbar.resumePending', { n: pending }) : t('logs.toolbar.resume') }}
       </button>
-      <button type="button" class="ui-btn" :aria-pressed="wrap" @click="emit('toggleWrap')">Wrap</button>
-      <button type="button" class="ui-btn" :disabled="empty" @click="emit('clear')">Clear</button>
+      <button type="button" class="ui-btn" :aria-pressed="wrap" @click="emit('toggleWrap')">{{ t('logs.toolbar.wrap') }}</button>
+      <button type="button" class="ui-btn" :disabled="empty" @click="emit('clear')">{{ t('logs.toolbar.clear') }}</button>
     </div>
   </div>
 </template>

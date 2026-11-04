@@ -1,0 +1,12 @@
+{
+  "common": {
+    "brand": {
+      "role": "Control Panel"
+    },
+    "theme": {
+      "auto": "Auto",
+      "dark": "Dark",
+      "light": "Light"
+    }
+  }
+}

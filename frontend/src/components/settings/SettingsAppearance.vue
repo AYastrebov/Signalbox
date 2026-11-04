@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
+import { LOCALES, detectLocale, type LocaleSetting } from '../../i18n/registry'
 import { useSettingsStore } from '../../stores/settings'
 import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
 
+const { t } = useI18n()
 const settings = useSettingsStore()
-const { theme, dateFormat, byteUnits, probeUrl } = storeToRefs(settings)
+const { theme, dateFormat, byteUnits, probeUrl, locale } = storeToRefs(settings)
+
+// "Automatic (Русский)": the browser's pick, named in its own language.
+const autoName = computed(() => LOCALES.find((l) => l.code === detectLocale())?.name ?? '')
 
 const saved = ref<Record<string, number | null>>({
+  locale: null,
   theme: null,
   dateFormat: null,
   byteUnits: null,
   probeUrl: null,
 })
 
-function save(key: 'theme' | 'dateFormat' | 'byteUnits', action: () => void) {
+function save(key: 'locale' | 'theme' | 'dateFormat' | 'byteUnits', action: () => void) {
   action()
   saved.value[key] = Date.now()
 }
@@ -25,7 +32,7 @@ const probeError = ref<string | null>(null)
 function saveProbeUrl() {
   if (probeDraft.value.trim() === probeUrl.value) return
   if (!settings.setProbeUrl(probeDraft.value)) {
-    probeError.value = 'Enter an http:// or https:// URL.'
+    probeError.value = t('settings.appearance.probeUrl.invalid')
     return
   }
   probeError.value = null
@@ -35,56 +42,71 @@ function saveProbeUrl() {
 </script>
 
 <template>
-  <DataCard title="Appearance">
+  <DataCard :title="t('settings.appearance.title')">
     <div class="appearance-fields">
       <SettingsField
-        label="Theme"
-        helper="Choose dark, light, or follow system"
+        :label="t('settings.appearance.language.label')"
+        :helper="t('settings.appearance.language.helper')"
+        :saved-at="saved.locale"
+      >
+        <select
+          :value="locale"
+          @change="save('locale', () => settings.setLocale(($event.target as HTMLSelectElement).value as LocaleSetting))"
+        >
+          <option value="auto">{{ t('settings.appearance.language.auto', { name: autoName }) }}</option>
+          <!-- Each language in its own name, with its own lang for screen readers. -->
+          <option v-for="l in LOCALES" :key="l.code" :value="l.code" :lang="l.code">{{ l.name }}</option>
+        </select>
+      </SettingsField>
+
+      <SettingsField
+        :label="t('settings.appearance.theme.label')"
+        :helper="t('settings.appearance.theme.helper')"
         :saved-at="saved.theme"
       >
         <select
           :value="theme"
           @change="save('theme', () => settings.setTheme(($event.target as HTMLSelectElement).value as any))"
         >
-          <option value="auto">Auto (system)</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
+          <option value="auto">{{ t('settings.appearance.theme.auto') }}</option>
+          <option value="dark">{{ t('settings.appearance.theme.dark') }}</option>
+          <option value="light">{{ t('settings.appearance.theme.light') }}</option>
         </select>
       </SettingsField>
 
       <SettingsField
-        label="Date format"
-        helper="How timestamps are shown across the panel"
+        :label="t('settings.appearance.dateFormat.label')"
+        :helper="t('settings.appearance.dateFormat.helper')"
         :saved-at="saved.dateFormat"
       >
         <select
           :value="dateFormat"
           @change="save('dateFormat', () => settings.setDateFormat(($event.target as HTMLSelectElement).value as any))"
         >
-          <option value="relative">Relative (2m ago)</option>
-          <option value="iso">ISO 8601</option>
-          <option value="locale">Locale</option>
+          <option value="relative">{{ t('settings.appearance.dateFormat.relative') }}</option>
+          <option value="iso">{{ t('settings.appearance.dateFormat.iso') }}</option>
+          <option value="locale">{{ t('settings.appearance.dateFormat.locale') }}</option>
         </select>
       </SettingsField>
 
       <SettingsField
-        label="Byte units"
-        helper="Binary (1024) or decimal (1000) base for data counters"
+        :label="t('settings.appearance.byteUnits.label')"
+        :helper="t('settings.appearance.byteUnits.helper')"
         :saved-at="saved.byteUnits"
       >
         <select
           :value="byteUnits"
           @change="save('byteUnits', () => settings.setByteUnits(($event.target as HTMLSelectElement).value as any))"
         >
-          <option value="binary">Binary (KiB, MiB…)</option>
-          <option value="decimal">Decimal (KB, MB…)</option>
+          <option value="binary">{{ t('settings.appearance.byteUnits.binary') }}</option>
+          <option value="decimal">{{ t('settings.appearance.byteUnits.decimal') }}</option>
         </select>
       </SettingsField>
 
       <SettingsField
-        label="Latency test URL"
+        :label="t('settings.appearance.probeUrl.label')"
         for="probe-url"
-        helper="Fetched through each proxy by latency tests. URL-test groups use their own test URL. Clear it to restore the default."
+        :helper="t('settings.appearance.probeUrl.helper')"
         :saved-at="saved.probeUrl"
       >
         <input

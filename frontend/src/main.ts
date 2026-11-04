@@ -1,13 +1,19 @@
-import { createApp, watchEffect } from 'vue'
+import { createApp, watch, watchEffect } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { loadRuntimeConfig } from './lib/runtime-config'
 import { useSettingsStore } from './stores/settings'
+import { i18n, setLocale } from './i18n'
+import { resolveLocale } from './i18n/registry'
 // Fonts are bundled, not fetched from Google: a self-hosted admin panel
 // shouldn't call a third party on every open, or lose its type when that's
 // blocked. unicode-range means only the scripts a page uses are downloaded.
 import '@fontsource-variable/outfit'
+// Outfit has no Cyrillic. Onest, a geometric grotesque drawn for Cyrillic,
+// matches its weight and x-height; it sits after Outfit in --font-display,
+// so it only draws the letters Outfit lacks, and only its Cyrillic files load.
+import '@fontsource-variable/onest'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
@@ -34,6 +40,16 @@ async function bootstrap() {
     if (settings.theme === 'auto') {
       document.documentElement.setAttribute('data-theme', resolveTheme())
     }
+  })
+
+  // The language is settled before mount, so the first paint is already in
+  // it. `auto` follows the browser, including a change while the tab is open.
+  app.use(i18n)
+  const applyLocale = () => setLocale(resolveLocale(settings.locale))
+  await applyLocale()
+  watch(() => settings.locale, applyLocale)
+  window.addEventListener('languagechange', () => {
+    if (settings.locale === 'auto') void applyLocale()
   })
 
   app.use(router)

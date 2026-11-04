@@ -1,0 +1,21 @@
+{
+  "units": {
+    "b": "Б",
+    "kib": "КиБ",
+    "mib": "МиБ",
+    "gib": "ГиБ",
+    "tib": "ТиБ",
+    "kb": "КБ",
+    "mb": "МБ",
+    "gb": "ГБ",
+    "tb": "ТБ",
+    "size": "{value} {unit}",
+    "perSecond": "{size}/с",
+    "days": "{n} д",
+    "hours": "{n} ч",
+    "minutes": "{n} мин",
+    "seconds": "{n} с",
+    "ms": "{n} мс",
+    "pair": "{a} {b}"
+  }
+}

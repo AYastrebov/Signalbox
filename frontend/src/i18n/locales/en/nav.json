@@ -1,0 +1,28 @@
+{
+  "nav": {
+    "dashboard": "Dashboard",
+    "connections": "Connections",
+    "proxies": "Proxies",
+    "rules": "Rules",
+    "logs": "Logs",
+    "settings": "Settings",
+    "signOut": "Sign out",
+    "lock": "Lock",
+    "lockPanel": "Lock panel",
+    "theme": {
+      "title": "Theme: {theme}. Switch to the next one",
+      "auto": "Auto mode",
+      "toLight": "Light mode",
+      "toDark": "Dark mode"
+    },
+    "health": {
+      "idle": "Idle",
+      "connecting": "Connecting",
+      "live": "Live",
+      "reconnecting": "Reconnecting",
+      "offline": "Offline",
+      "error": "Error",
+      "mock": "Mock · {state}"
+    }
+  }
+}

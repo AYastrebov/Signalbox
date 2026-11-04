@@ -1,6 +1,7 @@
 import { ref, watch, readonly } from 'vue'
 import { defineStore } from 'pinia'
 import { migrateThemeKey } from '../lib/migrations'
+import { isLocaleCode, type LocaleSetting } from '../i18n/registry'
 
 export type ThemeSetting = 'auto' | 'dark' | 'light'
 export type DateFormat = 'relative' | 'iso' | 'locale'
@@ -16,6 +17,8 @@ interface PersistedSettings {
   byteUnits: ByteUnits
   idleTimeoutMinutes: number
   probeUrl: string
+  /** `auto` follows the browser's languages. */
+  locale: LocaleSetting
 }
 
 function load(): PersistedSettings | null {
@@ -31,7 +34,12 @@ function load(): PersistedSettings | null {
 function getInitial(): PersistedSettings {
   const stored = load()
   // Settings saved before a field existed lack it; fill in its default.
-  if (stored) return { ...stored, probeUrl: stored.probeUrl || DEFAULT_PROBE_URL }
+  if (stored)
+    return {
+      ...stored,
+      probeUrl: stored.probeUrl || DEFAULT_PROBE_URL,
+      locale: isLocaleCode(stored.locale) ? stored.locale : 'auto',
+    }
 
   // Migrate from old theme key if present
   const migratedTheme = migrateThemeKey()
@@ -41,6 +49,7 @@ function getInitial(): PersistedSettings {
     byteUnits: 'binary',
     idleTimeoutMinutes: 15,
     probeUrl: DEFAULT_PROBE_URL,
+    locale: 'auto',
   }
 }
 
@@ -52,6 +61,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const byteUnits = ref<ByteUnits>(initial.byteUnits)
   const idleTimeoutMinutes = ref<number>(initial.idleTimeoutMinutes)
   const probeUrl = ref<string>(initial.probeUrl)
+  const locale = ref<LocaleSetting>(initial.locale)
 
   // Persist to localStorage on any change
   watch(
@@ -61,6 +71,7 @@ export const useSettingsStore = defineStore('settings', () => {
       byteUnits: byteUnits.value,
       idleTimeoutMinutes: idleTimeoutMinutes.value,
       probeUrl: probeUrl.value,
+      locale: locale.value,
     }),
     (state) => {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
@@ -82,6 +93,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function setIdleTimeoutMinutes(value: number) {
     idleTimeoutMinutes.value = value
+  }
+
+  function setLocale(value: LocaleSetting) {
+    locale.value = value === 'auto' || isLocaleCode(value) ? value : 'auto'
   }
 
   /** An http(s) URL, or empty to restore the default. Returns false if rejected. */
@@ -107,10 +122,12 @@ export const useSettingsStore = defineStore('settings', () => {
     byteUnits: readonly(byteUnits),
     idleTimeoutMinutes: readonly(idleTimeoutMinutes),
     probeUrl: readonly(probeUrl),
+    locale: readonly(locale),
     setTheme,
     setDateFormat,
     setByteUnits,
     setIdleTimeoutMinutes,
     setProbeUrl,
+    setLocale,
   }
 })

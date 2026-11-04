@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { LogEntry } from '../../types/api'
 import { formatLogTime, linkify } from '../../utils/logs'
 import type { DateFormat } from '../../stores/settings'
 
 const props = defineProps<{ entry: LogEntry; wrap: boolean; dateFormat: DateFormat }>()
 
+const { t } = useI18n()
 const segments = computed(() => linkify(props.entry.message))
+// Log-format level tags, as shoes prints them; not translated.
 const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', trace: 'TRACE' } as const
 </script>
 
@@ -16,7 +19,7 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
     <span class="level">{{ LABEL[entry.level] }}</span>
     <span class="message" :title="wrap ? undefined : entry.message"
       ><template v-for="(s, i) in segments" :key="i"
-        ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr" :title="`Connections matching ${s.q}`">{{ s.text }}</RouterLink
+        ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr" :title="t('logs.row.addrTitle', { q: s.q })">{{ s.text }}</RouterLink
         ><template v-else>{{ s.text }}</template></template
       ></span>
   </div>

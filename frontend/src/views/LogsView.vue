@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import type { LogEntry, LogLevel } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useLogTail } from '../composables/useLogTail'
@@ -11,6 +12,7 @@ import { getAppMode } from '../lib/app-mode'
 import LogsToolbar from '../components/logs/LogsToolbar.vue'
 import LogList from '../components/logs/LogList.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { fetchConfigs } = useApi()
@@ -110,17 +112,17 @@ const defaultLevelText = computed(() => (processLevel.value === 'silent' ? 'off'
 const rustLog = computed(() => rustLogLevel(level.value))
 
 const statusText = computed(() => {
-  if (status.value === 'connecting' || status.value === 'idle') return 'Connecting to the log stream…'
-  if (status.value === 'reconnecting') return 'Reconnecting to the log stream…'
-  return `Listening for ${level.value} lines and above.`
+  if (status.value === 'connecting' || status.value === 'idle') return t('logs.status.connecting')
+  if (status.value === 'reconnecting') return t('logs.status.reconnecting')
+  return t('logs.status.listening', { level: level.value })
 })
 </script>
 
 <template>
   <div class="logs-view">
     <header class="page-header">
-      <h1 class="page-title">Logs</h1>
-      <p class="page-subtitle">Live from shoes, {{ level }} and above. The panel keeps the last {{ LOG_HISTORY }} lines.</p>
+      <h1 class="page-title">{{ t('logs.title') }}</h1>
+      <p class="page-subtitle">{{ t('logs.subtitle', { level, n: LOG_HISTORY }, LOG_HISTORY) }}</p>
     </header>
 
     <div v-if="status === 'error' && error" class="error-banner">{{ error }}</div>
@@ -140,25 +142,45 @@ const statusText = computed(() => {
     />
 
     <p v-if="filteredByProcess" class="note">
-      shoes' default log level is <code>{{ defaultLevelText }}</code>, so {{ level }} lines only arrive from targets <code>RUST_LOG</code> raises on their own (like <code>shoes={{ rustLog }}</code>).
-      <template v-if="hub">To raise every target, set <code>RUST_LOG={{ rustLog }}</code> in shoes-admin's environment and restart it; shoes inherits it.</template>
-      <template v-else>To raise every target, start shoes with <code>RUST_LOG={{ rustLog }}</code>.</template>
+      <i18n-t keypath="logs.processNote" scope="global">
+        <template #current><code>{{ defaultLevelText }}</code></template>
+        <template #level>{{ level }}</template>
+        <template #rustLog><code>RUST_LOG</code></template>
+        <template #example><code>shoes={{ rustLog }}</code></template>
+      </i18n-t>
+      {{ ' ' }}
+      <i18n-t :keypath="hub ? 'logs.processFixHub' : 'logs.processFixDirect'" scope="global">
+        <template #env><code>RUST_LOG={{ rustLog }}</code></template>
+      </i18n-t>
     </p>
     <p v-else-if="level === 'debug' || level === 'trace'" class="note">
-      {{ level === 'trace' ? 'Trace' : 'Debug' }} is chatty: on a busy server the {{ LOG_HISTORY }}-line buffer covers seconds, and shoes drops lines a slow subscriber can't keep up with.
+      <i18n-t keypath="logs.chatty" scope="global">
+        <template #level><code>{{ level }}</code></template>
+        <template #n>{{ LOG_HISTORY }}</template>
+      </i18n-t>
     </p>
 
     <div class="card">
       <LogList v-if="shown.length" :entries="shown" :wrap="wrap" />
       <div v-else class="empty" role="status">
-        <template v-if="buffer.length && needle">No lines in the buffer match “{{ q }}”.</template>
+        <template v-if="buffer.length && needle">{{ t('logs.noMatch', { q }) }}</template>
         <template v-else-if="quiet && !buffer.length">
-          <strong>No log lines in the last {{ QUIET_AFTER_MS / 1000 }} s.</strong>
-          shoes only streams what it logs<template v-if="processLevel">, and its default log level is <code>{{ defaultLevelText }}</code></template>.
-          <template v-if="hub">Set <code>RUST_LOG=info</code> in shoes-admin's environment (<code>systemctl edit shoes-admin</code>, or <code>environment:</code> in the compose file) and restart it; shoes inherits it.</template>
-          <template v-else>Start shoes with <code>RUST_LOG=info</code> for connections and warnings.</template>
+          <strong>{{ t('logs.quiet.title', { n: QUIET_AFTER_MS / 1000 }) }}</strong>
+          <i18n-t v-if="processLevel" keypath="logs.quiet.bodyLevel" scope="global">
+            <template #current><code>{{ defaultLevelText }}</code></template>
+          </i18n-t>
+          <template v-else>{{ t('logs.quiet.body') }}</template>
+          {{ ' ' }}
+          <i18n-t v-if="hub" keypath="logs.quiet.fixHub" scope="global">
+            <template #env><code>RUST_LOG=info</code></template>
+            <template #systemctl><code>systemctl edit shoes-admin</code></template>
+            <template #compose><code>environment:</code></template>
+          </i18n-t>
+          <i18n-t v-else keypath="logs.quiet.fixDirect" scope="global">
+            <template #env><code>RUST_LOG=info</code></template>
+          </i18n-t>
         </template>
-        <template v-else-if="buffer.length === 0 && clearedSeq && status === 'open'">Cleared. New lines appear here as shoes writes them.</template>
+        <template v-else-if="buffer.length === 0 && clearedSeq && status === 'open'">{{ t('logs.cleared') }}</template>
         <template v-else>{{ statusText }}</template>
       </div>
     </div>

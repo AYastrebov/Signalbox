@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { LogEntry } from '../../types/api'
 import { useSettingsStore } from '../../stores/settings'
 import { useMediaQuery } from '../../composables/useMediaQuery'
@@ -8,6 +9,7 @@ import LogRow from './LogRow.vue'
 
 const props = defineProps<{ entries: readonly LogEntry[]; wrap: boolean }>()
 
+const { t } = useI18n()
 const ROW = 28
 const HEIGHT = 'max(320px, calc(100dvh - 17rem))'
 
@@ -130,7 +132,7 @@ defineExpose({ following, jump })
       :height="HEIGHT"
       role="log"
       aria-live="off"
-      aria-label="Log lines"
+      :aria-label="t('logs.list.label')"
       class="scroll"
       @scroll.passive="onScroll"
     >
@@ -144,7 +146,7 @@ defineExpose({ following, jump })
       class="scroll flow"
       role="log"
       aria-live="off"
-      aria-label="Log lines"
+      :aria-label="t('logs.list.label')"
       :style="{ height: HEIGHT }"
       @scroll.passive="onScroll"
     >
@@ -152,7 +154,7 @@ defineExpose({ following, jump })
     </div>
 
     <button v-if="!following" type="button" class="jump" @click="jump">
-      Jump to latest<template v-if="unseen"> ({{ unseen }} new)</template>
+      {{ unseen ? t('logs.list.jumpNew', { n: unseen }, unseen) : t('logs.list.jump') }}
     </button>
   </div>
 </template>
