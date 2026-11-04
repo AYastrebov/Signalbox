@@ -4,6 +4,7 @@ import { useNow } from '../../composables/useNow'
 
 const props = defineProps<{
   label: string
+  for?: string
   helper?: string
   savedAt?: number | null
 }>()
@@ -27,7 +28,7 @@ const showSaved = computed(() => {
 <template>
   <div class="settings-field">
     <div class="field-header">
-      <label class="field-label">{{ label }}</label>
+      <label class="field-label" :for="props.for">{{ label }}</label>
       <Transition name="fade">
         <span v-if="showSaved" class="saved-indicator">{{ savedText }}</span>
       </Transition>

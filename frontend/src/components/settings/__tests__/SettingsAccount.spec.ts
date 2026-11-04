@@ -69,4 +69,20 @@ describe('SettingsAccount', () => {
     expect(wrapper.text()).toContain('Password changed. Other sessions were signed out.')
     expect((wrapper.find('[data-test=current]').element as HTMLInputElement).value).toBe('')
   })
+
+  it('ties each password input to its label', () => {
+    const { wrapper } = setup()
+    for (const [dt, text] of [
+      ['current', 'Current password'],
+      ['new', 'New password'],
+      ['confirm', 'Confirm new password'],
+    ]) {
+      const input = wrapper.find(`[data-test=${dt}]`)
+      const id = input.attributes('id')
+      expect(id).toBeTruthy()
+      const label = wrapper.find(`label[for="${id}"]`)
+      expect(label.exists()).toBe(true)
+      expect(label.text()).toBe(text)
+    }
+  })
 })

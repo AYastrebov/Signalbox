@@ -61,21 +61,24 @@ async function signOut() {
       </div>
 
       <form class="password-form" @submit.prevent="submit">
-        <SettingsField label="Current password">
+        <SettingsField label="Current password" for="account-current">
           <input
             v-model="current"
+            id="account-current"
             data-test="current"
             type="password"
             autocomplete="current-password"
             required
           />
         </SettingsField>
-        <SettingsField label="New password" :helper="`At least ${MIN_LENGTH} characters`">
-          <input v-model="next" data-test="new" type="password" autocomplete="new-password" required />
+        <SettingsField label="New password" for="account-new" :helper="`At least ${MIN_LENGTH} characters`">
+          <input v-model="next" id="account-new"
+            data-test="new" type="password" autocomplete="new-password" required />
         </SettingsField>
-        <SettingsField label="Confirm new password">
+        <SettingsField label="Confirm new password" for="account-confirm">
           <input
             v-model="confirm"
+            id="account-confirm"
             data-test="confirm"
             type="password"
             autocomplete="new-password"
