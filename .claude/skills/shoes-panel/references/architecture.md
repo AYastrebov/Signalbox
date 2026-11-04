@@ -9,7 +9,7 @@
 | Bundler | Vite 8 |
 | Router | Vue Router 5 |
 | State | Pinia 3 (setup stores) |
-| Tests | Vitest 4 + jsdom, `@vue/test-utils` |
+| Tests | Vitest 5 + jsdom, `@vue/test-utils` |
 | Styling | Scoped CSS + CSS custom properties |
 | Fonts | IBM Plex Mono (data), Outfit (display) via Google Fonts |
 
@@ -29,7 +29,7 @@ frontend/src/
 │   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
 │
 ├── router/
-│   └── index.ts                     4 lazy routes + global auth guard
+│   └── index.ts                     5 lazy routes + global guard (hub: session; direct: vault)
 │
 ├── types/
 │   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
@@ -44,9 +44,15 @@ frontend/src/
 ├── stores/
 │   ├── auth.ts                      Mode (none | passphrase), unlock/lock, idle auto-lock
 │   ├── server.ts                    Server registry, active server, resolved URL/secret
+│   ├── session.ts                   Hub mode: signed-in username, refresh/login/logout (plain fetch)
 │   └── settings.ts                  theme, dateFormat, byteUnits, idleTimeoutMinutes
 │
 ├── lib/
+│   ├── app-mode.ts                  getAppMode() 'hub' | 'direct', appBasePath(), hubApiBase()
+│   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
+│   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
+│   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub)
+│   ├── api-error.ts                 ApiRequestError
 │   ├── runtime-config.ts            Fetches /config.json (prod only); env fallbacks
 │   ├── vault.ts                     localStorage vault, PBKDF2 + AES-GCM sealing, canary
 │   └── migrations.ts                Legacy localStorage key migration
@@ -69,7 +75,7 @@ frontend/src/
 │   │   ├── InstanceCard.vue         Version, controller, RSS, connections, log level, TUN
 │   │   └── ListenersCard.vue        Open connections grouped by inboundName
 │   ├── auth/                        ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
-│   ├── settings/                    SettingsServers/Auth/Appearance/About, ServerForm,
+│   ├── settings/                    SettingsServers/Auth/Account/Appearance/About, ServerForm,
 │   │                                SettingsField, ConfirmDestructive
 │   └── sidebar/
 │       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button
@@ -77,12 +83,13 @@ frontend/src/
 └── views/
     ├── DashboardView.vue            TrafficCard + InstanceCard + ListenersCard
     ├── SettingsView.vue             Settings sections
+    ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
     └── UnlockView.vue               Passphrase unlock
 ```
 
-Tests sit in `__tests__/` next to the code: `lib/__tests__/vault.spec.ts`,
-`utils/__tests__/logs.spec.ts`.
+Tests sit in `__tests__/` next to the code (`lib/`, `stores/`, `router/`,
+`mock/`, `utils/`, `components/settings/`).
 
 ## Data Flow
 
@@ -112,6 +119,11 @@ useApi(serverId?)
 
 Paths are the controller's own (`/version`, `/proxies`, `/connections`, …) —
 the server URL is the controller root, there's no `/api/v1` prefix.
+
+In **hub mode** `lib/endpoint.ts` → `resolveEndpoint()` returns
+`<base href>api/v1/hosts/local/controller` on the hub's own origin and no token.
+The sidecar adds the Bearer secret, so controller paths stay the same and
+streams carry no `?token=`.
 
 ### Streams
 

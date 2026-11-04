@@ -1,0 +1,101 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository. See [agents.md](https://agents.md/) for the format. Subprojects have their own file, and the nearest one to the file you're editing takes precedence:
+
+- [`frontend/AGENTS.md`](frontend/AGENTS.md): the Vue panel
+- [`sidecar/AGENTS.md`](sidecar/AGENTS.md): the `shoes-admin` Rust sidecar
+
+## Project overview
+
+shoes-panel is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). It always targets **upstream** shoes (cfal/shoes). A local checkout lives at `~/VibeCode/shoes`; compare against its `upstream` remote, not the AYastrebov fork.
+
+It has two deployments:
+
+- **Hub mode:** `shoes-admin` (`sidecar/`, Rust) runs stock shoes as a supervised child process. It serves the built panel under a random HTTPS path with cookie sign-in, and proxies the shoes controller so the controller secret never reaches the browser. It installs with Docker Compose or `deploy/install.sh` (systemd).
+- **Direct mode:** the panel on its own (the `shoes-panel` Docker image, or `npm run dev`) talks straight to one or more shoes controllers (`clash_api_address` entries). The user enters each controller's URL and secret in the browser.
+
+Status and plans: [`ROADMAP.md`](ROADMAP.md). The umbrella design for managing shoes is [`specs/24-deep-integration.md`](specs/24-deep-integration.md). Milestone 1 ([`specs/25-sidecar-foundation.md`](specs/25-sidecar-foundation.md)) shipped in v0.1.0. Follow-ups are in [#36](https://github.com/AYastrebov/shoes-panel/issues/36). `specs/archive/` holds the old docker-amneziawg panel specs; ignore them.
+
+## Repository layout
+
+```
+frontend/      Vue 3 + TypeScript SPA (mock-first; runs without a backend)
+sidecar/       shoes-admin: axum hub, SQLite accounts, shoes supervisor, controller proxy
+deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd unit, shoes pins, tests
+tools/         release helpers: package-sidecar.sh, bake-install.sh, version and changelog checks
+specs/         numbered feature specs (the source of truth for features); research/
+docs/          implementation plans (docs/superpowers/plans/)
+.github/       CI: docker-build, sidecar (test, install-script, image, publish), release
+```
+
+## Setup and build
+
+```bash
+# Panel
+cd frontend
+npm install          # npm 11; the lockfile is resolved against registry.npmjs.org
+npm run dev          # http://localhost:5173/, mock controller (VITE_MOCK=true in .env)
+npm run build        # vue-tsc type-check + production build into frontend/dist
+
+# Sidecar (Rust 1.99.1, edition 2024). It embeds frontend/dist, so build the panel first.
+cd sidecar
+cargo build
+cargo run -- --data-dir /tmp/sa init --config-dir /tmp/sa/etc --shoes-bin "$(command -v shoes)" --listen 127.0.0.1:8443
+cargo run -- --data-dir /tmp/sa serve
+```
+
+## Testing
+
+Run the checks for whatever you touched before you finish. Fix the failures; don't skip them.
+
+| Area | Command | CI job |
+|---|---|---|
+| Panel | `cd frontend && npm test && npm run build` | docker-build |
+| Sidecar | `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | sidecar / test |
+| Sidecar with real shoes | `SHOES_BIN=/path/to/shoes cargo test` (otherwise the e2e test skips) | sidecar / test |
+| Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |
+| install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
+| shoes-admin image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
+| Workflows | `actionlint` | — |
+
+Add or update tests for the code you change, even if nobody asked.
+
+## Conventions
+
+- Conventional commits: `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, optionally scoped (`fix(sidecar): …`).
+- Commits and tags must be signed (SSH). Never pass `--no-gpg-sign` or `-c commit.gpgsign=false`. If signing fails, stop and ask.
+- Author commits as `Andrey Yastrebov <ayastrebov@gmail.com>`; the repo-local git config sets this.
+- Indentation: 2 spaces for Vue, TypeScript, CSS, YAML and shell; rustfmt defaults for Rust.
+- Keep docs in step with the code. If a change makes a spec, the README, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
+
+## Spec-driven workflow
+
+Every roadmap feature has a numbered spec in [`specs/`](specs/) and ships through this pipeline:
+
+1. **Open a tracking issue** that references the spec file. Title: the spec H1 without the `Spec NN —` prefix. Body: the spec's Goal and an acceptance-criteria checklist.
+2. **Branch off `master`** as `feat/<spec-filename-without-md>` (spec `18-connections.md` → `feat/18-connections`). Use `fix/…`, `docs/…` or `ci/…` for work that isn't a spec.
+3. **Implement** against the spec's "Implementation steps". If reality diverges, update the spec in the same PR.
+4. **Open a PR** with `Closes #<issue>` in the body.
+5. **After merge,** move the item to "Already implemented" in `ROADMAP.md`.
+
+Never commit to `master` directly.
+
+## Releases
+
+Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package.json` and `sidecar/Cargo.toml` (`tools/check-tag-matches-package.mjs`), and `CHANGELOG.md` must have a `## [X.Y.Z]` section (it becomes the release notes). `release.yml` verifies the tag against the owner's GitHub SSH signing keys. It then builds:
+
+- the panel bundle and the cosign-signed `shoes-panel` image;
+- the musl `shoes-admin` tarballs and a baked `install.sh`;
+- the cosign-signed `shoes-admin` image.
+
+To re-run a release for an existing tag, run `gh workflow run release.yml -f tag=vX.Y.Z`. Image references must be lowercase (the owner login isn't).
+
+## Security considerations
+
+- **Secrets stay out of the browser in hub mode.** The controller secret lives in `shoes-admin.toml`. The proxy adds the Bearer header and strips any `token` query parameter from the browser. Don't add routes that echo it.
+- **Never log or print secrets or passwords.** The one exception is the generated admin password, which `init` and `reset-password` print once by design.
+- **The session cookie is `HttpOnly; SameSite=Strict`, scoped to the panel path, and `Secure` over TLS.** A same-origin guard covers mutating requests, and login and password changes are rate-limited per IP. New routes must keep all of these.
+- **TLS uses rustls with the `ring` provider only** (no aws-lc). Don't add dependencies that pull in another provider.
+- **`install.sh` runs as root and may be piped from curl.** It must stay POSIX `sh`, keep its body inside `main()`, and refuse to take over files it didn't install (it records them in the root-owned `/var/lib/shoes-admin-installer/installed`).
+- **Releases are signed and verified:** tags with SSH, images with cosign. Downloads are checked against pinned SHA-256 sums (`deploy/shoes-pins.env`).
+- **Don't commit secrets,** generated configs or local `.env.*.local` files.

@@ -434,7 +434,7 @@ git commit -m "docs: spec 25 sidecar foundation and M1 plan"
   - `ANY /<p>/api/v1/hosts/local/controller/{*path}` (session required). It forwards the method, path, query, `Content-Type` and body (capped at 64 KiB, matching shoes' own limit) to `http://<controller_addr>/<path>?<query>`.
   - It returns the controller's status, `Content-Type` and body unchanged, so shoes' `{message}` errors reach the panel as-is.
   - **Headers:** drops `Origin`, `Cookie`, `Authorization`, `Host` and hop-by-hop headers. Removes any `token` query parameter. Adds `Authorization: Bearer <controller_secret>`.
-  - **Upgrades:** when the request is a WebSocket upgrade, it accepts the browser socket, dials `ws://<controller_addr>/<path>?<query>` with the Bearer header, and relays text, binary and close frames both ways until either side closes.
+  - **Upgrades:** when the request is a WebSocket upgrade, it first dials `ws://<controller_addr>/<path>?<query>` with the Bearer header (a failed dial returns 502 before any upgrade), then accepts the browser socket and relays text, binary and close frames both ways until either side closes.
   - **Controller unreachable:** 502 `{"message":"shoes controller unreachable"}`.
   - **Streaming:** chunked NDJSON responses are streamed through, not buffered.
 
@@ -603,7 +603,7 @@ git commit -m "docs: spec 25 sidecar foundation and M1 plan"
 - `--uninstall` stops and removes the service and binaries. `--purge` also removes data and config.
 - **Unit file:** `User=shoes`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `NoNewPrivileges=true`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/shoes-admin /etc/shoes`, `ExecStart=/usr/local/bin/shoes-admin serve`, `Restart=on-failure`, `KillMode=mixed`, `TimeoutStopSec=15`.
 
-- [ ] **Step 1: Write the failing test.** `deploy/test-install.sh` builds the musl shoes-admin tarball and uses the pinned shoes tarball. It runs `PREFIX=$tmp install.sh --no-systemd --listen 127.0.0.1:8443` and asserts:
+- [ ] **Step 1: Write the failing test.** `deploy/test-install.sh` takes the musl shoes-admin tarball and the pinned shoes tarball from `SHOES_ADMIN_TARBALL` / `SHOES_TARBALL` (CI builds them). It runs `PREFIX=$tmp install.sh --no-systemd --listen 127.0.0.1:8443` and asserts:
   - both binaries are executable;
   - the data dir is mode `700` and owned by `shoes`;
   - the output contains `Password:`;

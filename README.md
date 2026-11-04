@@ -146,6 +146,16 @@ npm test        # vitest
 npm run build   # type-check (vue-tsc) + production build into frontend/dist/
 ```
 
+The sidecar (Rust 1.99.1) embeds `frontend/dist`, so build the panel first:
+
+```bash
+cd sidecar
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+The full set of checks, conventions and the release process are in [AGENTS.md](AGENTS.md).
+
 `frontend/.env` sets `VITE_MOCK=true`, so the dev server runs against the mock controller. To point it at a real shoes instance:
 
 ```bash
@@ -163,6 +173,8 @@ You'll go through the welcome flow and add the controller URL and secret there. 
 ├── sidecar/                              shoes-admin (Rust): hub server, shoes supervisor
 ├── deploy/                               Dockerfile, compose, install.sh, systemd unit, tests
 ├── specs/                                Numbered feature specs (archive/ holds the AWG-era ones)
+├── tools/                                Release helpers (packaging, version and changelog checks)
+├── AGENTS.md                             Guide for coding agents (also frontend/, sidecar/)
 ├── ROADMAP.md
 └── frontend/
     ├── .env                              VITE_MOCK=true for development
@@ -173,16 +185,16 @@ You'll go through the welcome flow and add the controller URL and secret there. 
         │   ├── auth/                     Welcome and unlock flows
         │   ├── common/                   DataCard, BrandMark
         │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, ListenersCard
-        │   ├── settings/                 Servers, authentication, appearance, about
+        │   ├── settings/                 Servers, authentication, account (hub), appearance, about
         │   └── sidebar/                  SidebarNav
         ├── composables/                  useApi (REST), useStream + streams (WebSocket), useNow, useTheme
-        ├── lib/                          Runtime config, passphrase vault, storage migrations
+        ├── lib/                          App mode, endpoints, hub session, runtime config, vault, migrations
         ├── mock/                         Mock controller (data.ts + server.ts)
-        ├── router/                       Routes: /, /settings, /welcome, /unlock
-        ├── stores/                       Pinia: auth, server, settings
+        ├── router/                       Routes: /, /settings, /login (hub), /welcome, /unlock
+        ├── stores/                       Pinia: auth, server, session, settings
         ├── types/api.ts                  Controller types, field names as shoes serializes them
         ├── utils/                        Formatting and log-payload parsing
-        └── views/                        DashboardView, SettingsView, WelcomeView, UnlockView
+        └── views/                        DashboardView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
 ## Tech stack
@@ -193,7 +205,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
 | TypeScript | Controller types in `src/types/api.ts` |
 | Vite 8 | Dev server and build |
 | Vue Router 5 | Lazy-loaded routes |
-| Pinia 3 | Auth, server registry and settings stores |
+| Pinia 3 | Auth, server registry, hub session and settings stores |
 | Vitest | Unit tests (`npm test`) |
 | CSS custom properties | Dark/light themes, no component library |
 
