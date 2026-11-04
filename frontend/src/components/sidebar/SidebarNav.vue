@@ -382,11 +382,6 @@ const themeLabel = computed(() => {
   letter-spacing: 0.06em;
 }
 
-@keyframes pulse-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
 @media (max-width: 768px) {
   .sidebar {
     position: fixed;

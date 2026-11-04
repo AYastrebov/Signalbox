@@ -115,6 +115,14 @@ Global keyframes in `main.css`:
 `.fade-enter-active` / `.fade-leave-active` drive route transitions in
 `App.vue`. Theme-dependent properties transition over `0.3s`.
 
+**Reduced motion** is handled globally in `main.css`: under
+`prefers-reduced-motion: reduce` it redefines `fade-in` and `slide-in-left`
+as opacity-only, holds `pulse-glow` still, and drops the route transition's
+translate. That only works for components that use these **global** keyframe
+names: a scoped `@keyframes` copy gets renamed by Vue and escapes it. Component-
+specific motion (the drawer's slide, band tweens) needs its own
+`prefers-reduced-motion` rule.
+
 ## CSS Rules
 
 ### Scoped only
