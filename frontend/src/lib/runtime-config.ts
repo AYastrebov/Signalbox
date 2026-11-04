@@ -2,6 +2,7 @@ export type RuntimeConfig = {
   apiUrl?: string
   authMode?: 'none' | 'passphrase'
   basePath?: string
+  mode?: 'hub' | 'direct'
 }
 
 let cached: RuntimeConfig | null = null

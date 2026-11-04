@@ -1,10 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useServerStore } from '../stores/server'
+import { appBasePath } from '../lib/app-mode'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(appBasePath()),
   routes: [
     {
       path: '/',
