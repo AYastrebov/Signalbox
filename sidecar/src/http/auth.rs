@@ -156,7 +156,14 @@ async fn login(
         return Err(ApiError::TooManyRequests);
     }
     let now = accounts::now_secs();
-    let Some(id) = accounts::verify_login(&state.db, &body.username, &body.password).await? else {
+    let verified = accounts::verify_login(&state.db, &body.username, &body.password).await?;
+    // The session is only created if the password is still the one just
+    // verified: a change or reset committing in between makes this a failure.
+    let token = match verified {
+        Some(v) => accounts::create_session_if_unchanged(&state.db, &v, now).await?,
+        None => None,
+    };
+    let Some(token) = token else {
         accounts::audit(
             &state.db,
             &body.username,
@@ -170,7 +177,6 @@ async fn login(
         ));
     };
     state.login_limiter.clear(ip);
-    let token = accounts::create_session(&state.db, id, now).await?;
     accounts::audit(&state.db, &body.username, "login", &ip.to_string(), now).await?;
     Ok((
         StatusCode::NO_CONTENT,

@@ -143,8 +143,20 @@ async fn set_password_inner(
     Ok(())
 }
 
-/// Returns the account id when the credentials are right.
-pub async fn verify_login(db: &Db, username: &str, password: &str) -> anyhow::Result<Option<i64>> {
+/// Credentials that checked out, pinned to the password hash they matched so a
+/// session is only minted while that password is still current.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedLogin {
+    pub account_id: i64,
+    password_hash: String,
+}
+
+/// Returns the account (and the hash it matched) when the credentials are right.
+pub async fn verify_login(
+    db: &Db,
+    username: &str,
+    password: &str,
+) -> anyhow::Result<Option<VerifiedLogin>> {
     let name = username.to_owned();
     let row: Option<(i64, String)> = db
         .call(move |conn| {
@@ -158,7 +170,10 @@ pub async fn verify_login(db: &Db, username: &str, password: &str) -> anyhow::Re
         .await?;
     let password = password.to_owned();
     tokio::task::spawn_blocking(move || match row {
-        Some((id, stored)) => check_password(&password, &stored).then_some(id),
+        Some((account_id, stored)) => check_password(&password, &stored).then_some(VerifiedLogin {
+            account_id,
+            password_hash: stored,
+        }),
         None => {
             check_password(&password, dummy_hash());
             None
@@ -181,6 +196,29 @@ pub async fn create_session(db: &Db, account_id: i64, now: i64) -> anyhow::Resul
     })
     .await?;
     Ok(raw)
+}
+
+/// Creates a session for a verified login, atomically and only if the
+/// account's password is still the one that was verified. `None` when a
+/// password change or reset committed in between.
+pub async fn create_session_if_unchanged(
+    db: &Db,
+    login: &VerifiedLogin,
+    now: i64,
+) -> anyhow::Result<Option<String>> {
+    let raw = URL_SAFE_NO_PAD.encode(random_bytes(32));
+    let hash = token_hash(&raw);
+    let (id, pw) = (login.account_id, login.password_hash.clone());
+    let n = db
+        .call(move |conn| {
+            conn.execute(
+                "INSERT INTO sessions (token_hash, account_id, created_at, expires_at) \
+                 SELECT ?1, id, ?3, ?4 FROM accounts WHERE id = ?2 AND password_hash = ?5",
+                params![hash, id, now, now + SESSION_TTL_SECS, pw],
+            )
+        })
+        .await?;
+    Ok((n == 1).then_some(raw))
 }
 
 /// (account id, username) for a live session.
@@ -273,7 +311,10 @@ mod tests {
     async fn verify_login_accepts_correct_rejects_wrong() {
         let (db, id) = db_with_admin().await;
         assert_eq!(
-            verify_login(&db, "admin", "hunter2hunter2").await.unwrap(),
+            verify_login(&db, "admin", "hunter2hunter2")
+                .await
+                .unwrap()
+                .map(|v| v.account_id),
             Some(id)
         );
         assert_eq!(verify_login(&db, "admin", "nope").await.unwrap(), None);
@@ -338,7 +379,8 @@ mod tests {
         assert_eq!(
             verify_login(&db, "admin", "brand-new-password")
                 .await
-                .unwrap(),
+                .unwrap()
+                .map(|v| v.account_id),
             Some(id)
         );
         assert_eq!(
@@ -373,6 +415,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    async fn session_count(db: &Db) -> i64 {
+        db.call(|c| c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0)))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn session_from_verified_login_while_password_unchanged() {
+        let (db, id) = db_with_admin().await;
+        let v = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        let token = create_session_if_unchanged(&db, &v, 1)
+            .await
+            .unwrap()
+            .expect("password unchanged: session created");
+        assert_eq!(
+            session_account(&db, &token, 2).await.unwrap(),
+            Some((id, "admin".to_string()))
+        );
+    }
+
+    #[tokio::test]
+    async fn no_session_when_password_changed_after_verify() {
+        let (db, id) = db_with_admin().await;
+        let v = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        // A password change commits between the check and the session insert.
+        set_password(&db, id, "brand-new-password").await.unwrap();
+        assert_eq!(create_session_if_unchanged(&db, &v, 1).await.unwrap(), None);
+        assert_eq!(session_count(&db).await, 0);
     }
 
     #[test]
