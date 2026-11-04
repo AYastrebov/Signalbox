@@ -162,12 +162,18 @@ verify() { # file expected-hash label
   [ "$actual" = "$2" ] || die "checksum mismatch for $3 (expected $2, got $actual)"
 }
 
+# Single-quote $1 for sh -c (embedded ' becomes '\'').
+shquote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 run_as_svc() {
   if command -v runuser >/dev/null 2>&1; then
     runuser -u "$SVC_USER" -- "$@"
   else
-    # Paths here never contain spaces.
-    su -s /bin/sh "$SVC_USER" -c "exec $*"
+    # util-linux and busybox su both parse options after USER, so the
+    # arguments cannot be passed through; quote each into the command.
+    svc_cmd='exec'
+    for a in "$@"; do svc_cmd="$svc_cmd $(shquote "$a")"; done
+    su -s /bin/sh "$SVC_USER" -c "$svc_cmd"
   fi
 }
 
