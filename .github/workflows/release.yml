@@ -234,34 +234,35 @@ jobs:
         id: body
         run: |
           VERSION="${{ needs.validate.outputs.version }}"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}" # image references are lowercase
           {
             echo "## Highlights"
             node tools/extract-changelog-section.mjs "$VERSION"
             echo ""
             echo "## Container images"
-            echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${VERSION}\`"
+            echo "- \`ghcr.io/${OWNER}/shoes-panel:${VERSION}\`"
             if [[ "$VERSION" != *-* ]]; then
               MAJOR_MINOR="${VERSION%.*}"
               MAJOR="${VERSION%%.*}"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${MAJOR_MINOR}\`"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:${MAJOR}\`"
-              echo "- \`ghcr.io/${{ github.repository_owner }}/shoes-panel:latest\`"
+              echo "- \`ghcr.io/${OWNER}/shoes-panel:${MAJOR_MINOR}\`"
+              echo "- \`ghcr.io/${OWNER}/shoes-panel:${MAJOR}\`"
+              echo "- \`ghcr.io/${OWNER}/shoes-panel:latest\`"
             fi
             echo ""
             echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
             echo ""
             echo "## shoes-admin"
-            echo "- Image: \`ghcr.io/${{ github.repository_owner }}/shoes-admin:${VERSION}\`"
+            echo "- Image: \`ghcr.io/${OWNER}/shoes-admin:${VERSION}\`"
             echo "- Bare install: \`curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/install.sh | sudo sh\`"
             echo ""
             echo "## Verify"
             echo ""
             echo "The certificate identity names the ref this release run started from."
             echo '```bash'
-            echo "cosign verify ghcr.io/${{ github.repository_owner }}/shoes-panel:${VERSION} \\"
+            echo "cosign verify ghcr.io/${OWNER}/shoes-panel:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@${{ github.ref }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
-            echo "cosign verify ghcr.io/${{ github.repository_owner }}/shoes-admin:${VERSION} \\"
+            echo "cosign verify ghcr.io/${OWNER}/shoes-admin:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/shoes-admin-image-reusable.yml@${{ github.ref }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
