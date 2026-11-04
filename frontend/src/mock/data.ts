@@ -22,7 +22,9 @@ import type {
 
 export const mockVersion: VersionInfo = { version: 'shoes 0.3.6', meta: false }
 
-export const mockConfigs: Configs = { mode: 'rule', 'mode-list': ['rule'], 'log-level': 'info' }
+// The mock "process" logs at debug: the Logs view's debug level has lines,
+// and trace shows the "shoes is logging at debug" note.
+export const mockConfigs: Configs = { mode: 'rule', 'mode-list': ['rule'], 'log-level': 'debug' }
 
 export const PROBE_URL = 'https://www.gstatic.com/generate_204'
 

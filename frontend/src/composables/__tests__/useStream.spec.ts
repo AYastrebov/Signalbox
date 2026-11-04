@@ -352,5 +352,20 @@ describe('stream reducers', () => {
       last().emit({ time: '2026-11-04T00:00:00Z', level: 'info', message: `line ${i}`, fields: [] })
     }
     expect(value.state.value).toHaveLength(streams.LOG_HISTORY)
+    expect(value.state.value.at(-1)?.message).toBe(`line ${streams.LOG_HISTORY + 4}`)
+  })
+
+  it('numbers log lines across a reconnect, so a seq never repeats', async () => {
+    const { value } = subscribe(() => streams.useLogs('info'))
+    await flush()
+    last().open()
+    last().emit({ time: '2026-11-04T00:00:00Z', level: 'info', message: 'a', fields: [] })
+    const before = value.state.value[0].seq
+    last().drop()
+    await vi.advanceTimersByTimeAsync(1000)
+    last().open()
+    expect(value.state.value).toHaveLength(0)
+    last().emit({ time: '2026-11-04T00:00:01Z', level: 'info', message: 'b', fields: [] })
+    expect(value.state.value[0].seq).toBeGreaterThan(before)
   })
 })

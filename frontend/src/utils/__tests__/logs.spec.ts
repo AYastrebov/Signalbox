@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { parseLogFrame } from '../logs'
+import { belowProcessLevel, formatLogTime, isLogLevel, linkify, matchesLog, parseLogFrame } from '../logs'
+import type { LogEntry } from '../../types/api'
 
 describe('parseLogFrame', () => {
   it('maps a structured shoes frame to an entry', () => {
@@ -31,5 +32,64 @@ describe('mock log frames', () => {
       expect(['error', 'warning', 'info', 'debug']).toContain(f.level)
       expect(f.fields).toEqual([])
     }
+  })
+})
+
+describe('linkify', () => {
+  const links = (m: string) => linkify(m).filter((s) => s.q).map((s) => [s.text, s.q])
+
+  it('links IPv4 with a port, searching for the address alone', () => {
+    // Connections search matches addresses and hosts, not ports.
+    expect(links('127.0.0.1:53874 finished with error: Os { code: 54 }')).toEqual([['127.0.0.1:53874', '127.0.0.1']])
+  })
+
+  it('links hosts and bracketed IPv6', () => {
+    expect(links('192.0.2.1:5000 -> GitHub.com:443 via hk < proxy')).toEqual([
+      ['192.0.2.1:5000', '192.0.2.1'],
+      ['GitHub.com:443', 'github.com'],
+    ])
+    expect(links('[2001:db8::1]:443 closed')).toEqual([['[2001:db8::1]:443', '2001:db8::1']])
+  })
+
+  it('skips version numbers, file names and impossible addresses', () => {
+    expect(links('shoes 0.3.6 loaded config.yaml and src/tcp/tcp_server.rs')).toEqual([])
+    expect(links('bad 300.1.2.3 and 1.2.3.4.5')).toEqual([])
+    expect(links('Clash API shutdown deadline exceeded')).toEqual([])
+  })
+
+  it('keeps every character of the message, in order', () => {
+    const m = 'a 10.0.0.1:1 b example.org c'
+    expect(linkify(m).map((s) => s.text).join('')).toBe(m)
+  })
+})
+
+describe('log helpers', () => {
+  const e = (message: string, level: LogEntry['level'] = 'info'): LogEntry => ({ seq: 1, level, time: '', message })
+
+  it('matchesLog searches message and level, case-insensitively via a lowered needle', () => {
+    expect(matchesLog(e('Probe TIMED out'), 'timed')).toBe(true)
+    expect(matchesLog(e('x', 'warning'), 'warn')).toBe(true)
+    expect(matchesLog(e('x'), 'y')).toBe(false)
+    expect(matchesLog(e('x'), '')).toBe(true)
+  })
+
+  it('formatLogTime shows wall time to the millisecond, or UTC for the iso setting', () => {
+    const t = '2026-11-04T09:19:22.944666+00:00'
+    expect(formatLogTime(t, 'iso')).toBe('09:19:22.944')
+    expect(formatLogTime(t, 'relative')).toMatch(/^\d{2}:19:22\.944$/)
+    expect(formatLogTime('nope', 'relative')).toBe('nope')
+  })
+
+  it('belowProcessLevel: what shoes never emits at its own level', () => {
+    expect(belowProcessLevel('info', 'error')).toBe(true)
+    expect(belowProcessLevel('error', 'error')).toBe(false)
+    expect(belowProcessLevel('debug', 'trace')).toBe(false)
+    expect(belowProcessLevel('error', 'silent')).toBe(true)
+  })
+
+  it('isLogLevel accepts stream levels only', () => {
+    expect(isLogLevel('warning')).toBe(true)
+    expect(isLogLevel('silent')).toBe(false)
+    expect(isLogLevel('warn')).toBe(false)
   })
 })

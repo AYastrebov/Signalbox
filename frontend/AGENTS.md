@@ -19,7 +19,7 @@ npm run build                                 # vue-tsc -b + production build
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
 ```
 
-Mock mode is on by default (`VITE_MOCK=true` in `.env`). `VITE_MOCK_CONNECTIONS=4000 npm run dev` raises the mock's connection table for load-testing the Connections view (default 40). To use a real controller, run `VITE_MOCK=false npm run dev` and add the server in the welcome flow: the controller URL plus the `secret` of a `clash_api_address` entry. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in that entry's `cors_origins`.
+Mock mode is on by default (`VITE_MOCK=true` in `.env`). `VITE_MOCK_CONNECTIONS=4000 npm run dev` raises the mock's connection table for load-testing the Connections view (default 40), and `VITE_MOCK_LOG_RATE=50` streams that many log lines a second for the Logs view (the mock process logs at `debug`). To use a real controller, run `VITE_MOCK=false npm run dev` and add the server in the welcome flow: the controller URL plus the `secret` of a `clash_api_address` entry. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in that entry's `cors_origins`.
 
 Hub mode only exists in production builds served by `shoes-admin`, which writes `"mode": "hub"` into `/config.json`. To try it, build the panel and run the sidecar (see `../sidecar/AGENTS.md`).
 
@@ -51,6 +51,7 @@ src/
 │   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
+│   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
@@ -60,20 +61,21 @@ src/
 │   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
 │   ├── proxies/             GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
 │   ├── rules/               RulesSection, RuleTargetChip
+│   ├── logs/                LogsToolbar, LogList (follow-tail over VirtualList), LogRow
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
-├── router/                  8 routes: / (dashboard), /connections, /proxies, /rules, /settings, /login (hub), /welcome, /unlock (direct)
+├── router/                  9 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
-├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts,
+├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow), trafficStats.ts,
 │                            proxyLoad.ts, delay.ts, rules.ts (spec 19)
-└── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, SettingsView, LoginView, WelcomeView, UnlockView
+└── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
 Views are thin composition surfaces that wire composables to feature components. All state lives in composables and stores. Tests sit next to the code in `__tests__/` folders.
