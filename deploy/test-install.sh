@@ -54,20 +54,35 @@ grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$unit" || fail "unit lacks
 cmp -s "$unit" "$HERE/shoes-admin.service" || fail "installed unit differs from deploy/shoes-admin.service"
 ok "unit file matches"
 [ "$(stat -c '%a' "$data/shoes-admin.toml")" = 600 ] || fail "toml mode"
-marker="$data/.installed-by-shoes-admin"
+# The installer's records live outside the shoes-owned data dir, root-owned.
+mdir="$P/var/lib/shoes-admin-installer"
+marker="$mdir/installed"
+old_marker="$data/.installed-by-shoes-admin"
+[ "$(stat -c '%U %a' "$mdir")" = "root 755" ] || fail "marker dir is $(stat -c '%U %a' "$mdir")"
+[ "$(stat -c '%U %a' "$marker")" = "root 644" ] || fail "marker is $(stat -c '%U %a' "$marker")"
+[ ! -e "$old_marker" ] || fail "marker written into the data dir"
 for line in "user shoes" "dir /etc/shoes" "bin /usr/local/bin/shoes" \
   "bin /usr/local/bin/shoes-admin" "unit /etc/systemd/system/shoes-admin.service"; do
   grep -qxF "$line" "$marker" || fail "marker lacks '$line'"
 done
 ok "install marker lists what was created"
 
-# 2. upgrade keeps data
+# 2. upgrade keeps data, and never writes through a symlink the shoes user
+# planted at the old (data-dir) marker path
+victim="$tmp/victim"
+printf 'root secret\n' >"$victim"
+chmod 600 "$victim"
+ln -s "$victim" "$old_marker"
 before=$(sha256sum "$data/shoes-admin.toml")
 up=$(run_install --upgrade 2>&1) || { echo "$up"; fail "upgrade exited non-zero"; }
 case "$up" in *Password:*) fail "upgrade re-ran init" ;; esac
 [ "$before" = "$(sha256sum "$data/shoes-admin.toml")" ] || fail "toml changed by upgrade"
 [ -x "$P/usr/local/bin/shoes-admin" ] || fail "binary missing after upgrade"
 ok "upgrade keeps toml"
+[ "$(cat "$victim")" = "root secret" ] || fail "upgrade wrote through the planted symlink"
+[ "$(stat -c '%a' "$victim")" = 600 ] || fail "upgrade chmodded the symlink target to $(stat -c '%a' "$victim")"
+[ ! -e "$old_marker" ] && [ ! -L "$old_marker" ] || fail "old marker path not cleaned up"
+ok "planted marker symlink not followed"
 
 # 3. checksum mismatch
 bad="$tmp/bad.tar.gz"
@@ -124,12 +139,69 @@ useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /
 U="$tmp/user"
 mkdir -p "$U"
 out=$(run_install_at "$U" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with existing user failed"; }
-! grep -qxF "user shoes" "$U/var/lib/shoes-admin/.installed-by-shoes-admin" || fail "marker claims the existing user"
+! grep -qxF "user shoes" "$U/var/lib/shoes-admin-installer/installed" || fail "marker claims the existing user"
 run_install_at "$U" --uninstall --purge >/dev/null 2>&1 || fail "purge with existing user failed"
 id shoes >/dev/null 2>&1 || fail "purge removed a user it did not create"
 [ -z "$(find "$U" ! -type d)" ] || fail "files left after purge: $(find "$U" ! -type d)"
 userdel shoes
 ok "purge keeps a pre-existing shoes user"
+
+# 4f. existing shoes-admin binary / unit that are not ours are refused and kept
+for what in bin unit; do
+  F="$tmp/foreign-$what"
+  case "$what" in
+    bin) path="$F/usr/local/bin/shoes-admin" name=/usr/local/bin/shoes-admin ;;
+    unit) path="$F/etc/systemd/system/shoes-admin.service" name=/etc/systemd/system/shoes-admin.service ;;
+  esac
+  mkdir -p "$(dirname "$path")"
+  printf 'operator %s\n' "$what" >"$path"
+  set +e
+  f_out=$(run_install_at "$F" 2>&1)
+  rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "existing $name was overwritten"
+  case "$f_out" in *"$name already exists and was not installed by shoes-admin"*) ;; *) echo "$f_out"; fail "wrong $what refusal message" ;; esac
+  [ "$(cat "$path")" = "operator $what" ] || fail "operator $name changed"
+  [ -z "$(find "$F" ! -type d ! -path "$path")" ] || fail "wrote files despite refusal: $(find "$F" ! -type d)"
+  ok "existing $name refused and kept"
+done
+
+# 4g. a marker left in the data dir by an older installer is migrated once
+M="$tmp/migrate"
+mkdir -p "$M"
+run_install_at "$M" --listen 127.0.0.1:8443 >/dev/null 2>&1 || fail "install for migration failed"
+m_old="$M/var/lib/shoes-admin/.installed-by-shoes-admin"
+mv "$M/var/lib/shoes-admin-installer/installed" "$m_old"
+rmdir "$M/var/lib/shoes-admin-installer"
+chown shoes:shoes "$m_old"
+run_install_at "$M" --upgrade >/dev/null 2>&1 || fail "upgrade with an old marker failed"
+[ ! -e "$m_old" ] || fail "old marker kept after migration"
+grep -qxF "user shoes" "$M/var/lib/shoes-admin-installer/installed" || fail "migration lost 'user shoes'"
+run_install_at "$M" --uninstall --purge >/dev/null 2>&1 || fail "purge after migration failed"
+[ -z "$(find "$M" ! -type d)" ] || fail "files left after purge: $(find "$M" ! -type d)"
+! id shoes >/dev/null 2>&1 || fail "purge after migration kept the shoes user"
+ok "old data-dir marker migrated"
+
+# 4h. a symlinked marker is refused, not followed
+L="$tmp/linked"
+mkdir -p "$L"
+run_install_at "$L" --listen 127.0.0.1:8443 >/dev/null 2>&1 || fail "install for symlink test failed"
+l_marker="$L/var/lib/shoes-admin-installer/installed"
+cp "$l_marker" "$tmp/real-marker"
+rm "$l_marker"
+ln -s "$tmp/real-marker" "$l_marker"
+before=$(cat "$tmp/real-marker")
+set +e
+l_out=$(run_install_at "$L" --upgrade 2>&1)
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || fail "symlinked marker accepted"
+case "$l_out" in *"is a symlink"*) ;; *) echo "$l_out"; fail "wrong symlinked-marker message" ;; esac
+[ "$before" = "$(cat "$tmp/real-marker")" ] || fail "symlink target changed"
+rm "$l_marker"
+mv "$tmp/real-marker" "$l_marker"
+run_install_at "$L" --uninstall --purge >/dev/null 2>&1 || fail "purge for symlink test failed"
+ok "symlinked marker refused"
 
 # 4e. piped (curl | sh): --help works and an unbaked script never sources a
 # shoes-pins.env from the caller's directory

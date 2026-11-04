@@ -20,9 +20,11 @@
 # Everything runs from main(), called on the last line, so a truncated
 # download (curl | sh) only defines functions and runs nothing.
 #
-# The installer records what it created in $DATA_DIR/.installed-by-shoes-admin
-# (`user shoes`, `dir /etc/shoes`, `bin /usr/local/bin/...`, `unit ...`), and
-# --uninstall / --purge remove only what that marker lists.
+# The installer records what it created in
+# /var/lib/shoes-admin-installer/installed (`user shoes`, `dir /etc/shoes`,
+# `bin /usr/local/bin/...`, `unit ...`), and --uninstall / --purge remove only
+# what that marker lists. The marker and its directory are root-owned, outside
+# anything the shoes user can write, and never followed through a symlink.
 set -eu
 
 SHOES_VERSION="@SHOES_VERSION@"
@@ -56,10 +58,84 @@ USAGE_EOF
 # --- install marker ----------------------------------------------------------
 # Only fixed, known lines are ever looked up, so the marker can never point
 # the uninstaller at an arbitrary path.
-owns() { [ -f "$MARKER" ] && grep -qxF "$1" "$MARKER"; }
+#
+# $MARKER lives in a root-owned directory the service cannot write. Older
+# installers kept it in the shoes-owned data dir ($OLD_MARKER); that file is
+# only ever read (never written or chmodded) and only when it is a plain file.
+KNOWN_LINES="user shoes
+dir /etc/shoes
+bin /usr/local/bin/shoes
+bin /usr/local/bin/shoes-admin
+unit /etc/systemd/system/shoes-admin.service"
+
+owner_uid() { stat -c '%u' "$1"; }
+mode_of() { stat -c '%a' "$1"; }
+
+# Refuse a marker path that is a symlink, not root-owned, or writable by others.
+check_root_path() { # path kind
+  if [ -L "$1" ]; then die "$1 is a symlink; refusing to use it"; fi
+  [ -e "$1" ] || return 0
+  case "$2" in
+    dir) [ -d "$1" ] || die "$1 is not a directory; refusing to use it" ;;
+    file) [ -f "$1" ] || die "$1 is not a regular file; refusing to use it" ;;
+  esac
+  [ "$(owner_uid "$1")" = 0 ] || die "$1 is not owned by root; refusing to use it"
+  [ $((0$(mode_of "$1") & 022)) = 0 ] || die "$1 is group/world-writable; refusing to use it"
+}
+
+check_marker() {
+  check_root_path "$MARKER_DIR" dir
+  check_root_path "$MARKER" file
+}
+
+old_marker_usable() { [ -f "$OLD_MARKER" ] && [ ! -L "$OLD_MARKER" ]; }
+
+# The marker that answers `owns`: the new one, else (read-only) the old one.
+marker_source() {
+  if [ -f "$MARKER" ]; then
+    echo "$MARKER"
+  elif old_marker_usable; then
+    echo "$OLD_MARKER"
+  fi
+}
+
+owns() {
+  src=$(marker_source)
+  [ -n "$src" ] && grep -qxF "$1" "$src"
+}
+
+# Replace $MARKER with its current lines plus $1 (temp file + rename in the
+# root-owned dir, so nothing outside it is ever opened for writing).
+write_marker() { # extra-line (may be empty)
+  check_marker
+  tmpm=$(mktemp "$MARKER_DIR/.installed.XXXXXX")
+  if [ -f "$MARKER" ]; then cat "$MARKER" >"$tmpm"; fi
+  if [ -n "$1" ]; then echo "$1" >>"$tmpm"; fi
+  chmod 0644 "$tmpm"
+  mv -f "$tmpm" "$MARKER"
+}
+
 record() {
-  owns "$1" || echo "$1" >>"$MARKER"
-  chmod 0644 "$MARKER"
+  if [ -f "$MARKER" ] && grep -qxF "$1" "$MARKER"; then return 0; fi
+  write_marker "$1"
+}
+
+# Create the root-owned marker dir and move an old data-dir marker into it:
+# its known lines are copied as data, then the old path is unlinked.
+prepare_marker() {
+  check_marker
+  install -d -m 0755 -o 0 -g 0 "$MARKER_DIR"
+  check_marker
+  if [ -e "$OLD_MARKER" ] || [ -L "$OLD_MARKER" ]; then
+    if old_marker_usable; then
+      say "Moving the install record to $MARKER"
+      echo "$KNOWN_LINES" | while IFS= read -r line; do
+        if grep -qxF "$line" "$OLD_MARKER"; then record "$line"; fi
+      done
+    fi
+    rm -f "$OLD_MARKER"
+  fi
+  [ -f "$MARKER" ] || write_marker ""
 }
 
 # --- helpers -----------------------------------------------------------------
@@ -95,11 +171,20 @@ run_as_svc() {
   fi
 }
 
+# Die when <path> exists (even as a dangling symlink) and the marker does not
+# list it.
+refuse_foreign() { # path marker-line
+  if { [ -e "$1" ] || [ -L "$1" ]; } && ! owns "$2"; then
+    die "$1 already exists and was not installed by shoes-admin; refusing to overwrite it"
+  fi
+}
+
 dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
 # --- uninstall ---------------------------------------------------------------
 uninstall() {
-  [ -f "$MARKER" ] || die "$MARKER not found: nothing here was installed by this script (nothing removed)"
+  check_marker
+  [ -n "$(marker_source)" ] || die "$MARKER not found: nothing here was installed by this script (nothing removed)"
   if owns "unit /etc/systemd/system/shoes-admin.service"; then
     if [ "$SYSTEMD" = 1 ]; then
       systemctl disable --now shoes-admin 2>/dev/null || true
@@ -122,6 +207,8 @@ uninstall() {
   created_user=0
   if owns "user shoes"; then created_user=1; fi
   rm -rf "${DATA_DIR:?}"
+  rm -f "$MARKER"
+  rmdir "$MARKER_DIR" 2>/dev/null || true
   if [ "$created_user" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || deluser "$SVC_USER" 2>/dev/null || true
   fi
@@ -214,7 +301,9 @@ main() {
   DATA_DIR="$PREFIX/var/lib/shoes-admin"
   CONF_DIR="$PREFIX/etc/shoes"
   UNIT="$PREFIX/etc/systemd/system/shoes-admin.service"
-  MARKER="$DATA_DIR/.installed-by-shoes-admin"
+  MARKER_DIR="$PREFIX/var/lib/shoes-admin-installer"
+  MARKER="$MARKER_DIR/installed"
+  OLD_MARKER="$DATA_DIR/.installed-by-shoes-admin"
 
   [ "$(uname -s)" = Linux ] || die "Linux only"
   [ "$(id -u)" = 0 ] || die "must run as root"
@@ -242,9 +331,10 @@ main() {
     ! owns "dir /etc/shoes"; then
     die "$CONF_DIR already exists; refusing to take it over"
   fi
-  if [ -e "$BIN_DIR/shoes" ] && ! owns "bin /usr/local/bin/shoes"; then
-    die "$BIN_DIR/shoes already exists and was not installed by shoes-admin; refusing to overwrite it"
-  fi
+  check_marker
+  refuse_foreign "$BIN_DIR/shoes" "bin /usr/local/bin/shoes"
+  refuse_foreign "$BIN_DIR/shoes-admin" "bin /usr/local/bin/shoes-admin"
+  refuse_foreign "$UNIT" "unit /etc/systemd/system/shoes-admin.service"
 
   eval "SHOES_SHA=\${SHOES_SHA256_${ARCH}_unknown_linux_musl}"
   SHOES_ASSET="shoes-${ARCH}-unknown-linux-musl.tar.gz"
@@ -305,6 +395,7 @@ main() {
   fi
 
   install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$DATA_DIR"
+  prepare_marker
   if [ "$created_user" = 1 ]; then record "user shoes"; fi
 
   install -d -m 0755 "$BIN_DIR"
