@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import BrandMark from '../components/common/BrandMark.vue'
+import BrandLockup from '../components/common/BrandLockup.vue'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -26,12 +26,10 @@ async function onUnlock(passphrase: string) {
 <template>
   <div class="unlock-view">
     <div class="unlock-card">
-      <div class="brand">
-        <div class="logo-mark">
-          <BrandMark :size="32" />
-        </div>
-        <h1 class="unlock-title">Panel locked</h1>
-        <p class="unlock-subtitle">Enter your passphrase to continue</p>
+      <BrandLockup class="card-lockup" />
+      <div class="step-head">
+        <h1 class="page-title">Panel locked</h1>
+        <p class="page-subtitle">Enter your passphrase to continue</p>
       </div>
 
       <UnlockForm :error="error" @submit="onUnlock" />
@@ -40,6 +38,24 @@ async function onUnlock(passphrase: string) {
 </template>
 
 <style scoped>
+/* Signature, then the task: the lockup is the product name, the <h1> names
+   what this screen is for (global .page-title / .page-subtitle roles). */
+.card-lockup {
+  margin-bottom: 28px;
+}
+
+.step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.step-head .page-subtitle {
+  margin-top: 0;
+  line-height: 1.5;
+}
+
 .unlock-view {
   min-height: 100vh;
   display: flex;
@@ -57,35 +73,5 @@ async function onUnlock(passphrase: string) {
   border-radius: var(--radius);
   padding: 32px;
   box-shadow: var(--shadow-card);
-}
-
-.brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.logo-mark {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-glow);
-  border-radius: 12px;
-  border: 1px solid var(--border-accent);
-}
-
-.unlock-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.unlock-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
 }
 </style>
