@@ -116,6 +116,8 @@ jobs:
   # agent stage (same toolchain as the image; no cross-compiling, no QEMU).
   sidecar-binary:
     needs: [validate]
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -157,6 +159,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     uses: ./.github/workflows/shoes-admin-image-reusable.yml
     with:
       ref: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
@@ -166,6 +169,8 @@ jobs:
 
   package-sidecar:
     needs: [validate, sidecar-binary]
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tag
@@ -244,6 +249,9 @@ jobs:
             echo '```bash'
             echo "cosign verify ghcr.io/${{ github.repository_owner }}/shoes-panel:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@refs/tags/${{ env.TAG }} \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "cosign verify ghcr.io/${{ github.repository_owner }}/shoes-admin:${VERSION} \\"
+            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/${{ env.TAG }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
             echo ""
