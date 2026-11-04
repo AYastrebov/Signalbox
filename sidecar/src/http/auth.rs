@@ -205,18 +205,33 @@ struct PasswordBody {
 
 async fn change_password(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     session: Session,
     body: Result<Json<PasswordBody>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let body = json_body(body)?;
+    // Wrong current passwords count against the same per-IP limit as logins.
+    let ip = peer.ip();
+    if !state.login_limiter.try_acquire(ip, Instant::now()) {
+        return Err(ApiError::TooManyRequests);
+    }
     if accounts::verify_login(&state.db, &session.username, &body.current)
         .await?
         .is_none()
     {
+        accounts::audit(
+            &state.db,
+            &session.username,
+            "password_change_failed",
+            &ip.to_string(),
+            accounts::now_secs(),
+        )
+        .await?;
         return Err(ApiError::WrongCredentials(
             "Current password is wrong".into(),
         ));
     }
+    state.login_limiter.clear(ip);
     if body.new.chars().count() < MIN_PASSWORD_CHARS {
         return Err(ApiError::BadRequest(format!(
             "New password must be at least {MIN_PASSWORD_CHARS} characters"

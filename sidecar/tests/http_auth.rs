@@ -134,6 +134,39 @@ async fn password_change_wrong_current_is_401() {
 }
 
 #[tokio::test]
+async fn wrong_current_password_is_rate_limited() {
+    let c = ctx(false).await;
+    let a = login(&c).await;
+    let body = r#"{"current":"wrong","new":"a-brand-new-password"}"#;
+    for _ in 0..5 {
+        let r = post(PASSWORD, body).cookie(&a).send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(text(r).await, r#"{"message":"Current password is wrong"}"#);
+    }
+    let r = post(PASSWORD, body).cookie(&a).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        text(r).await,
+        r#"{"message":"Too many attempts, try again later"}"#
+    );
+    // The right current password is refused too while limited.
+    let good = format!(r#"{{"current":"{PW}","new":"a-brand-new-password"}}"#);
+    let r = post(PASSWORD, &good).cookie(&a).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    let n: i64 =
+        c.db.call(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'password_change_failed'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(n, 5);
+}
+
+#[tokio::test]
 async fn short_new_password_rejected() {
     let c = ctx(false).await;
     let a = login(&c).await;
