@@ -9,7 +9,10 @@ pub enum ApiError {
     /// Credentials were checked and are wrong (401 with a specific message).
     WrongCredentials(String),
     Forbidden(String),
+    /// Empty-body 404: outside the panel path and for missing static files.
     NotFound,
+    /// JSON 404 for the API namespace: `{"message":"Not found"}`.
+    ApiNotFound,
     TooManyRequests,
     BadRequest(String),
     Upstream(String),
@@ -29,6 +32,7 @@ impl IntoResponse for ApiError {
             ApiError::WrongCredentials(m) => (StatusCode::UNAUTHORIZED, m),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
             ApiError::NotFound => return StatusCode::NOT_FOUND.into_response(),
+            ApiError::ApiNotFound => (StatusCode::NOT_FOUND, "Not found".to_string()),
             ApiError::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Too many attempts, try again later".to_string(),
@@ -79,6 +83,10 @@ mod tests {
         assert_eq!(
             parts(ApiError::NotFound).await,
             (StatusCode::NOT_FOUND, String::new())
+        );
+        assert_eq!(
+            parts(ApiError::ApiNotFound).await,
+            (StatusCode::NOT_FOUND, r#"{"message":"Not found"}"#.into())
         );
         let (s, b) = parts(ApiError::TooManyRequests).await;
         assert_eq!(s, 429);

@@ -84,7 +84,8 @@ pub async fn asset(
         .into_response())
 }
 
-/// Fallback inside the panel path (GET/HEAD only): index.html for app routes
+/// Fallback inside the panel path. Unknown `api/` paths get a JSON 404 for
+/// any method. Otherwise GET/HEAD only: index.html for app routes
 /// (no extension), root-level UI files, 404 for anything else file-like and
 /// for `assets/`.
 pub async fn spa(
@@ -93,14 +94,18 @@ pub async fn spa(
     method: Method,
     uri: Uri,
 ) -> Result<Response, ApiError> {
-    if method != Method::GET && method != Method::HEAD {
-        return Err(ApiError::NotFound);
-    }
     let rest = uri.path().trim_start_matches('/');
     let rest = rest
         .strip_prefix(state.config.panel_path.as_str())
         .unwrap_or(rest)
         .trim_start_matches('/');
+    // Unknown API routes (any method) get shoes-style JSON, never the app.
+    if rest == "api" || rest.starts_with("api/") {
+        return Err(ApiError::ApiNotFound);
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return Err(ApiError::NotFound);
+    }
     let last = rest.rsplit('/').next().unwrap_or("");
     if rest == "assets" || rest.starts_with("assets/") {
         return Err(ApiError::NotFound);

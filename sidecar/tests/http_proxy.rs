@@ -84,11 +84,15 @@ async fn fake_rest(State(log): State<Log>, req: Request) -> Response<Body> {
 async fn fake_traffic(
     State(log): State<Log>,
     ws: WebSocketUpgrade,
+    uri: axum::http::Uri,
     headers: HeaderMap,
 ) -> Response<Body> {
     log.lock().unwrap().push(Seen {
         method: "GET".into(),
-        path_and_query: "/traffic".into(),
+        path_and_query: uri
+            .path_and_query()
+            .map(|p| p.to_string())
+            .unwrap_or_default(),
         headers,
         body: Bytes::new(),
     });
@@ -310,6 +314,47 @@ async fn ndjson_stream_is_not_buffered() {
     );
 }
 
+#[tokio::test]
+async fn unknown_api_paths_are_json_404() {
+    let (c, log, t) = setup().await;
+    let cases = [
+        ("GET", "/abc123/api/v1/nope"),
+        ("HEAD", "/abc123/api/v1/nope"),
+        ("POST", "/abc123/api/v1/nope"),
+        ("GET", "/abc123/api/v1/hosts/local/controller/"),
+        ("GET", "/abc123/api"),
+    ];
+    for (method, uri) in cases {
+        for token in [None, Some(t.as_str())] {
+            let r = send(&c, req(method, uri, token).body(Body::empty()).unwrap()).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+            assert_eq!(
+                r.headers()["content-type"],
+                "application/json",
+                "{method} {uri}"
+            );
+            if method != "HEAD" {
+                assert_eq!(
+                    text(r).await,
+                    r#"{"message":"Not found"}"#,
+                    "{method} {uri}"
+                );
+            }
+        }
+    }
+    assert!(log.lock().unwrap().is_empty());
+    // App routes still get the SPA.
+    let r = send(
+        &c,
+        req("GET", "/abc123/settings", None)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(text(r).await, "<html></html>");
+}
+
 async fn dead_addr() -> SocketAddr {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     l.local_addr().unwrap()
@@ -350,7 +395,7 @@ fn ws_request(
     panel: SocketAddr,
     token: &str,
 ) -> tokio_tungstenite::tungstenite::handshake::client::Request {
-    let mut r = format!("ws://{panel}{BASE}/traffic?token=leak")
+    let mut r = format!("ws://{panel}{BASE}/traffic?interval=1000&token=leak")
         .into_client_request()
         .unwrap();
     r.headers_mut().insert(
@@ -391,6 +436,7 @@ async fn websocket_frames_relayed() {
 
     let seen = log.lock().unwrap().clone();
     assert_eq!(seen[0].method, "GET");
+    assert_eq!(seen[0].path_and_query, "/traffic?interval=1000");
     let h = &seen[0].headers;
     assert_eq!(h["authorization"], format!("Bearer {SECRET}"));
     for k in ["origin", "cookie"] {
