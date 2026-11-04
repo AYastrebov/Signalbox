@@ -67,6 +67,8 @@ export const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000]
 export const AUTH_PROBE_AFTER = 3
 /** Unreachable for this long turns the health badge from Reconnecting to Offline. */
 export const OFFLINE_AFTER_MS = 30_000
+/** WebSocket close code shoes uses when a frame would exceed its 32 MiB limit. */
+export const CLOSE_MESSAGE_TOO_BIG = 1009
 
 const channels = new Map<string, Channel>()
 // Reactive mirror of `channels` for useStreamHealth; the Map itself isn't reactive.
@@ -191,10 +193,15 @@ async function connect(ch: Channel) {
       // One malformed frame shouldn't kill the stream.
     }
   }
-  ws.onclose = () => {
+  ws.onclose = (event?: unknown) => {
     if (generation !== ch.generation) return
     ch.ws = null
     markDown(ch)
+    if ((event as { code?: number } | undefined)?.code === CLOSE_MESSAGE_TOO_BIG) {
+      // The next snapshot would be just as big; retrying only loops.
+      fail(ch, 'The controller closed the stream: a frame exceeded its 32 MiB limit (too many open connections to list).')
+      return
+    }
     if (!opened) ch.failedOpens++
     if (useMock) {
       scheduleReconnect(ch)
