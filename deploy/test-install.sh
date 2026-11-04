@@ -25,6 +25,12 @@ chmod 755 "$tmp" # the unprivileged shoes user must traverse it
 P="$tmp/root"
 mkdir -p "$P"
 
+# Install from a copy with a matching .sha256 beside it, so every install
+# below goes through install.sh's shoes-admin checksum check.
+cp "$SHOES_ADMIN_TARBALL" "$tmp/admin.tar.gz"
+SHOES_ADMIN_TARBALL="$tmp/admin.tar.gz"
+(cd "$tmp" && sha256sum admin.tar.gz >admin.tar.gz.sha256)
+
 # run_install_at <prefix> [args...]
 run_install_at() {
   prefix=$1
@@ -38,6 +44,7 @@ run_install() { run_install_at "$P" "$@"; }
 # 1. fresh install
 out=$(run_install --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install exited non-zero"; }
 echo "$out"
+case "$out" in *"skipping shoes-admin checksum"*) fail "shoes-admin checksum was skipped" ;; esac
 [ -x "$P/usr/local/bin/shoes" ] || fail "shoes not executable"
 [ -x "$P/usr/local/bin/shoes-admin" ] || fail "shoes-admin not executable"
 ok "binaries executable"
@@ -96,6 +103,19 @@ set -e
 [ "$rc" -ne 0 ] || fail "corrupted tarball was accepted"
 case "$bad_out" in *"checksum mismatch"*) ok "corrupted tarball rejected" ;; *) echo "$bad_out"; fail "no 'checksum mismatch'" ;; esac
 [ ! -e "$tmp/bad/usr/local/bin/shoes" ] || fail "binary installed despite mismatch"
+
+# 3b. a shoes-admin tarball whose .sha256 does not match is refused
+cp "$SHOES_ADMIN_TARBALL" "$tmp/badsum.tar.gz"
+echo "0000000000000000000000000000000000000000000000000000000000000000  badsum.tar.gz" \
+  >"$tmp/badsum.tar.gz.sha256"
+set +e
+bad_out=$(PREFIX="$tmp/badsum" SHOES_TARBALL="$SHOES_TARBALL" SHOES_ADMIN_TARBALL="$tmp/badsum.tar.gz" \
+  SHOES_ADMIN_VERSION=0.0.0-test sh "$INSTALL" --no-systemd 2>&1)
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || fail "shoes-admin tarball with a wrong .sha256 was accepted"
+case "$bad_out" in *"checksum mismatch for shoes-admin"*) ok "shoes-admin checksum mismatch rejected" ;; *) echo "$bad_out"; fail "no shoes-admin 'checksum mismatch'" ;; esac
+[ ! -e "$tmp/badsum/usr/local/bin/shoes-admin" ] || fail "shoes-admin installed despite mismatch"
 
 # 4. uninstall --purge
 run_install --uninstall --purge >/dev/null 2>&1 || fail "uninstall exited non-zero"
