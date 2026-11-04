@@ -1,15 +1,24 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useServerStore } from '../stores/server'
+import { appBasePath } from '../lib/app-mode'
+import { useSessionStore } from '../stores/session'
+import { getAppMode } from '../lib/app-mode'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(appBasePath()),
   routes: [
     {
       path: '/',
       name: 'dashboard',
       component: () => import('../views/DashboardView.vue'),
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/LoginView.vue'),
+      meta: { blank: true },
     },
     {
       path: '/welcome',
@@ -33,6 +42,28 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  if (getAppMode() === 'hub') {
+    // Hub mode: the sidecar owns auth. No vault, welcome or unlock.
+    const session = useSessionStore()
+    if (!session.checked) {
+      try {
+        await session.refresh()
+      } catch {
+        // Hub unreachable: treat as signed out so the login view shows its own error.
+      }
+    }
+    if (!session.username) {
+      if (to.name !== 'login') return { name: 'login', query: { redirect: to.fullPath } }
+      return
+    }
+    if (to.name === 'login') {
+      const redirect = to.query.redirect
+      return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
+    }
+    if (to.name === 'welcome' || to.name === 'unlock') return { path: '/' }
+    return
+  }
+
   const auth = useAuthStore()
   const server = useServerStore()
 

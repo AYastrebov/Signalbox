@@ -1,0 +1,67 @@
+import { defineStore } from 'pinia'
+import { shallowRef } from 'vue'
+import { hubApiBase } from '../lib/app-mode'
+import { ApiRequestError } from '../lib/api-error'
+
+/** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
+async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(`${hubApiBase()}${path}`, {
+    ...init,
+    headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new ApiRequestError(body?.message || `HTTP ${res.status}`, res.status)
+  }
+  return res
+}
+
+/** Hub-mode sign-in state. Only meaningful when `getAppMode() === 'hub'`. */
+export const useSessionStore = defineStore('session', () => {
+  const username = shallowRef<string | null>(null)
+  const checked = shallowRef(false)
+
+  /**
+   * Ask the sidecar who we are. Resolves true when signed in, false on 401.
+   * Rejects on network failure or other errors, leaving state untouched, so
+   * callers can tell "signed out" from "hub unreachable".
+   */
+  async function refresh(): Promise<boolean> {
+    try {
+      const res = await authFetch('/auth/me')
+      username.value = ((await res.json()) as { username: string }).username
+      checked.value = true
+      return true
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.status === 401) {
+        username.value = null
+        checked.value = true
+        return false
+      }
+      throw e
+    }
+  }
+
+  async function login(user: string, password: string): Promise<void> {
+    await authFetch('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: user, password }),
+    })
+    username.value = user
+    checked.value = true
+  }
+
+  async function logout(): Promise<void> {
+    await authFetch('/auth/logout', { method: 'POST' })
+    username.value = null
+  }
+
+  async function changePassword(current: string, next: string): Promise<void> {
+    await authFetch('/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ current, new: next }),
+    })
+  }
+
+  return { username, checked, refresh, login, logout, changePassword }
+})

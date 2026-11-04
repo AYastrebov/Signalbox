@@ -5,3 +5,6 @@ dist/
 
 # Playwright MCP screenshots/logs
 .playwright-mcp/
+
+# Rust sidecar
+sidecar/target/

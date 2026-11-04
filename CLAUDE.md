@@ -32,6 +32,17 @@ npx vue-tsc --noEmit -p tsconfig.app.json   # Type-check only
 
 Mock mode is on by default (`VITE_MOCK=true` in `.env`). To connect to a real controller, run `VITE_MOCK=false npm run dev` and add the server (controller URL + `secret` of a `clash_api_address` entry) in the welcome flow. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in the entry's `cors_origins`.
 
+### Sidecar (`sidecar/`)
+
+```bash
+cd sidecar        # use rustup toolchain 1.99.1 (sidecar/rust-toolchain.toml)
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+The sidecar embeds `frontend/dist`, so run `npm run build` in `frontend/` first. Set `SHOES_BIN` to a shoes binary (version pinned in `deploy/shoes-pins.env`) to run the tests that spawn real shoes; without it they skip.
+
+Deploy scripts (`deploy/`): `test-image.sh` builds and smoke-tests the image (`CONTAINER=container` on macOS); `test-install.sh` tests `install.sh` as root on Linux (see its header for the tarball env vars). Release helpers: `tools/package-sidecar.sh <version> <arch> <binary> <outdir>` and `tools/bake-install.sh <version> <pins-file> <in> <out>`. `deploy/shoes-pins.env` is the only place the shoes version and checksums live.
+
 Tests live next to the code in `__tests__/` folders (`lib/__tests__/vault.spec.ts`, `utils/__tests__/logs.spec.ts`, `mock/__tests__/server.spec.ts`).
 
 ## Architecture
@@ -61,6 +72,21 @@ frontend/src/
 ```
 
 Views are thin composition surfaces that wire composables to feature components. All state lives in composables and stores.
+
+## shoes-admin sidecar
+
+```
+sidecar/src/
+├── main.rs         CLI: init, serve, reset-password, version
+├── init.rs         first-run setup: config, admin account, self-signed TLS cert
+├── config.rs       shoes-admin.toml
+├── accounts.rs     admin account, sessions, password hashing
+├── db.rs           SQLite (migrations in sidecar/migrations/)
+├── supervisor.rs   runs `shoes --no-reload main.yaml panel.shoes.yaml`, restart backoff 1/2/5/10/30 s
+└── http/           auth.rs (cookie sessions), proxy.rs (controller REST + WS), status.rs, ui.rs (embedded panel under /<panel_path>/)
+```
+
+Two modes for the same SPA: **hub mode** when served by shoes-admin (`config.json` has `mode: "hub"`; cookie sign-in, controller proxied through `/<path>/api/v1`) and **direct mode** otherwise (standalone image, dev server; servers and secrets live in the browser). `lib/app-mode.ts` decides. Direct mode must keep working unchanged.
 
 ## Key patterns
 

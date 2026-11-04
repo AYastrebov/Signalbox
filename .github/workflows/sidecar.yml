@@ -1,0 +1,143 @@
+name: Sidecar
+
+on:
+  # PR branches run once (pull_request); push runs only for master and tags,
+  # which are the only refs that publish the image.
+  push:
+    branches: [master]
+    tags: ["v*"]
+    paths:
+      - "sidecar/**"
+      - "deploy/**"
+      - "frontend/**"
+      - "tools/**"
+      - ".github/workflows/sidecar.yml"
+      - ".github/workflows/shoes-admin-image-reusable.yml"
+  pull_request:
+    paths:
+      - "sidecar/**"
+      - "deploy/**"
+      - "frontend/**"
+      - "tools/**"
+      - ".github/workflows/sidecar.yml"
+      - ".github/workflows/shoes-admin-image-reusable.yml"
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # The sidecar embeds frontend/dist, so build it first.
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: rustfmt, clippy
+
+      - name: Format
+        working-directory: sidecar
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: sidecar
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Fetch pinned shoes
+        run: |
+          set -euo pipefail
+          . deploy/shoes-pins.env
+          asset=shoes-x86_64-unknown-linux-musl.tar.gz
+          mkdir -p "$RUNNER_TEMP/shoes"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"
+          echo "${SHOES_SHA256_x86_64_unknown_linux_musl}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/shoes"
+          bin=$(find "$RUNNER_TEMP/shoes" -type f -name shoes | head -n1)
+          chmod +x "$bin"
+          "$bin" --version
+          echo "SHOES_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: Test
+        working-directory: sidecar
+        run: cargo test
+
+  install-script:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Shellcheck
+        run: shellcheck deploy/*.sh tools/*.sh
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Native musl shoes-admin from the Dockerfile's agent stage.
+      - name: Build shoes-admin (musl)
+        run: |
+          set -euo pipefail
+          docker buildx build --target agent --load -t shoes-agent:ci -f deploy/Dockerfile .
+          mkdir -p "$RUNNER_TEMP/t/admin"
+          id=$(docker create shoes-agent:ci)
+          docker cp "$id:/shoes-admin" "$RUNNER_TEMP/t/admin/shoes-admin"
+          docker rm "$id"
+          tar -czf "$RUNNER_TEMP/t/shoes-admin.tar.gz" -C "$RUNNER_TEMP/t/admin" shoes-admin
+
+      - name: Fetch pinned shoes
+        run: |
+          set -euo pipefail
+          . deploy/shoes-pins.env
+          asset=shoes-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/t/$asset" \
+            "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"
+
+      - name: Test install.sh
+        run: |
+          docker run --rm -v "$PWD":/repo -v "$RUNNER_TEMP/t":/t -w /repo \
+            -e SHOES_TARBALL=/t/shoes-x86_64-unknown-linux-musl.tar.gz \
+            -e SHOES_ADMIN_TARBALL=/t/shoes-admin.tar.gz \
+            debian:stable-slim deploy/test-install.sh
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Builds the image natively for amd64, runs it with host networking and
+      # checks it serves the panel (index + assets) and config.json as uid 65532.
+      - name: Test image
+        run: IMAGE=shoes-admin:test ./deploy/test-image.sh
+
+  # Multi-arch publish on master and tags only, after the image test passed.
+  # Each arch builds on its own native runner (see the reusable workflow).
+  publish-image:
+    needs: [image]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/shoes-admin-image-reusable.yml
+    with:
+      tags: |
+        type=ref,event=branch,enable=${{ github.ref == 'refs/heads/master' }}
+        type=sha,prefix=sha-
+        type=ref,event=tag
+

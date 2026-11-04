@@ -1,0 +1,178 @@
+//! HTTP test helpers shared by the integration tests (`mod common;`).
+#![allow(dead_code)]
+
+use std::ffi::OsString;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
+use axum::http::{Request, Response, StatusCode};
+use shoes_admin::accounts;
+use shoes_admin::config::AdminConfig;
+use shoes_admin::db::Db;
+use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
+use shoes_admin::supervisor::Supervisor;
+use tower::ServiceExt;
+
+pub const PW: &str = "correct-horse-battery";
+pub const SECRET: &str = "s3cret-controller";
+pub const LOGIN: &str = "/abc123/api/v1/auth/login";
+pub const LOGOUT: &str = "/abc123/api/v1/auth/logout";
+
+pub struct Ctx {
+    pub app: Router,
+    pub db: Db,
+    pub supervisor: Supervisor,
+    pub _dir: tempfile::TempDir,
+}
+
+pub async fn ctx(tls: bool) -> Ctx {
+    ctx_with(tls, "127.0.0.1:19090".parse().unwrap()).await
+}
+
+/// Like `ctx`, with the controller at `controller_addr`.
+pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
+    ctx_opts(tls, controller_addr, shoes_admin::http::SESSION_RECHECK).await
+}
+
+/// Like `ctx_with`, re-checking the session of open streams every `recheck`.
+pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration) -> Ctx {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
+    let config = AdminConfig {
+        data_dir: dir.path().into(),
+        config_dir: dir.path().into(),
+        shoes_bin: "/nonexistent".into(),
+        listen: if tls { "0.0.0.0:8443" } else { "127.0.0.1:0" }
+            .parse()
+            .unwrap(),
+        insecure_http: false,
+        tls_cert: None,
+        tls_key: None,
+        panel_path: "abc123".into(),
+        controller_addr,
+        controller_secret: SECRET.into(),
+        ui_dir: None,
+    };
+    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
+    let db = Db::open_in_memory().unwrap();
+    accounts::create_account(&db, "admin", PW).await.unwrap();
+    let supervisor = Supervisor::start(fake, vec![OsString::from("ready")]);
+    let state = AppState {
+        config: Arc::new(config),
+        db: db.clone(),
+        supervisor: supervisor.clone(),
+        login_limiter: Arc::new(LoginLimiter::default()),
+        http: shoes_admin::http::controller_client(),
+        session_recheck: recheck,
+    };
+    Ctx {
+        app: router(state, Assets::Dir(dir.path().to_path_buf())),
+        db,
+        supervisor,
+        _dir: dir,
+    }
+}
+
+pub fn peer(ip: &str) -> ConnectInfo<SocketAddr> {
+    ConnectInfo(format!("{ip}:5555").parse().unwrap())
+}
+
+pub struct Req {
+    pub method: &'static str,
+    pub uri: &'static str,
+    pub body: Option<String>,
+    pub cookie: Option<String>,
+    pub origin: Option<&'static str>,
+    pub ip: &'static str,
+}
+
+pub fn post(uri: &'static str, body: &str) -> Req {
+    Req {
+        method: "POST",
+        uri,
+        body: Some(body.to_string()),
+        cookie: None,
+        origin: None,
+        ip: "10.0.0.1",
+    }
+}
+
+pub fn get(uri: &'static str) -> Req {
+    Req {
+        method: "GET",
+        uri,
+        body: None,
+        cookie: None,
+        origin: None,
+        ip: "10.0.0.1",
+    }
+}
+
+impl Req {
+    pub fn cookie(mut self, token: &str) -> Self {
+        self.cookie = Some(format!("shoes_admin_session={token}"));
+        self
+    }
+    pub fn ip(mut self, ip: &'static str) -> Self {
+        self.ip = ip;
+        self
+    }
+    pub fn origin(mut self, o: &'static str) -> Self {
+        self.origin = Some(o);
+        self
+    }
+    pub async fn send(self, app: &Router) -> Response<Body> {
+        let mut b = Request::builder()
+            .method(self.method)
+            .uri(self.uri)
+            .header("host", "panel.example:8443");
+        if let Some(c) = &self.cookie {
+            b = b.header("cookie", c);
+        }
+        if let Some(o) = self.origin {
+            b = b.header("origin", o);
+        }
+        let body = match self.body {
+            Some(s) => {
+                b = b
+                    .header("content-type", "application/json")
+                    .header("content-length", s.len());
+                Body::from(s)
+            }
+            None => Body::empty(),
+        };
+        let mut req = b.body(body).unwrap();
+        req.extensions_mut().insert(peer(self.ip));
+        app.clone().oneshot(req).await.unwrap()
+    }
+}
+
+pub async fn text(r: Response<Body>) -> String {
+    String::from_utf8(to_bytes(r.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+}
+
+pub fn good_login() -> String {
+    format!(r#"{{"username":"admin","password":"{PW}"}}"#)
+}
+
+pub fn token_of(r: &Response<Body>) -> String {
+    let c = r.headers()["set-cookie"].to_str().unwrap();
+    c.strip_prefix("shoes_admin_session=")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// Sign in as admin and return the session token.
+pub async fn login(c: &Ctx) -> String {
+    let r = post(LOGIN, &good_login()).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    token_of(&r)
+}

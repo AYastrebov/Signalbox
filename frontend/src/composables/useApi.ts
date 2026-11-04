@@ -13,18 +13,11 @@ import type {
   GroupDelayResult,
 } from '../types/api'
 import { mockFetch } from '../mock/server'
+import { ApiRequestError } from '../lib/api-error'
+import { getAppMode } from '../lib/app-mode'
+import { confirmSignedOut } from '../lib/session-expiry'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
-
-export class ApiRequestError extends Error {
-  readonly status: number
-
-  constructor(message: string, status: number) {
-    super(message)
-    this.name = 'ApiRequestError'
-    this.status = status
-  }
-}
 
 function handleError(e: unknown) {
   if (e instanceof AuthLockedError) redirectToUnlock()
@@ -48,6 +41,7 @@ async function request(path: string, serverId?: string, init: RequestInit = {}):
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !useMock && getAppMode() === 'hub') await confirmSignedOut()
     const body = await res.json().catch(() => null)
     throw new ApiRequestError(body?.message || `HTTP ${res.status}`, res.status)
   }
@@ -125,4 +119,4 @@ export function useApi(serverId?: string) {
   }
 }
 
-export { AuthLockedError }
+export { AuthLockedError, ApiRequestError }

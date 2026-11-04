@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode: 'hub' }) }))
+
+import { useSessionStore } from '../session'
+
+function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status })
+}
+
+describe('session store', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubEnv('VITE_MOCK', 'false')
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('refresh sets username on 200 and clears on 401', async () => {
+    const s = useSessionStore()
+    fetchMock.mockResolvedValueOnce(json(200, { username: 'admin' }))
+    expect(await s.refresh()).toBe(true)
+    expect(s.username).toBe('admin')
+    expect(s.checked).toBe(true)
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/auth/me')
+
+    fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+    expect(await s.refresh()).toBe(false)
+    expect(s.username).toBeNull()
+  })
+
+  it('refresh rejects on network failure and keeps state', async () => {
+    const s = useSessionStore()
+    s.username = 'admin'
+    fetchMock.mockRejectedValueOnce(new TypeError('network'))
+    await expect(s.refresh()).rejects.toThrow()
+    expect(s.username).toBe('admin')
+  })
+
+  it('login surfaces the server message on 429', async () => {
+    const s = useSessionStore()
+    fetchMock.mockResolvedValueOnce(json(429, { message: 'Too many attempts, try again later' }))
+    await expect(s.login('admin', 'x')).rejects.toMatchObject({
+      message: 'Too many attempts, try again later',
+      status: 429,
+    })
+    expect(s.username).toBeNull()
+  })
+
+  it('login posts JSON and sets username', async () => {
+    const s = useSessionStore()
+    fetchMock.mockResolvedValueOnce(json(204))
+    await s.login('admin', 'pw')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('http://localhost:3000/api/v1/auth/login')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(init.body)).toEqual({ username: 'admin', password: 'pw' })
+    expect(s.username).toBe('admin')
+  })
+
+  it('logout clears username; changePassword posts current/new', async () => {
+    const s = useSessionStore()
+    s.username = 'admin'
+    fetchMock.mockResolvedValueOnce(json(204))
+    await s.changePassword('old', 'newnewnewnew')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ current: 'old', new: 'newnewnewnew' })
+    fetchMock.mockResolvedValueOnce(json(204))
+    await s.logout()
+    expect(fetchMock.mock.calls[1][0]).toContain('/auth/logout')
+    expect(s.username).toBeNull()
+  })
+})

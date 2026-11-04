@@ -2,6 +2,8 @@ import { shallowRef, computed, watch, effectScope, onScopeDispose, type ShallowR
 import { useServerStore } from '../stores/server'
 import { resolveEndpoint, redirectToUnlock, AuthLockedError } from '../lib/endpoint'
 import { MockWebSocket } from '../mock/server'
+import { getAppMode } from '../lib/app-mode'
+import { confirmSignedOut } from '../lib/session-expiry'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
@@ -106,7 +108,18 @@ async function connect(ch: Channel) {
   ws.onclose = () => {
     if (generation !== ch.generation) return
     ch.ws = null
-    scheduleReconnect(ch)
+    if (useMock || getAppMode() !== 'hub') {
+      scheduleReconnect(ch)
+      return
+    }
+    // Hub mode: a close may mean the session expired. Retrying would only
+    // hit 401 forever, so check first. If the hub is unreachable the check
+    // fails too and we keep the usual backoff.
+    void confirmSignedOut().then((signedOut) => {
+      if (generation !== ch.generation) return
+      if (signedOut) ch.status.value = 'error'
+      else scheduleReconnect(ch)
+    })
   }
   ws.onerror = () => {
     ws.close()

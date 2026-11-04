@@ -28,7 +28,7 @@ jobs:
         run: |
           git verify-tag "$TAG" || exit 1
 
-      - name: Check tag matches package.json
+      - name: Check tag matches package and crate versions
         run: node tools/check-tag-matches-package.mjs
         env:
           TAG: ${{ env.TAG }}
@@ -112,8 +112,89 @@ jobs:
             SHA256SUMS
           retention-days: 1
 
+  # shoes-admin sidecar: one native musl build per arch via the Dockerfile's
+  # agent stage (same toolchain as the image; no cross-compiling, no QEMU).
+  sidecar-binary:
+    needs: [validate]
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build shoes-admin (musl)
+        run: |
+          set -euo pipefail
+          docker buildx build --target agent --load -t shoes-agent:release -f deploy/Dockerfile .
+          mkdir -p build
+          id=$(docker create shoes-agent:release)
+          docker cp "$id:/shoes-admin" build/shoes-admin
+          docker rm "$id"
+
+      - name: Package
+        run: tools/package-sidecar.sh "${{ needs.validate.outputs.version }}" "${{ matrix.arch }}" build/shoes-admin sidecar-out
+
+      - name: Upload sidecar artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-${{ matrix.arch }}
+          path: sidecar-out/
+          retention-days: 1
+
+  sidecar-image:
+    needs: [validate]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/shoes-admin-image-reusable.yml
+    with:
+      ref: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+      tags: |
+        type=raw,value=${{ needs.validate.outputs.version }}
+        type=raw,value=latest,enable=${{ !contains(needs.validate.outputs.version, '-') }}
+
+  package-sidecar:
+    needs: [validate, sidecar-binary]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Download sidecar artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: sidecar-*
+          path: sidecar/
+          merge-multiple: true
+
+      - name: Bake install.sh
+        run: |
+          mkdir -p sidecar-release
+          cp sidecar/shoes-admin-* sidecar-release/
+          tools/bake-install.sh "${{ needs.validate.outputs.version }}" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
+
+      - name: Upload sidecar release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-release
+          path: sidecar-release/
+          retention-days: 1
+
   release:
-    needs: [validate, docker, package-bundle]
+    needs: [validate, docker, package-bundle, sidecar-image, package-sidecar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,6 +208,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: release-artifacts
+          path: release/
+
+      - name: Download sidecar release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: sidecar-release
           path: release/
 
       - name: Build release body
@@ -148,6 +235,10 @@ jobs:
             fi
             echo ""
             echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
+            echo ""
+            echo "## shoes-admin"
+            echo "- Image: \`ghcr.io/${{ github.repository_owner }}/shoes-admin:${VERSION}\`"
+            echo "- Bare install: \`curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/install.sh | sudo sh\`"
             echo ""
             echo "## Verify"
             echo '```bash'
@@ -172,4 +263,6 @@ jobs:
           files: |
             release/*.zip
             release/*.tar.gz
+            release/*.sha256
+            release/install.sh
             release/SHA256SUMS
