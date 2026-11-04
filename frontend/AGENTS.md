@@ -97,7 +97,7 @@ Views are thin composition surfaces that wire composables to feature components.
 - **Hub auth calls use plain `fetch`, never `useApi`.** `stores/session.ts` and `lib/hub-api.ts` do this, because `useApi`'s 401 handling would loop.
 - **Theme-aware:** all colors come from CSS variables, and the two themes switch via the `data-theme` attribute on `<html>`.
   - Never hardcode hex or rgb in components.
-  - The accent is chartreuse (`--accent`: dark `#b8f34a`, light `#4d7c0f`).
+  - The accent is chartreuse (`--accent`: dark `#b8f34a`, light `#48740e`).
   - Background textures use `rgba(var(--texture-rgb), …)`.
 - **Scoped CSS:** every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css`; use them, don't redefine them.
 - **DataCard wrapper:** every content section uses `DataCard`, not raw card markup. Its title is an `<h2>` under the page's `<h1>`.

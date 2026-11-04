@@ -22,7 +22,7 @@
       "accent-light": {
         "role": "primary",
         "displayName": "Field Olive",
-        "canonical": "oklch(53.2% 0.141 131.6)",
+        "canonical": "oklch(50.8% 0.134 131.5)",
         "tonalRamp": [
           "#060e01",
           "#1a2b07",
@@ -232,7 +232,7 @@
       "warning-light": {
         "role": "status",
         "displayName": "Burnt Amber",
-        "canonical": "oklch(54.0% 0.106 76.5)",
+        "canonical": "oklch(51.2% 0.100 77.4)",
         "tonalRamp": [
           "#110901",
           "#322207",
@@ -247,7 +247,7 @@
       "danger-light": {
         "role": "status",
         "displayName": "Brick Red",
-        "canonical": "oklch(56.0% 0.180 20.8)",
+        "canonical": "oklch(52.7% 0.176 20.9)",
         "tonalRamp": [
           "#1a0304",
           "#441014",
