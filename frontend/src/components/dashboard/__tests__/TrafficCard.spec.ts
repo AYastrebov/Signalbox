@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TrafficCard from '../TrafficCard.vue'
 
 const f = (down: number, up = 0) => ({ down, up, downTotal: 0, upTotal: 0 })
 
+enableAutoUnmount(afterEach)
 beforeEach(() => setActivePinia(createPinia()))
 
 function setup() {
@@ -20,29 +21,34 @@ function setup() {
 }
 
 describe('TrafficCard keyboard inspection', () => {
-  it('steps through samples with the arrow keys and announces them', async () => {
+  it('is a keyboard slider over the samples, with the reading as its value text', async () => {
     const w = setup()
     const chart = w.find('svg.traffic-chart')
+    expect(chart.attributes('role')).toBe('slider')
     expect(chart.attributes('tabindex')).toBe('0')
     expect(chart.attributes('aria-describedby')).toBe('traffic-chart-keys')
+    // capacity 5, 3 samples: indexes 2..4 are real.
+    expect([chart.attributes('aria-valuemin'), chart.attributes('aria-valuemax')]).toEqual(['2', '4'])
+    expect(chart.attributes('aria-valuetext')).toMatch(/^Live: 30 B\/s down/)
 
     await chart.trigger('keydown', { key: 'ArrowLeft' }) // starts at the newest
-    const live = () => w.find('[role="status"]').text()
-    expect(live()).toBe('Now: 30 B/s down, 0 B/s up')
+    const live = () => chart.attributes('aria-valuetext')
+    expect(live()).toBe('Now: 30 B/s down, 0 B/s up. Paused.')
+    expect(chart.attributes('aria-valuenow')).toBe('4')
     await chart.trigger('keydown', { key: 'ArrowLeft' })
-    expect(live()).toBe('1s ago: 20 B/s down, 0 B/s up')
+    expect(live()).toBe('1s ago: 20 B/s down, 0 B/s up. Paused.')
     await chart.trigger('keydown', { key: 'Home' })
-    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up')
+    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up. Paused.')
     await chart.trigger('keydown', { key: 'ArrowLeft' }) // can't go past the oldest sample
-    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up')
+    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up. Paused.')
     expect(w.find('.readout').text()).toContain('paused')
 
     // New frames don't move the frozen chart.
     await w.setProps({ traffic: { latest: f(99), history: [f(10), f(20), f(30), f(99)] } })
-    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up')
+    expect(live()).toBe('2s ago: 10 B/s down, 0 B/s up. Paused.')
 
     await chart.trigger('keydown', { key: 'Escape' })
-    expect(live()).toBe('')
+    expect(live()).toMatch(/^Live: 99 B\/s down/)
     expect(w.find('.readout').exists()).toBe(false)
   })
 

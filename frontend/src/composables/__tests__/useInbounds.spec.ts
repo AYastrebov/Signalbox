@@ -34,9 +34,10 @@ describe('useInbounds', () => {
     const s = setup()
     await flushPromises()
     expect(s.inbounds.value).toEqual(['reality', 'hy2'])
+    api.fetchRules.mockResolvedValueOnce(rules('reality', 'hy2'))
     s.generation.value = 1
-    await nextTick()
-    expect(api.fetchRules).toHaveBeenCalledTimes(1) // first generation isn't a reload
+    await flushPromises()
+    expect(api.fetchRules).toHaveBeenCalledTimes(2)
     api.fetchRules.mockResolvedValueOnce(rules('reality'))
     s.generation.value = 2
     await flushPromises()
@@ -63,6 +64,21 @@ describe('useInbounds', () => {
     s.status.value = 'open'
     await flushPromises()
     expect(s.inbounds.value).toEqual(['new-listener'])
+    s.scope.stop()
+  })
+
+  it('refreshes on the first generation: a reload before any traffic is picked up', async () => {
+    api.fetchRules.mockResolvedValueOnce(rules('reality', 'removed-listener'))
+    const s = setup()
+    s.status.value = 'open'
+    api.fetchRules.mockResolvedValueOnce(rules('reality', 'removed-listener'))
+    await flushPromises()
+    expect(s.inbounds.value).toContain('removed-listener')
+    // shoes reloaded while idle; the first connection carries generation 2.
+    api.fetchRules.mockResolvedValueOnce(rules('reality', 'added-listener'))
+    s.generation.value = 2
+    await flushPromises()
+    expect(s.inbounds.value).toEqual(['reality', 'added-listener'])
     s.scope.stop()
   })
 

@@ -13,6 +13,8 @@ const props = defineProps<{
   cursor?: number | null
   /** Id of the element that explains the keyboard controls. */
   describedby?: string
+  /** Spoken value for the slider: the selected sample, or "live". */
+  valuetext?: string
 }>()
 
 const emit = defineEmits<{ hover: [index: number | null] }>()
@@ -120,9 +122,14 @@ function onMove(e: PointerEvent) {
     class="traffic-chart"
     :viewBox="`0 0 ${W} ${H}`"
     preserveAspectRatio="none"
-    role="img"
+    role="slider"
     :aria-label="label"
     :aria-describedby="describedby"
+    aria-orientation="horizontal"
+    :aria-valuemin="samples.length - history.length"
+    :aria-valuemax="samples.length - 1"
+    :aria-valuenow="cursor ?? samples.length - 1"
+    :aria-valuetext="valuetext"
     tabindex="0"
     @keydown="onKey"
     @blur="emit('hover', null)"

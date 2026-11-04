@@ -70,10 +70,14 @@ const readout = computed(() => {
 const stats = computed(() => trafficStats(props.traffic.history))
 const fmt = (n: number) => formatRate(n, settings.byteUnits)
 
-const chartLabel = computed(() => {
+// The slider's name stays short; the numbers go in its value text.
+const chartLabel = computed(() => `Traffic, last ${props.capacity} seconds`)
+const valueText = computed(() => {
+  const r = readout.value
+  if (r) return `${r.when === 'now' ? 'Now' : `${r.when.slice(1)} ago`}: ${r.down} down, ${r.up} up. Paused.`
   const s = stats.value
   return (
-    `Traffic over the last ${props.capacity} seconds. Now ${down.value} down, ${up.value} up. ` +
+    `Live: ${down.value} down, ${up.value} up. ` +
     `Peak ${fmt(s.down.peak)} down, ${fmt(s.up.peak)} up. Average ${fmt(s.down.avg)} down, ${fmt(s.up.avg)} up.`
   )
 })
@@ -118,13 +122,11 @@ const chartLabel = computed(() => {
       :label="chartLabel"
       :cursor="cursor"
       describedby="traffic-chart-keys"
+      :valuetext="valueText"
       @hover="onHover"
     />
     <p id="traffic-chart-keys" class="visually-hidden">
       Use the left and right arrow keys to read past seconds; the chart pauses while you do. Escape resumes.
-    </p>
-    <p class="visually-hidden" role="status" aria-live="polite">
-      {{ readout ? `${readout.when === 'now' ? 'Now' : `${readout.when.slice(1)} ago`}: ${readout.down} down, ${readout.up} up` : '' }}
     </p>
     <div class="axis" aria-hidden="true">
       <span>−{{ capacity }}s</span>

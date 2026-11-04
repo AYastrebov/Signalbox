@@ -44,8 +44,10 @@ export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<St
     if (s === 'open' && old !== 'open') void load()
   })
 
+  // Any new generation, the first one included: shoes can reload its config
+  // before the first connection arrives, while the stream stays open.
   watch(generation, (g, old) => {
-    if (g !== null && old !== null && g !== old) void load()
+    if (g !== null && g !== old) void load()
   })
 
   void load()

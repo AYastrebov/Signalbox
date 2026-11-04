@@ -155,12 +155,14 @@ count and a relative bar. Each row links to `/connections?q=<host>`.
 ### TrafficCard stats and crosshair
 
 Peak and average per direction come from `utils/trafficStats.ts`.
-`TrafficChart` emits `hover(index | null)` from pointer events, and from the
-keyboard: it's a tab stop, ←/→ step samples, Home/End and PageUp/PageDown
-jump, and Esc or blur resumes. It draws a crosshair at `cursor`. While
-inspecting, `TrafficCard` freezes the history it passes down, so the readout
-(`−Ns · ↓ · ↑ · paused`) stays put. A visually hidden `role="status"`
-announces each reading.
+`TrafficChart` is a `role="slider"` over the samples. It emits
+`hover(index | null)` from pointer events, and from the keyboard: ←/→ step
+samples, Home/End and PageUp/PageDown jump, and Esc or blur resumes.
+`aria-valuenow` is the sample index, and `aria-valuetext` (from
+`TrafficCard`) is the reading, or the live stats when not inspecting. It
+draws a crosshair at `cursor`. While inspecting, `TrafficCard` freezes the
+history it passes down, so the visible readout (`−Ns · ↓ · ↑ · paused`)
+stays put.
 
 ## Connections Components (spec 18)
 

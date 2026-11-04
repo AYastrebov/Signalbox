@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import RouteFlow from '../RouteFlow.vue'
@@ -33,6 +33,7 @@ async function setup(component: typeof RouteFlow | typeof RouteFlowList) {
   return { w, router }
 }
 
+enableAutoUnmount(afterEach)
 beforeEach(() => setActivePinia(createPinia()))
 
 describe('RouteFlow', () => {
