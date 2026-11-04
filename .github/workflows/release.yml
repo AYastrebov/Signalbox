@@ -24,9 +24,18 @@ jobs:
           ref: ${{ env.TAG }}
           fetch-depth: 0
 
+      # Tags are SSH-signed. Trust the SSH signing keys the repository owner
+      # publishes on GitHub (Settings → SSH and GPG keys → signing keys).
       - name: Verify signed tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          git verify-tag "$TAG" || exit 1
+          set -euo pipefail
+          signers="$RUNNER_TEMP/allowed_signers"
+          gh api "users/$OWNER/ssh_signing_keys" --jq '.[].key' | sed 's/^/* namespaces="git" /' >"$signers"
+          [ -s "$signers" ] || { echo "no SSH signing keys published for $OWNER" >&2; exit 1; }
+          git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "$TAG"
 
       - name: Check tag matches package and crate versions
         run: node tools/check-tag-matches-package.mjs
