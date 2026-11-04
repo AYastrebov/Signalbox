@@ -88,7 +88,7 @@ const metrics: { value: FlowMetric; label: string }[] = [
   color: var(--text-muted);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) {
   .metric-btn {
     min-height: 44px;
   }

@@ -75,15 +75,18 @@ function scrollTo(id: string) {
         </section>
       </div>
 
-      <nav v-if="showToc" class="settings-toc">
+      <nav v-if="showToc" class="settings-toc" aria-label="Settings sections">
         <ul>
-          <li
-            v-for="s in sections"
-            :key="s.id"
-            :class="{ active: activeSection === s.id }"
-            @click="scrollTo(s.id)"
-          >
-            {{ s.label }}
+          <li v-for="s in sections" :key="s.id">
+            <a
+              :href="`#${s.id}`"
+              class="toc-link"
+              :class="{ active: activeSection === s.id }"
+              :aria-current="activeSection === s.id ? 'location' : undefined"
+              @click.prevent="scrollTo(s.id)"
+            >
+              {{ s.label }}
+            </a>
           </li>
         </ul>
       </nav>
@@ -127,30 +130,44 @@ function scrollTo(id: string) {
   gap: 4px;
 }
 
-.settings-toc li {
+.toc-link {
+  display: block;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   font-size: 0.82rem;
   color: var(--text-secondary);
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-  border-left: 2px solid transparent;
+  text-decoration: none;
+  transition: background-color 0.2s, color 0.2s;
 }
 
-.settings-toc li:hover {
+.toc-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.toc-link:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.settings-toc li.active {
+/* Active: tint plus accent text; no edge bar (a coloured edge over 1 px
+   reads as a generic side-tab). */
+.toc-link.active {
   color: var(--accent);
   background: var(--accent-glow);
-  border-left-color: var(--accent);
 }
 
 @media (max-width: 1024px) {
   .settings-toc {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .toc-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 </style>

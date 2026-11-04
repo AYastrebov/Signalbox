@@ -317,4 +317,15 @@ function onKey(e: KeyboardEvent, id: string) {
     display: none;
   }
 }
+
+@media (pointer: coarse) {
+  .sort-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .chead {
+    height: auto;
+  }
+}
 </style>

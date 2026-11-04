@@ -419,4 +419,14 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
     flex: 1;
   }
 }
+
+/* Touch screens at any width: sizes only (the layout stays desktop). */
+@media (pointer: coarse) {
+  .search input,
+  .facet select,
+  .net-btn,
+  .updates {
+    min-height: 44px;
+  }
+}
 </style>
