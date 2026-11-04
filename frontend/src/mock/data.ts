@@ -107,9 +107,17 @@ let uploadTotal = 912_345_678
 let downloadTotal = 8_123_456_789
 let rss = 38_874_368
 let lastTraffic = { up: 0, down: 0 }
-const generation = 1
+// The config was reloaded once: long-lived connections from before carry
+// generation 1 and show as pre-reload.
+const generation = 2
+
+/** Table size ceiling. Raise with VITE_MOCK_CONNECTIONS=4000 to load-test the Connections view. */
+const MAX_CONNECTIONS = Math.max(8, Number(import.meta.env.VITE_MOCK_CONNECTIONS) || 40)
+const MIN_CONNECTIONS = Math.min(8, MAX_CONNECTIONS)
 
 const connections: Connection[] = []
+/** Long-lived connections (SSH-like, streaming) that the churn never closes. */
+const sticky = new Set<string>()
 
 function pick<T>(list: T[]): T {
   return list[Math.floor(Math.random() * list.length)]
@@ -148,6 +156,16 @@ function uuid(): string {
 
 function iso(ms: number): string {
   return new Date(ms).toISOString().replace('Z', '+00:00')
+}
+
+function setupNotes(c: Connection): Connection['notes'] {
+  const exit = c.chains[0] ?? 'direct'
+  return [
+    { elapsedUs: 0, phase: 'accept', text: `${c.metadata.type} handshake from ${c.metadata.sourceIP}` },
+    { elapsedUs: 180 + Math.floor(Math.random() * 400), phase: 'route', text: `matched ${c.rulePayload}` },
+    { elapsedUs: 2_000 + Math.floor(Math.random() * 30_000), phase: 'connect', text: `dialed via ${exit}` },
+    { elapsedUs: 40_000 + Math.floor(Math.random() * 120_000), phase: 'ready', text: 'relaying' },
+  ]
 }
 
 function openConnection(ageSec = 0): Connection {
@@ -190,16 +208,33 @@ function openConnection(ageSec = 0): Connection {
   }
 }
 
-for (let i = 0; i < 18; i++) connections.push(openConnection(Math.floor(Math.random() * 900)))
+function withNotes(c: Connection): Connection {
+  // As with `connection_notes: true` on some setups; the drawer draws a timeline.
+  if (Math.random() < 0.35) c.notes = setupNotes(c)
+  return c
+}
+
+for (let i = 0; i < Math.max(18, Math.floor(MAX_CONNECTIONS * 0.9)); i++) {
+  const c = withNotes(openConnection(Math.floor(Math.random() * 900)))
+  connections.push(c)
+}
+// A few long-lived ones, some from before the reload.
+for (let i = 0; i < Math.max(3, Math.floor(MAX_CONNECTIONS * 0.05)); i++) {
+  const ageSec = 1800 + Math.floor(Math.random() * 7200)
+  const c = withNotes(openConnection(ageSec))
+  if (ageSec > 3600) c.shoesGeneration = generation - 1
+  sticky.add(c.id)
+  connections.push(c)
+}
 
 /** Advance the simulation by one second. */
 export function tick() {
   // Churn: close a few, open a few, keep the table between 8 and 40.
   for (let i = connections.length - 1; i >= 0; i--) {
-    if (Math.random() < 0.06 && connections.length > 8) closeAt(i)
+    if (Math.random() < 0.06 && connections.length > MIN_CONNECTIONS && !sticky.has(connections[i].id)) closeAt(i)
   }
-  const opens = Math.floor(Math.random() * 3)
-  for (let i = 0; i < opens && connections.length < 40; i++) connections.push(openConnection())
+  const opens = Math.floor(Math.random() * Math.max(3, MAX_CONNECTIONS * 0.07))
+  for (let i = 0; i < opens && connections.length < MAX_CONNECTIONS; i++) connections.push(withNotes(openConnection()))
 
   // A video stream now and then makes the chart interesting.
   const burst = Math.random() < 0.15 ? 6 + Math.random() * 10 : 1
@@ -220,6 +255,7 @@ export function tick() {
 }
 
 function closeAt(i: number) {
+  sticky.delete(connections[i].id)
   connections.splice(i, 1)
 }
 
@@ -228,7 +264,7 @@ export function mockConnections(): ConnectionsResponse {
     uploadTotal,
     downloadTotal,
     memory: rss,
-    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains] })),
+    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains], notes: c.notes && [...c.notes] })),
   }
 }
 
@@ -240,6 +276,7 @@ export function closeMockConnection(id: string) {
 
 export function closeAllMockConnections() {
   connections.length = 0
+  sticky.clear()
 }
 
 export function mockTraffic(): TrafficFrame {

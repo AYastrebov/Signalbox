@@ -29,7 +29,7 @@ frontend/src/
 │   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
 │
 ├── router/
-│   └── index.ts                     5 lazy routes + global guard (hub: session; direct: vault)
+│   └── index.ts                     6 lazy routes + global guard (hub: session; direct: vault)
 │
 ├── types/
 │   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
@@ -38,6 +38,9 @@ frontend/src/
 │   ├── useApi.ts                    REST client; ApiRequestError; mock/real branch
 │   ├── useStream.ts                 StreamDef, refcounted channels, backoff, server retarget
 │   ├── streams.ts                   trafficDef/memoryDef/connectionsDef/logsDef + hooks
+│   ├── useConnectionRates.ts        Frame deltas → Map<id, { upRate, downRate }>
+│   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
+│   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards)
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -64,13 +67,22 @@ frontend/src/
 │
 ├── utils/
 │   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
-│   └── logs.ts                      parseLogFrame: payload → LogEntry
+│   ├── logs.ts                      parseLogFrame: payload → LogEntry
+│   ├── rates.ts                     deriveRates/sumRates: per-connection rates from snapshots
+│   └── connections.ts               destination/source labels, route parts, rule label, search text
 │
 ├── components/
 │   ├── common/
 │   │   ├── DataCard.vue             Card wrapper (title + header-actions slot + body)
+│   │   ├── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
 │   │   ├── ConnectionTest.vue       "Test connection" button + result (ServerForm, ServerSetup)
-│   │   └── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
+│   │   └── VirtualList.vue          Fixed-height windowed list, on past 200 items
+│   ├── connections/
+│   │   ├── ConnectionsToolbar.vue   Search (150 ms debounce), facets, network, pause, close all
+│   │   ├── ConnectionsTable.vue     Desktop grid table, sortable headers, virtualized
+│   │   ├── ConnectionCards.vue      ≤600 px: one card per connection, virtualized
+│   │   ├── ConnectionDrawer.vue     Details, setup-note timeline, raw JSON, close
+│   │   └── RouteBreadcrumbs.vue     rule → group… → exit (shared with spec 17)
 │   ├── dashboard/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
 │   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart
@@ -85,6 +97,7 @@ frontend/src/
 │
 └── views/
     ├── DashboardView.vue            TrafficCard + InstanceCard + ListenersCard
+    ├── ConnectionsView.vue          Live connection table (spec 18)
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -291,6 +304,7 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | Path | Name | Component | Meta |
 |---|---|---|---|
 | `/` | dashboard | DashboardView | — |
+| `/connections` | connections | ConnectionsView | — (filters in the query) |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |
@@ -306,6 +320,7 @@ real mode) users with no servers back to `/welcome`.
 ```typescript
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
+  { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
   { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 ```

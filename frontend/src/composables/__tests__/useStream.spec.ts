@@ -19,7 +19,7 @@ vi.mock('../../stores/server', async () => {
 class FakeSocket {
   onopen: (() => void) | null = null
   onmessage: ((event: { data: string }) => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((event?: unknown) => void) | null = null
   onerror: (() => void) | null = null
   closed = false
   path: string
@@ -36,6 +36,11 @@ class FakeSocket {
   drop() {
     this.closed = true
     this.onclose?.()
+  }
+  /** The peer closed with a WebSocket close code. */
+  dropWith(code: number) {
+    this.closed = true
+    this.onclose?.({ code })
   }
   close() {
     if (this.closed) return
@@ -208,6 +213,18 @@ describe('useStream', () => {
     expect(value.error.value).toBeNull()
     last().open()
     expect(value.status.value).toBe('open')
+  })
+
+  it('stops on close code 1009 (frame over the 32 MiB limit) instead of retrying', async () => {
+    const { value } = subscribe(() => mod.useStream(def))
+    await flush()
+    last().open()
+    last().dropWith(mod.CLOSE_MESSAGE_TOO_BIG)
+    expect(value.status.value).toBe('error')
+    expect(value.error.value).toContain('32 MiB')
+    const count = sockets.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sockets).toHaveLength(count)
   })
 
   it('keeps backing off when the probe says the controller is fine or unreachable', async () => {

@@ -129,6 +129,36 @@ idle listeners show at zero, and `Connection[]` grouped by
 with a relative bar, and bytes on open connections.
 Spec 17's flow diagram is planned to replace it.
 
+## Connections Components (spec 18)
+
+`views/ConnectionsView.vue` owns the state: the `/connections` stream,
+`useConnectionRates`, `useConnectionFilter` (URL query), pause (a frozen
+copy of the list and rates; frames keep counting), the optimistic `closing`
+set (a row greys out until a frame drops it) and the selected connection's
+last snapshot (the drawer stays readable after it closes).
+
+- **ConnectionsToolbar:** props `filter`, `facets`, `active`, `paused`,
+  `pendingUpdates`, `total`; emits `update(patch)`, `clear`, `togglePause`,
+  `closeAll`. Facets are native `<select>`s with counts. Below 600 px they sit
+  behind a Filters button.
+- **ConnectionsTable:** a CSS-grid table (`role="table"`) with sortable
+  headers (`aria-sort`), 48 px rows inside `VirtualList`. Source is the
+  second line of the Destination cell. Totals hide at ≤1024 px, and the
+  table scrolls sideways inside its card rather than widening the page.
+- **ConnectionCards:** the ≤600 px layout, 100 px cards in `VirtualList`.
+- **ConnectionDrawer:** a fixed side panel. Esc or the backdrop dismisses it.
+- **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent. Pass `wrap`
+  to let it wrap instead of truncating.
+- **Pre-reload** connections (`shoesGeneration` below the newest seen) get a
+  muted `↺` tag with a title and an `aria-label`.
+
+### VirtualList (common)
+
+Generic (`generic="T"`): `items`, `itemHeight`, `itemKey`, `threshold`
+(200), `overscan` (8), `height` (the scroll box's CSS height once
+virtualized). Below the threshold it renders every row in normal flow. Rows
+must have a fixed height.
+
 ## Creating a New Feature Component
 
 ### File location

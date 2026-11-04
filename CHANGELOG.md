@@ -8,10 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Connections view (spec 18): a live table of open connections with route breadcrumbs, per-connection rates, totals and age. Search and facet filters live in the URL, and any column sorts. Pause, a details drawer (setup notes, raw JSON, copy), close one, and close all with typed confirmation. Pre-reload connections are tagged. Cards on phones; virtualized past 200 rows.
+- Mock: `VITE_MOCK_CONNECTIONS` sets the table size for load tests; long-lived, pre-reload and noted connections.
 - "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints (spec 16).
 - The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
 
 ### Fixed
+- The page no longer widens past the viewport when its content is wider (`.main-content` gets `min-width: 0`). Below 540 px, nav items show icons only, so three items fit in the top bar.
+- A stream closed with code 1009 (frame over shoes' 32 MiB limit) stops with an explanation instead of retrying.
 - A wrong controller secret no longer reconnects forever: after three refused upgrades the stream checks `/version` and stops with "Wrong secret." until the server entry changes.
 
 ## [0.1.0] — 2026-11-04

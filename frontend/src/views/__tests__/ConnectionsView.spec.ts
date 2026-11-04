@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import type { ConnectionsResponse } from '../../types/api'
+import { conn } from '../../utils/__tests__/fixtures'
+
+const frame = shallowRef<ConnectionsResponse | null>(null)
+const status = shallowRef('open')
+const error = shallowRef<string | null>(null)
+vi.mock('../../composables/streams', () => ({
+  useConnections: () => ({ state: frame, status, error, connected: shallowRef(true) }),
+}))
+const api = vi.hoisted(() => ({
+  closeConnection: vi.fn(async () => {}),
+  closeAllConnections: vi.fn(async () => {}),
+}))
+vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
+
+import ConnectionsView from '../ConnectionsView.vue'
+
+const a = conn({ id: 'a', metadata: { host: 'alpha.example' } })
+const b = conn({ id: 'b', metadata: { host: 'beta.example' } })
+const push = (...list: ReturnType<typeof conn>[]) => {
+  frame.value = { downloadTotal: 0, uploadTotal: 0, memory: 0, connections: list }
+}
+
+async function setup() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/connections', component: ConnectionsView }],
+  })
+  await router.push('/connections')
+  const w = mount(ConnectionsView, { global: { plugins: [router] }, attachTo: document.body })
+  await flushPromises()
+  return w
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  frame.value = null
+  api.closeConnection.mockClear()
+  api.closeAllConnections.mockClear()
+  // jsdom lacks <dialog> methods used by ConfirmDestructive.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false
+  }
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+const hosts = (w: Awaited<ReturnType<typeof setup>>) => w.findAll('.cbody .dest').map((d) => d.text())
+
+describe('ConnectionsView', () => {
+  it('waits for the first snapshot, then lists connections', async () => {
+    const w = await setup()
+    expect(w.text()).toContain('Waiting for the first snapshot')
+    push(a, b)
+    await flushPromises()
+    expect(hosts(w).sort()).toEqual(['alpha.example:443', 'beta.example:443'])
+    expect(w.find('.page-subtitle').text()).toContain('2 open')
+  })
+
+  it('greys a closed row until a frame drops it', async () => {
+    const w = await setup()
+    push(a, b)
+    await flushPromises()
+    await w.findAll('.cbody').find((r) => r.text().includes('alpha'))!.trigger('click')
+    await w.find('.drawer-foot .btn.danger').trigger('click')
+    await flushPromises()
+    expect(api.closeConnection).toHaveBeenCalledWith('a')
+    expect(w.find('.cbody.closing').text()).toContain('alpha')
+
+    push(b)
+    await flushPromises()
+    expect(w.find('.cbody.closing').exists()).toBe(false)
+    expect(hosts(w)).toEqual(['beta.example:443'])
+    // The drawer stays open on the last snapshot, marked closed.
+    expect(w.find('.drawer .state.closed').exists()).toBe(true)
+  })
+
+  it('pause freezes the table and counts updates', async () => {
+    const w = await setup()
+    push(a)
+    await flushPromises()
+    const pauseBtn = w.findAll('.toolbar .btn').find((x) => x.text().includes('Pause'))!
+    await pauseBtn.trigger('click')
+    push(a, b)
+    await flushPromises()
+    push(a, b)
+    await flushPromises()
+    expect(hosts(w)).toEqual(['alpha.example:443'])
+    expect(w.find('.updates').text()).toContain('2 updates')
+    await w.find('.updates').trigger('click')
+    expect(hosts(w)).toHaveLength(2)
+  })
+
+  it('close all needs the typed confirmation', async () => {
+    const w = await setup()
+    push(a, b)
+    await flushPromises()
+    await w.findAll('.toolbar .btn').find((x) => x.text().includes('Close all'))!.trigger('click')
+    const submit = w.find('.confirm-dialog .btn.danger')
+    expect(submit.attributes('disabled')).toBeDefined()
+    await w.find('.confirm-dialog input').setValue('close all')
+    await w.find('.confirm-dialog form').trigger('submit')
+    await flushPromises()
+    expect(api.closeAllConnections).toHaveBeenCalledOnce()
+    expect(w.findAll('.cbody.closing')).toHaveLength(2)
+  })
+})

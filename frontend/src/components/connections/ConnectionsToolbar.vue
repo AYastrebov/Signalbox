@@ -1,0 +1,434 @@
+<script setup lang="ts">
+import { computed, shallowRef, watch, onBeforeUnmount } from 'vue'
+import type { ConnectionFilter, FacetValue, NetFilter } from '../../composables/useConnectionFilter'
+
+const props = defineProps<{
+  filter: ConnectionFilter
+  facets: { inbound: FacetValue[]; exit: FacetValue[]; rule: FacetValue[] }
+  active: boolean
+  paused: boolean
+  pendingUpdates: number
+  total: number
+}>()
+
+const emit = defineEmits<{
+  update: [patch: Partial<ConnectionFilter>]
+  clear: []
+  togglePause: []
+  closeAll: []
+}>()
+
+// The search box is local so typing stays snappy; the URL follows after 150 ms.
+const search = shallowRef(props.filter.q)
+let timer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => props.filter.q,
+  (q) => {
+    // An outside change (Clear filters, back/forward) wins unless the user is mid-typing.
+    if (!timer && q !== search.value) search.value = q
+  },
+)
+watch(search, (q) => {
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    timer = null
+    if (q !== props.filter.q) emit('update', { q })
+  }, 150)
+})
+onBeforeUnmount(() => {
+  if (timer) clearTimeout(timer)
+})
+
+function onSearchKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && search.value) {
+    e.preventDefault()
+    search.value = ''
+  }
+}
+
+const filtersOpen = shallowRef(false)
+const facetCount = computed(
+  () => [props.filter.inbound, props.filter.exit, props.filter.rule, props.filter.group].filter(Boolean).length +
+    (props.filter.net !== 'all' ? 1 : 0),
+)
+
+/** Keep a deep-linked value selectable even when no open connection has it. */
+function withCurrent(list: FacetValue[], current: string): FacetValue[] {
+  if (!current || list.some((f) => f.value === current)) return list
+  return [{ value: current, label: current, count: 0 }, ...list]
+}
+
+const facetMenus = computed(() => [
+  { key: 'inbound' as const, label: 'Listener', options: withCurrent(props.facets.inbound, props.filter.inbound) },
+  { key: 'exit' as const, label: 'Exit', options: withCurrent(props.facets.exit, props.filter.exit) },
+  { key: 'rule' as const, label: 'Rule', options: withCurrent(props.facets.rule, props.filter.rule) },
+])
+
+const nets: { value: NetFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'tcp', label: 'TCP' },
+  { value: 'udp', label: 'UDP' },
+]
+
+function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
+  emit('update', { [key]: (e.target as HTMLSelectElement).value })
+}
+</script>
+
+<template>
+  <div class="toolbar">
+    <div class="toolbar-main">
+      <label class="search">
+        <span class="visually-hidden">Search connections</span>
+        <svg aria-hidden="true" class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" />
+          <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <input
+          v-model="search"
+          type="search"
+          placeholder="Host, IP, id or listener"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown="onSearchKey"
+        />
+      </label>
+
+      <button
+        type="button"
+        class="btn filters-toggle"
+        :aria-expanded="filtersOpen"
+        aria-controls="connection-facets"
+        @click="filtersOpen = !filtersOpen"
+      >
+        Filters<span v-if="facetCount" class="pill">{{ facetCount }}</span>
+      </button>
+
+      <div class="actions">
+        <button type="button" class="btn" :aria-pressed="paused" @click="emit('togglePause')">
+          <svg v-if="!paused" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <rect x="2.5" y="2" width="2.2" height="8" rx="0.6" fill="currentColor" />
+            <rect x="7.3" y="2" width="2.2" height="8" rx="0.6" fill="currentColor" />
+          </svg>
+          <svg v-else aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="M3 2l7 4-7 4z" fill="currentColor" />
+          </svg>
+          {{ paused ? 'Resume' : 'Pause' }}
+        </button>
+        <button type="button" class="btn danger" :disabled="total === 0" @click="emit('closeAll')">Close all…</button>
+      </div>
+    </div>
+
+    <div id="connection-facets" class="facets" :class="{ open: filtersOpen }">
+      <label v-for="m in facetMenus" :key="m.key" class="facet">
+        <span class="facet-label">{{ m.label }}</span>
+        <select :value="filter[m.key]" @change="onFacet(m.key, $event)">
+          <option value="">All</option>
+          <option v-for="o in m.options" :key="o.value" :value="o.value">{{ o.label }} ({{ o.count }})</option>
+        </select>
+      </label>
+
+      <div class="net" role="radiogroup" aria-label="Network">
+        <button
+          v-for="n in nets"
+          :key="n.value"
+          type="button"
+          role="radio"
+          class="net-btn"
+          :class="{ on: filter.net === n.value }"
+          :aria-checked="filter.net === n.value"
+          @click="emit('update', { net: n.value })"
+        >
+          {{ n.label }}
+        </button>
+      </div>
+
+      <span v-if="filter.group" class="chip">
+        group: <strong>{{ filter.group }}</strong>
+        <button type="button" class="chip-x" aria-label="Remove group filter" @click="emit('update', { group: '' })">×</button>
+      </span>
+
+      <button v-if="active" type="button" class="btn link" @click="emit('clear')">Clear filters</button>
+    </div>
+
+    <button v-if="paused && pendingUpdates > 0" type="button" class="updates" @click="emit('togglePause')">
+      Paused · {{ pendingUpdates }} {{ pendingUpdates === 1 ? 'update' : 'updates' }} — resume
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.toolbar-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px 8px 34px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  transition: border-color 0.2s;
+}
+
+.search input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.btn[aria-pressed='true'] {
+  border-color: var(--border-accent);
+  color: var(--accent);
+  background: var(--accent-glow);
+}
+
+.btn.danger {
+  color: var(--danger);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn.link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+
+.filters-toggle {
+  display: none;
+}
+
+.pill {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-glow-strong);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.facets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.facet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.facet-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.facet select {
+  min-height: 36px;
+  max-width: 220px;
+  padding: 6px 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+}
+
+.facet select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.net {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.net-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: none;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.net-btn + .net-btn {
+  border-left: 1px solid var(--border);
+}
+
+.net-btn.on {
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border-accent);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.chip strong {
+  font-family: var(--font-mono);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.chip-x {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.updates {
+  align-self: center;
+  padding: 6px 14px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border-accent);
+  background: var(--accent-glow);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .toolbar-main {
+    flex-wrap: wrap;
+  }
+
+  .search {
+    flex-basis: 100%;
+  }
+
+  .search input,
+  .btn,
+  .facet select,
+  .net-btn {
+    min-height: 44px;
+  }
+
+  .filters-toggle {
+    display: inline-flex;
+  }
+
+  .actions {
+    margin-left: auto;
+  }
+
+  .facets:not(.open) {
+    display: none;
+  }
+
+  .facets {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .facet {
+    justify-content: space-between;
+  }
+
+  .facet select {
+    flex: 1;
+    max-width: none;
+  }
+
+  .net {
+    align-self: stretch;
+  }
+
+  .net-btn {
+    flex: 1;
+  }
+}
+</style>
