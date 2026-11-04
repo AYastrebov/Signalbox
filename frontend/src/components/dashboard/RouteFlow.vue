@@ -6,12 +6,10 @@ import { layoutFlow, DEFAULT_LAYOUT, type NodeBox } from '../../utils/flowLayout
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatRate } from '../../utils/format'
 import { flowLink, columnLabel } from './flowLinks'
-import { useMediaQuery } from '../../composables/useMediaQuery'
 
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
 
 const router = useRouter()
-const coarse = useMediaQuery('(pointer: coarse)')
 const settings = useSettingsStore()
 
 const TOP = 12 // a little room above the first node
@@ -60,8 +58,8 @@ function labelX(b: NodeBox) {
 }
 
 function hit(b: NodeBox) {
-  // ~44 px on a touch screen (the diagram renders near 1 px per viewBox unit).
-  const h = Math.max(b.h, coarse.value ? 50 : 30)
+  // Mouse and keyboard only: touch screens get RouteFlowList (RouteFlowCard).
+  const h = Math.max(b.h, 30)
   const y = b.y + TOP - (h - b.h) / 2
   if (b.node.column === 'listener') return { x: b.x - LABEL + 6, y, w: LABEL - 6 + b.w, h }
   if (b.node.column === 'exit') return { x: b.x, y, w: LABEL - 6 + b.w, h }

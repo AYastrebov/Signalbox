@@ -60,13 +60,13 @@
   --bg-elevated: #f6f7f2;
   --bg-hover: #eceee6;
 
-  --accent: #4d7c0f;
+  --accent: #48740e;
   --accent-dim: #3f6212;
-  --accent-glow: rgba(77, 124, 15, 0.08);
-  --accent-glow-strong: rgba(77, 124, 15, 0.16);
-  --texture-rgb: 77, 124, 15;
+  --accent-glow: rgba(72, 116, 14, 0.08);
+  --accent-glow-strong: rgba(72, 116, 14, 0.16);
+  --texture-rgb: 72, 116, 14;
 
-  --online: #4d7c0f;
+  --online: #48740e;
   --offline: #9da596;
 
   --text-primary: #171a14;
@@ -75,14 +75,14 @@
 
   /* Status colours composed for white, not borrowed from the dark theme:
      #ffb224 amber was 1.8:1 and #ff4757 red 3.3:1 here. */
-  --warning: #916515;
-  --danger: #c83844;
+  --warning: #865e13;
+  --danger: #bb2f3c;
   --danger-tint: #fbf1f2;
   --danger-border: #ecb9be;
   --scrim: rgba(23, 26, 20, 0.32);
 
   --border: rgba(0, 0, 0, 0.08);
-  --border-accent: rgba(77, 124, 15, 0.25);
+  --border-accent: rgba(72, 116, 14, 0.25);
   --on-accent: #ffffff;
   --offline-glow: rgba(91, 99, 86, 0.1);
 

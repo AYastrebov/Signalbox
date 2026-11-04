@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Root font size is a percentage, so the browser's text-size setting applies.
 
 ### Fixed
-- Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#916515) and red (#c83844). Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
+- Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#865e13) and red (#bb2f3c), with a slightly deeper olive accent (#48740e); all three keep 4.5:1 on the hover fill. Muted text in hovered, focused and selected Connections rows lifts to the secondary grey. Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
 - Touch targets: Settings controls, Rules chips and titles, Proxies names and phone nav items are at least 44 px on touch screens, including touch laptops (`pointer: coarse`).
 - Reduced motion: card and view entrances fade without sliding, live dots stop pulsing, and the details drawer fades instead of sliding.
 - Rules: live hits are marked with a dot in the Now column instead of a row stripe.

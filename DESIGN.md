@@ -21,11 +21,11 @@ colors:
   danger: "#ff4757"
   danger-tint: "#281918"
   danger-border: "#4c2122"
-  accent-light: "#4d7c0f"
+  accent-light: "#48740e"
   accent-dim-light: "#3f6212"
-  accent-glow-light: "rgba(77, 124, 15, 0.08)"
-  accent-glow-strong-light: "rgba(77, 124, 15, 0.16)"
-  border-accent-light: "rgba(77, 124, 15, 0.25)"
+  accent-glow-light: "rgba(72, 116, 14, 0.08)"
+  accent-glow-strong-light: "rgba(72, 116, 14, 0.16)"
+  border-accent-light: "rgba(72, 116, 14, 0.25)"
   on-accent-light: "#ffffff"
   bg-deep-light: "#f3f4ef"
   bg-surface-light: "#ffffff"
@@ -34,8 +34,8 @@ colors:
   text-primary-light: "#171a14"
   text-secondary-light: "#5b6356"
   text-muted-light: "#6a6f65"
-  warning-light: "#916515"
-  danger-light: "#c83844"
+  warning-light: "#865e13"
+  danger-light: "#bb2f3c"
   danger-tint-light: "#fbf1f2"
   danger-border-light: "#ecb9be"
   border-light: "rgba(0, 0, 0, 0.08)"
@@ -152,7 +152,7 @@ A green-black console palette with one chartreuse signal, plus amber and red kep
 
 ### Primary
 - **Live-Route Chartreuse** (#b8f34a): the signal colour in the dark theme. Used for live and active state (the active nav item, the selected selector member, a "Live" badge), the download series, route-flow bands and exits, links on hover, and the BrandMark. Tints of it (accent-glow at 12%, accent-glow-strong at 25%, border-accent at 22%) fill active backgrounds and draw accent borders.
-- **Field Olive** (#4d7c0f): the same role in the light theme, a deeper olive chosen because chartreuse on white fails contrast. Its tints are lighter (8% and 16% fills, a 25% border).
+- **Field Olive** (#48740e): the same role in the light theme, a deeper olive chosen because chartreuse on white fails contrast; dark enough to keep 4.5:1 on the light hover fill too. Its tints are lighter (8% and 16% fills, a 25% border).
 - **Chartreuse Dim** (#8fc42a / light #3f6212): the pressed or secondary step of the accent, used rarely.
 
 ### Neutral
@@ -163,12 +163,12 @@ A green-black console palette with one chartreuse signal, plus amber and red kep
 - **Hover Graphite** (#1c231d / light #eceee6): the hover fill for rows, nav items and secondary buttons.
 - **Signal White** (#e6eae3 / light #171a14): headings, values, primary text.
 - **Lichen Grey** (#8c968a / light #5b6356): labels, body copy, secondary text.
-- **Moss Grey** (#7f857e / light #6a6f65): card titles, column headers, axis labels, ages, empty states, idle labels. The quietest text level, but still text: at least 4.5:1 on every surface. Purely decorative strokes (idle outlines, gridlines) use Hairline instead.
+- **Moss Grey** (#7f857e / light #6a6f65): card titles, column headers, axis labels, ages, empty states, idle labels. The quietest text level, but still text: at least 4.5:1 on every surface. Hover and selected fills are lighter (dark) or darker (light) than a surface, so rows that take one (Connections) lift Moss Grey text to Lichen Grey in that state. Purely decorative strokes (idle outlines, gridlines) use Hairline instead.
 - **Hairline** (6% white / light 8% black): every border and gridline.
 
 ### Status
-- **Amber** (#ffb224 / light Burnt Amber #916515): the upload series, reconnecting state, warnings. The light value is composed for white; the dark amber is 1.8:1 there.
-- **Alarm Red** (#ff4757 / light Brick Red #c83844): errors, failed probes, REJECT, destructive actions.
+- **Amber** (#ffb224 / light Burnt Amber #865e13): the upload series, reconnecting state, warnings. The light value is composed for white and the light hover fill (4.5:1 on both); the dark amber is 1.8:1 on white.
+- **Alarm Red** (#ff4757 / light Brick Red #bb2f3c): errors, failed probes, REJECT, destructive actions. The light value keeps 4.5:1 on the hover fill, where the Close all button and hovered rows put it.
 - **Alarm Tint** (#281918 / light #fbf1f2) with **Alarm Edge** (#4c2122 / light #ecb9be): error banners and danger buttons. Opaque, not translucent, so red text on them keeps at least 4.5:1 over any background.
 - **Scrim** (black at 60% / light ink at 32%): behind modal dialogs and the details drawer.
 
@@ -273,7 +273,7 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 Sign-in, unlock and onboarding share one composition. A single card (480 px max) holds the **brand lockup**: the sidebar's mark tile plus "shoes / CONTROL PANEL", left-aligned. It's a signature, not a heading. Below it comes the **task as the `<h1>`** in the Headline role ("Sign in", "Panel locked", the onboarding step), then a Body lead in Lichen Grey, then the form. The product name is never the `<h1>`, and no icon tile stacks above a title.
 
 ### Route Flow (signature)
-The board metaphor drawn literally. Listeners on the left, groups in the middle, exits on the right, joined by translucent chartreuse cubic bands whose width is live bytes/s or connection count. Hovering or focusing a node brightens and thickens its bands and dims the rest. Idle listeners are dashed hollow outlines. REJECT is hatched red. Below 768 px it becomes ranked lists with thin bars.
+The board metaphor drawn literally. Listeners on the left, groups in the middle, exits on the right, joined by translucent chartreuse cubic bands whose width is live bytes/s or connection count. Hovering or focusing a node brightens and thickens its bands and dims the rest. Idle listeners are dashed hollow outlines. REJECT is hatched red. Below 768 px, and on any touch screen, it becomes ranked lists with thin bars: the diagram's nodes are too close for 44 px targets.
 
 ### Live Indicators
 A small round dot plus an uppercase mono label: accent with "Live", amber with "Reconnecting", red with "Offline". Live dots pulse gently (opacity 1 → 0.5 over 2 s), and the pulse stops under reduced motion.

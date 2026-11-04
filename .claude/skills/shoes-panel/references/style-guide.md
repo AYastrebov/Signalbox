@@ -31,12 +31,12 @@ All colors are CSS custom properties in `src/assets/main.css`, switched by the
 
 | Token | Dark | Light | Purpose |
 |---|---|---|---|
-| `--accent` | `#b8f34a` | `#4d7c0f` | Primary interactive colour, download series, BrandMark |
+| `--accent` | `#b8f34a` | `#48740e` | Primary interactive colour, download series, BrandMark |
 | `--accent-dim` | `#8fc42a` | `#3f6212` | Darker accent variant |
-| `--accent-glow` | `rgba(184,243,74,0.12)` | `rgba(77,124,15,0.08)` | Soft accent fill (active nav, badges) |
-| `--accent-glow-strong` | `rgba(184,243,74,0.25)` | `rgba(77,124,15,0.16)` | Strong fill, glows |
-| `--border-accent` | `rgba(184,243,74,0.22)` | `rgba(77,124,15,0.25)` | Accent borders, hover borders |
-| `--texture-rgb` | `184, 243, 74` | `77, 124, 15` | Accent as bare RGB triplet for `rgba(var(--texture-rgb), a)` |
+| `--accent-glow` | `rgba(184,243,74,0.12)` | `rgba(72,116,14,0.08)` | Soft accent fill (active nav, badges) |
+| `--accent-glow-strong` | `rgba(184,243,74,0.25)` | `rgba(72,116,14,0.16)` | Strong fill, glows |
+| `--border-accent` | `rgba(184,243,74,0.22)` | `rgba(72,116,14,0.25)` | Accent borders, hover borders |
+| `--texture-rgb` | `184, 243, 74` | `72, 116, 14` | Accent as bare RGB triplet for `rgba(var(--texture-rgb), a)` |
 
 The light theme uses a dark olive instead of chartreuse, because chartreuse
 on white fails contrast. When you need a tint at an opacity the tokens don't
@@ -46,10 +46,10 @@ cover, use `rgba(var(--texture-rgb), <alpha>)` rather than a literal.
 
 | Token | Value | Purpose |
 |---|---|---|
-| `--online` | `#b8f34a` dark / `#4d7c0f` light | Online / alive / live |
+| `--online` | `#b8f34a` dark / `#48740e` light | Online / alive / live |
 | `--offline` | `#4f584e` dark / `#9da596` light | Offline indicators |
-| `--warning` | `#ffb224` dark / `#916515` light | Upload series, reconnecting, warnings |
-| `--danger` | `#ff4757` dark / `#c83844` light | Errors, failed probes, destructive actions |
+| `--warning` | `#ffb224` dark / `#865e13` light | Upload series, reconnecting, warnings |
+| `--danger` | `#ff4757` dark / `#bb2f3c` light | Errors, failed probes, destructive actions |
 | `--danger-tint` / `--danger-border` | `#281918` / `#4c2122` dark, `#fbf1f2` / `#ecb9be` light | Error banners, danger buttons (opaque, so red text keeps ≥4.5:1) |
 | `--scrim` | black 60% dark / ink 32% light | Behind modal dialogs and the drawer |
 
@@ -181,7 +181,7 @@ Test every new component in both themes:
 1. **Card contrast** — `--bg-surface` is white in light mode; use
    `--bg-elevated` for inner elements (bar tracks, chips) to separate them.
 2. **Accent on light** — the light accent is dark olive. Text on an accent
-   fill needs to work for both `#b8f34a` and `#4d7c0f`; check it.
+   fill needs to work for both `#b8f34a` and `#48740e`; check it.
 3. **Borders** — `--border` is faint by design; use `--border-accent` for
    emphasis.
 4. **Shadows** — DataCard's `--shadow-card` covers it; don't add more.

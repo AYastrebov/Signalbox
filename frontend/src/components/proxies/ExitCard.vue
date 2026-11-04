@@ -28,7 +28,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
       <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="`Connections leaving through ${proxy.name}`">
-        {{ proxy.name }}
+        <span class="name-text">{{ proxy.name }}</span>
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />
       <span v-if="proxy.udp" class="udp">UDP</span>
@@ -79,11 +79,18 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 }
 
 .name {
+  /* Shrinks so long names truncate, but doesn't clip: the .touch-target hit
+     area hangs outside it. The ellipsis lives on the inner span. */
+  display: flex;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 0.86rem;
   font-weight: 600;
   color: var(--text-primary);
   text-decoration: none;
+}
+
+.name-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
