@@ -1,0 +1,121 @@
+//! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
+
+mod ui;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use axum::Extension;
+use axum::Router;
+use axum::extract::Request;
+use axum::http::{HeaderName, HeaderValue, header};
+use axum::middleware::{self, Next};
+use axum::response::Response;
+use axum::routing::get;
+
+use crate::config::AdminConfig;
+use crate::db::Db;
+use crate::error::ApiError;
+use crate::supervisor::Supervisor;
+
+pub use ui::Assets;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<AdminConfig>,
+    pub db: Db,
+    pub supervisor: Supervisor,
+}
+
+const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com";
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CSP),
+    );
+    res
+}
+
+async fn not_found() -> ApiError {
+    ApiError::NotFound
+}
+
+/// Routes under `/<panel_path>`. Later tasks add `.nest("/api/v1", …)` here.
+fn panel_router() -> Router<AppState> {
+    Router::new()
+        .route("/config.json", get(ui::config_json))
+        .route("/assets/{*path}", get(ui::asset))
+        .fallback(ui::spa)
+}
+
+pub fn router(state: AppState, assets: Assets) -> Router {
+    let p = state.config.panel_path.clone();
+    let redirect_to = p.clone();
+    Router::new()
+        .route(
+            &format!("/{p}"),
+            get(move || async move { ui::redirect_to_slash(&redirect_to) }),
+        )
+        // axum's nest does not match the bare trailing-slash root.
+        .route(&format!("/{p}/"), get(ui::spa))
+        .nest(&format!("/{p}"), panel_router())
+        .fallback(not_found)
+        .layer(Extension(assets))
+        .layer(middleware::from_fn(security_headers))
+        .with_state(state)
+}
+
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
+    let mut int = signal(SignalKind::interrupt()).expect("SIGINT handler");
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = int.recv() => {}
+    }
+}
+
+/// Serve until SIGTERM/SIGINT, then stop accepting and drain.
+pub async fn serve(state: AppState, assets: Assets) -> anyhow::Result<()> {
+    let config = state.config.clone();
+    let app = router(state, assets).into_make_service_with_connect_info::<SocketAddr>();
+
+    let handle = axum_server::Handle::new();
+    let h = handle.clone();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        h.graceful_shutdown(Some(Duration::from_secs(10)));
+    });
+
+    if config.uses_tls() {
+        let cert = config.tls_cert.clone().context("tls_cert is not set")?;
+        let key = config.tls_key.clone().context("tls_key is not set")?;
+        let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
+            .await
+            .with_context(|| format!("loading TLS cert {}", cert.display()))?;
+        axum_server::bind_rustls(config.listen, tls)
+            .handle(handle)
+            .serve(app)
+            .await
+    } else {
+        axum_server::bind(config.listen)
+            .handle(handle)
+            .serve(app)
+            .await
+    }
+    .with_context(|| format!("serving on {}", config.listen))
+}

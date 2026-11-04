@@ -20,7 +20,7 @@ try {
 
 export default defineConfig({
   plugins: [vue()],
-  base: '/',
+  base: './',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __GIT_SHA__: JSON.stringify(gitSha),

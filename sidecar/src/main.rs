@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use shoes_admin::http::{self, AppState, Assets};
+use shoes_admin::supervisor::Supervisor;
 use shoes_admin::{accounts, config, db, init};
 
 #[derive(Parser)]
@@ -71,8 +73,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("New password for admin: {password}");
         }
         Command::Serve => {
-            eprintln!("not implemented yet");
-            return Ok(ExitCode::from(2));
+            runtime()?.block_on(serve(&cli.data_dir))?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -82,6 +83,38 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?)
+}
+
+async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
+    let config_path = config::AdminConfig::path_in(data_dir);
+    anyhow::ensure!(
+        config_path.exists(),
+        "not initialized ({} not found); run `shoes-admin init` first",
+        config_path.display()
+    );
+    let config = config::AdminConfig::load(&config_path)?;
+    let db = db::Db::open(&data_dir.join("admin.db"))?;
+    let supervisor = Supervisor::start(
+        config.shoes_bin.clone(),
+        vec![
+            "--no-reload".into(),
+            config.config_dir.join("main.yaml").into_os_string(),
+            config.config_dir.join("panel.shoes.yaml").into_os_string(),
+        ],
+    );
+    let assets = match &config.ui_dir {
+        Some(dir) => Assets::Dir(dir.clone()),
+        None => Assets::Embedded,
+    };
+    let state = AppState {
+        config: std::sync::Arc::new(config),
+        db,
+        supervisor: supervisor.clone(),
+    };
+    let result = http::serve(state, assets).await;
+    // Stop shoes whether serving ended by signal or by error.
+    supervisor.shutdown().await;
+    result
 }
 
 async fn reset_password(data_dir: &std::path::Path) -> anyhow::Result<String> {

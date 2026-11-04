@@ -14,7 +14,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 rusqlite = { version = "0.37", features = ["bundled"] }
 toml = "1.2.0"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "signal", "net", "macros", "sync", "time", "process", "io-util"] }
 argon2 = "0.6.0"
 sha2 = "0.11.1"
 rand = "0.10.3"
@@ -23,9 +23,13 @@ rcgen = "0.14.10"
 hostname = "0.4.2"
 hex = "0.4.3"
 nix = { version = "0.31", features = ["signal"] }
+rust-embed = "8.13.0"
+mime_guess = "2.0.5"
+axum-server = { version = "0.8.0", features = ["tls-rustls"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+tower = { version = "0.5", features = ["util"] }
 
 # Argon2 is unusably slow unoptimized; keep tests quick.
 [profile.dev.package.argon2]
