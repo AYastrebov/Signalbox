@@ -107,8 +107,12 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: ${{ inputs.tags }}
+          # Never derive `latest` implicitly (type=ref,event=tag would emit it
+          # for prerelease tags too); callers add it with an explicit raw rule.
+          flavor: latest=false
 
       - name: Create multi-arch manifest
+        id: manifest
         working-directory: ${{ runner.temp }}/digests
         run: |
           set -euo pipefail
@@ -117,22 +121,22 @@ jobs:
           args=()
           for t in "${tags[@]}"; do args+=(-t "$t"); done
           for d in *; do args+=("$IMAGE@sha256:$d"); done
-          docker buildx imagetools create "${args[@]}"
+          meta="$RUNNER_TEMP/manifest-metadata.json"
+          docker buildx imagetools create --metadata-file "$meta" "${args[@]}"
+          # Sign what this run created, not whatever a (mutable) tag points at now.
+          digest=$(jq -r '."containerimage.descriptor".digest // empty' "$meta")
+          [ -n "$digest" ] || { echo "no digest in $meta" >&2; cat "$meta" >&2; exit 1; }
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
       - name: Inspect
-        id: inspect
         env:
-          FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools inspect "$FIRST_TAG"
-          digest=$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}' | jq -r .digest)
-          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: docker buildx imagetools inspect "$IMAGE@$DIGEST"
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
 
       - name: Sign image
         env:
-          DIGEST: ${{ steps.inspect.outputs.digest }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
