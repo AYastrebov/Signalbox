@@ -287,6 +287,7 @@ A small round dot plus an uppercase mono label: accent with "Live", amber with "
 - **Do** build new sections as cards: 10 px radius, a Title-style caption, a 24 px body.
 - **Do** check every new component in both themes and at 375, 768 and 1280 px.
 - **Do** keep motion short (0.2 s state changes, 0.4 s fade-in on mount, 0.6 s band and bar width tweens) and respect reduced motion.
+- **Do** keep the browser's own surfaces in the palette: text selection in a strong accent tint, an accent caret, Moss Grey placeholders, and thin Moss Grey scrollbars (set globally in `main.css`).
 
 ### Don't:
 - **Don't** use the accent on resting surfaces or as decoration; it means live, active or selected.

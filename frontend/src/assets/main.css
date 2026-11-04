@@ -170,6 +170,29 @@ a:hover {
   color: var(--text-primary);
 }
 
+/* Browser surfaces: the parts the browser draws still carry the palette. */
+::selection {
+  background: var(--accent-glow-strong);
+  color: var(--text-primary);
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--accent);
+}
+
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+html {
+  /* Firefox; WebKit and Blink use the ::-webkit-scrollbar rules below. */
+  scrollbar-color: var(--text-muted) transparent;
+  scrollbar-width: thin;
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
