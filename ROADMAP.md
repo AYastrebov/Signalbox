@@ -25,14 +25,10 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **Controller client hardening:** "Test connection" with actionable diagnostics (wrong secret, CORS, mixed content, timeouts), a stream-health badge, auth failures that stop the reconnect loop, and `useStream` tests: [16](specs/16-clash-api-client.md).
 - **Connections:** a live, virtualized table of every connection with route breadcrumbs, per-connection rates, URL-backed filters and sort, pause, a details drawer with setup notes, close one or close all; cards on phones: [18](specs/18-connections.md).
 - **Live dashboard: route flow:** a listener → group → exit diagram sized by bytes/s or connections, with idle listeners, deep links into Connections and a ranked-list fallback on phones; top destinations; traffic peak/average and a keyboard-accessible crosshair: [17](specs/17-live-dashboard.md). Not possible with upstream shoes today: a REJECT node with data (blocked flows aren't tracked) and instance uptime (no start time exposed).
+- **Proxies and rules:** group cards with selector switching, URL-test health and latency tests (at most 8 at once); exits with live traffic; rules per listener with live hits: [19](specs/19-proxies-and-rules.md).
+- **Logs:** a live tail of `/logs` with a level filter, search, follow-tail, pause, wrap and clear; addresses link into Connections, and a quiet stream or a level shoes doesn't log explains `RUST_LOG`: [20](specs/20-logs.md).
 
 ## Phase 1 — Observe & steer (P1, no shoes changes)
-
-#### 19. Proxies and rules · **M** · [spec](specs/19-proxies-and-rules.md)
-Group cards with selector switching, URL-test health and latency tests; exits with live traffic; rules per listener with live hit counts.
-
-#### 20. Logs · **S** · [spec](specs/20-logs.md)
-A live tail of structured `/logs` with level filter, search, follow-tail, pause, and links into Connections.
 
 #### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
 A sidebar server switcher, ⌘K, and a fleet view with health per server. The registry already exists, and streams already retarget on switch. Needs translating from AWG terms before implementation.

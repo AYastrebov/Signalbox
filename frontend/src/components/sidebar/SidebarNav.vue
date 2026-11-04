@@ -37,6 +37,7 @@ const navItems = [
   { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
   { to: { name: 'proxies' }, label: 'Proxies', icon: 'proxies', match: ['proxies'] },
   { to: { name: 'rules' }, label: 'Rules', icon: 'rules', match: ['rules'] },
+  { to: { name: 'logs' }, label: 'Logs', icon: 'logs', match: ['logs'] },
   { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 
@@ -112,6 +113,11 @@ const themeLabel = computed(() => {
         <svg aria-hidden="true" v-else-if="item.icon === 'rules'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <path d="M2 4h3M2 9h3M2 14h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
           <path d="M8 4h8M8 9h6M8 14h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <svg aria-hidden="true" v-else-if="item.icon === 'logs'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <rect x="1.5" y="2" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M4.5 6.5l2 1.75-2 1.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M8.5 10.5h5M4.5 13h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
         <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>

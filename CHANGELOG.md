@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rules: live hits are marked with a dot in the Now column instead of a row stripe.
 
 ### Added
+- Logs view (spec 20): a live tail of shoes' `/logs` stream. Pick the level (each level is its own stream, so switching starts a fresh buffer), search the last 1000 lines, pause, wrap and clear. The view follows the newest line until you scroll up, then offers "Jump to latest (N new)". IP addresses and hosts in a line link to the matching connections. A note explains when shoes' own log level (from `/configs`) hides the selected level, and a stream that stays quiet for 30 s gets the `RUST_LOG` hint. Mock: `VITE_MOCK_LOG_RATE` sets lines per second for load tests.
 - Proxies view (spec 19): group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
 - Rules view (spec 19): rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.
 - Settings → Appearance: "Latency test URL".

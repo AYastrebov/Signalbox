@@ -43,6 +43,7 @@ frontend/src/
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
 │   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
+│   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
@@ -70,7 +71,7 @@ frontend/src/
 │
 ├── utils/
 │   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
-│   ├── logs.ts                      parseLogFrame: payload → LogEntry
+│   ├── logs.ts                      parseLogFrame, LOG_LEVELS + belowProcessLevel, matchesLog, formatLogTime, linkify (IP/host → /connections?q=)
 │   ├── rates.ts                     deriveRates/sumRates: per-connection rates from snapshots
 │   ├── connections.ts               destination/source labels, route parts, rule label, search text
 │   ├── flow.ts                      buildFlow (paths, nodes, idle, REJECT), rankNodes, topDestinations
@@ -100,6 +101,10 @@ frontend/src/
 │   ├── rules/
 │   │   ├── RulesSection.vue         one listener's rules: #, criteria, target, live hits
 │   │   └── RuleTargetChip.vue       kind in text (group/exit/direct/blocked), links to /proxies#proxy-<name>
+│   ├── logs/
+│   │   ├── LogsToolbar.vue          level segments, search, Pause / Wrap / Clear
+│   │   ├── LogList.vue              follow-tail over VirtualList (28 px rows); wrapped rows in normal flow; Jump to latest (N new)
+│   │   └── LogRow.vue               time, level as text + colour, message with linked addresses
 │   ├── dashboard/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
 │   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart
@@ -121,6 +126,7 @@ frontend/src/
     ├── ConnectionsView.vue          Live connection table (spec 18)
     ├── ProxiesView.vue              Groups and exits (spec 19); #proxy-<name> anchors
     ├── RulesView.vue                Rules per listener (spec 19)
+    ├── LogsView.vue                 Live log tail (spec 20): ?level=&q=, pause, clear, quiet-stream and process-level hints
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -236,7 +242,7 @@ what shoes serializes; see `references/clash-api.md` for shapes and quirks.
 | `TrafficFrame` | `/traffic` | TrafficCard, TrafficChart |
 | `MemoryFrame` | `/memory` | InstanceCard |
 | `Connection`, `ConnectionMetadata`, `ConnectionsResponse` | `/connections` | Connections view, RouteFlowCard, TopDestinationsCard, InstanceCard, TrafficCard totals |
-| `LogFrame`, `LogEntry`, `LogCategory` | `/logs` | logs (spec 20) |
+| `LogFrame`, `LogEntry` | `/logs` | Logs view (spec 20); `seq` never repeats across channels or reconnects |
 | `ApiError` | every error body | `ApiRequestError` |
 
 Use `isGroup(p)` (`'all' in p`) to tell groups from leaves.
@@ -330,6 +336,7 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | `/connections` | connections | ConnectionsView | — (filters in the query) |
 | `/proxies` | proxies | ProxiesView | — (`#proxy-<name>` scrolls to a card) |
 | `/rules` | rules | RulesView | — |
+| `/logs` | logs | LogsView | — (`?level=&q=`) |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |
