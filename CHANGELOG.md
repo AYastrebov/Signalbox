@@ -13,12 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Root font size is a percentage, so the browser's text-size setting applies.
 
 ### Fixed
+- Top bar on phones and tablets: since Logs made it six items, the first one could be pushed out of reach on tablets and the last one sat under the theme button on phones. Up to 768 px the bar now shows icons only (labels stay as `aria-label`), and all six fit at 375 px.
 - Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#865e13) and red (#bb2f3c), with a slightly deeper olive accent (#48740e); all three keep 4.5:1 on the hover fill. Muted text in hovered, focused and selected Connections rows lifts to the secondary grey. Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
 - Touch targets: Settings controls, Rules chips and titles, Proxies names and phone nav items are at least 44 px on touch screens, including touch laptops (`pointer: coarse`).
 - Reduced motion: card and view entrances fade without sliding, live dots stop pulsing, and the details drawer fades instead of sliding.
 - Rules: live hits are marked with a dot in the Now column instead of a row stripe.
 
 ### Added
+- English and Russian (spec 08). The panel follows the browser's language until you pick one in Settings → Appearance; the choice is remembered and applies before the first paint. Numbers, sizes and durations are localised (`1,5 МиБ`, `2 ч 5 мин`). Onest draws Cyrillic beside Outfit. Built on vue-i18n 11 with typed keys; `npm run lint` (new, in CI with the frontend tests) fails on untranslated text in templates, unknown keys or a key missing in either language.
 - Logs view (spec 20): a live tail of shoes' `/logs` stream. Pick the level (each level is its own stream, so switching starts a fresh buffer), search the last 1000 lines, pause, wrap and clear. The view follows the newest line until you scroll up, then offers "Jump to latest (N new)". IP addresses and hosts in a line link to the matching connections. A note explains when shoes' own log level (from `/configs`) hides the selected level, and a stream that stays quiet for 30 s gets the `RUST_LOG` hint. Mock: `VITE_MOCK_LOG_RATE` sets lines per second for load tests.
 - Proxies view (spec 19): group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
 - Rules view (spec 19): rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.

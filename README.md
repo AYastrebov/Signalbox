@@ -216,7 +216,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
 | Vitest | Unit tests (`npm test`) |
 | CSS custom properties | Dark/light themes, no component library |
 
-IBM Plex Mono for data, Outfit for UI text, chartreuse on near-black (dark green on off-white in light mode).
+IBM Plex Mono for data, Outfit (Onest for Cyrillic) for UI text, chartreuse on near-black (dark green on off-white in light mode).
 
 ## Roadmap
 

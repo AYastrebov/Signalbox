@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 /**
  * "Test connection" for a controller URL and secret as typed in a form,
  * before they are saved. Every outcome becomes a sentence the operator can
@@ -13,17 +15,26 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 /** Long enough for a slow VPS, short enough that a dropped SYN doesn't hang the form. */
 export const TEST_TIMEOUT_MS = 8000
 
-export const MSG_WRONG_SECRET = 'Wrong secret.'
-export const MSG_NOT_SHOES = "Something answered, but it isn't a shoes controller."
-export const MSG_MIXED_CONTENT =
-  "Mixed content: this panel is served over HTTPS and can't call an http:// controller. Put the controller behind TLS."
+// Messages are functions, not constants: each call reads the active locale,
+// so the text matches the language at the moment it's shown.
+export function wrongSecretMessage(): string {
+  return t('errors.connection.wrongSecret')
+}
+
+export function notShoesMessage(): string {
+  return t('errors.connection.notShoes')
+}
+
+export function mixedContentMessage(): string {
+  return t('errors.connection.mixedContent')
+}
 
 export function originRefusedMessage(origin: string): string {
-  return `The controller refused this origin. Add ${origin} to cors_origins in the clash_api_address entry, then restart shoes.`
+  return t('errors.connection.originRefused', { origin })
 }
 
 export function unreachableMessage(origin: string): string {
-  return `Can't reach the controller. Check the URL, and that cors_origins includes ${origin} (CORS).`
+  return t('errors.connection.unreachable', { origin })
 }
 
 function parseJson(text: string): { message?: unknown; version?: unknown } | null {
@@ -37,18 +48,21 @@ function parseJson(text: string): { message?: unknown; version?: unknown } | nul
 
 /** Map a controller's status and (already read) body to a result. */
 export function classifyResult(status: number, body: { message?: unknown; version?: unknown } | null, origin: string): ConnectionTestResult {
-  if (status === 401) return { ok: false, message: MSG_WRONG_SECRET }
+  if (status === 401) return { ok: false, message: wrongSecretMessage() }
   // shoes' origin rejection carries no Access-Control-Allow-Origin, so a
   // browser usually sees it as a network error instead. Same-origin setups
   // and reverse proxies can still surface the 403 itself.
   if (status === 403) return { ok: false, message: originRefusedMessage(origin) }
-  if (status === 404) return { ok: false, message: MSG_NOT_SHOES }
+  if (status === 404) return { ok: false, message: notShoesMessage() }
   if (status < 200 || status >= 300) {
-    const detail = typeof body?.message === 'string' ? `: ${body.message}` : ''
-    return { ok: false, message: `The controller answered HTTP ${status}${detail}.` }
+    const message =
+      typeof body?.message === 'string'
+        ? t('errors.connection.httpStatusDetail', { status, detail: body.message })
+        : t('errors.connection.httpStatus', { status })
+    return { ok: false, message }
   }
-  if (typeof body?.version !== 'string') return { ok: false, message: MSG_NOT_SHOES }
-  return { ok: true, message: `Connected — ${body.version}` }
+  if (typeof body?.version !== 'string') return { ok: false, message: notShoesMessage() }
+  return { ok: true, message: t('errors.connection.connected', { version: body.version }) }
 }
 
 /**
@@ -63,10 +77,10 @@ export async function classifyResponse(res: Response, origin: string): Promise<C
 export function classifyFetchError(e: unknown, target: URL, page: Location | URL): ConnectionTestResult {
   const origin = page.origin
   if (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
-    return { ok: false, message: `The controller didn't answer within ${TEST_TIMEOUT_MS / 1000} s. ${unreachableMessage(origin)}` }
+    return { ok: false, message: t('errors.connection.timeout', { n: TEST_TIMEOUT_MS / 1000, unreachable: unreachableMessage(origin) }) }
   }
   if (page.protocol === 'https:' && target.protocol === 'http:') {
-    return { ok: false, message: MSG_MIXED_CONTENT }
+    return { ok: false, message: mixedContentMessage() }
   }
   return { ok: false, message: unreachableMessage(origin) }
 }
@@ -85,10 +99,10 @@ export async function testControllerConnection(
   try {
     target = new URL(url.trim() || page.origin, page.origin)
   } catch {
-    return { ok: false, message: 'That isn\'t a valid URL.' }
+    return { ok: false, message: t('errors.connection.invalidUrl') }
   }
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-    return { ok: false, message: 'The controller URL must start with http:// or https://.' }
+    return { ok: false, message: t('errors.connection.badScheme') }
   }
   const base = target.toString().replace(/\/+$/, '')
 

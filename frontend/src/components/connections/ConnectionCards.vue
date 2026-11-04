@@ -4,6 +4,7 @@ import type { Rate } from '../../utils/rates'
 import { useSettingsStore } from '../../stores/settings'
 import { formatRate, formatSince } from '../../utils/format'
 import { destinationLabel } from '../../utils/connections'
+import { useI18n } from 'vue-i18n'
 import VirtualList from '../common/VirtualList.vue'
 import RouteBreadcrumbs from './RouteBreadcrumbs.vue'
 
@@ -17,6 +18,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ select: [id: string] }>()
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const CARD_HEIGHT = 100
@@ -47,12 +49,12 @@ function rate(c: Connection, dir: 'up' | 'down') {
       >
         <span class="line top">
           <span class="dest">{{ destinationLabel(c) }}</span>
-          <span v-if="c.metadata.network === 'udp'" class="tag">udp</span>
+          <span v-if="c.metadata.network === 'udp'" class="tag">{{ c.metadata.network }}</span>
           <span
             v-if="c.shoesGeneration < latestGeneration"
             class="tag muted"
-            title="Pre-reload: opened under an older config, and still follows it"
-            aria-label="pre-reload"
+            :title="t('connections.preReload.title')"
+            :aria-label="t('connections.preReload.label')"
           >↺</span>
           <span class="age">{{ formatSince(c.start, now, 'relative') }}</span>
         </span>
@@ -60,8 +62,8 @@ function rate(c: Connection, dir: 'up' | 'down') {
         <span class="line bottom">
           <span class="inbound"><strong>{{ c.metadata.type }}</strong> {{ c.metadata.inboundName }}</span>
           <span class="rates">
-            <span class="down" :aria-label="`Download ${rate(c, 'down')}`">↓ {{ rate(c, 'down') }}</span>
-            <span class="up" :aria-label="`Upload ${rate(c, 'up')}`">↑ {{ rate(c, 'up') }}</span>
+            <span class="down" :aria-label="t('connections.cards.download', { rate: rate(c, 'down') })">↓ {{ rate(c, 'down') }}</span>
+            <span class="up" :aria-label="t('connections.cards.upload', { rate: rate(c, 'up') })">↑ {{ rate(c, 'up') }}</span>
           </span>
         </span>
       </button>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import type { GroupProxy, Proxy } from '../types/api'
 import { isGroup } from '../types/api'
 import { useProxies } from '../composables/useProxies'
@@ -11,6 +12,7 @@ import { loadByProxy, memberLoad } from '../utils/proxyLoad'
 import GroupCard from '../components/proxies/GroupCard.vue'
 import ExitCard from '../components/proxies/ExitCard.vue'
 
+const { t } = useI18n()
 const { proxies, error, testing, results, groupErrors, switching, select, test, testGroup } = useProxies()
 const { state: frame } = useConnections()
 const rates = useConnectionRates(frame)
@@ -59,16 +61,16 @@ watch(
 <template>
   <div class="proxies-view">
     <header class="page-header">
-      <h1 class="page-title">Proxies</h1>
-      <p class="page-subtitle">Groups and exits, their latency and live traffic</p>
+      <h1 class="page-title">{{ t('proxies.title') }}</h1>
+      <p class="page-subtitle">{{ t('proxies.subtitle') }}</p>
     </header>
 
     <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
-    <p v-if="!proxies && !error" class="empty">Loading…</p>
+    <p v-if="!proxies && !error" class="empty">{{ t('proxies.loading') }}</p>
 
     <template v-if="proxies">
       <section v-if="groups.length" class="section" aria-labelledby="groups-title">
-        <h2 id="groups-title" class="section-title">Groups</h2>
+        <h2 id="groups-title" class="section-title">{{ t('proxies.groups') }}</h2>
         <div class="groups">
           <GroupCard
             v-for="g in groups"
@@ -90,12 +92,12 @@ watch(
 
       <section class="section" aria-labelledby="exits-title">
         <div class="section-head">
-          <h2 id="exits-title" class="section-title">Exits</h2>
+          <h2 id="exits-title" class="section-title">{{ t('proxies.exits') }}</h2>
           <button type="button" class="ui-btn" :aria-pressed="showBuiltIns" @click="showBuiltIns = !showBuiltIns">
-            {{ showBuiltIns ? 'Hide' : 'Show' }} built-ins (DIRECT, REJECT)
+            {{ showBuiltIns ? t('proxies.hideBuiltIns') : t('proxies.showBuiltIns') }}
           </button>
         </div>
-        <p v-if="exits.length === 0 && !showBuiltIns" class="empty">No exits besides DIRECT and REJECT.</p>
+        <p v-if="exits.length === 0 && !showBuiltIns" class="empty">{{ t('proxies.noExits') }}</p>
         <div class="exits">
           <ExitCard
             v-for="p in showBuiltIns ? [...exits, ...builtIns] : exits"

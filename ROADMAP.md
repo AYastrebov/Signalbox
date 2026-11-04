@@ -26,15 +26,13 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **Connections:** a live, virtualized table of every connection with route breadcrumbs, per-connection rates, URL-backed filters and sort, pause, a details drawer with setup notes, close one or close all; cards on phones: [18](specs/18-connections.md).
 - **Live dashboard: route flow:** a listener → group → exit diagram sized by bytes/s or connections, with idle listeners, deep links into Connections and a ranked-list fallback on phones; top destinations; traffic peak/average and a keyboard-accessible crosshair: [17](specs/17-live-dashboard.md). Not possible with upstream shoes today: a REJECT node with data (blocked flows aren't tracked) and instance uptime (no start time exposed).
 - **Proxies and rules:** group cards with selector switching, URL-test health and latency tests (at most 8 at once); exits with live traffic; rules per listener with live hits: [19](specs/19-proxies-and-rules.md).
+- **English and Russian:** vue-i18n with typed keys, locale detection and a switcher, localised numbers and units, Onest for Cyrillic, and lint plus tests in CI that fail on untranslated text or missing keys: [08](specs/08-i18n.md).
 - **Logs:** a live tail of `/logs` with a level filter, search, follow-tail, pause, wrap and clear; addresses link into Connections, and a quiet stream or a level shoes doesn't log explains `RUST_LOG`: [20](specs/20-logs.md).
 
 ## Phase 1 — Observe & steer (P1, no shoes changes)
 
 #### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
 A sidebar server switcher, ⌘K, and a fleet view with health per server. The registry already exists, and streams already retarget on switch. Needs translating from AWG terms before implementation.
-
-#### 8. Internationalization · **M** · [spec](specs/08-i18n.md)
-English and Russian. Should land before the Phase 2 views add many strings.
 
 ## Phase 2 and 3 — Manage with shoes-admin (P1)
 

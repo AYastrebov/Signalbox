@@ -1,3 +1,30 @@
 {
-  "errors": {}
+  "errors": {
+    "connection": {
+      "invalidUrl": "That isn't a valid URL.",
+      "badScheme": "The controller URL must start with http:// or https://.",
+      "wrongSecret": "Wrong secret.",
+      "notShoes": "Something answered, but it isn't a shoes controller.",
+      "mixedContent": "Mixed content: this panel is served over HTTPS and can't call an http:// controller. Put the controller behind TLS.",
+      "originRefused": "The controller refused this origin. Add {origin} to cors_origins in the clash_api_address entry, then restart shoes.",
+      "unreachable": "Can't reach the controller. Check the URL, and that cors_origins includes {origin} (CORS).",
+      "timeout": "The controller didn't answer within {n} s. {unreachable}",
+      "httpStatus": "The controller answered HTTP {status}.",
+      "httpStatusDetail": "The controller answered HTTP {status}: {detail}.",
+      "connected": "Connected — {version}"
+    },
+    "connectionTest": {
+      "test": "Test connection",
+      "testing": "Testing…"
+    },
+    "stream": {
+      "vaultLocked": "The vault is locked.",
+      "openFailed": "Could not open the stream.",
+      "frameTooBig": "The controller closed the stream: a frame exceeded its 32 MiB limit (too many open connections to list).",
+      "signedOut": "Signed out."
+    },
+    "panelLocked": "Panel is locked",
+    "invalidCiphertext": "Invalid ciphertext",
+    "defaultServerName": "Default Server"
+  }
 }

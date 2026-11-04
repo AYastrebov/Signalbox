@@ -2,14 +2,16 @@
 import { computed } from 'vue'
 import type { Connection } from '../../types/api'
 import { routeParts } from '../../utils/connections'
+import { useI18n } from 'vue-i18n'
 
 // rule → group… → exit. Shared with the dashboard's route-flow tooltip (spec 17).
 const props = defineProps<{ connection: Connection; wrap?: boolean }>()
+const { t } = useI18n()
 
 const parts = computed(() => routeParts(props.connection))
 const title = computed(() => {
   const p = parts.value
-  return [props.connection.rulePayload || p.rule, ...p.groups, p.exit || 'unrouted'].join(' → ')
+  return [props.connection.rulePayload || p.rule, ...p.groups, p.exit || t('connections.route.unrouted')].join(' → ')
 })
 </script>
 
@@ -21,7 +23,7 @@ const title = computed(() => {
       <span class="crumb group">{{ g }}</span>
     </template>
     <span class="sep" aria-hidden="true">→</span>
-    <span class="crumb exit">{{ parts.exit || 'unrouted' }}</span>
+    <span class="crumb exit">{{ parts.exit || t('connections.route.unrouted') }}</span>
   </span>
 </template>
 

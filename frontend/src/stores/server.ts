@@ -1,6 +1,7 @@
 import { ref, computed, readonly } from 'vue'
 import { defineStore } from 'pinia'
 import { useAuthStore } from './auth'
+import { t } from '../i18n'
 import {
   loadVault,
   saveVault,
@@ -121,7 +122,7 @@ export const useServerStore = defineStore('server', () => {
   async function getResolvedToken(serverId?: string): Promise<string | null> {
     const auth = useAuthStore()
     if (auth.mode === 'passphrase' && !auth.unlocked) {
-      throw new AuthLockedError('Panel is locked')
+      throw new AuthLockedError(t('errors.panelLocked'))
     }
 
     const id = serverId ?? activeServerId.value

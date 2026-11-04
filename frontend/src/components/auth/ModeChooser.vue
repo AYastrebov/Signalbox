@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Mode } from '../../lib/vault'
 
 defineProps<{
@@ -10,18 +12,20 @@ defineEmits<{
   (e: 'update:modelValue', value: Mode): void
 }>()
 
-const options: { value: Mode; label: string; description: string }[] = [
+const { t } = useI18n()
+
+const options = computed<{ value: Mode; label: string; description: string }[]>(() => [
   {
     value: 'none',
-    label: 'No authentication',
-    description: 'For isolated LANs or when an external proxy (Cloudflare Access, Authelia) handles login.',
+    label: t('auth.modes.none.label'),
+    description: t('auth.modes.none.description'),
   },
   {
     value: 'passphrase',
-    label: 'Passphrase',
-    description: 'A single passphrase encrypts all server tokens locally. You\'ll unlock the panel on every visit.',
+    label: t('auth.modes.passphrase.label'),
+    description: t('auth.modes.passphrase.description'),
   },
-]
+])
 
 const isSecure = typeof window !== 'undefined' && window.isSecureContext
 </script>
@@ -45,7 +49,7 @@ const isSecure = typeof window !== 'undefined' && window.isSecureContext
         <span class="option-label">{{ opt.label }}</span>
         <span class="option-desc">{{ opt.description }}</span>
         <span v-if="opt.value === 'passphrase' && !isSecure" class="option-warning">
-          Passphrase mode requires HTTPS or localhost.
+          {{ t('auth.modes.insecure') }}
         </span>
       </div>
     </label>

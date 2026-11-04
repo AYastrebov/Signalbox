@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const emit = defineEmits<{
   (e: 'submit', passphrase: string): void
@@ -24,7 +27,7 @@ const canSubmit = computed(() => {
 function onSubmit() {
   error.value = ''
   if (!canSubmit.value) {
-    error.value = mismatch.value ? 'Passphrases do not match' : 'Passphrase must be at least 8 characters'
+    error.value = mismatch.value ? t('auth.passphraseSetup.mismatch') : t('auth.passphraseSetup.tooShort')
     return
   }
   emit('submit', passphrase.value)
@@ -34,35 +37,35 @@ function onSubmit() {
 <template>
   <form class="passphrase-setup" @submit.prevent="onSubmit">
     <div class="field">
-      <label for="pp-new">Passphrase</label>
+      <label for="pp-new">{{ t('auth.passphraseSetup.label') }}</label>
       <input
         id="pp-new"
         v-model="passphrase"
         type="password"
         autocomplete="new-password"
-        placeholder="Enter a strong passphrase"
+        :placeholder="t('auth.passphraseSetup.placeholder')"
         :class="{ error: tooShort }"
       />
-      <span v-if="tooShort" class="hint error">Must be at least 8 characters</span>
+      <span v-if="tooShort" class="hint error">{{ t('auth.passphraseSetup.tooShortHint') }}</span>
     </div>
 
     <div class="field">
-      <label for="pp-confirm">Confirm passphrase</label>
+      <label for="pp-confirm">{{ t('auth.passphraseSetup.confirmLabel') }}</label>
       <input
         id="pp-confirm"
         v-model="confirm"
         type="password"
         autocomplete="new-password"
-        placeholder="Repeat the passphrase"
+        :placeholder="t('auth.passphraseSetup.confirmPlaceholder')"
         :class="{ error: mismatch }"
       />
-      <span v-if="mismatch" class="hint error">Passphrases do not match</span>
+      <span v-if="mismatch" class="hint error">{{ t('auth.passphraseSetup.mismatch') }}</span>
     </div>
 
     <p v-if="error" class="form-error">{{ error }}</p>
 
     <button type="submit" class="ui-btn ui-btn--solid" :disabled="!canSubmit">
-      Continue
+      {{ t('auth.passphraseSetup.submit') }}
     </button>
   </form>
 </template>

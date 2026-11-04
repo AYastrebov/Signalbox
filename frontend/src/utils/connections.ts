@@ -1,4 +1,5 @@
 import type { Connection } from '../types/api'
+import { t } from '../i18n'
 
 /** `host:port`, else `destinationIP:port` (bracketed for IPv6). */
 export function destinationLabel(c: Connection): string {
@@ -31,7 +32,7 @@ export function groupsOf(c: Connection): string[] {
  */
 export function ruleLabel(c: Connection): string {
   const payload = c.rulePayload
-  if (!payload) return c.rule || 'unmatched'
+  if (!payload) return c.rule || t('connections.route.unmatched')
   const m = /^.+? \([^)]*\): (.*)$/s.exec(payload)
   return m ? m[1] : payload
 }

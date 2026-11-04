@@ -32,8 +32,8 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 
 ## Capabilities and Constraints
 
-- **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Proxies (selector switching, latency tests), Rules (per-listener, live hits), Logs (live tail, level and search), Settings, hub sign-in.
-- **Planned:** multiple servers (spec 05), i18n (spec 08), then the shoes-admin milestones: apply pipeline and YAML editor, protocol forms, users, sharing, fleet.
+- **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Proxies (selector switching, latency tests), Rules (per-listener, live hits), Logs (live tail, level and search), Settings, hub sign-in; English and Russian.
+- **Planned:** multiple servers (spec 05), then the shoes-admin milestones: apply pipeline and YAML editor, protocol forms, users, sharing, fleet.
 - **Upstream only.** The panel targets cfal/shoes, never a fork. Features are limited to what upstream exposes; proposed upstream changes are a last resort.
 - **Terminology** follows shoes: listener (inbound), rule, group (Selector / URL test / Load balance), exit (outbound), chain, generation (config reload counter).
 - **Current practice, not a commitment:** no UI component or chart libraries; a hand-written CSS design system and SVG charts.

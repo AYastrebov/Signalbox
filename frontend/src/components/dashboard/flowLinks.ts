@@ -1,5 +1,6 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { FlowColumn, FlowNode } from '../../utils/flow'
+import { t } from '../../i18n'
 
 /** The Connections view, filtered to a flow node (spec 18 deep links). */
 export function flowLink(n: Pick<FlowNode, 'column' | 'name'>): RouteLocationRaw {
@@ -7,6 +8,7 @@ export function flowLink(n: Pick<FlowNode, 'column' | 'name'>): RouteLocationRaw
   return { name: 'connections', query: { [key]: n.name } }
 }
 
+/** The column's name for labels; call it inside a render or computed so it follows the locale. */
 export function columnLabel(c: FlowColumn): string {
-  return c === 'listener' ? 'Listener' : c === 'group' ? 'Group' : 'Exit'
+  return t(`dashboard.flow.column.${c}`)
 }

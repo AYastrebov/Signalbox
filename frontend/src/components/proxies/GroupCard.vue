@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { GroupProxy, Proxy } from '../../types/api'
 import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
@@ -21,14 +22,38 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: [member: string]; test: [member: string]; testGroup: [] }>()
 const settings = useSettingsStore()
+const { t } = useI18n()
 
-const TYPE_LABEL: Record<string, string> = { Selector: 'Selector', URLTest: 'URL test', LoadBalance: 'Load balance' }
-const HEALTH_TEXT: Record<string, string> = {
-  healthy: 'Healthy',
-  dead: 'Dead',
-  stale: 'Stale',
-  unprobed: 'Not probed yet',
-}
+// Group types and health states are shoes values; the labels are ours.
+// Anything shoes adds later shows as it comes.
+const typeLabel = computed(() => {
+  switch (props.group.type) {
+    case 'Selector':
+      return t('proxies.group.type.selector')
+    case 'URLTest':
+      return t('proxies.group.type.urlTest')
+    case 'LoadBalance':
+      return t('proxies.group.type.loadBalance')
+    default:
+      return props.group.type
+  }
+})
+const healthText = computed(() => {
+  switch (props.group.health) {
+    case 'healthy':
+      return t('proxies.group.health.healthy')
+    case 'dead':
+      return t('proxies.group.health.dead')
+    case 'stale':
+      return t('proxies.group.health.stale')
+    case 'unprobed':
+      return t('proxies.group.health.unprobed')
+    default:
+      return props.group.health
+  }
+})
+/** The config key the selector note links to; it's never translated. */
+const CACHE_KEY = 'cache_file_path'
 
 const selector = computed(() => props.group.type === 'Selector')
 const urlTest = computed(() => props.group.type === 'URLTest')
@@ -46,33 +71,42 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
     <header class="head">
       <div class="title-row">
         <h3 :id="`group-${group.name}-title`" class="title">
-          <RouterLink :to="{ name: 'connections', query: { group: group.name } }" class="title-link touch-target" :title="`Connections through ${group.name}`">
+          <RouterLink :to="{ name: 'connections', query: { group: group.name } }" class="title-link touch-target" :title="t('proxies.group.connectionsTitle', { name: group.name })">
             {{ group.name }}
           </RouterLink>
         </h3>
-        <span class="badge">{{ TYPE_LABEL[group.type] ?? group.type }}</span>
+        <span class="badge">{{ typeLabel }}</span>
         <span v-if="group.udp" class="badge muted">UDP</span>
         <span v-if="urlTest && group.health" class="health" :class="group.health">
-          <span class="shape" aria-hidden="true" />{{ HEALTH_TEXT[group.health] ?? group.health }}
+          <span class="shape" aria-hidden="true" />{{ healthText }}
         </span>
       </div>
       <div class="actions">
-        <span class="live">{{ load ? `${formatRate(load.rate, settings.byteUnits)} · ${load.count} open` : 'idle' }}</span>
+        <span class="live">{{ load ? t('proxies.live.open', { rate: formatRate(load.rate, settings.byteUnits), n: load.count }, load.count) : t('proxies.live.idle') }}</span>
         <button type="button" class="ui-btn" :disabled="testing.has(group.name)" @click="emit('testGroup')">
-          {{ testing.has(group.name) ? 'Testing…' : 'Test group' }}
+          {{ testing.has(group.name) ? t('proxies.group.testing') : t('proxies.group.test') }}
         </button>
       </div>
     </header>
 
     <p v-if="selector" class="note">
-      Switching affects new connections only. It survives a restart only when shoes has a
-      <a href="https://shoes-rs.github.io/routing/clash-controller/" target="_blank" rel="noopener">cache_file_path</a>.
+      <i18n-t keypath="proxies.group.selectorNote" scope="global">
+        <template #link><a href="https://shoes-rs.github.io/routing/clash-controller/" target="_blank" rel="noopener">{{ CACHE_KEY }}</a></template>
+      </i18n-t>
     </p>
     <p v-else-if="urlTest" class="note">
-      Picks the fastest healthy member automatically<template v-if="group.testUrl">, testing <code>{{ group.testUrl }}</code></template>.
-      <template v-if="udpDiffers"> UDP currently uses <strong>{{ group.udpNow }}</strong>.</template>
+      <i18n-t v-if="group.testUrl" keypath="proxies.group.urlTestNoteUrl" scope="global">
+        <template #url><code>{{ group.testUrl }}</code></template>
+      </i18n-t>
+      <template v-else>{{ t('proxies.group.urlTestNote') }}</template>
+      <template v-if="udpDiffers">
+        {{ ' ' }}
+        <i18n-t keypath="proxies.group.udpNote" scope="global">
+          <template #name><strong>{{ group.udpNow }}</strong></template>
+        </i18n-t>
+      </template>
     </p>
-    <p v-else class="note">Spreads new connections across its members in turn.</p>
+    <p v-else class="note">{{ t('proxies.group.balanceNote') }}</p>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 

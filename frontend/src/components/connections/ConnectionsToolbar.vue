@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, shallowRef, watch, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { formatNumber } from '../../utils/format'
 import type { ConnectionFilter, FacetValue, NetFilter } from '../../composables/useConnectionFilter'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   filter: ConnectionFilter
@@ -81,16 +85,16 @@ function withCurrent(list: FacetValue[], current: string): FacetValue[] {
 }
 
 const facetMenus = computed(() => [
-  { key: 'inbound' as const, label: 'Listener', options: withCurrent(props.facets.inbound, props.filter.inbound) },
-  { key: 'exit' as const, label: 'Exit', options: withCurrent(props.facets.exit, props.filter.exit) },
-  { key: 'rule' as const, label: 'Rule', options: withCurrent(props.facets.rule, props.filter.rule) },
+  { key: 'inbound' as const, label: t('connections.toolbar.facet.inbound'), options: withCurrent(props.facets.inbound, props.filter.inbound) },
+  { key: 'exit' as const, label: t('connections.toolbar.facet.exit'), options: withCurrent(props.facets.exit, props.filter.exit) },
+  { key: 'rule' as const, label: t('connections.toolbar.facet.rule'), options: withCurrent(props.facets.rule, props.filter.rule) },
 ])
 
-const nets: { value: NetFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
+const nets = computed<{ value: NetFilter; label: string }[]>(() => [
+  { value: 'all', label: t('connections.toolbar.all') },
   { value: 'tcp', label: 'TCP' },
   { value: 'udp', label: 'UDP' },
-]
+])
 
 function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   emit('update', { [key]: (e.target as HTMLSelectElement).value })
@@ -101,7 +105,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   <div class="toolbar">
     <div class="toolbar-main">
       <label class="search">
-        <span class="visually-hidden">Search connections</span>
+        <span class="visually-hidden">{{ t('connections.toolbar.search') }}</span>
         <svg aria-hidden="true" class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
           <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" />
           <path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
@@ -109,7 +113,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         <input
           v-model="search"
           type="search"
-          placeholder="Host, IP, id or listener"
+          :placeholder="t('connections.toolbar.searchPlaceholder')"
           autocomplete="off"
           spellcheck="false"
           @keydown="onSearchKey"
@@ -123,7 +127,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         aria-controls="connection-facets"
         @click="filtersOpen = !filtersOpen"
       >
-        Filters<span v-if="facetCount" class="pill">{{ facetCount }}</span>
+        {{ t('connections.toolbar.filters') }}<span v-if="facetCount" class="pill">{{ facetCount }}</span>
       </button>
 
       <div class="actions">
@@ -135,9 +139,9 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
           <svg v-else aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
             <path d="M3 2l7 4-7 4z" fill="currentColor" />
           </svg>
-          {{ paused ? 'Resume' : 'Pause' }}
+          {{ paused ? t('connections.toolbar.resume') : t('connections.toolbar.pause') }}
         </button>
-        <button type="button" class="ui-btn ui-btn--danger" :disabled="total === 0" @click="emit('closeAll')">Close all…</button>
+        <button type="button" class="ui-btn ui-btn--danger" :disabled="total === 0" @click="emit('closeAll')">{{ t('connections.toolbar.closeAll') }}</button>
       </div>
     </div>
 
@@ -145,12 +149,12 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
       <label v-for="m in facetMenus" :key="m.key" class="facet">
         <span class="facet-label">{{ m.label }}</span>
         <select :value="filter[m.key]" @change="onFacet(m.key, $event)">
-          <option value="">All</option>
+          <option value="">{{ t('connections.toolbar.all') }}</option>
           <option v-for="o in m.options" :key="o.value" :value="o.value">{{ o.label }} ({{ o.count }})</option>
         </select>
       </label>
 
-      <div class="net" role="group" aria-label="Network">
+      <div class="net" role="group" :aria-label="t('connections.toolbar.network')">
         <button
           v-for="n in nets"
           :key="n.value"
@@ -165,15 +169,17 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
       </div>
 
       <span v-if="filter.group" class="chip">
-        group: <strong>{{ filter.group }}</strong>
-        <button type="button" class="chip-x" aria-label="Remove group filter" @click="emit('update', { group: '' })">×</button>
+        <i18n-t keypath="connections.toolbar.groupChip" scope="global">
+          <template #name><strong>{{ filter.group }}</strong></template>
+        </i18n-t>
+        <button type="button" class="chip-x" :aria-label="t('connections.toolbar.removeGroup')" @click="emit('update', { group: '' })">×</button>
       </span>
 
-      <button v-if="active" type="button" class="ui-btn ui-btn--ghost" @click="onClear">Clear filters</button>
+      <button v-if="active" type="button" class="ui-btn ui-btn--ghost" @click="onClear">{{ t('connections.clearFilters') }}</button>
     </div>
 
     <button v-if="paused && pendingUpdates > 0" type="button" class="updates" @click="emit('togglePause')">
-      Paused · {{ pendingUpdates }} {{ pendingUpdates === 1 ? 'update' : 'updates' }} — resume
+      {{ t('connections.toolbar.pendingUpdates', { n: formatNumber(pendingUpdates) }, pendingUpdates) }}
     </button>
   </div>
 </template>

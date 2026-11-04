@@ -11,13 +11,15 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { useNow } from '../composables/useNow'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { useSettingsStore } from '../stores/settings'
-import { formatRate } from '../utils/format'
+import { formatNumber, formatRate } from '../utils/format'
+import { useI18n } from 'vue-i18n'
 import ConnectionsToolbar from '../components/connections/ConnectionsToolbar.vue'
 import ConnectionsTable from '../components/connections/ConnectionsTable.vue'
 import ConnectionCards from '../components/connections/ConnectionCards.vue'
 import ConnectionDrawer from '../components/connections/ConnectionDrawer.vue'
 import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
 
+const { t } = useI18n()
 const { state: frame, status, error: streamError } = useConnections()
 const { closeConnection, closeAllConnections } = useApi()
 const settings = useSettingsStore()
@@ -76,7 +78,7 @@ async function closeOne(id: string) {
     const next = new Set(closing.value)
     next.delete(id)
     closing.value = next
-    closeError.value = `Couldn't close the connection: ${(e as Error).message}`
+    closeError.value = t('connections.errors.closeOne', { message: (e as Error).message })
   }
 }
 
@@ -89,7 +91,7 @@ async function closeAll() {
     await closeAllConnections()
   } catch (e) {
     closing.value = new Set()
-    actionError.value = `Couldn't close all connections: ${(e as Error).message}`
+    actionError.value = t('connections.errors.closeAll', { message: (e as Error).message })
   }
 }
 
@@ -121,8 +123,8 @@ function dismiss() {
 const loading = computed(() => frame.value === null && status.value !== 'error')
 const subtitle = computed(() => {
   const open = live.value.length
-  const parts = [`${open} open`]
-  if (active.value) parts.push(`${filtered.value.length} shown`)
+  const parts = [t('connections.subtitle.open', { n: formatNumber(open) })]
+  if (active.value) parts.push(t('connections.subtitle.shown', { n: formatNumber(filtered.value.length) }))
   parts.push(`↓ ${formatRate(totals.value.down, settings.byteUnits)}`)
   parts.push(`↑ ${formatRate(totals.value.up, settings.byteUnits)}`)
   return parts.join(' · ')
@@ -132,7 +134,7 @@ const subtitle = computed(() => {
 <template>
   <div class="connections-view">
     <header class="page-header">
-      <h1 class="page-title">Connections</h1>
+      <h1 class="page-title">{{ t('connections.title') }}</h1>
       <p class="page-subtitle mono-sub" aria-live="off">{{ subtitle }}</p>
     </header>
 
@@ -152,11 +154,11 @@ const subtitle = computed(() => {
       @close-all="confirmOpen = true"
     />
 
-    <p v-if="loading" class="empty">Waiting for the first snapshot…</p>
-    <p v-else-if="shownList.length === 0" class="empty">No open connections.</p>
+    <p v-if="loading" class="empty">{{ t('connections.empty.loading') }}</p>
+    <p v-else-if="shownList.length === 0" class="empty">{{ t('connections.empty.none') }}</p>
     <div v-else-if="filtered.length === 0" class="empty">
-      No connections match these filters.
-      <button type="button" class="ui-btn ui-btn--tinted" @click="clear">Clear filters</button>
+      {{ t('connections.empty.noMatch') }}
+      <button type="button" class="ui-btn ui-btn--tinted" @click="clear">{{ t('connections.clearFilters') }}</button>
     </div>
     <ConnectionCards
       v-else-if="mobile"
@@ -196,9 +198,9 @@ const subtitle = computed(() => {
 
     <ConfirmDestructive
       :open="confirmOpen"
-      title="Close all connections"
-      :description="`This cuts off all ${live.length} open connections, for every user. Clients will reconnect on their own.`"
-      confirm-text="close all"
+      :title="t('connections.confirmCloseAll.title')"
+      :description="t('connections.confirmCloseAll.description', { n: formatNumber(live.length) })"
+      :confirm-text="t('connections.confirmCloseAll.phrase')"
       @confirm="closeAll"
       @cancel="confirmOpen = false"
     />

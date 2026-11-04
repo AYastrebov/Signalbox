@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import DataCard from '../common/DataCard.vue'
 import { useSettingsStore } from '../../stores/settings'
-import { formatBytes } from '../../utils/format'
+import { formatBytes, formatNumber } from '../../utils/format'
 import type { Configs, VersionInfo } from '../../types/api'
 
 const props = defineProps<{
@@ -15,23 +16,27 @@ const props = defineProps<{
   generation: number | null
 }>()
 
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const rows = computed(() => {
   const r: Array<{ label: string; value: string }> = [
-    { label: 'Version', value: props.version?.version ?? '—' },
-    { label: 'Controller', value: props.controller },
-    { label: 'Memory (RSS)', value: props.memory === null ? '—' : formatBytes(props.memory, settings.byteUnits) },
-    { label: 'Connections', value: props.activeConnections === null ? '—' : String(props.activeConnections) },
+    { label: t('dashboard.instance.version'), value: props.version?.version ?? '—' },
+    { label: t('dashboard.instance.controller'), value: props.controller },
+    { label: t('dashboard.instance.memory'), value: props.memory === null ? '—' : formatBytes(props.memory, settings.byteUnits) },
+    {
+      label: t('dashboard.instance.connections'),
+      value: props.activeConnections === null ? '—' : formatNumber(props.activeConnections),
+    },
   ]
-  if (props.generation !== null) r.push({ label: 'Config generation', value: String(props.generation) })
-  if (props.configs) r.push({ label: 'Log level', value: props.configs['log-level'] })
+  if (props.generation !== null) r.push({ label: t('dashboard.instance.generation'), value: String(props.generation) })
+  if (props.configs) r.push({ label: t('dashboard.instance.logLevel'), value: props.configs['log-level'] })
   return r
 })
 </script>
 
 <template>
-  <DataCard title="Instance">
+  <DataCard :title="t('dashboard.instance.title')">
     <dl class="rows">
       <div v-for="row in rows" :key="row.label" class="row">
         <dt class="label">{{ row.label }}</dt>

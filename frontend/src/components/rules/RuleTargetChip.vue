@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { TargetKind } from '../../utils/rules'
 
 // Kind is spelled out in text, so colour is never the only signal; REJECT is
 // also hatched.
 const props = defineProps<{ target: string; kind: TargetKind }>()
-const KIND_LABEL: Record<TargetKind, string> = { group: 'group', exit: 'exit', direct: 'direct', reject: 'blocked' }
+const { t } = useI18n()
+const kindLabel = computed(() => t(`rules.target.kind.${props.kind}`))
 const linkable = computed(() => props.kind === 'group' || props.kind === 'exit')
 </script>
 
@@ -15,13 +17,13 @@ const linkable = computed(() => props.kind === 'group' || props.kind === 'exit')
     :to="{ name: 'proxies', hash: `#proxy-${encodeURIComponent(target)}` }"
     class="chip touch-target"
     :class="kind"
-    :title="`Show ${target} in Proxies`"
+    :title="t('rules.target.showTitle', { target })"
   >
-    <span class="kind">{{ KIND_LABEL[kind] }}</span>
+    <span class="kind">{{ kindLabel }}</span>
     <span class="target">{{ target }}</span>
   </RouterLink>
   <span v-else class="chip" :class="kind">
-    <span class="kind">{{ KIND_LABEL[kind] }}</span>
+    <span class="kind">{{ kindLabel }}</span>
     <span class="target">{{ target }}</span>
   </span>
 </template>

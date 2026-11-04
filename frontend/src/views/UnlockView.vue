@@ -2,9 +2,11 @@
 import BrandLockup from '../components/common/BrandLockup.vue'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
 import UnlockForm from '../components/auth/UnlockForm.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -18,7 +20,7 @@ async function onUnlock(passphrase: string) {
     const redirect = route.query.redirect as string | undefined
     router.push(redirect || '/')
   } else {
-    error.value = 'Incorrect passphrase. Please try again.'
+    error.value = t('auth.unlock.incorrect')
   }
 }
 </script>
@@ -28,8 +30,8 @@ async function onUnlock(passphrase: string) {
     <div class="unlock-card">
       <BrandLockup class="card-lockup" />
       <div class="step-head">
-        <h1 class="page-title">Panel locked</h1>
-        <p class="page-subtitle">Enter your passphrase to continue</p>
+        <h1 class="page-title">{{ t('auth.unlock.title') }}</h1>
+        <p class="page-subtitle">{{ t('auth.unlock.subtitle') }}</p>
       </div>
 
       <UnlockForm :error="error" @submit="onUnlock" />

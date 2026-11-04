@@ -11,7 +11,8 @@
 | State | Pinia 3 (setup stores) |
 | Tests | Vitest 5 + jsdom, `@vue/test-utils` |
 | Styling | Scoped CSS + CSS custom properties |
-| Fonts | IBM Plex Mono (data), Outfit (display) via Google Fonts |
+| Fonts | IBM Plex Mono (data), Outfit with Onest for Cyrillic (display), bundled via Fontsource |
+| i18n | vue-i18n 11, `src/i18n/` (English typed schema, lazy locales); conventions in `frontend/AGENTS.md` → Translations |
 
 No UI component library and no chart library — everything is custom, including
 the SVG traffic chart.

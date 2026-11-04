@@ -7,6 +7,7 @@ import RouteFlowList from '../RouteFlowList.vue'
 import { buildFlow } from '../../../utils/flow'
 import type { Rate } from '../../../utils/rates'
 import { conn } from '../../../utils/__tests__/fixtures'
+import { setLocale } from '../../../i18n'
 
 const graph = buildFlow(
   [
@@ -82,6 +83,20 @@ describe('RouteFlow', () => {
     await w.findAll('g.node')[5].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ exit: 'DIRECT' })
+  })
+})
+
+describe('RouteFlow in Russian', () => {
+  afterEach(() => setLocale('en'))
+
+  it('names columns from the glossary and plurals the open count', async () => {
+    await setLocale('ru')
+    const { w } = await setup(RouteFlow)
+    const labels = w.findAll('g.node').map((n) => n.attributes('aria-label')!)
+    expect(labels[0]).toMatch(/^Вход reality: .*, 1 открытое соединение, передано /)
+    expect(labels[3]).toMatch(/^Группа proxy: /)
+    expect(labels[5]).toMatch(/^Выход DIRECT: /)
+    expect(w.find('g.node.idle').attributes('aria-label')).toBe('Вход ss-legacy: простаивает. Открыть в «Соединениях»')
   })
 })
 

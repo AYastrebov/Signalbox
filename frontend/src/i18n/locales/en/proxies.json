@@ -1,3 +1,62 @@
 {
-  "proxies": {}
+  "proxies": {
+    "title": "Proxies",
+    "subtitle": "Groups and exits, their latency and live traffic",
+    "loading": "Loading…",
+    "groups": "Groups",
+    "exits": "Exits",
+    "showBuiltIns": "Show built-ins (DIRECT, REJECT)",
+    "hideBuiltIns": "Hide built-ins (DIRECT, REJECT)",
+    "noExits": "No exits besides DIRECT and REJECT.",
+    "live": {
+      "open": "{rate} · {n} open",
+      "idle": "idle"
+    },
+    "group": {
+      "connectionsTitle": "Connections through {name}",
+      "type": {
+        "selector": "Selector",
+        "urlTest": "URL test",
+        "loadBalance": "Load balance"
+      },
+      "health": {
+        "healthy": "Healthy",
+        "dead": "Dead",
+        "stale": "Stale",
+        "unprobed": "Not probed yet"
+      },
+      "testing": "Testing…",
+      "test": "Test group",
+      "selectorNote": "Switching affects new connections only. It survives a restart only when shoes has a {link}.",
+      "urlTestNote": "Picks the fastest healthy member automatically.",
+      "urlTestNoteUrl": "Picks the fastest healthy member automatically, testing {url}.",
+      "udpNote": "UDP currently uses {name}.",
+      "balanceNote": "Spreads new connections across its members in turn."
+    },
+    "member": {
+      "use": "Use {name}",
+      "useCurrent": "Use {name} (current)",
+      "selected": "selected",
+      "active": "active",
+      "openTitle": "{n} open connection | {n} open connections",
+      "noneTitle": "No open connections",
+      "testLabel": "Test latency of {name}",
+      "test": "Test"
+    },
+    "exit": {
+      "connectionsTitle": "Connections leaving through {name}"
+    },
+    "delay": {
+      "testing": "testing…",
+      "timeout": "timeout",
+      "failed": "failed",
+      "unprobedTitle": "Not tested yet",
+      "okTitle": "Last delay {ms}",
+      "lastTitle": "Last test: {result}"
+    },
+    "errors": {
+      "switchFailed": "Couldn't switch to {member}: {message}",
+      "groupTestFailed": "Group test failed: {message}"
+    }
+  }
 }
