@@ -13,7 +13,7 @@ const linkable = computed(() => props.kind === 'group' || props.kind === 'exit')
   <RouterLink
     v-if="linkable"
     :to="{ name: 'proxies', hash: `#proxy-${encodeURIComponent(target)}` }"
-    class="chip"
+    class="chip touch-target"
     :class="kind"
     :title="`Show ${target} in Proxies`"
   >

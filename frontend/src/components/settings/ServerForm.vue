@@ -138,4 +138,11 @@ input:focus {
   background: var(--accent-glow-strong);
   color: var(--text-primary);
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  input,
+  .btn {
+    min-height: 44px;
+  }
+}
 </style>

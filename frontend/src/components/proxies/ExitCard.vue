@@ -27,7 +27,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 <template>
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
-      <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name" :title="`Connections leaving through ${proxy.name}`">
+      <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="`Connections leaving through ${proxy.name}`">
         {{ proxy.name }}
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />

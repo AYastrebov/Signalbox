@@ -209,7 +209,7 @@ On big screens the root font size steps up at 1920, 2560 and 3440 px (17, 19, 21
 
 **The Fixed Ladder Rule.** Breakpoints are 1024 / 900 / 768 / 600 / 540 / 480 down and 1920 / 2560 / 3440 up. Pick the nearest; never invent a width.
 
-**The Thumb Rule.** On phones every control is at least 44 by 44 px, and nothing widens the page past 375 px.
+**The Thumb Rule.** On touch screens every control is at least 44 by 44 px, and nothing widens the page past 375 px. "Touch" means `(max-width: 768px), (pointer: coarse)`, because width alone doesn't reveal the input method. Compact links (chips, titles, names) keep their look and take the `.touch-target` class, an invisible 44 px hit area.
 
 ## Elevation & Depth
 
