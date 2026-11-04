@@ -1,0 +1,42 @@
+{
+  "logs": {
+    "title": "Logs",
+    "subtitle": "Live from shoes, {level} and above. The panel keeps the last line. | Live from shoes, {level} and above. The panel keeps the last {n} lines.",
+    "processNote": "shoes' default log level is {current}, so {level} lines only arrive from targets {rustLog} raises on their own (like {example}).",
+    "processFixHub": "To raise every target, set {env} in shoes-admin's environment and restart it; shoes inherits it.",
+    "processFixDirect": "To raise every target, start shoes with {env}.",
+    "chatty": "{level} is chatty: on a busy server the {n}-line buffer covers seconds, and shoes drops lines a slow subscriber can't keep up with.",
+    "noMatch": "No lines in the buffer match “{q}”.",
+    "quiet": {
+      "title": "No log lines in the last {n} s.",
+      "body": "shoes only streams what it logs.",
+      "bodyLevel": "shoes only streams what it logs, and its default log level is {current}.",
+      "fixHub": "Set {env} in shoes-admin's environment ({systemctl}, or {compose} in the compose file) and restart it; shoes inherits it.",
+      "fixDirect": "Start shoes with {env} for connections and warnings."
+    },
+    "cleared": "Cleared. New lines appear here as shoes writes them.",
+    "status": {
+      "connecting": "Connecting to the log stream…",
+      "reconnecting": "Reconnecting to the log stream…",
+      "listening": "Listening for {level} lines and above."
+    },
+    "toolbar": {
+      "levels": "Level and above",
+      "search": "Search log lines",
+      "searchPlaceholder": "Text in the message",
+      "pause": "Pause",
+      "resume": "Resume",
+      "resumePending": "Resume ({n})",
+      "wrap": "Wrap",
+      "clear": "Clear"
+    },
+    "list": {
+      "label": "Log lines",
+      "jump": "Jump to latest",
+      "jumpNew": "Jump to latest ({n} new)"
+    },
+    "row": {
+      "addrTitle": "Connections matching {q}"
+    }
+  }
+}

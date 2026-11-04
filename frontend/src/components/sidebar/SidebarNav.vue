@@ -6,8 +6,10 @@ import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
 import { useSessionStore } from '../../stores/session'
 import { getAppMode } from '../../lib/app-mode'
-import { useStreamHealth, type StreamHealth } from '../../composables/useStream'
+import { useStreamHealth } from '../../composables/useStream'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -19,26 +21,21 @@ const showLock = computed(() => hub || (auth.mode === 'passphrase' && auth.unloc
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
 const { health, error: streamError } = useStreamHealth()
-const HEALTH_LABEL: Record<StreamHealth, string> = {
-  idle: 'Idle',
-  connecting: 'Connecting',
-  live: 'Live',
-  reconnecting: 'Reconnecting',
-  offline: 'Offline',
-  error: 'Error',
-}
-const badgeLabel = computed(() => (useMock ? 'Mock · ' : '') + HEALTH_LABEL[health.value])
+const badgeLabel = computed(() => {
+  const state = t(`nav.health.${health.value}`)
+  return useMock ? t('nav.health.mock', { state }) : state
+})
 const badgeTitle = computed(() =>
   health.value === 'error' && streamError.value ? streamError.value : undefined,
 )
 
 const navItems = [
-  { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
-  { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
-  { to: { name: 'proxies' }, label: 'Proxies', icon: 'proxies', match: ['proxies'] },
-  { to: { name: 'rules' }, label: 'Rules', icon: 'rules', match: ['rules'] },
-  { to: { name: 'logs' }, label: 'Logs', icon: 'logs', match: ['logs'] },
-  { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
+  { to: { name: 'dashboard' }, label: 'nav.dashboard', icon: 'grid', match: ['dashboard'] },
+  { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'] },
+  { to: { name: 'proxies' }, label: 'nav.proxies', icon: 'proxies', match: ['proxies'] },
+  { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
+  { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
+  { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'] },
 ] as const
 
 const activeIndex = computed(() => {
@@ -65,9 +62,11 @@ function cycleTheme() {
   settings.setTheme(order[(idx + 1) % order.length])
 }
 
+// The label names the mode the button shows, as before: "Auto", then the
+// mode a forced theme switches to next.
 const themeLabel = computed(() => {
-  if (settings.theme === 'auto') return 'Auto'
-  return settings.theme === 'dark' ? 'Light' : 'Dark'
+  if (settings.theme === 'auto') return t('nav.theme.auto')
+  return settings.theme === 'dark' ? t('nav.theme.toLight') : t('nav.theme.toDark')
 })
 </script>
 
@@ -79,7 +78,7 @@ const themeLabel = computed(() => {
       </div>
       <div class="logo-text">
         <span class="logo-title">shoes</span>
-        <span class="logo-subtitle">Control Panel</span>
+        <span class="logo-subtitle">{{ t('common.brand.role') }}</span>
       </div>
     </div>
 
@@ -90,7 +89,7 @@ const themeLabel = computed(() => {
         :to="item.to"
         class="nav-item"
         :class="{ active: activeIndex === i }"
-        :aria-label="item.label"
+        :aria-label="t(item.label)"
       >
         <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
@@ -124,21 +123,21 @@ const themeLabel = computed(() => {
           <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
-        <span class="nav-label">{{ item.label }}</span>
+        <span class="nav-label">{{ t(item.label) }}</span>
         <span v-if="activeIndex === i" class="nav-indicator" />
       </RouterLink>
     </nav>
 
     <div class="sidebar-footer">
-      <button v-if="showLock" class="lock-btn" @click="hub ? signOut() : lockPanel()" :title="hub ? 'Sign out' : 'Lock panel'">
+      <button v-if="showLock" class="lock-btn" @click="hub ? signOut() : lockPanel()" :title="hub ? t('nav.signOut') : t('nav.lockPanel')">
         <svg aria-hidden="true" class="lock-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
           <path d="M5 7V4.5a3 3 0 016 0V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
-        <span class="lock-label">{{ hub ? 'Sign out' : 'Lock' }}</span>
+        <span class="lock-label">{{ hub ? t('nav.signOut') : t('nav.lock') }}</span>
       </button>
 
-      <button class="theme-toggle" @click="cycleTheme" :title="`Theme: ${settings.theme}`">
+      <button class="theme-toggle" @click="cycleTheme" :title="t('nav.theme.title', { theme: t(`common.theme.${settings.theme}`) })">
         <!-- Auto icon -->
         <svg aria-hidden="true" v-if="settings.theme === 'auto'" class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.3"/>
@@ -160,7 +159,7 @@ const themeLabel = computed(() => {
         <svg aria-hidden="true" v-else class="theme-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <path d="M13.5 9.5a5.5 5.5 0 01-7-7 5.5 5.5 0 107 7z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <span class="theme-label">{{ themeLabel }} mode</span>
+        <span class="theme-label">{{ themeLabel }}</span>
       </button>
 
       <div class="footer-badge" role="status" :title="badgeTitle">

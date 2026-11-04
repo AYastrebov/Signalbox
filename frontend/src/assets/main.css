@@ -1,7 +1,8 @@
 :root {
   /* Typography: bundled through Fontsource (see main.ts). Outfit is the
-     variable build, so any weight 300–700 renders true. */
-  --font-display: 'Outfit Variable', 'Outfit', sans-serif;
+     variable build, so any weight 300–700 renders true. Onest fills in
+     Cyrillic, which Outfit lacks; Plex Mono has its own. */
+  --font-display: 'Outfit Variable', 'Outfit', 'Onest Variable', sans-serif;
   --font-mono: 'IBM Plex Mono', monospace;
 
   /* Spacing */

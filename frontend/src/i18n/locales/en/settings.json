@@ -1,0 +1,37 @@
+{
+  "settings": {
+    "appearance": {
+      "title": "Appearance",
+      "language": {
+        "label": "Language",
+        "helper": "Automatic follows your browser's languages.",
+        "auto": "Automatic ({name})"
+      },
+      "theme": {
+        "label": "Theme",
+        "helper": "Choose dark, light, or follow system",
+        "auto": "Auto (system)",
+        "dark": "Dark",
+        "light": "Light"
+      },
+      "dateFormat": {
+        "label": "Date format",
+        "helper": "How timestamps are shown across the panel",
+        "relative": "Relative (2m ago)",
+        "iso": "ISO 8601",
+        "locale": "Locale"
+      },
+      "byteUnits": {
+        "label": "Byte units",
+        "helper": "Binary (1024) or decimal (1000) base for data counters",
+        "binary": "Binary (KiB, MiB…)",
+        "decimal": "Decimal (KB, MB…)"
+      },
+      "probeUrl": {
+        "label": "Latency test URL",
+        "helper": "Fetched through each proxy by latency tests. URL-test groups use their own test URL. Clear it to restore the default.",
+        "invalid": "Enter an http:// or https:// URL."
+      }
+    }
+  }
+}
