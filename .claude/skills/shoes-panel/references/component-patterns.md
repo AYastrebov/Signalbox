@@ -200,6 +200,30 @@ virtualized), and `role` / `itemRole` for list semantics (`list` /
 own). Below the threshold it renders every row in normal flow. Rows
 must have a fixed height.
 
+## Proxies and Rules Components (spec 19)
+
+`ProxiesView` wires `useProxies()` (state, `select`, `test`, `testGroup`) to
+`GroupCard`s and `ExitCard`s, plus live load from `/connections` via
+`utils/proxyLoad.ts`. Each card has `id="proxy-<name>"` for deep links, and
+the view scrolls to the route hash once the data is in.
+
+- **GroupCard:** a type badge, UDP, and for URL tests the health as text
+  plus a shape. A one-line note explains the group type (for Selector:
+  new connections only, `cache_file_path`). It shows a per-group error from a
+  refused switch or a refused group test. Members are `MemberRow`s.
+- **MemberRow:** in a Selector the name is a `<button aria-pressed>` (the
+  current one does nothing). In URL-test and load-balance groups it's plain
+  text. Then a protocol badge, a `DelayBadge`, a `DelaySparkline`, the share
+  of the group's live rate, and Test.
+- **DelayBadge:** text plus a shape per state. Fast/medium/slow is a dot or a
+  square, *timeout* a dash, *failed* a ring, unprobed a dashed ring.
+- **ExitCard:** relay hops as a breadcrumb; REJECT has no Test.
+  DIRECT/REJECT sit behind "Show built-ins".
+- **RulesSection:** a fixed-layout table (same columns in every section),
+  stacked rows below 600 px, and an accent bar on rules with open connections.
+- **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
+  REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
+
 ## Creating a New Feature Component
 
 ### File location

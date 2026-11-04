@@ -29,7 +29,7 @@ frontend/src/
 │   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
 │
 ├── router/
-│   └── index.ts                     6 lazy routes + global guard (hub: session; direct: vault)
+│   └── index.ts                     8 lazy routes + global guard (hub: session; direct: vault)
 │
 ├── types/
 │   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
@@ -43,6 +43,7 @@ frontend/src/
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
 │   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
+│   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -74,7 +75,10 @@ frontend/src/
 │   ├── connections.ts               destination/source labels, route parts, rule label, search text
 │   ├── flow.ts                      buildFlow (paths, nodes, idle, REJECT), rankNodes, topDestinations
 │   ├── flowLayout.ts                layoutFlow: deterministic columns, band slots, Bézier links
-│   └── trafficStats.ts              peak / average / now over the traffic window
+│   ├── trafficStats.ts              peak / average / now over the traffic window
+│   ├── proxyLoad.ts                 live load per proxy, per group member, per rule (from /connections)
+│   ├── delay.ts                     delayState(): manual result or last sample → ok/timeout/failed/unprobed
+│   └── rules.ts                     sections per listener, rule criteria, target kind, search
 │
 ├── components/
 │   ├── common/
@@ -88,6 +92,14 @@ frontend/src/
 │   │   ├── ConnectionCards.vue      ≤600 px: one card per connection, virtualized
 │   │   ├── ConnectionDrawer.vue     Details, setup-note timeline, raw JSON, close
 │   │   └── RouteBreadcrumbs.vue     rule → group… → exit (shared with spec 17)
+│   ├── proxies/
+│   │   ├── GroupCard.vue            Selector picker / URL-test health / load balance; Test group
+│   │   ├── MemberRow.vue            member: pick button (selectors), protocol, delay, sparkline, share, Test
+│   │   ├── ExitCard.vue             exit: protocol, relay hops, delay, live load, Test
+│   │   └── DelayBadge.vue, DelaySparkline.vue, ProtocolBadge.vue
+│   ├── rules/
+│   │   ├── RulesSection.vue         one listener's rules: #, criteria, target, live hits
+│   │   └── RuleTargetChip.vue       kind in text (group/exit/direct/blocked), links to /proxies#proxy-<name>
 │   ├── dashboard/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
 │   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart
@@ -107,6 +119,8 @@ frontend/src/
 └── views/
     ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
     ├── ConnectionsView.vue          Live connection table (spec 18)
+    ├── ProxiesView.vue              Groups and exits (spec 19); #proxy-<name> anchors
+    ├── RulesView.vue                Rules per listener (spec 19)
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -304,7 +318,7 @@ unmounts.
 ### useSettingsStore()
 
 `theme: 'auto' | 'dark' | 'light'`, `dateFormat: 'relative' | 'iso' | 'locale'`,
-`byteUnits: 'binary' | 'decimal'`, `idleTimeoutMinutes`. Persisted to
+`byteUnits: 'binary' | 'decimal'`, `idleTimeoutMinutes`, `probeUrl` (latency tests; `setProbeUrl` rejects non-http(s)). Persisted to
 `localStorage` key `panel.settings.v1`. `main.ts` applies the resolved theme
 as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 
@@ -314,6 +328,8 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 |---|---|---|---|
 | `/` | dashboard | DashboardView | — |
 | `/connections` | connections | ConnectionsView | — (filters in the query) |
+| `/proxies` | proxies | ProxiesView | — (`#proxy-<name>` scrolls to a card) |
+| `/rules` | rules | RulesView | — |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |
@@ -330,6 +346,8 @@ real mode) users with no servers back to `/welcome`.
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
   { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
+  { to: { name: 'proxies' }, label: 'Proxies', icon: 'proxies', match: ['proxies'] },
+  { to: { name: 'rules' }, label: 'Rules', icon: 'rules', match: ['rules'] },
   { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 ```
