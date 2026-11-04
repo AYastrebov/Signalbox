@@ -221,10 +221,8 @@ async fn change_password(
     if !state.login_limiter.try_acquire(ip, Instant::now()) {
         return Err(ApiError::TooManyRequests);
     }
-    if accounts::verify_login(&state.db, &session.username, &body.current)
-        .await?
-        .is_none()
-    {
+    let Some(login) = accounts::verify_login(&state.db, &session.username, &body.current).await?
+    else {
         accounts::audit(
             &state.db,
             &session.username,
@@ -236,20 +234,20 @@ async fn change_password(
         return Err(ApiError::WrongCredentials(
             "Current password is wrong".into(),
         ));
-    }
+    };
     state.login_limiter.clear(ip);
     if body.new.chars().count() < MIN_PASSWORD_CHARS {
         return Err(ApiError::BadRequest(format!(
             "New password must be at least {MIN_PASSWORD_CHARS} characters"
         )));
     }
-    accounts::set_password_keeping_session(
-        &state.db,
-        session.account_id,
-        &body.new,
-        &session.raw_token,
-    )
-    .await?;
+    // Another session changed the password (ending this one) after we
+    // verified it: report this session as signed out.
+    if !accounts::change_password_if_unchanged(&state.db, &login, &body.new, &session.raw_token)
+        .await?
+    {
+        return Err(ApiError::Unauthorized);
+    }
     accounts::audit(
         &state.db,
         &session.username,
