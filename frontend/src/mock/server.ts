@@ -85,7 +85,9 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
         return result ? json(result) : error(404, 'Not found')
       }
       const d = probeMockLeaf(b, testUrl)
-      return d === null ? error(503, 'delay test failed or unavailable') : json({ delay: d })
+      if (d === 'timeout') return error(504, 'Timeout')
+      if (d === 'failed') return error(503, 'delay test failed or unavailable')
+      return json({ delay: d })
     }
     if (a === 'rules' && segs.length === 1) return json({ rules: mockRules })
     if (a === 'providers' && (b === 'proxies' || b === 'rules') && segs.length === 2) return json({ providers: {} })

@@ -51,25 +51,29 @@ src/
 │   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
+│   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
 │   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList
 │   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
+│   ├── proxies/             GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
+│   ├── rules/               RulesSection, RuleTargetChip
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
-├── router/                  6 routes: / (dashboard), /connections, /settings, /login (hub), /welcome, /unlock (direct)
+├── router/                  8 routes: / (dashboard), /connections, /proxies, /rules, /settings, /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts,
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
-│                            flow.ts + flowLayout.ts (route flow), trafficStats.ts
-└── views/                   DashboardView, ConnectionsView, SettingsView, LoginView, WelcomeView, UnlockView
+│                            flow.ts + flowLayout.ts (route flow), trafficStats.ts,
+│                            proxyLoad.ts, delay.ts, rules.ts (spec 19)
+└── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
 Views are thin composition surfaces that wire composables to feature components. All state lives in composables and stores. Tests sit next to the code in `__tests__/` folders.

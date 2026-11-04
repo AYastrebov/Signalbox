@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { computed, onMounted, shallowRef, watch } from 'vue'
+import type { Proxy, Rule } from '../types/api'
+import { useApi } from '../composables/useApi'
+import { useConnections } from '../composables/streams'
+import { useConnectionRates } from '../composables/useConnectionRates'
+import { useLatestGeneration } from '../composables/useLatestGeneration'
+import { loadByRule } from '../utils/proxyLoad'
+import { matchesRule, sectionsByListener } from '../utils/rules'
+import RulesSection from '../components/rules/RulesSection.vue'
+
+const { fetchRules, fetchProxies } = useApi()
+const { state: frame } = useConnections()
+const rates = useConnectionRates(frame)
+const generation = useLatestGeneration(frame)
+
+const rules = shallowRef<Rule[] | null>(null)
+const proxies = shallowRef<Record<string, Proxy> | null>(null)
+const loadError = shallowRef<string | null>(null)
+const search = shallowRef('')
+
+async function load() {
+  try {
+    const [r, p] = await Promise.all([fetchRules(), fetchProxies()])
+    rules.value = r
+    proxies.value = p
+    loadError.value = null
+  } catch (e) {
+    loadError.value = (e as Error).message
+  }
+}
+
+onMounted(load)
+// A config reload can change the rules; a new generation means one happened.
+watch(generation, (g, old) => {
+  if (g !== null && g !== old && rules.value) void load()
+})
+
+const hits = computed(() => loadByRule(frame.value?.connections ?? [], rates.value))
+const sections = computed(() => {
+  const needle = search.value.trim()
+  return sectionsByListener(rules.value ?? [])
+    .map((s) => ({ ...s, rules: s.rules.filter((r) => matchesRule(r, needle)) }))
+    .filter((s) => s.rules.length > 0)
+})
+const total = computed(() => rules.value?.length ?? 0)
+</script>
+
+<template>
+  <div class="rules-view">
+    <header class="page-header">
+      <h1 class="page-title">Rules</h1>
+      <p class="page-subtitle">Routing rules per listener, in match order, with live hits</p>
+    </header>
+
+    <div v-if="loadError" class="error-banner" role="alert">{{ loadError }}</div>
+
+    <label class="search">
+      <span class="visually-hidden">Search rules by criteria or target</span>
+      <input v-model="search" type="search" placeholder="Search criteria or target" autocomplete="off" spellcheck="false" />
+    </label>
+
+    <p v-if="rules === null && !loadError" class="empty">Loading…</p>
+    <p v-else-if="total === 0 && rules" class="empty">shoes reported no rules.</p>
+    <p v-else-if="sections.length === 0 && rules" class="empty">No rules match “{{ search }}”.</p>
+
+    <RulesSection
+      v-for="s in sections"
+      :key="s.inbound"
+      :inbound="s.inbound"
+      :rules="s.rules"
+      :proxies="proxies"
+      :hits="hits"
+    />
+  </div>
+</template>
+
+<style scoped>
+.search {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.search input {
+  width: 100%;
+  max-width: 420px;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.search input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.empty {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .search input {
+    min-height: 44px;
+    max-width: none;
+  }
+}
+</style>

@@ -345,13 +345,17 @@ function recordSample(p: LeafProxy | GroupProxy, url: string, delay: number) {
 }
 
 /** One leaf probe: a delay in ms, or null on failure. home-wg flakes. */
-export function probeMockLeaf(name: string, url: string): number | null {
+export type MockProbe = number | 'failed' | 'timeout'
+
+/** One node probe: a delay, or how it went wrong (503 failed, 504 timeout). */
+export function probeMockLeaf(name: string, url: string): MockProbe {
   const l = leaves.find((x) => x.name === name)
-  if (!l || BASE_DELAY[name] === undefined) return null
+  if (!l || BASE_DELAY[name] === undefined) return 'failed'
   const failed = name === 'home-wg' && Math.random() < 0.3
-  const delay = failed ? 0 : Math.round(BASE_DELAY[name] * (0.8 + Math.random() * 0.5))
+  const timedOut = !failed && name === 'jp-tuic' && Math.random() < 0.15
+  const delay = failed || timedOut ? 0 : Math.round(BASE_DELAY[name] * (0.8 + Math.random() * 0.5))
   recordSample(l, url, delay)
-  return failed ? null : delay
+  return failed ? 'failed' : timedOut ? 'timeout' : delay
 }
 
 export function probeMockGroup(name: string, url: string): Record<string, number> | null {
@@ -360,8 +364,18 @@ export function probeMockGroup(name: string, url: string): Record<string, number
   const out: Record<string, number> = {}
   for (const member of g.all) {
     const sub = groupByName(member)
-    const delay = sub ? Object.values(probeMockGroup(member, url) ?? {})[0] ?? null : probeMockLeaf(member, url)
-    if (delay !== null) out[member] = delay
+    const r = sub ? (Object.values(probeMockGroup(member, url) ?? {})[0] ?? 'failed') : probeMockLeaf(member, url)
+    if (typeof r === 'number') out[member] = r
+  }
+  // A URL-test group moves to its fastest healthy member, as shoes does.
+  if (g.type === 'URLTest') {
+    const best = Object.entries(out).sort((a, b) => a[1] - b[1])[0]
+    g.health = best ? 'healthy' : 'dead'
+    g.alive = !!best
+    if (best) {
+      g.now = best[0]
+      g.udpNow = best[0]
+    }
   }
   return out
 }
