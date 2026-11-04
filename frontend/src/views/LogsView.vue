@@ -6,7 +6,7 @@ import { useApi } from '../composables/useApi'
 import { useLogTail } from '../composables/useLogTail'
 import { useNow } from '../composables/useNow'
 import { LOG_HISTORY } from '../composables/streams'
-import { QUIET_AFTER_MS, belowProcessLevel, isLogLevel, matchesLog, type StreamLevel } from '../utils/logs'
+import { QUIET_AFTER_MS, belowProcessLevel, isLogLevel, matchesLog, rustLogLevel, type StreamLevel } from '../utils/logs'
 import { getAppMode } from '../lib/app-mode'
 import LogsToolbar from '../components/logs/LogsToolbar.vue'
 import LogList from '../components/logs/LogList.vue'
@@ -105,6 +105,9 @@ watch(
   { immediate: true },
 )
 const filteredByProcess = computed(() => !!processLevel.value && belowProcessLevel(level.value, processLevel.value))
+// `silent` is what shoes reports when RUST_LOG names targets only (`shoes=debug`).
+const defaultLevelText = computed(() => (processLevel.value === 'silent' ? 'off' : processLevel.value))
+const rustLog = computed(() => rustLogLevel(level.value))
 
 const statusText = computed(() => {
   if (status.value === 'connecting' || status.value === 'idle') return 'Connecting to the log stream…'
@@ -137,9 +140,9 @@ const statusText = computed(() => {
     />
 
     <p v-if="filteredByProcess" class="note">
-      shoes is logging at <code>{{ processLevel }}</code>, so {{ level }} lines never reach the panel.
-      <template v-if="hub">Set <code>RUST_LOG={{ level }}</code> in shoes-admin's environment and restart it; shoes inherits it.</template>
-      <template v-else>Start shoes with <code>RUST_LOG={{ level }}</code> to see them.</template>
+      shoes' default log level is <code>{{ defaultLevelText }}</code>, so {{ level }} lines only arrive from targets <code>RUST_LOG</code> raises on their own (like <code>shoes={{ rustLog }}</code>).
+      <template v-if="hub">To raise every target, set <code>RUST_LOG={{ rustLog }}</code> in shoes-admin's environment and restart it; shoes inherits it.</template>
+      <template v-else>To raise every target, start shoes with <code>RUST_LOG={{ rustLog }}</code>.</template>
     </p>
     <p v-else-if="level === 'debug' || level === 'trace'" class="note">
       {{ level === 'trace' ? 'Trace' : 'Debug' }} is chatty: on a busy server the {{ LOG_HISTORY }}-line buffer covers seconds, and shoes drops lines a slow subscriber can't keep up with.
@@ -151,7 +154,7 @@ const statusText = computed(() => {
         <template v-if="buffer.length && needle">No lines in the buffer match “{{ q }}”.</template>
         <template v-else-if="quiet && !buffer.length">
           <strong>No log lines in the last {{ QUIET_AFTER_MS / 1000 }} s.</strong>
-          shoes only streams what it logs<template v-if="processLevel">, and it is logging at <code>{{ processLevel }}</code></template>.
+          shoes only streams what it logs<template v-if="processLevel">, and its default log level is <code>{{ defaultLevelText }}</code></template>.
           <template v-if="hub">Set <code>RUST_LOG=info</code> in shoes-admin's environment (<code>systemctl edit shoes-admin</code>, or <code>environment:</code> in the compose file) and restart it; shoes inherits it.</template>
           <template v-else>Start shoes with <code>RUST_LOG=info</code> for connections and warnings.</template>
         </template>

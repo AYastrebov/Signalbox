@@ -113,15 +113,35 @@ describe('LogsView', () => {
     await vi.advanceTimersByTimeAsync(31_000)
     const text = w.find('.empty').text()
     expect(text).toContain('No log lines in the last 30 s')
-    expect(text).toContain('logging at error')
+    expect(text).toContain('its default log level is error')
     expect(text).toContain('RUST_LOG=info')
   })
 
-  it('notes when the selected level is below what shoes logs', async () => {
+  it('notes when the selected level is below shoes’ default log level', async () => {
     api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'error' })
     const w = await setup()
-    expect(w.find('.note').text()).toContain('shoes is logging at error, so info lines never reach the panel')
-    expect(w.find('.note').text()).toContain('RUST_LOG=info')
+    const note = w.find('.note').text()
+    // A default, not a ceiling: RUST_LOG=shoes=info would still let them through.
+    expect(note).toContain("shoes' default log level is error, so info lines only arrive from targets RUST_LOG raises")
+    expect(note).toContain('RUST_LOG=info')
+  })
+
+  it('spells warning as RUST_LOG parses it', async () => {
+    api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'error' })
+    const w = await setup('/logs?level=warning')
+    const note = w.find('.note').text()
+    expect(note).toContain('RUST_LOG=warn.')
+    expect(note).toContain('shoes=warn')
+    expect(note).not.toContain('RUST_LOG=warning')
+  })
+
+  it('reads a silent default (target-only RUST_LOG) as off, not as "nothing arrives"', async () => {
+    api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'silent' })
+    const w = await setup()
+    line('info', 'still arrives from shoes=info')
+    await flushPromises()
+    expect(w.find('.note').text()).toContain("default log level is off, so info lines only arrive from targets")
+    expect(messages(w)).toEqual(['still arrives from shoes=info'])
   })
 
   it('pause holds the view and counts new lines; clear empties the local buffer', async () => {

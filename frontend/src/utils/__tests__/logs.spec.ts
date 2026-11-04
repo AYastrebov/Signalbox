@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { belowProcessLevel, formatLogTime, isLogLevel, linkify, matchesLog, parseLogFrame } from '../logs'
+import { belowProcessLevel, formatLogTime, isLogLevel, linkify, matchesLog, parseLogFrame, rustLogLevel } from '../logs'
 import type { LogEntry } from '../../types/api'
 
 describe('parseLogFrame', () => {
@@ -76,7 +76,11 @@ describe('log helpers', () => {
   it('formatLogTime shows wall time to the millisecond, or UTC for the iso setting', () => {
     const t = '2026-11-04T09:19:22.944666+00:00'
     expect(formatLogTime(t, 'iso')).toBe('09:19:22.944')
-    expect(formatLogTime(t, 'relative')).toMatch(/^\d{2}:19:22\.944$/)
+    // Local wall time: derive hours and minutes from the runner's zone (an
+    // offset like +05:30 moves the minutes too).
+    const d = new Date(t)
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    expect(formatLogTime(t, 'relative')).toBe(`${hm}:22.944`)
     expect(formatLogTime('nope', 'relative')).toBe('nope')
   })
 
@@ -85,6 +89,11 @@ describe('log helpers', () => {
     expect(belowProcessLevel('error', 'error')).toBe(false)
     expect(belowProcessLevel('debug', 'trace')).toBe(false)
     expect(belowProcessLevel('error', 'silent')).toBe(true)
+  })
+
+  it('rustLogLevel spells warning the way RUST_LOG parses it', () => {
+    expect(rustLogLevel('warning')).toBe('warn')
+    expect(rustLogLevel('debug')).toBe('debug')
   })
 
   it('isLogLevel accepts stream levels only', () => {
