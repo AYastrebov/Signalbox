@@ -1,6 +1,6 @@
 # Spec 24 — Deep integration with shoes (design)
 
-**Status:** design, awaiting approval · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
+**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)) · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
 
 Research this design rests on, all in [research/](research/):
 

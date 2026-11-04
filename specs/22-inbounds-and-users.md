@@ -1,6 +1,6 @@
 # Spec 22 — Inbounds, users and sharing
 
-**Status:** planned · **Priority:** P2 · **Difficulty:** XL (panel + shoes engine + shoes-admin) · **Depends on:** [21-config-editor.md](21-config-editor.md), the shoes-admin sidecar, and the Phase 3 users decision in [23-upstream-shoes.md](23-upstream-shoes.md)
+**Status:** superseded by [24](24-deep-integration.md) milestones 3–5 (backend); the wizard and sharing UI designs here still apply · **Priority:** P2 · **Difficulty:** XL (panel + shoes engine + shoes-admin) · **Depends on:** [21-config-editor.md](21-config-editor.md), the shoes-admin sidecar, and the Phase 3 users decision in [23-upstream-shoes.md](23-upstream-shoes.md)
 
 > Upstream shoes inbounds take one credential each (AnyTLS and VMess accept user lists). Until multi-user lands upstream, a "user" is one named inbound on its own port; per-user traffic is `/connections` summed by `inboundName`.
 

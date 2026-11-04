@@ -24,9 +24,12 @@ refactoring.
 
 The panel lives in `frontend/` and talks to the shoes controller — the
 Clash-compatible HTTP + WebSocket API enabled by a `clash_api` block in the
-shoes config. Phase 1 is read-only. Phase 2+ adds a `shoes-admin` sidecar for
-config writes (`panel.shoes.yaml`), users and share links; see
-`specs/15-shoes-pivot.md`.
+shoes config. It runs in two modes (`lib/app-mode.ts`): **direct**, where the
+browser holds controller URLs and secrets, and **hub**, where it is served by
+the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
+controller through the hub's proxy. The panel is read-only today; config writes,
+users and share links come with spec 24's later milestones. Project rules live
+in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
 [references/clash-api.md](references/clash-api.md): routes, auth, the CORS /
@@ -41,15 +44,16 @@ frontend/src/
 ├── assets/main.css          Theme tokens, global page chrome, animations
 ├── composables/             useApi, useStream + streams.ts, useNow, useTheme (deprecated)
 ├── components/
-│   ├── auth/                Welcome / unlock flow pieces
+│   ├── auth/                Welcome / unlock flow pieces (direct mode)
 │   ├── common/              DataCard, BrandMark
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
-├── lib/                     runtime-config, vault, migrations
+├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
+│                            runtime-config, vault, migrations
 ├── mock/                    Mock controller (data.ts + server.ts)
 ├── router/                  Vue Router config
-├── stores/                  Pinia: auth, server, settings
+├── stores/                  Pinia: auth, server, session (hub sign-in), settings
 ├── types/api.ts             Controller types
 ├── utils/                   format.ts, logs.ts
 └── views/                   Route-level views

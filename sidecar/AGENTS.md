@@ -1,0 +1,56 @@
+# AGENTS.md: sidecar (shoes-admin)
+
+The `shoes-admin` Rust crate (lib + bin). Repo-wide rules (commits, specs, releases, security) are in the [root AGENTS.md](../AGENTS.md). Design: [spec 24](../specs/24-deep-integration.md), milestone 1 in [spec 25](../specs/25-sidecar-foundation.md). shoes runtime facts this code relies on (CLI, reload behavior, output lines): [specs/research/shoes-runtime.md](../specs/research/shoes-runtime.md).
+
+## Commands
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test                         # SHOES_BIN=/path/to/shoes also runs the real-shoes e2e test
+cargo build --release              # embeds ../frontend/dist; run `npm run build` there first
+```
+
+The toolchain is pinned at Rust 1.99.1 (`rust-version`, edition 2024). CI builds the release binaries and images through `deploy/Dockerfile`'s `agent` stage (musl, native per arch, no QEMU).
+
+## Layout
+
+```
+src/
+├── main.rs          CLI (clap): init, serve, reset-password, version; global --data-dir
+├── lib.rs           module list (the integration tests use the library)
+├── config.rs        AdminConfig ↔ shoes-admin.toml
+├── db.rs            SQLite: one connection behind a mutex, numbered migrations (migrations/*.sql, PRAGMA user_version)
+├── accounts.rs      argon2 passwords, sessions (SHA-256 token hashes), audit log, compare-and-swap writes
+├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
+├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
+├── error.rs         ApiError → JSON { message } responses
+└── http/
+    ├── mod.rs       AppState, router, serve (axum-server + rustls)
+    ├── auth.rs      login/logout/me/password, session extractor, same-origin guard, login rate limiter
+    ├── status.rs    GET /api/v1/status
+    ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)
+    └── ui.rs        embedded or ui_dir SPA under /<panel_path>/, <base href> rewrite, /config.json
+tests/               integration tests per area; common/mod.rs holds the shared HTTP helpers
+tests/fixtures/      fake-shoes.sh: a scriptable stand-in for shoes (mode in $1)
+```
+
+All HTTP routes live under the random `/<panel_path>/`. Anything outside it gets an empty 404, and an unknown `/<p>/api/*` path gets a JSON 404.
+
+## Conventions
+
+- **Errors:** use `anyhow` inside the crate and `ApiError` at the HTTP edge. Request handlers and the supervisor loop must not `unwrap()`, `expect()` or panic.
+- **SQLite stays off the async threads:** go through `Db::call`, which runs the closure on the blocking pool behind the connection mutex. Never use the connection directly from async code, and hash passwords with `spawn_blocking` too.
+- **Check-then-write is a single SQL statement** (`… WHERE password_hash = ?`), as in `create_session_if_unchanged` and `change_password_if_unchanged`. Don't read in one call and write in another.
+- **The proxy dials the controller before upgrading the browser's WebSocket** (a failed dial is a 502). It forwards only allowlisted request headers, adds the Bearer secret and strips `token` from the query.
+- **Supervisor output goes through `writeln!`, with errors ignored** (`println!` panics on EPIPE). New log line formats from shoes belong in `parse_line`, with a test.
+- **The rust-embed folder is `../frontend/dist`, relative to Cargo.toml.** Never write `$CARGO_MANIFEST_DIR/...`: without the `interpolate-folder-path` feature it's taken literally and the binary silently embeds nothing. Release builds refuse to start without `index.html`.
+- **Use rustls with the `ring` provider only.** Keep `default-features = false` on crates that would pull in aws-lc.
+- **Timing in tests:** use `SupervisorTiming::scaled` and generous bounds (CI runners are slow). Never assert an exact elapsed time.
+- **Shell around the sidecar** (`deploy/install.sh`, `deploy/*.sh`, `tools/*.sh`) is POSIX `sh` and must pass `shellcheck`.
+
+## Testing notes
+
+- HTTP tests build the router in-process with the helpers in `tests/common/mod.rs` (`ctx`, `login`, `get`/`post`). Reuse them rather than copying them.
+- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`). Add a mode for new shoes behavior instead of depending on a real binary.
+- `deploy/test-install.sh` covers `install.sh` end to end: install, upgrade, purge, refusing files it didn't install, marker migration, and checksums. Run it as root in a Debian container with `SHOES_TARBALL` and `SHOES_ADMIN_TARBALL` set.

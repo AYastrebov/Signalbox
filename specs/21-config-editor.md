@@ -1,6 +1,6 @@
 # Spec 21 — Config editor (via shoes-admin)
 
-**Status:** planned · **Priority:** P2 · **Difficulty:** L · **Depends on:** shoes-admin sidecar ([23](23-upstream-shoes.md)), [16-clash-api-client.md](16-clash-api-client.md)
+**Status:** superseded by [24](24-deep-integration.md) milestone 2 (backend); the editor UI design here still applies · **Priority:** P2 · **Difficulty:** L · **Depends on:** shoes-admin sidecar ([23](23-upstream-shoes.md)), [16-clash-api-client.md](16-clash-api-client.md)
 
 ## Goal
 
