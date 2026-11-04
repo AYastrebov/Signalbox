@@ -116,6 +116,7 @@ function setActive(id: string) {
             :open="true"
             :initial="editingServer"
             submit-label="Update"
+            :id-prefix="`server-edit-${server.id}`"
             @submit="updateServer"
             @cancel="cancelEdit"
           />
@@ -134,6 +135,7 @@ function setActive(id: string) {
         v-if="showAdd"
         :open="true"
         submit-label="Add"
+        id-prefix="server-add"
         @submit="addServer"
         @cancel="showAdd = false"
       />
