@@ -22,17 +22,11 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **Pivot to shoes:** controller client (`useApi`, per-stream refcounted `useStream`), simulated controller in mock mode, live dashboard (traffic chart, instance, active listeners), new brand: [15](specs/15-shoes-pivot.md).
 - **Upstream shoes:** types, client, mock and dashboard retargeted from the fork to cfal/shoes' built-in controller; idle listeners, config generation, selector and delay-test client methods: [23](specs/23-upstream-shoes.md).
 - **shoes-admin sidecar (v0.1.0):** a Rust hub that supervises stock shoes, holds one admin account in SQLite, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installs with Docker Compose or `install.sh` (systemd), x86_64 and aarch64: [25](specs/25-sidecar-foundation.md), milestone 1 of [24](specs/24-deep-integration.md). Deferred review items: [#36](https://github.com/AYastrebov/shoes-panel/issues/36).
+- **Controller client hardening:** "Test connection" with actionable diagnostics (wrong secret, CORS, mixed content, timeouts), a stream-health badge, auth failures that stop the reconnect loop, and `useStream` tests: [16](specs/16-clash-api-client.md).
+- **Connections:** a live, virtualized table of every connection with route breadcrumbs, per-connection rates, URL-backed filters and sort, pause, a details drawer with setup notes, close one or close all; cards on phones: [18](specs/18-connections.md).
+- **Live dashboard: route flow:** a listener → group → exit diagram sized by bytes/s or connections, with idle listeners, deep links into Connections and a ranked-list fallback on phones; top destinations; traffic peak/average and a keyboard-accessible crosshair: [17](specs/17-live-dashboard.md). Not possible with upstream shoes today: a REJECT node with data (blocked flows aren't tracked) and instance uptime (no start time exposed).
 
 ## Phase 1 — Observe & steer (P1, no shoes changes)
-
-#### 16. Controller client hardening · **S** · [spec](specs/16-clash-api-client.md)
-A "Test connection" check with messages you can act on (CORS, mixed content, wrong secret), a stream health badge, stopping on auth failure instead of retrying forever, and tests for `useStream`.
-
-#### 18. Connections · **M** · [spec](specs/18-connections.md)
-A live table of every connection: listener, rule → group → exit breadcrumbs, per-connection rates, URL-persisted filters, a details drawer, close one or close all, setup-note timelines, and virtualization for large tables.
-
-#### 17. Live dashboard: route flow · **M** · [spec](specs/17-live-dashboard.md)
-An inbound → group → exit flow diagram sized by live bytes/s, idle listeners from `/rules`, top destinations, and traffic chart stats. Clicking any node opens the filtered Connections view.
 
 #### 19. Proxies and rules · **M** · [spec](specs/19-proxies-and-rules.md)
 Group cards with selector switching, URL-test health and latency tests; exits with live traffic; rules per listener with live hit counts.
@@ -77,6 +71,5 @@ Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to b
 ## Cross-cutting notes
 
 - Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Served by shoes-admin (hub mode), the same views read through the hub's controller proxy, with no CORS setup. Write features arrive with M2 and are feature-detected through `/api/v1/status`.
-- Do 16 before the other Phase 1 views. Its stream tests protect everything built on `useStream`.
-- 17 and 18 share rate derivation (`utils/rates.ts`). Build 18 first.
+- Views share the stream and rate plumbing from 16–18: `useStream` (tested), `utils/rates.ts`, `useConnectionRates`, `useLatestGeneration`, `RouteBreadcrumbs` and deep links into Connections (`?inbound=&group=&exit=&q=`).
 - Mobile shoes clients (iOS/Android FFI) are unaffected: upstream rejects controller entries in FFI builds, and the sidecar is a separate process.
