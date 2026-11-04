@@ -1,6 +1,8 @@
 # Spec 22 — Inbounds, users and sharing
 
-**Status:** planned · **Priority:** P2 · **Difficulty:** XL (panel + shoes engine + shoes-admin) · **Depends on:** [21-config-editor.md](21-config-editor.md), shoes `docs/specs/2026-10-12-shoes-admin.md`, shoes `docs/specs/2026-10-12-multi-user-and-per-user-stats.md`
+**Status:** planned · **Priority:** P2 · **Difficulty:** XL (panel + shoes engine + shoes-admin) · **Depends on:** [21-config-editor.md](21-config-editor.md), the shoes-admin sidecar, and the Phase 3 users decision in [23-upstream-shoes.md](23-upstream-shoes.md)
+
+> Upstream shoes inbounds take one credential each (AnyTLS and VMess accept user lists). Until multi-user lands upstream, a "user" is one named inbound on its own port; per-user traffic is `/connections` summed by `inboundName`.
 
 ## Goal
 
@@ -34,7 +36,7 @@ The panel feature-detects through `GET /api/v1/status` (`engine.features`, which
 - Lists the listeners from `panel.shoes.yaml` (editable) and those from other files (read-only, marked "defined in main.yaml").
 - Each listener shows:
   - protocol, bind, transport, and TLS/Reality/ShadowTLS layers;
-  - user count, live connections, traffic (from `/metrics` per inbound).
+  - user count, live connections, traffic (summed from `/connections` by `inboundName`).
 - **New inbound wizard:**
   1. Pick a protocol. Presets: VLESS + Reality + Vision, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS.
   2. Bind address and port, with a conflict check against existing listeners.
@@ -60,7 +62,7 @@ On an inbound's detail page:
 
 ## Out of scope here (later specs)
 
-- Quotas, expiry dates and traffic limits. They need engine enforcement and are listed in the shoes multi-user spec as later work.
+- Quotas, expiry dates and traffic limits. They need engine enforcement that upstream shoes doesn't have.
 - Bulk import of users from 3x-ui or Marzban exports.
 - Clash or sing-box subscription formats beyond base64 URI lists.
 

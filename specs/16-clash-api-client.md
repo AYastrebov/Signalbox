@@ -23,11 +23,11 @@ Spec 15 shipped a working client (`useApi`, `useStream`, `streams.ts`). This spe
 
 | Result | Message |
 |---|---|
-| 200 with `hello`/`version` | "Connected — shoes 0.5.2" |
+| 200 with `hello`/`version` | "Connected — shoes 0.3.6" (the `version` string as-is) |
 | 401 | "Wrong secret." |
-| 403 | "The controller refused this origin. Without a secret, shoes only accepts browsers on its own host. Set `clash_api.secret`, or add `<panel origin>` to `allow_origins`." |
+| 403 | "The controller refused this origin. Add `<panel origin>` to `cors_origins` in the `clash_api_address` entry, then restart shoes." |
 | TypeError (fetch failed) with an `http:` URL from an `https:` page | "Mixed content: this panel is served over HTTPS and can't call an http:// controller. Put the controller behind TLS." |
-| TypeError otherwise | "Can't reach the controller. Check the URL, and that `allow_origins` includes `<panel origin>` (CORS)." |
+| TypeError otherwise | "Can't reach the controller. Check the URL, and that `cors_origins` includes `<panel origin>` (CORS)." |
 | 404 on `/version` | "Something answered, but it isn't a shoes controller." |
 
 The panel origin is `window.location.origin`, shown verbatim so it can be pasted into the config.

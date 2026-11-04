@@ -11,23 +11,21 @@ const props = defineProps<{
   controller: string
   memory: number | null
   activeConnections: number | null
-  untracked: number | null
+  /** Highest config generation seen on open connections; bumps on reload. */
+  generation: number | null
 }>()
 
 const settings = useSettingsStore()
 
 const rows = computed(() => {
-  const r: Array<{ label: string; value: string; warn?: boolean }> = [
-    { label: 'Version', value: props.version ? `shoes ${props.version.version}` : '—' },
+  const r: Array<{ label: string; value: string }> = [
+    { label: 'Version', value: props.version?.version ?? '—' },
     { label: 'Controller', value: props.controller },
     { label: 'Memory (RSS)', value: props.memory === null ? '—' : formatBytes(props.memory, settings.byteUnits) },
     { label: 'Connections', value: props.activeConnections === null ? '—' : String(props.activeConnections) },
   ]
-  if (props.untracked) r.push({ label: 'Untracked', value: String(props.untracked), warn: true })
-  if (props.configs) {
-    r.push({ label: 'Log level', value: props.configs['log-level'] })
-    r.push({ label: 'TUN', value: props.configs.tun.enable ? 'enabled' : 'off' })
-  }
+  if (props.generation !== null) r.push({ label: 'Config generation', value: String(props.generation) })
+  if (props.configs) r.push({ label: 'Log level', value: props.configs['log-level'] })
   return r
 })
 </script>
@@ -37,7 +35,7 @@ const rows = computed(() => {
     <dl class="rows">
       <div v-for="row in rows" :key="row.label" class="row">
         <dt class="label">{{ row.label }}</dt>
-        <dd class="value" :class="{ warn: row.warn }">{{ row.value }}</dd>
+        <dd class="value">{{ row.value }}</dd>
       </div>
     </dl>
   </DataCard>
@@ -70,9 +68,5 @@ const rows = computed(() => {
   text-align: right;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.value.warn {
-  color: var(--warning);
 }
 </style>

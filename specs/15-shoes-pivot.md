@@ -2,6 +2,8 @@
 
 **Status:** implemented · **Priority:** P0 · **Difficulty:** M · **Issue:** #29
 
+> **Superseded in part by [23-upstream-shoes.md](23-upstream-shoes.md).** This spec targeted the AYastrebov fork's `clash-api` feature. The panel now targets upstream [cfal/shoes](https://github.com/cfal/shoes), whose controller differs (no `/metrics`, no untracked count, `clash_api_address` config). The rest of this spec is kept as history.
+
 ## Goal
 
 Turn this panel from a docker-amneziawg UI into a control panel for [shoes](https://github.com/AYastrebov/shoes), a multi-protocol proxy written in Rust.

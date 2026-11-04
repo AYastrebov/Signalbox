@@ -8,7 +8,7 @@ import TrafficCard from '../components/dashboard/TrafficCard.vue'
 import InstanceCard from '../components/dashboard/InstanceCard.vue'
 import ListenersCard from '../components/dashboard/ListenersCard.vue'
 
-const { fetchVersion, fetchConfigs } = useApi()
+const { fetchVersion, fetchConfigs, fetchRules } = useApi()
 const { state: traffic, status: trafficStatus } = useTraffic()
 const { state: memory } = useMemory()
 const { state: connections } = useConnections()
@@ -16,9 +16,16 @@ const serverStore = useServerStore()
 
 const version = shallowRef<VersionInfo | null>(null)
 const configs = shallowRef<Configs | null>(null)
+/** Listener names from /rules, so idle listeners show too. */
+const inbounds = shallowRef<string[]>([])
 const loadError = shallowRef<string | null>(null)
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
+const generation = computed(() => {
+  const open = connections.value?.connections
+  return open?.length ? Math.max(...open.map((c) => c.shoesGeneration)) : null
+})
+
 const controller = computed(() => {
   if (useMock) return 'mock'
   const url = serverStore.getResolvedUrl()
@@ -32,7 +39,10 @@ const controller = computed(() => {
 
 onMounted(async () => {
   try {
-    ;[version.value, configs.value] = await Promise.all([fetchVersion(), fetchConfigs()])
+    const [v, c, rules] = await Promise.all([fetchVersion(), fetchConfigs(), fetchRules()])
+    version.value = v
+    configs.value = c
+    inbounds.value = [...new Set(rules.map((r) => r.shoes?.inbound).filter((n): n is string => !!n))]
   } catch (e) {
     loadError.value = (e as Error).message
   }
@@ -65,9 +75,9 @@ onMounted(async () => {
         :controller="controller"
         :memory="memory?.inuse ?? null"
         :active-connections="connections?.connections.length ?? null"
-        :untracked="connections?.untracked ?? null"
+        :generation="generation"
       />
-      <ListenersCard :connections="connections?.connections ?? []" />
+      <ListenersCard :connections="connections?.connections ?? []" :inbounds="inbounds" />
     </div>
   </div>
 </template>

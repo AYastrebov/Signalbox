@@ -11,7 +11,7 @@ import { useStream, type StreamDef } from './useStream'
 
 /** Seconds of traffic history kept for the dashboard chart. */
 export const TRAFFIC_HISTORY = 120
-/** Log lines kept in memory; shoes' own backlog ring is 512. */
+/** Log lines kept in memory. shoes sends no backlog: only lines after subscribe. */
 export const LOG_HISTORY = 1000
 
 export interface TrafficState {
@@ -25,9 +25,10 @@ const trafficDef: StreamDef<TrafficFrame, TrafficState> = {
   path: '/traffic',
   initial: () => ({ latest: null, history: [] }),
   reduce: (s, frame) =>
-    // shoes' first frame on each socket is always {0,0}, not a measurement;
-    // plotting it draws a false dip. useStream resets state when a socket
-    // opens, so `latest === null` marks exactly that first frame.
+    // Before shoes' 1 s sampler has run, the first frame on a socket is all
+    // zeros, not a measurement; plotting it draws a false dip. useStream
+    // resets state when a socket opens, so `latest === null` marks exactly
+    // that first frame.
     s.latest === null && frame.up === 0 && frame.down === 0
       ? { latest: frame, history: [] }
       : { latest: frame, history: [...s.history, frame].slice(-TRAFFIC_HISTORY) },
@@ -37,7 +38,8 @@ const memoryDef: StreamDef<MemoryFrame, MemoryFrame | null> = {
   key: 'memory',
   path: '/memory',
   initial: () => null,
-  reduce: (_s, frame) => frame,
+  // A new subscription can report 0 before shoes' first RSS sample.
+  reduce: (s, frame) => (frame.inuse === 0 ? s : frame),
 }
 
 const connectionsDef: StreamDef<ConnectionsResponse, ConnectionsResponse | null> = {
@@ -51,7 +53,7 @@ function logsDef(level: Exclude<LogLevel, 'silent'>): StreamDef<LogFrame, LogEnt
   let seq = 0
   return {
     key: `logs:${level}`,
-    path: `/logs?level=${level}`,
+    path: `/logs?level=${level}&format=structured`,
     initial: () => {
       seq = 0
       return []
@@ -60,11 +62,11 @@ function logsDef(level: Exclude<LogLevel, 'silent'>): StreamDef<LogFrame, LogEnt
   }
 }
 
-/** Per-second up/down deltas plus a rolling history. */
+/** Per-second up/down rates and lifetime totals, plus a rolling history. */
 export const useTraffic = () => useStream(trafficDef)
 /** Process RSS, once a second. */
 export const useMemory = () => useStream(memoryDef)
 /** Full connection table, re-sent every second. */
 export const useConnections = () => useStream(connectionsDef)
-/** Backlog (up to 512 lines) then live log lines at or above `level`. */
+/** Live log lines at or above `level`, from the moment of subscribing. */
 export const useLogs = (level: Exclude<LogLevel, 'silent'> = 'info') => useStream(logsDef(level))

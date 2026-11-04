@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The panel now targets [shoes](https://github.com/AYastrebov/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md`.
+The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md` and `specs/23-upstream-shoes.md`.
+
+### Changed (upstream shoes)
+- **Breaking:** the controller is upstream shoes' built-in Clash API (`clash_api_address` entry, required `secret`, `cors_origins`), not the fork's `clash-api` feature. Release binaries work without a custom build.
+- Types, mock and dashboard follow upstream payloads: UUID connection ids, per-flow config generation, traffic totals on `/traffic`, structured logs, URL-test groups. `/metrics` and the untracked count are gone.
+- The Listeners card shows idle listeners too (names from `/rules`). The Instance card shows the config generation.
+- The server secret is required.
+
+### Added (upstream shoes)
+- API client: `selectProxy` (switch a selector), `testDelay`, `testGroupDelay`.
 
 ### Changed
 - **Breaking:** the panel talks to shoes' Clash-compatible controller (`clash_api` block). A server entry is now the controller URL plus the optional `clash_api.secret`. REST calls send `Authorization: Bearer`; WebSocket streams send `?token=`. The docker-amneziawg REST API is no longer supported.

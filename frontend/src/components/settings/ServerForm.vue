@@ -46,7 +46,7 @@ function onSubmit() {
     </div>
     <div class="form-field">
       <label class="form-label">Secret</label>
-      <input v-model="token" type="password" placeholder="clash_api.secret (optional)" />
+      <input v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
     </div>
     <div class="form-actions">
       <button type="button" class="btn secondary" @click="emit('cancel')">Cancel</button>

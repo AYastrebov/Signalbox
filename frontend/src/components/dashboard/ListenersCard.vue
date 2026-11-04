@@ -5,52 +5,61 @@ import { useSettingsStore } from '../../stores/settings'
 import { formatBytes } from '../../utils/format'
 import type { Connection } from '../../types/api'
 
-// Live connections grouped by the listener that accepted them. Only listeners
-// with at least one open connection appear — the controller doesn't list idle
-// listeners. The flow diagram in spec 17 replaces this card.
-const props = defineProps<{ connections: Connection[] }>()
+// Live connections grouped by the listener that accepted them. `inbounds`
+// (listener names from /rules) adds idle listeners, so a listener that stops
+// getting traffic stays visible at zero. The flow diagram in spec 17
+// replaces this card.
+const props = defineProps<{ connections: Connection[]; inbounds: string[] }>()
 
 const settings = useSettingsStore()
 
+interface ListenerRow {
+  name: string
+  /** Inbound protocol, known once a connection has arrived. */
+  protocol: string
+  count: number
+  bytes: number
+}
+
 const listeners = computed(() => {
-  const byLabel = new Map<string, { label: string; protocol: string; bind: string; count: number; bytes: number }>()
-  for (const c of props.connections) {
-    const label = c.metadata.inboundName
-    let entry = byLabel.get(label)
+  const byName = new Map<string, ListenerRow>()
+  const row = (name: string) => {
+    let entry = byName.get(name)
     if (!entry) {
-      const at = label.indexOf('@')
-      entry = {
-        label,
-        protocol: at === -1 ? label : label.slice(0, at),
-        bind: at === -1 ? '' : label.slice(at + 1),
-        count: 0,
-        bytes: 0,
-      }
-      byLabel.set(label, entry)
+      entry = { name, protocol: '', count: 0, bytes: 0 }
+      byName.set(name, entry)
     }
+    return entry
+  }
+  for (const name of props.inbounds) row(name)
+  for (const c of props.connections) {
+    const entry = row(c.metadata.inboundName)
+    entry.protocol ||= c.metadata.type
     entry.count++
     entry.bytes += c.upload + c.download
   }
-  return [...byLabel.values()].sort((a, b) => b.count - a.count)
+  return [...byName.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 })
 
 const maxCount = computed(() => Math.max(1, ...listeners.value.map((l) => l.count)))
 </script>
 
 <template>
-  <DataCard title="Active listeners">
-    <p v-if="listeners.length === 0" class="empty">No open connections.</p>
+  <DataCard title="Listeners">
+    <p v-if="listeners.length === 0" class="empty">No listeners reported yet.</p>
     <ul v-else class="list">
-      <li v-for="l in listeners" :key="l.label" class="item">
+      <li v-for="l in listeners" :key="l.name" class="item" :class="{ idle: l.count === 0 }">
         <div class="item-head">
+          <span class="name">{{ l.name }}</span>
           <span class="protocol">{{ l.protocol }}</span>
-          <span class="bind">{{ l.bind }}</span>
           <span class="count">{{ l.count }} <span class="unit">conn</span></span>
         </div>
         <div class="bar" aria-hidden="true">
           <span class="bar-fill" :style="{ width: `${(l.count / maxCount) * 100}%` }" />
         </div>
-        <span class="bytes">{{ formatBytes(l.bytes, settings.byteUnits) }} on open connections</span>
+        <span class="bytes">{{
+          l.count === 0 ? 'idle' : `${formatBytes(l.bytes, settings.byteUnits)} on open connections`
+        }}</span>
       </li>
     </ul>
   </DataCard>
@@ -82,14 +91,18 @@ const maxCount = computed(() => Math.max(1, ...listeners.value.map((l) => l.coun
   min-width: 0;
 }
 
-.protocol {
+.name {
   font-family: var(--font-mono);
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
-.bind {
+.protocol {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
@@ -126,6 +139,10 @@ const maxCount = computed(() => Math.max(1, ...listeners.value.map((l) => l.coun
   background: var(--accent);
   border-radius: 2px;
   transition: width 0.6s ease;
+}
+
+.idle .count {
+  color: var(--text-muted);
 }
 
 .bytes {

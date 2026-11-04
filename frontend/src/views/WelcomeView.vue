@@ -80,7 +80,7 @@ async function onServerAdded(server: { name: string; url: string; token: string 
       <div v-else-if="step === 'server'" class="step">
         <h2 class="step-title">Add your first server</h2>
         <p class="step-desc">
-          Enter the controller URL and secret from the <code>clash_api</code> block of your shoes config.
+          Enter the address and secret of a <code>clash_api_address</code> entry in your shoes config. Add this panel's origin to its <code>cors_origins</code>.
         </p>
         <ServerSetup @submit="onServerAdded" />
         <p v-if="setupError" class="setup-error">{{ setupError }}</p>

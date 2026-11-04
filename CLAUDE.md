@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project summary
 
-Web control panel for the [shoes](https://github.com/AYastrebov/shoes) multi-protocol proxy (local checkout: `~/VibeCode/shoes`). Vue 3 + TypeScript SPA with mock-first development — runs without a backend in dev mode.
+Web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/); local checkout `~/VibeCode/shoes`, compare against its `upstream` remote, not the AYastrebov fork). Vue 3 + TypeScript SPA with mock-first development — runs without a backend in dev mode.
 
-- **Phase 1 (now):** read-only, against shoes' Clash-compatible controller (`clash_api` config block). Reference: [`.claude/skills/shoes-panel/references/clash-api.md`](.claude/skills/shoes-panel/references/clash-api.md).
-- **Phase 2+:** writes go through a `shoes-admin` sidecar (panel-owned `panel.shoes.yaml`, users, share links). See [`specs/15-shoes-pivot.md`](specs/15-shoes-pivot.md).
+- **Phase 1 (now):** observe (plus selector switching and delay tests), against upstream shoes' built-in Clash-compatible controller (`clash_api_address` config entry). Reference: [`.claude/skills/shoes-panel/references/clash-api.md`](.claude/skills/shoes-panel/references/clash-api.md).
+- **Phase 2+:** config writes go through a standalone `shoes-admin` sidecar that owns `panel.shoes.yaml`; shoes reloads it on its own. See [`specs/23-upstream-shoes.md`](specs/23-upstream-shoes.md).
 
 The repo was previously a panel for docker-amneziawg; those specs live in `specs/archive/`.
 
@@ -30,9 +30,9 @@ npm run build            # Type-check (vue-tsc -b) + production build
 npx vue-tsc --noEmit -p tsconfig.app.json   # Type-check only
 ```
 
-Mock mode is on by default (`VITE_MOCK=true` in `.env`). To connect to a real controller, run `VITE_MOCK=false npm run dev` and add the server (controller URL + `clash_api.secret`) in the welcome flow. A controller on `127.0.0.1` needs no secret.
+Mock mode is on by default (`VITE_MOCK=true` in `.env`). To connect to a real controller, run `VITE_MOCK=false npm run dev` and add the server (controller URL + `secret` of a `clash_api_address` entry) in the welcome flow. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in the entry's `cors_origins`.
 
-Tests live next to the code in `__tests__/` folders (`lib/__tests__/vault.spec.ts`, `utils/__tests__/logs.spec.ts`).
+Tests live next to the code in `__tests__/` folders (`lib/__tests__/vault.spec.ts`, `utils/__tests__/logs.spec.ts`, `mock/__tests__/server.spec.ts`).
 
 ## Architecture
 
@@ -56,7 +56,7 @@ frontend/src/
 ├── router/                  4 routes: / (dashboard), /settings, /welcome, /unlock
 ├── stores/                  Pinia: auth, server (registry + active server), settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
-├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (payload parser)
+├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (structured log frame → entry)
 └── views/                   DashboardView, SettingsView, WelcomeView, UnlockView
 ```
 
@@ -65,7 +65,7 @@ Views are thin composition surfaces that wire composables to feature components.
 ## Key patterns
 
 - **Props down, events up** — typed contracts via `defineProps<T>()`. No Options API.
-- **Mock-first** — new controller routes get a mock in `mock/server.ts` before real integration. The mock mirrors the controller's routes, status codes and `{ message }` error bodies (404 unknown prefix, 405 known prefix + wrong method), and streams send their first frame immediately like shoes does. Mock data in `mock/data.ts` is one simulated instance that mutates on a shared 1 s `tick()`, so snapshots and streams agree. Views never import from `src/mock/`; the mock/real branch lives in `useApi` and `useStream` only.
+- **Mock-first** — new controller routes get a mock in `mock/server.ts` before real integration. The mock mirrors the controller's routes, status codes and `{ message }` error bodies (404 for unknown paths and wrong methods alike, 501 for Mihomo-only controls), and streams send their first frame immediately like shoes does. `mock/__tests__/server.spec.ts` pins that contract. Mock data in `mock/data.ts` is one simulated instance that mutates on a shared 1 s `tick()`, so snapshots and streams agree. Views never import from `src/mock/`; the mock/real branch lives in `useApi` and `useStream` only.
 - **Streams via `useStream`** — controller streams (`/traffic`, `/memory`, `/connections`, `/logs`) are declared as a `StreamDef { key, path, initial, reduce }` in `composables/streams.ts` and consumed through exported hooks (`useTraffic()` etc.). One channel per `key`, refcounted via `onScopeDispose`: the socket opens on the first consumer, closes with the last, reconnects with backoff (1/2/5/10/30 s), and on active-server change drops state and reconnects to the new server. The secret goes in `?token=` because browsers can't set WebSocket headers.
 - **Theme-aware** — all colors via CSS variables. Two themes switch via `data-theme` attribute on `<html>`. Never hardcode hex/rgb in components. Accent is chartreuse (`--accent`, dark `#b8f34a` / light `#4d7c0f`); background textures use `rgba(var(--texture-rgb), …)`.
 - **Scoped CSS** — every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css` — use them, don't redefine.
@@ -89,7 +89,7 @@ Views are thin composition surfaces that wire composables to feature components.
 
 ## Adding a new controller endpoint
 
-1. Interface in `types/api.ts` — check the shape against shoes' `src/clash_api/` and the reference doc
+1. Interface in `types/api.ts` — check the shape against upstream shoes' `src/clash_api/` + `src/control/` and the reference doc; capture a real response when you can
 2. Mock data in `mock/data.ts` (driven by `tick()` if it changes over time)
 3. Route + status codes in `mock/server.ts` (`mockFetch` for REST, `MockWebSocket` for streams)
 4. REST: fetch method in `composables/useApi.ts`. Stream: a `StreamDef` and exported hook in `composables/streams.ts`

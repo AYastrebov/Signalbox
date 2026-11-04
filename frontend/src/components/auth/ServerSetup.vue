@@ -10,7 +10,7 @@ const url = ref('')
 const token = ref('')
 
 const canSubmit = computed(() => {
-  return name.value.trim().length > 0 && url.value.trim().length > 0
+  return name.value.trim().length > 0 && url.value.trim().length > 0 && token.value.trim().length > 0
 })
 
 function onSubmit() {
@@ -35,8 +35,8 @@ function onSubmit() {
     </div>
 
     <div class="field">
-      <label for="srv-token">Secret <span class="optional">(optional)</span></label>
-      <input id="srv-token" v-model="token" type="password" placeholder="clash_api.secret — required unless on loopback" />
+      <label for="srv-token">Secret</label>
+      <input id="srv-token" v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
     </div>
 
     <button type="submit" class="submit-btn" :disabled="!canSubmit">
@@ -46,10 +46,6 @@ function onSubmit() {
 </template>
 
 <style scoped>
-.optional {
-  color: var(--text-muted);
-  font-weight: 400;
-}
 
 .server-setup {
   display: flex;
