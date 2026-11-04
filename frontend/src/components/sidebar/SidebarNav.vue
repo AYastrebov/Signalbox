@@ -34,6 +34,7 @@ const badgeTitle = computed(() =>
 
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
+  { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
   { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
 ] as const
 
@@ -86,12 +87,18 @@ const themeLabel = computed(() => {
         :to="item.to"
         class="nav-item"
         :class="{ active: activeIndex === i }"
+        :aria-label="item.label"
       >
         <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
           <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+        </svg>
+        <svg aria-hidden="true" v-else-if="item.icon === 'connections'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <path d="M2 5h9.5M2 5l2.5-2.5M2 5l2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M16 13H6.5M16 13l-2.5-2.5M16 13l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M11.5 5c1.5 0 2 1 2 2v1M6.5 13c-1.5 0-2-1-2-2v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
         <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
@@ -450,6 +457,18 @@ const themeLabel = computed(() => {
   .footer-badge,
   .badge-error {
     display: none;
+  }
+}
+
+@media (max-width: 540px) {
+  /* Three nav items plus the footer don't fit with labels; icons keep their aria-label. */
+  .nav-label {
+    display: none;
+  }
+
+  .nav-item {
+    padding: 10px 12px;
+    justify-content: center;
   }
 }
 

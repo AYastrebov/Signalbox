@@ -32,6 +32,8 @@ const isBlank = computed(() => route.meta.blank === true)
 
 .main-content {
   flex: 1;
+  /* A flex item defaults to its content's min width; wide tables must not stretch the page. */
+  min-width: 0;
   margin-left: var(--sidebar-width);
   padding: 32px 40px;
   max-width: 1200px;

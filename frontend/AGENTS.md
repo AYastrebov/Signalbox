@@ -19,7 +19,7 @@ npm run build                                 # vue-tsc -b + production build
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
 ```
 
-Mock mode is on by default (`VITE_MOCK=true` in `.env`). To use a real controller, run `VITE_MOCK=false npm run dev` and add the server in the welcome flow: the controller URL plus the `secret` of a `clash_api_address` entry. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in that entry's `cors_origins`.
+Mock mode is on by default (`VITE_MOCK=true` in `.env`). `VITE_MOCK_CONNECTIONS=4000 npm run dev` raises the mock's connection table for load-testing the Connections view (default 40). To use a real controller, run `VITE_MOCK=false npm run dev` and add the server in the welcome flow: the controller URL plus the `secret` of a `clash_api_address` entry. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in that entry's `cors_origins`.
 
 Hub mode only exists in production builds served by `shoes-admin`, which writes `"mode": "hub"` into `/config.json`. To try it, build the panel and run the sidecar (see `../sidecar/AGENTS.md`).
 
@@ -46,22 +46,27 @@ src/
 │   ├── useStream.ts         Refcounted WebSocket channels with backoff + server retarget;
 │   │                        auth probe on repeated failed upgrades; useStreamHealth for the badge
 │   ├── streams.ts           StreamDefs: useTraffic, useMemory, useConnections, useLogs
+│   ├── useConnectionRates.ts  /connections frames → per-connection rates (utils/rates.ts)
+│   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
+│   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
-│   ├── common/              DataCard, BrandMark
+│   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList
+│   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
-├── router/                  5 routes: / (dashboard), /settings, /login (hub), /welcome, /unlock (direct)
+├── router/                  6 routes: / (dashboard), /connections, /settings, /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
-├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts
-└── views/                   DashboardView, SettingsView, LoginView, WelcomeView, UnlockView
+├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts,
+│                            rates.ts (frame deltas), connections.ts (labels, route parts)
+└── views/                   DashboardView, ConnectionsView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
 Views are thin composition surfaces that wire composables to feature components. All state lives in composables and stores. Tests sit next to the code in `__tests__/` folders.
