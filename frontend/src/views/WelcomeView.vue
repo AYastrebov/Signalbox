@@ -2,6 +2,7 @@
 import BrandLockup from '../components/common/BrandLockup.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
 import { useServerStore } from '../stores/server'
 import ModeChooser from '../components/auth/ModeChooser.vue'
@@ -9,6 +10,7 @@ import PassphraseSetup from '../components/auth/PassphraseSetup.vue'
 import ServerSetup from '../components/auth/ServerSetup.vue'
 import type { Mode } from '../lib/vault'
 
+const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const serverStore = useServerStore()
@@ -36,7 +38,7 @@ async function onPassphraseSet(passphrase: string) {
     await auth.setupPassphrase(passphrase)
     step.value = 'server'
   } catch (e) {
-    setupError.value = (e as Error).message || 'Failed to set passphrase'
+    setupError.value = (e as Error).message || t('auth.welcome.passphraseFailed')
   }
 }
 
@@ -46,7 +48,7 @@ async function onServerAdded(server: { name: string; url: string; token: string 
     await serverStore.addServerAsync(server)
     router.push('/')
   } catch (e) {
-    setupError.value = (e as Error).message || 'Failed to add server'
+    setupError.value = (e as Error).message || t('auth.welcome.serverFailed')
   }
 }
 </script>
@@ -58,29 +60,30 @@ async function onServerAdded(server: { name: string; url: string; token: string 
 
       <div v-if="step === 'mode'" class="step">
         <div class="step-head">
-          <h1 class="page-title">Choose authentication mode</h1>
-          <p class="page-subtitle">Secure your server credentials</p>
+          <h1 class="page-title">{{ t('auth.welcome.mode.title') }}</h1>
+          <p class="page-subtitle">{{ t('auth.welcome.mode.subtitle') }}</p>
         </div>
         <ModeChooser :model-value="selectedMode" @update:model-value="onModeChosen" />
       </div>
 
       <div v-else-if="step === 'passphrase'" class="step">
         <div class="step-head">
-          <h1 class="page-title">Create a passphrase</h1>
-          <p class="page-subtitle">
-            This passphrase encrypts all server tokens in your browser. It never leaves this device.
-          </p>
+          <h1 class="page-title">{{ t('auth.welcome.passphrase.title') }}</h1>
+          <p class="page-subtitle">{{ t('auth.welcome.passphrase.subtitle') }}</p>
         </div>
         <PassphraseSetup @submit="onPassphraseSet" />
         <p v-if="setupError" class="setup-error">{{ setupError }}</p>
-        <button class="back-link" @click="step = 'mode'">← Back</button>
+        <button class="back-link" @click="step = 'mode'">{{ t('auth.welcome.back') }}</button>
       </div>
 
       <div v-else-if="step === 'server'" class="step">
         <div class="step-head">
-          <h1 class="page-title">Add your first server</h1>
+          <h1 class="page-title">{{ t('auth.welcome.server.title') }}</h1>
           <p class="page-subtitle">
-            Enter the address and secret of a <code>clash_api_address</code> entry in your shoes config. Add this panel's origin to its <code>cors_origins</code>.
+            <i18n-t keypath="auth.welcome.server.subtitle" scope="global">
+              <template #apiAddress><code>clash_api_address</code></template>
+              <template #corsOrigins><code>cors_origins</code></template>
+            </i18n-t>
           </p>
         </div>
         <ServerSetup @submit="onServerAdded" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
 import { useSessionStore } from '../../stores/session'
@@ -9,6 +10,7 @@ import { confirmSignedOut } from '../../lib/session-expiry'
 
 const MIN_LENGTH = 12
 
+const { t } = useI18n()
 const session = useSessionStore()
 const router = useRouter()
 
@@ -23,11 +25,11 @@ async function submit() {
   success.value = false
   error.value = null
   if (next.value.length < MIN_LENGTH) {
-    error.value = `New password must be at least ${MIN_LENGTH} characters`
+    error.value = t('settings.account.tooShort', { n: MIN_LENGTH }, MIN_LENGTH)
     return
   }
   if (next.value !== confirm.value) {
-    error.value = "Passwords don't match"
+    error.value = t('settings.account.mismatch')
     return
   }
   busy.value = true
@@ -42,7 +44,7 @@ async function submit() {
     // (expired, signed out elsewhere). Ask the sidecar which; when signed
     // out, confirmSignedOut() sends us to the login view with a way back.
     if (e instanceof ApiRequestError && e.status === 401 && (await confirmSignedOut())) return
-    error.value = e instanceof ApiRequestError ? e.message : 'Could not change password'
+    error.value = e instanceof ApiRequestError ? e.message : t('settings.account.failed')
   } finally {
     busy.value = false
   }
@@ -58,15 +60,15 @@ async function signOut() {
 </script>
 
 <template>
-  <DataCard title="Account">
+  <DataCard :title="t('settings.account.title')">
     <div class="account-fields">
       <div class="account-row">
-        <span class="account-label">Signed in as</span>
+        <span class="account-label">{{ t('settings.account.signedInAs') }}</span>
         <span class="account-value">{{ session.username }}</span>
       </div>
 
       <form class="password-form" @submit.prevent="submit">
-        <SettingsField label="Current password" for="account-current">
+        <SettingsField :label="t('settings.account.current')" for="account-current">
           <input
             v-model="current"
             id="account-current"
@@ -76,11 +78,15 @@ async function signOut() {
             required
           />
         </SettingsField>
-        <SettingsField label="New password" for="account-new" :helper="`At least ${MIN_LENGTH} characters`">
+        <SettingsField
+          :label="t('settings.account.new')"
+          for="account-new"
+          :helper="t('settings.account.newHelper', { n: MIN_LENGTH }, MIN_LENGTH)"
+        >
           <input v-model="next" id="account-new"
             data-test="new" type="password" autocomplete="new-password" required />
         </SettingsField>
-        <SettingsField label="Confirm new password" for="account-confirm">
+        <SettingsField :label="t('settings.account.confirm')" for="account-confirm">
           <input
             v-model="confirm"
             id="account-confirm"
@@ -92,16 +98,16 @@ async function signOut() {
         </SettingsField>
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <p v-if="success" class="success-text" role="status">
-          Password changed. Other sessions were signed out.
+          {{ t('settings.account.changed') }}
         </p>
         <div class="form-actions">
-          <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy">Change password</button>
+          <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy">{{ t('settings.account.change') }}</button>
         </div>
       </form>
 
       <div class="signout-row">
         <button type="button" class="ui-btn" data-test="sign-out" @click="signOut">
-          Sign out
+          {{ t('settings.account.signOut') }}
         </button>
       </div>
     </div>

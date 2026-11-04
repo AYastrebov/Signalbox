@@ -5,6 +5,7 @@ import { appBasePath } from '../lib/app-mode'
 import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
+import { t } from '../i18n'
 
 const router = createRouter({
   history: createWebHistory(appBasePath()),
@@ -98,7 +99,7 @@ router.beforeEach(async (to) => {
   const compatUrl = getRuntimeApiUrl()
   if (compatToken && !server.hasServers()) {
     await server.addServerAsync({
-      name: 'Default Server',
+      name: t('errors.defaultServerName'),
       url: compatUrl || window.location.origin,
       token: compatToken,
     })

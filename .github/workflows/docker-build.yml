@@ -25,6 +25,15 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # Translations: raw text, missing keys and locale parity (spec 08).
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Test
+        working-directory: frontend
+        run: npm test
+
       - name: Build
         working-directory: frontend
         run: npm run build

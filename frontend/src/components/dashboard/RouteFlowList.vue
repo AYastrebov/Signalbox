@@ -1,28 +1,32 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { metricOf, rankNodes } from '../../utils/flow'
 import { useSettingsStore } from '../../stores/settings'
-import { formatRate } from '../../utils/format'
+import { formatNumber, formatRate } from '../../utils/format'
 import { flowLink } from './flowLinks'
 
 // Below 768 px: the flow as three ranked lists with inline bars.
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const sections = computed(() =>
   [
-    { title: 'Listeners', nodes: rankNodes(props.graph.listeners, props.metric) },
-    { title: 'Groups', nodes: rankNodes(props.graph.groups, props.metric) },
-    { title: 'Exits', nodes: rankNodes(props.graph.exits, props.metric) },
+    { key: 'listeners', title: t('dashboard.flow.section.listeners'), nodes: rankNodes(props.graph.listeners, props.metric) },
+    { key: 'groups', title: t('dashboard.flow.section.groups'), nodes: rankNodes(props.graph.groups, props.metric) },
+    { key: 'exits', title: t('dashboard.flow.section.exits'), nodes: rankNodes(props.graph.exits, props.metric) },
   ]
     .filter((s) => s.nodes.length > 0)
     .map((s) => ({ ...s, max: Math.max(...s.nodes.map((n) => metricOf(n, props.metric)), 0) })),
 )
 
 function value(n: FlowNode) {
-  if (n.idle) return 'idle'
-  return props.metric === 'rate' ? formatRate(n.rate, settings.byteUnits) : `${n.count} conn`
+  if (n.idle) return t('dashboard.flow.idle')
+  return props.metric === 'rate'
+    ? formatRate(n.rate, settings.byteUnits)
+    : t('dashboard.flow.conn', { n: formatNumber(n.count) })
 }
 
 function width(n: FlowNode, max: number) {
@@ -33,7 +37,7 @@ function width(n: FlowNode, max: number) {
 
 <template>
   <div class="flow-list">
-    <section v-for="s in sections" :key="s.title" class="section">
+    <section v-for="s in sections" :key="s.key" class="section">
       <h4 class="section-title">{{ s.title }}</h4>
       <ul class="items">
         <li v-for="n in s.nodes" :key="n.id">

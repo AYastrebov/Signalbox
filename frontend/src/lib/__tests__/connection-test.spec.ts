@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   testControllerConnection,
-  MSG_WRONG_SECRET,
-  MSG_NOT_SHOES,
-  MSG_MIXED_CONTENT,
+  wrongSecretMessage,
+  notShoesMessage,
+  mixedContentMessage,
   originRefusedMessage,
   unreachableMessage,
 } from '../connection-test'
+import { setLocale } from '../../i18n'
 
 const httpPage = new URL('http://localhost:5173/settings')
 const httpsPage = new URL('https://panel.example.com/settings')
@@ -32,7 +33,7 @@ describe('testControllerConnection', () => {
   it('maps 401 to a wrong secret', async () => {
     expect(await run('http://c:9090', async () => json({ message: 'Unauthorized' }, 401))).toEqual({
       ok: false,
-      message: MSG_WRONG_SECRET,
+      message: wrongSecretMessage(),
     })
   })
 
@@ -45,7 +46,7 @@ describe('testControllerConnection', () => {
 
   it('flags mixed content when an https page calls an http controller', async () => {
     const r = await run('http://c:9090', async () => Promise.reject(new TypeError('Failed to fetch')), httpsPage)
-    expect(r).toEqual({ ok: false, message: MSG_MIXED_CONTENT })
+    expect(r).toEqual({ ok: false, message: mixedContentMessage() })
   })
 
   it('maps other network errors to unreachable-or-CORS with the panel origin', async () => {
@@ -62,8 +63,8 @@ describe('testControllerConnection', () => {
   })
 
   it('maps 404 and a 200 without a version to "not a shoes controller"', async () => {
-    expect((await run('http://c', async () => json({ message: 'Not found' }, 404))).message).toBe(MSG_NOT_SHOES)
-    expect((await run('http://c', async () => new Response('<html>', { status: 200 }))).message).toBe(MSG_NOT_SHOES)
+    expect((await run('http://c', async () => json({ message: 'Not found' }, 404))).message).toBe(notShoesMessage())
+    expect((await run('http://c', async () => new Response('<html>', { status: 200 }))).message).toBe(notShoesMessage())
   })
 
   it('passes other statuses through with their message', async () => {
@@ -89,5 +90,15 @@ describe('testControllerConnection body timeout', () => {
     const r = await testControllerConnection('http://c:9090', 's', async () => body, new URL('http://localhost:5173/'))
     expect(r.ok).toBe(false)
     expect(r.message).toContain("didn't answer")
+  })
+})
+
+describe('testControllerConnection in Russian', () => {
+  afterEach(() => setLocale('en'))
+
+  it('words the result in the active locale, keeping the controller version verbatim', async () => {
+    await setLocale('ru')
+    expect(await run('http://c:9090', async () => json({}, 401))).toEqual({ ok: false, message: 'Неверный секрет.' })
+    expect((await run('http://c:9090', async () => json({ version: 'shoes 0.3.6' }))).message).toBe('Подключено — shoes 0.3.6')
   })
 })

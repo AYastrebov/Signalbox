@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useNow } from '../../composables/useNow'
 
 const props = defineProps<{
@@ -9,14 +10,15 @@ const props = defineProps<{
   savedAt?: number | null
 }>()
 
+const { t } = useI18n()
 const now = useNow(1000)
 
 const savedText = computed(() => {
   if (!props.savedAt) return ''
   const diffSec = Math.floor((now.value - props.savedAt) / 1000)
-  if (diffSec < 1) return 'Saved · just now'
-  if (diffSec < 60) return `Saved · ${diffSec}s ago`
-  return `Saved · ${Math.floor(diffSec / 60)}m ago`
+  if (diffSec < 1) return t('settings.field.savedNow')
+  if (diffSec < 60) return t('settings.field.savedSeconds', { n: diffSec })
+  return t('settings.field.savedMinutes', { n: Math.floor(diffSec / 60) })
 })
 
 const showSaved = computed(() => {

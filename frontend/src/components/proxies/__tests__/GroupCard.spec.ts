@@ -3,6 +3,7 @@ import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import GroupCard from '../GroupCard.vue'
+import { setLocale } from '../../../i18n'
 import type { GroupProxy, Proxy } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -36,5 +37,15 @@ describe('GroupCard', () => {
     expect(w.find('.health').text()).toBe('Dead')
     expect(w.text()).toContain('UDP currently uses b')
     expect(w.find('.member.current').text()).toContain('active')
+  })
+
+  it('speaks Russian: type label, health and the UDP note', async () => {
+    await setLocale('ru')
+    const w = mountCard({ name: 'u', type: 'URLTest', all: ['a', 'b'], now: 'a', udpNow: 'b', testUrl: 'https://t', health: 'dead', udp: true, alive: false, history: [] })
+    expect(w.find('.badge').text()).toBe('URL-тест')
+    expect(w.find('.health').text()).toBe('Недоступна')
+    expect(w.text()).toContain('проверяя https://t.')
+    expect(w.text()).toContain('UDP сейчас идёт через b.')
+    expect(w.find('.member.current').text()).toContain('активен')
   })
 })

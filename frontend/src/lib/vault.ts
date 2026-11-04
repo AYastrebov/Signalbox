@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 export type Mode = 'none' | 'passphrase'
 
 export type VaultServer = {
@@ -80,7 +82,7 @@ async function encrypt(plaintext: string, key: CryptoKey): Promise<string> {
 
 async function decrypt(ciphertext: string, key: CryptoKey): Promise<string> {
   const combined = b64decode(ciphertext)
-  if (combined.length < 13) throw new Error('Invalid ciphertext')
+  if (combined.length < 13) throw new Error(t('errors.invalidCiphertext'))
   const iv = combined.slice(0, 12)
   const data = combined.slice(12)
   const plaintext = await crypto.subtle.decrypt(

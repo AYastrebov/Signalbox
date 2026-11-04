@@ -1,5 +1,6 @@
 import type { Proxy, Rule } from '../types/api'
 import { isGroup } from '../types/api'
+import { t } from '../i18n'
 
 export type TargetKind = 'group' | 'exit' | 'direct' | 'reject'
 
@@ -27,7 +28,7 @@ export interface RuleSection {
 export function sectionsByListener(rules: readonly Rule[]): RuleSection[] {
   const out = new Map<string, Rule[]>()
   for (const r of [...rules].sort((a, b) => a.index - b.index)) {
-    const key = r.shoes?.inbound ?? '(unknown listener)'
+    const key = r.shoes?.inbound ?? t('rules.unknownListener')
     const list = out.get(key) ?? []
     list.push(r)
     out.set(key, list)

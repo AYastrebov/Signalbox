@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { ServerInput } from '../../stores/server'
 import ConnectionTest from '../common/ConnectionTest.vue'
 
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+const { t } = useI18n()
 const name = ref('')
 const url = ref('')
 const token = ref('')
@@ -40,21 +42,21 @@ function onSubmit() {
 <template>
   <form v-if="open" class="server-form" @submit.prevent="onSubmit">
     <div class="form-field">
-      <label class="form-label">Name</label>
-      <input v-model="name" type="text" placeholder="My Server" required />
+      <label class="form-label">{{ t('settings.servers.form.name') }}</label>
+      <input v-model="name" type="text" :placeholder="t('settings.servers.form.namePlaceholder')" required />
     </div>
     <div class="form-field">
-      <label class="form-label">Controller URL</label>
-      <input v-model="url" type="text" placeholder="http://127.0.0.1:9090" required />
+      <label class="form-label">{{ t('settings.servers.form.url') }}</label>
+      <input v-model="url" type="text" :placeholder="t('settings.servers.form.urlPlaceholder')" required />
     </div>
     <div class="form-field">
-      <label class="form-label">Secret</label>
-      <input v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
+      <label class="form-label">{{ t('settings.servers.form.secret') }}</label>
+      <input v-model="token" type="password" :placeholder="t('settings.servers.form.secretPlaceholder')" required />
     </div>
     <ConnectionTest :url="url" :secret="token" :id-prefix="idPrefix ?? `server-${initial?.id ?? 'new'}`" />
     <div class="form-actions">
-      <button type="button" class="ui-btn" @click="emit('cancel')">Cancel</button>
-      <button type="submit" class="ui-btn ui-btn--tinted">{{ submitLabel || 'Save' }}</button>
+      <button type="button" class="ui-btn" @click="emit('cancel')">{{ t('settings.servers.form.cancel') }}</button>
+      <button type="submit" class="ui-btn ui-btn--tinted">{{ submitLabel || t('settings.servers.form.save') }}</button>
     </div>
   </form>
 </template>

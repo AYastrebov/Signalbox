@@ -3,6 +3,7 @@ import type { GroupProxy, Proxy } from '../types/api'
 import { isGroup } from '../types/api'
 import { useApi, ApiRequestError } from './useApi'
 import { createLimiter } from '../lib/limit'
+import { t } from '../i18n'
 
 /** How often /proxies is refetched while the page is visible. */
 export const POLL_MS = 5000
@@ -121,7 +122,7 @@ export function useProxies() {
     } catch (e) {
       const current = proxies.value?.[group]
       if (current && isGroup(current)) patch(group, { ...current, now: previous })
-      setGroupError(group, `Couldn't switch to ${member}: ${(e as Error).message}`)
+      setGroupError(group, t('proxies.errors.switchFailed', { member, message: (e as Error).message }))
       return false
     } finally {
       pending.delete(group)
@@ -214,7 +215,7 @@ export function useProxies() {
       record(entries)
     } catch (e) {
       if (e instanceof Cancelled || disposed) return
-      setGroupError(group, `Group test failed: ${(e as Error).message}`)
+      setGroupError(group, t('proxies.errors.groupTestFailed', { message: (e as Error).message }))
       await load()
     } finally {
       if (!disposed) mark([group, ...members], false)

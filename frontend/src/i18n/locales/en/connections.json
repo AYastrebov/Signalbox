@@ -1,3 +1,116 @@
 {
-  "connections": {}
+  "connections": {
+    "title": "Connections",
+    "subtitle": {
+      "open": "{n} open",
+      "shown": "{n} shown"
+    },
+    "empty": {
+      "loading": "Waiting for the first snapshot…",
+      "none": "No open connections.",
+      "noMatch": "No connections match these filters."
+    },
+    "clearFilters": "Clear filters",
+    "errors": {
+      "closeOne": "Couldn't close the connection: {message}",
+      "closeAll": "Couldn't close all connections: {message}"
+    },
+    "confirmCloseAll": {
+      "title": "Close all connections",
+      "description": "This cuts off all {n} open connections, for every user. Clients will reconnect on their own.",
+      "phrase": "close all"
+    },
+    "toolbar": {
+      "search": "Search connections",
+      "searchPlaceholder": "Host, IP, id or listener",
+      "filters": "Filters",
+      "pause": "Pause",
+      "resume": "Resume",
+      "closeAll": "Close all…",
+      "facet": {
+        "inbound": "Listener",
+        "exit": "Exit",
+        "rule": "Rule"
+      },
+      "all": "All",
+      "network": "Network",
+      "groupChip": "group: {name}",
+      "removeGroup": "Remove group filter",
+      "pendingUpdates": "Paused · {n} update — resume | Paused · {n} updates — resume"
+    },
+    "table": {
+      "label": "Open connections",
+      "columns": {
+        "dest": "Destination",
+        "inbound": "Listener",
+        "route": "Route",
+        "down": "↓/s",
+        "downAria": "Download rate",
+        "up": "↑/s",
+        "upAria": "Upload rate",
+        "total": "Total",
+        "totalAria": "Total transferred",
+        "age": "Age"
+      },
+      "sourceTitle": "Source {addr}",
+      "from": "from {addr}"
+    },
+    "preReload": {
+      "title": "Pre-reload: opened under an older config, and still follows it",
+      "label": "pre-reload"
+    },
+    "cards": {
+      "download": "Download {rate}",
+      "upload": "Upload {rate}"
+    },
+    "route": {
+      "unmatched": "unmatched",
+      "unrouted": "unrouted"
+    },
+    "drawer": {
+      "state": {
+        "open": "Open",
+        "closing": "Closing…",
+        "closed": "Closed"
+      },
+      "closeDetails": "Close details",
+      "route": "Route",
+      "stats": {
+        "downNow": "↓ now",
+        "upNow": "↑ now",
+        "downTotal": "↓ total",
+        "upTotal": "↑ total"
+      },
+      "details": "Details",
+      "rows": {
+        "id": "Id",
+        "network": "Network",
+        "listener": "Listener",
+        "source": "Source",
+        "destination": "Destination",
+        "sniffedHost": "Sniffed host",
+        "remote": "Remote",
+        "original": "Original",
+        "dnsMode": "DNS mode",
+        "process": "Process",
+        "rule": "Rule",
+        "started": "Started",
+        "generation": "Config generation"
+      },
+      "startedValue": "{date} · {ago} ago",
+      "generationPreReload": "{n} (pre-reload: follows the old config)",
+      "setupNotes": "Setup notes",
+      "elapsed": {
+        "us": "{n} µs",
+        "ms": "{n} ms",
+        "s": "{n} s"
+      },
+      "rawJson": "Raw JSON",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyHint": "Clipboard access isn't available here (the panel isn't on HTTPS). The JSON is selected: press Ctrl+C or ⌘C.",
+      "connectionClosed": "Connection closed",
+      "closeConnection": "Close connection"
+    }
+  }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
 import { buildFlow, type FlowMetric } from '../../utils/flow'
@@ -15,6 +16,7 @@ const props = defineProps<{
   loading: boolean
 }>()
 
+const { t } = useI18n()
 const metric = shallowRef<FlowMetric>('rate')
 // The diagram's nodes sit 22 viewBox units apart and shrink with the card, so
 // no hit area there can be 44 px without overlapping its neighbour. Touch
@@ -23,17 +25,17 @@ const narrow = useMediaQuery('(max-width: 768px), (pointer: coarse)')
 const graph = computed(() => buildFlow(props.connections, props.rates, props.inbounds))
 const empty = computed(() => graph.value.listeners.length === 0)
 
-const metrics: { value: FlowMetric; label: string }[] = [
-  { value: 'rate', label: 'bytes/s' },
-  { value: 'count', label: 'connections' },
-]
+const metrics = computed<{ value: FlowMetric; label: string }[]>(() => [
+  { value: 'rate', label: t('dashboard.flow.metricRate') },
+  { value: 'count', label: t('dashboard.flow.metricCount') },
+])
 </script>
 
 <template>
-  <DataCard title="Route flow">
+  <DataCard :title="t('dashboard.flow.title')">
     <template #header-actions>
-      <div class="metric" role="group" aria-label="Size bands by">
-        <span class="metric-label" aria-hidden="true">by</span>
+      <div class="metric" role="group" :aria-label="t('dashboard.flow.metricGroup')">
+        <span class="metric-label" aria-hidden="true">{{ t('dashboard.flow.metricBy') }}</span>
         <button
           v-for="m in metrics"
           :key="m.value"
@@ -48,8 +50,8 @@ const metrics: { value: FlowMetric; label: string }[] = [
       </div>
     </template>
 
-    <p v-if="loading && empty" class="empty">Waiting for the first snapshot…</p>
-    <p v-else-if="empty" class="empty">No listeners reported yet.</p>
+    <p v-if="loading && empty" class="empty">{{ t('dashboard.flow.waiting') }}</p>
+    <p v-else-if="empty" class="empty">{{ t('dashboard.flow.empty') }}</p>
     <RouteFlowList v-else-if="narrow" :graph="graph" :metric="metric" />
     <RouteFlow v-else :graph="graph" :metric="metric" />
   </DataCard>

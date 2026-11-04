@@ -4,7 +4,8 @@ import { copyText, selectContents } from '../../lib/clipboard'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
 import { useSettingsStore } from '../../stores/settings'
-import { formatBytes, formatRate, formatSince } from '../../utils/format'
+import { formatBytes, formatNumber, formatRate, formatSince } from '../../utils/format'
+import { useI18n } from 'vue-i18n'
 import { destinationLabel, sourceLabel } from '../../utils/connections'
 import RouteBreadcrumbs from './RouteBreadcrumbs.vue'
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   closeConnection: [id: string]
 }>()
 
+const { t } = useI18n()
 const settings = useSettingsStore()
 const heading = useTemplateRef<HTMLElement>('heading')
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
@@ -39,27 +41,31 @@ const m = computed(() => c.value.metadata)
 const rows = computed(() => {
   const meta = m.value
   const list: [string, string][] = [
-    ['Id', c.value.id],
-    ['Network', meta.network],
-    ['Listener', `${meta.inboundName} (${meta.type})`],
-    ['Source', sourceLabel(c.value)],
-    ['Destination', destinationLabel(c.value)],
+    [t('connections.drawer.rows.id'), c.value.id],
+    [t('connections.drawer.rows.network'), meta.network],
+    [t('connections.drawer.rows.listener'), `${meta.inboundName} (${meta.type})`],
+    [t('connections.drawer.rows.source'), sourceLabel(c.value)],
+    [t('connections.drawer.rows.destination'), destinationLabel(c.value)],
   ]
-  if (meta.sniffHost) list.push(['Sniffed host', meta.sniffHost])
-  if (meta.remoteDestination) list.push(['Remote', meta.remoteDestination])
+  if (meta.sniffHost) list.push([t('connections.drawer.rows.sniffedHost'), meta.sniffHost])
+  if (meta.remoteDestination) list.push([t('connections.drawer.rows.remote'), meta.remoteDestination])
   if (meta.shoesOriginalDestination && meta.shoesOriginalDestination !== meta.remoteDestination) {
-    list.push(['Original', meta.shoesOriginalDestination])
+    list.push([t('connections.drawer.rows.original'), meta.shoesOriginalDestination])
   }
-  if (meta.dnsMode) list.push(['DNS mode', meta.dnsMode])
-  if (meta.process) list.push(['Process', meta.processPath || meta.process])
-  list.push(['Rule', c.value.rulePayload || c.value.rule])
+  if (meta.dnsMode) list.push([t('connections.drawer.rows.dnsMode'), meta.dnsMode])
+  if (meta.process) list.push([t('connections.drawer.rows.process'), meta.processPath || meta.process])
+  list.push([t('connections.drawer.rows.rule'), c.value.rulePayload || c.value.rule])
   list.push([
-    'Started',
-    `${formatSince(c.value.start, props.now, settings.dateFormat === 'relative' ? 'locale' : settings.dateFormat)} · ${formatSince(c.value.start, props.now, 'relative')} ago`,
+    t('connections.drawer.rows.started'),
+    t('connections.drawer.startedValue', {
+      date: formatSince(c.value.start, props.now, settings.dateFormat === 'relative' ? 'locale' : settings.dateFormat),
+      ago: formatSince(c.value.start, props.now, 'relative'),
+    }),
   ])
+  const gen = String(c.value.shoesGeneration)
   list.push([
-    'Config generation',
-    `${c.value.shoesGeneration}${c.value.shoesGeneration < props.latestGeneration ? ' (pre-reload: follows the old config)' : ''}`,
+    t('connections.drawer.rows.generation'),
+    c.value.shoesGeneration < props.latestGeneration ? t('connections.drawer.generationPreReload', { n: gen }) : gen,
   ])
   return list
 })
@@ -82,7 +88,9 @@ async function copy() {
 }
 
 function formatElapsed(us: number) {
-  return us < 1000 ? `${us} µs` : us < 1_000_000 ? `${(us / 1000).toFixed(1)} ms` : `${(us / 1_000_000).toFixed(2)} s`
+  if (us < 1000) return t('connections.drawer.elapsed.us', { n: formatNumber(us) })
+  if (us < 1_000_000) return t('connections.drawer.elapsed.ms', { n: formatNumber(us / 1000, 1) })
+  return t('connections.drawer.elapsed.s', { n: formatNumber(us / 1_000_000, 2) })
 }
 
 /** Clicks on the ::backdrop land on the <dialog> itself; the panel fills the rest. */
@@ -119,42 +127,42 @@ watch(
       <div class="head-text">
         <h2 id="conn-drawer-title" ref="heading" class="drawer-title" tabindex="-1">{{ destinationLabel(c) }}</h2>
         <p class="drawer-sub">
-          <span v-if="gone" class="state closed">Closed</span>
-          <span v-else-if="closing" class="state closing">Closing…</span>
-          <span v-else class="state open">Open</span>
+          <span v-if="gone" class="state closed">{{ t('connections.drawer.state.closed') }}</span>
+          <span v-else-if="closing" class="state closing">{{ t('connections.drawer.state.closing') }}</span>
+          <span v-else class="state open">{{ t('connections.drawer.state.open') }}</span>
           <span class="mono">{{ m.network }}</span>
         </p>
       </div>
-      <button type="button" class="icon-btn" aria-label="Close details" @click="emit('dismiss')">×</button>
+      <button type="button" class="icon-btn" :aria-label="t('connections.drawer.closeDetails')" @click="emit('dismiss')">×</button>
     </header>
 
     <div class="drawer-body">
       <section class="block">
-        <h3 class="block-title">Route</h3>
+        <h3 class="block-title">{{ t('connections.drawer.route') }}</h3>
         <RouteBreadcrumbs :connection="c" wrap />
       </section>
 
       <section class="block stats">
         <div class="stat">
-          <span class="stat-label">↓ now</span>
+          <span class="stat-label">{{ t('connections.drawer.stats.downNow') }}</span>
           <span class="stat-value down">{{ gone ? '—' : fmtRate(rate?.downRate) }}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">↑ now</span>
+          <span class="stat-label">{{ t('connections.drawer.stats.upNow') }}</span>
           <span class="stat-value up">{{ gone ? '—' : fmtRate(rate?.upRate) }}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">↓ total</span>
+          <span class="stat-label">{{ t('connections.drawer.stats.downTotal') }}</span>
           <span class="stat-value">{{ formatBytes(c.download, settings.byteUnits) }}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">↑ total</span>
+          <span class="stat-label">{{ t('connections.drawer.stats.upTotal') }}</span>
           <span class="stat-value">{{ formatBytes(c.upload, settings.byteUnits) }}</span>
         </div>
       </section>
 
       <section class="block">
-        <h3 class="block-title">Details</h3>
+        <h3 class="block-title">{{ t('connections.drawer.details') }}</h3>
         <dl class="kv">
           <template v-for="[k, v] in rows" :key="k">
             <dt>{{ k }}</dt>
@@ -164,7 +172,7 @@ watch(
       </section>
 
       <section v-if="c.notes?.length" class="block">
-        <h3 class="block-title">Setup notes</h3>
+        <h3 class="block-title">{{ t('connections.drawer.setupNotes') }}</h3>
         <ol class="timeline">
           <li v-for="(n, i) in c.notes" :key="i" class="note">
             <span class="note-time">+{{ formatElapsed(n.elapsedUs) }}</span>
@@ -176,11 +184,11 @@ watch(
 
       <section class="block">
         <div class="json-head">
-          <h3 class="block-title">Raw JSON</h3>
-          <button type="button" class="ui-btn ui-btn--small" @click="copy">{{ copyState === 'copied' ? 'Copied' : 'Copy' }}</button>
+          <h3 class="block-title">{{ t('connections.drawer.rawJson') }}</h3>
+          <button type="button" class="ui-btn ui-btn--small" @click="copy">{{ copyState === 'copied' ? t('connections.drawer.copied') : t('connections.drawer.copy') }}</button>
         </div>
         <p v-if="copyState === 'manual'" class="copy-hint" role="status">
-          Clipboard access isn't available here (the panel isn't on HTTPS). The JSON is selected: press Ctrl+C or ⌘C.
+          {{ t('connections.drawer.copyHint') }}
         </p>
         <pre ref="pre" class="json">{{ json }}</pre>
       </section>
@@ -194,7 +202,7 @@ watch(
         :disabled="gone || closing"
         @click="emit('closeConnection', c.id)"
       >
-        {{ gone ? 'Connection closed' : closing ? 'Closing…' : 'Close connection' }}
+        {{ gone ? t('connections.drawer.connectionClosed') : closing ? t('connections.drawer.state.closing') : t('connections.drawer.closeConnection') }}
       </button>
     </footer>
   </div>

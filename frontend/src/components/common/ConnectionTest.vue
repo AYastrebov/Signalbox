@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { testConnection, type ConnectionTestResult } from '../../composables/useApi'
 
 const props = defineProps<{
@@ -8,6 +9,8 @@ const props = defineProps<{
   /** Prefix for element ids, so two forms on one page don't collide. */
   idPrefix?: string
 }>()
+
+const { t } = useI18n()
 
 const testing = shallowRef(false)
 const result = shallowRef<ConnectionTestResult | null>(null)
@@ -46,7 +49,7 @@ async function onTest() {
       :aria-describedby="result ? resultId : undefined"
       @click="onTest"
     >
-      {{ testing ? 'Testing…' : 'Test connection' }}
+      {{ testing ? t('errors.connectionTest.testing') : t('errors.connectionTest.test') }}
     </button>
     <p
       v-if="result"

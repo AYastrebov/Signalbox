@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
 import { useServerStore, type ServerInput } from '../../stores/server'
 import DataCard from '../common/DataCard.vue'
 import ServerForm from './ServerForm.vue'
 import ConfirmDestructive from './ConfirmDestructive.vue'
 
+const { t } = useI18n()
 const serverStore = useServerStore()
 const { servers, activeServerId } = storeToRefs(serverStore)
 
@@ -30,7 +32,7 @@ async function startEdit(id: string) {
     editingToken.value = (await serverStore.getResolvedToken(id)) ?? ''
     editingId.value = id
   } catch (e) {
-    editError.value = `Couldn't decrypt this server's secret: ${(e as Error).message}`
+    editError.value = t('settings.servers.decryptFailed', { message: (e as Error).message })
   }
 }
 
@@ -68,11 +70,11 @@ function setActive(id: string) {
 </script>
 
 <template>
-  <DataCard title="Servers">
+  <DataCard :title="t('settings.servers.title')">
     <div class="servers-section">
       <p v-if="editError" class="edit-error" role="alert">{{ editError }}</p>
       <div v-if="servers.length === 0" class="empty-state">
-        No servers configured.
+        {{ t('settings.servers.empty') }}
       </div>
 
       <div v-else class="server-list">
@@ -90,7 +92,7 @@ function setActive(id: string) {
             <button
               v-if="server.id !== activeServerId"
               class="action-btn"
-              title="Set active"
+              :title="t('settings.servers.setActive')"
               @click="setActive(server.id)"
             >
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -98,13 +100,13 @@ function setActive(id: string) {
                 <circle cx="7" cy="7" r="2" fill="currentColor"/>
               </svg>
             </button>
-            <span v-else class="active-badge">Active</span>
-            <button class="action-btn" title="Edit" @click="startEdit(server.id)">
+            <span v-else class="active-badge">{{ t('settings.servers.active') }}</span>
+            <button class="action-btn" :title="t('settings.servers.edit')" @click="startEdit(server.id)">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                 <path d="M2 10l1-1 6-6 1.5 1.5-6 6-1 1H2v-1.5z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </button>
-            <button class="action-btn danger" title="Delete" @click="confirmDelete(server.id)">
+            <button class="action-btn danger" :title="t('settings.servers.delete')" @click="confirmDelete(server.id)">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                 <path d="M2 4h10M5 4V2.5a1 1 0 011-1h2a1 1 0 011 1V4M5.5 7v3M8.5 7v3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
               </svg>
@@ -115,7 +117,7 @@ function setActive(id: string) {
             v-if="editingId === server.id"
             :open="true"
             :initial="editingServer"
-            submit-label="Update"
+            :submit-label="t('settings.servers.updateSubmit')"
             :id-prefix="`server-edit-${server.id}`"
             @submit="updateServer"
             @cancel="cancelEdit"
@@ -128,13 +130,13 @@ function setActive(id: string) {
           <line x1="7" y1="2" x2="7" y2="12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           <line x1="2" y1="7" x2="12" y2="7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
-        Add server
+        {{ t('settings.servers.add') }}
       </button>
 
       <ServerForm
         v-if="showAdd"
         :open="true"
-        submit-label="Add"
+        :submit-label="t('settings.servers.addSubmit')"
         id-prefix="server-add"
         @submit="addServer"
         @cancel="showAdd = false"
@@ -143,9 +145,9 @@ function setActive(id: string) {
 
     <ConfirmDestructive
       :open="deletingId !== null"
-      title="Delete server"
-      description="This server will be removed from the registry. You can re-add it later."
-      confirm-text="delete"
+      :title="t('settings.servers.deleteDialog.title')"
+      :description="t('settings.servers.deleteDialog.description')"
+      :confirm-text="t('settings.servers.deleteDialog.confirmText')"
       @confirm="removeServer"
       @cancel="deletingId = null"
     />

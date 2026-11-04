@@ -4,6 +4,7 @@ import { resolveEndpoint, redirectToUnlock, AuthLockedError } from '../lib/endpo
 import { MockWebSocket } from '../mock/server'
 import { getAppMode } from '../lib/app-mode'
 import { confirmSignedOut } from '../lib/session-expiry'
+import { t } from '../i18n'
 import { classifyResponse, TEST_TIMEOUT_MS } from '../lib/connection-test'
 import { useNow } from './useNow'
 
@@ -156,10 +157,10 @@ async function connect(ch: Channel) {
     // malformed URL) won't fix itself on a timer. Stop here; the server
     // watch retries when the server entry changes.
     if (e instanceof AuthLockedError) {
-      fail(ch, 'The vault is locked.')
+      fail(ch, t('errors.stream.vaultLocked'))
       redirectToUnlock()
     } else {
-      fail(ch, (e as Error).message || 'Could not open the stream.')
+      fail(ch, (e as Error).message || t('errors.stream.openFailed'))
     }
     return
   }
@@ -199,7 +200,7 @@ async function connect(ch: Channel) {
     markDown(ch)
     if ((event as { code?: number } | undefined)?.code === CLOSE_MESSAGE_TOO_BIG) {
       // The next snapshot would be just as big; retrying only loops.
-      fail(ch, 'The controller closed the stream: a frame exceeded its 32 MiB limit (too many open connections to list).')
+      fail(ch, t('errors.stream.frameTooBig'))
       return
     }
     if (!opened) ch.failedOpens++
@@ -228,7 +229,7 @@ async function connect(ch: Channel) {
     // fails too and we keep the usual backoff.
     void confirmSignedOut().then((signedOut) => {
       if (generation !== ch.generation) return
-      if (signedOut) fail(ch, 'Signed out.')
+      if (signedOut) fail(ch, t('errors.stream.signedOut'))
       else scheduleReconnect(ch)
     })
   }

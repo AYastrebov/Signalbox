@@ -1,5 +1,79 @@
 {
   "settings": {
+    "title": "Settings",
+    "subtitle": "Configure the panel and connected servers",
+    "toc": {
+      "label": "Settings sections"
+    },
+    "field": {
+      "savedNow": "Saved · just now",
+      "savedSeconds": "Saved · {n}s ago",
+      "savedMinutes": "Saved · {n}m ago"
+    },
+    "account": {
+      "title": "Account",
+      "signedInAs": "Signed in as",
+      "current": "Current password",
+      "new": "New password",
+      "newHelper": "At least {n} characters",
+      "confirm": "Confirm new password",
+      "tooShort": "New password must be at least {n} characters",
+      "mismatch": "Passwords don't match",
+      "failed": "Could not change password",
+      "changed": "Password changed. Other sessions were signed out.",
+      "change": "Change password",
+      "signOut": "Sign out"
+    },
+    "servers": {
+      "title": "Servers",
+      "empty": "No servers configured.",
+      "setActive": "Set active",
+      "active": "Active",
+      "edit": "Edit",
+      "delete": "Delete",
+      "add": "Add server",
+      "addSubmit": "Add",
+      "updateSubmit": "Update",
+      "decryptFailed": "Couldn't decrypt this server's secret: {message}",
+      "deleteDialog": {
+        "title": "Delete server",
+        "description": "This server will be removed from the registry. You can re-add it later.",
+        "confirmText": "delete"
+      },
+      "form": {
+        "name": "Name",
+        "namePlaceholder": "My Server",
+        "url": "Controller URL",
+        "urlPlaceholder": "http://127.0.0.1:9090",
+        "secret": "Secret",
+        "secretPlaceholder": "secret from the clash_api_address entry",
+        "cancel": "Cancel",
+        "save": "Save"
+      }
+    },
+    "auth": {
+      "title": "Authentication",
+      "mode": {
+        "label": "Authentication mode",
+        "helper": "Require a passphrase to open the panel",
+        "none": "None",
+        "passphrase": "Passphrase"
+      },
+      "timeout": {
+        "label": "Idle timeout",
+        "helper": "Auto-lock after this many minutes of inactivity",
+        "minutes": "{n} minute | {n} minutes",
+        "hours": "{n} hour | {n} hours"
+      },
+      "change": "Change passphrase",
+      "current": "Current passphrase",
+      "new": "New passphrase",
+      "confirm": "Confirm new passphrase",
+      "mismatch": "Passphrases do not match",
+      "tooShort": "Passphrase must be at least {n} characters",
+      "cancel": "Cancel",
+      "update": "Update passphrase"
+    },
     "appearance": {
       "title": "Appearance",
       "language": {
@@ -32,6 +106,19 @@
         "helper": "Fetched through each proxy by latency tests. URL-test groups use their own test URL. Clear it to restore the default.",
         "invalid": "Enter an http:// or https:// URL."
       }
+    },
+    "about": {
+      "title": "About",
+      "panelVersion": "Panel version",
+      "commit": "Commit",
+      "buildDate": "Build date",
+      "sidecar": "Sidecar",
+      "shoesActive": "shoes (active server)",
+      "repo": "GitHub repository"
+    },
+    "confirm": {
+      "prompt": "Type {text} to confirm",
+      "cancel": "Cancel"
     }
   }
 }

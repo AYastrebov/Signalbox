@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import BrandMark from './BrandMark.vue'
+
+const { t } = useI18n()
 
 // The product signature used on the auth screens: the same mark and wordmark
 // as the sidebar header, so sign-in, unlock and onboarding read as the same
@@ -11,7 +14,7 @@ import BrandMark from './BrandMark.vue'
     <span class="lockup-mark"><BrandMark /></span>
     <span class="lockup-text">
       <span class="lockup-name">shoes</span>
-      <span class="lockup-role">Control Panel</span>
+      <span class="lockup-role">{{ t('common.brand.role') }}</span>
     </span>
   </div>
 </template>

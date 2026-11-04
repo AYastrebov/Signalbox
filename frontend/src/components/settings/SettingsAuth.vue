@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
 import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const settings = useSettingsStore()
 const { mode } = storeToRefs(auth)
@@ -23,14 +25,13 @@ const confirmPassphrase = ref('')
 const passphraseError = ref<string | null>(null)
 const modeError = ref<string | null>(null)
 
-const timeoutOptions = [
-  { label: '1 minute', value: 1 },
-  { label: '5 minutes', value: 5 },
-  { label: '10 minutes', value: 10 },
-  { label: '15 minutes', value: 15 },
-  { label: '30 minutes', value: 30 },
-  { label: '1 hour', value: 60 },
-]
+const timeoutOptions = [1, 5, 10, 15, 30, 60].map((value) => ({ value }))
+
+function timeoutLabel(minutes: number) {
+  return minutes % 60 === 0
+    ? t('settings.auth.timeout.hours', { n: minutes / 60 }, minutes / 60)
+    : t('settings.auth.timeout.minutes', { n: minutes }, minutes)
+}
 
 const currentTimeout = computed(() =>
   timeoutOptions.find((o) => o.value === settings.idleTimeoutMinutes) ?? timeoutOptions[3]
@@ -60,11 +61,11 @@ function saveTimeout(minutes: number) {
 async function submitPassphraseChange() {
   passphraseError.value = null
   if (newPassphrase.value !== confirmPassphrase.value) {
-    passphraseError.value = 'Passphrases do not match'
+    passphraseError.value = t('settings.auth.mismatch')
     return
   }
   if (newPassphrase.value.length < 6) {
-    passphraseError.value = 'Passphrase must be at least 6 characters'
+    passphraseError.value = t('settings.auth.tooShort', { n: 6 }, 6)
     return
   }
   try {
@@ -90,27 +91,27 @@ watch(showPassphraseForm, (isOpen) => {
 </script>
 
 <template>
-  <DataCard title="Authentication">
+  <DataCard :title="t('settings.auth.title')">
     <div class="auth-fields">
       <SettingsField
-        label="Authentication mode"
-        helper="Require a passphrase to open the panel"
+        :label="t('settings.auth.mode.label')"
+        :helper="t('settings.auth.mode.helper')"
         :saved-at="saved.mode"
       >
         <select
           :value="mode"
           @change="saveMode(($event.target as HTMLSelectElement).value as 'none' | 'passphrase')"
         >
-          <option value="none">None</option>
-          <option value="passphrase">Passphrase</option>
+          <option value="none">{{ t('settings.auth.mode.none') }}</option>
+          <option value="passphrase">{{ t('settings.auth.mode.passphrase') }}</option>
         </select>
         <p v-if="modeError" class="error-text">{{ modeError }}</p>
       </SettingsField>
 
       <template v-if="mode === 'passphrase'">
         <SettingsField
-          label="Idle timeout"
-          helper="Auto-lock after this many minutes of inactivity"
+          :label="t('settings.auth.timeout.label')"
+          :helper="t('settings.auth.timeout.helper')"
           :saved-at="saved.timeout"
         >
           <select
@@ -118,7 +119,7 @@ watch(showPassphraseForm, (isOpen) => {
             @change="saveTimeout(Number(($event.target as HTMLSelectElement).value))"
           >
             <option v-for="opt in timeoutOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
+              {{ timeoutLabel(opt.value) }}
             </option>
           </select>
         </SettingsField>
@@ -129,34 +130,34 @@ watch(showPassphraseForm, (isOpen) => {
             class="ui-btn"
             @click="showPassphraseForm = true"
           >
-            Change passphrase
+            {{ t('settings.auth.change') }}
           </button>
 
           <form v-else class="passphrase-form" @submit.prevent="submitPassphraseChange">
             <input
               v-model="currentPassphrase"
               type="password"
-              placeholder="Current passphrase"
+              :placeholder="t('settings.auth.current')"
               autocomplete="current-password"
             />
             <input
               v-model="newPassphrase"
               type="password"
-              placeholder="New passphrase"
+              :placeholder="t('settings.auth.new')"
               autocomplete="new-password"
             />
             <input
               v-model="confirmPassphrase"
               type="password"
-              placeholder="Confirm new passphrase"
+              :placeholder="t('settings.auth.confirm')"
               autocomplete="new-password"
             />
             <p v-if="passphraseError" class="error-text">{{ passphraseError }}</p>
             <div class="form-actions">
               <button type="button" class="ui-btn" @click="showPassphraseForm = false">
-                Cancel
+                {{ t('settings.auth.cancel') }}
               </button>
-              <button type="submit" class="ui-btn ui-btn--tinted">Update passphrase</button>
+              <button type="submit" class="ui-btn ui-btn--tinted">{{ t('settings.auth.update') }}</button>
             </div>
           </form>
         </div>

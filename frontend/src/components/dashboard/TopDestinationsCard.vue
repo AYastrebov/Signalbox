@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
 import { topDestinations } from '../../utils/flow'
 import { useSettingsStore } from '../../stores/settings'
-import { formatRate } from '../../utils/format'
+import { formatNumber, formatRate } from '../../utils/format'
 import DataCard from '../common/DataCard.vue'
 
 // The busiest destinations right now (raw host, not grouped by domain).
 const props = defineProps<{ connections: Connection[]; rates: Map<string, Rate> }>()
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const top = computed(() => topDestinations(props.connections, props.rates, 8))
@@ -16,8 +18,8 @@ const max = computed(() => Math.max(...top.value.map((d) => d.rate), 0))
 </script>
 
 <template>
-  <DataCard title="Top destinations">
-    <p v-if="top.length === 0" class="empty">No open connections.</p>
+  <DataCard :title="t('dashboard.top.title')">
+    <p v-if="top.length === 0" class="empty">{{ t('dashboard.top.empty') }}</p>
     <ol v-else class="list">
       <li v-for="d in top" :key="d.host">
         <RouterLink :to="{ name: 'connections', query: { q: d.host } }" class="row">
@@ -26,8 +28,8 @@ const max = computed(() => Math.max(...top.value.map((d) => d.rate), 0))
             <span class="rate">{{ formatRate(d.rate, settings.byteUnits) }}</span>
           </span>
           <span class="meta">
-            <span class="exit">via {{ d.exit || '—' }}</span>
-            <span class="count">{{ d.count }} conn</span>
+            <span class="exit">{{ t('dashboard.top.via', { exit: d.exit || '—' }) }}</span>
+            <span class="count">{{ t('dashboard.flow.conn', { n: formatNumber(d.count) }) }}</span>
           </span>
           <span class="bar" aria-hidden="true">
             <span class="fill" :style="{ width: max > 0 ? `${Math.max(2, (d.rate / max) * 100)}%` : '2%' }" />

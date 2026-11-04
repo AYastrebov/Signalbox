@@ -1,3 +1,84 @@
 {
-  "dashboard": {}
+  "dashboard": {
+    "title": "Dashboard",
+    "subtitle": "Live traffic and where it goes",
+    "controllerMock": "mock",
+    "controllerHub": "hub (local)",
+    "traffic": {
+      "title": "Traffic",
+      "status": {
+        "live": "Live",
+        "connecting": "Connecting",
+        "reconnecting": "Reconnecting",
+        "offline": "Offline"
+      },
+      "download": "Download",
+      "upload": "Upload",
+      "total": "{size} total",
+      "window": "Over the window",
+      "peak": "Peak",
+      "average": "Average",
+      "now": "now",
+      "ago": "−{time}",
+      "paused": "paused",
+      "keys": "Use the left and right arrow keys to read past seconds; the chart pauses while you do. Escape resumes.",
+      "chartLabel": "Traffic, last {n} seconds",
+      "spokenNow": "Now: {down} down, {up} up. Paused.",
+      "spokenAgo": "{time} ago: {down} down, {up} up. Paused.",
+      "spokenLive": "Live: {down} down, {up} up. Peak {peakDown} down, {peakUp} up. Average {avgDown} down, {avgUp} up."
+    },
+    "instance": {
+      "title": "Instance",
+      "version": "Version",
+      "controller": "Controller",
+      "memory": "Memory (RSS)",
+      "connections": "Connections",
+      "generation": "Config generation",
+      "logLevel": "Log level"
+    },
+    "flow": {
+      "title": "Route flow",
+      "metricGroup": "Size bands by",
+      "metricBy": "by",
+      "metricRate": "bytes/s",
+      "metricCount": "connections",
+      "waiting": "Waiting for the first snapshot…",
+      "empty": "No listeners reported yet.",
+      "column": {
+        "listener": "Listener",
+        "group": "Group",
+        "exit": "Exit"
+      },
+      "section": {
+        "listeners": "Listeners",
+        "groups": "Groups",
+        "exits": "Exits"
+      },
+      "idle": "idle",
+      "conn": "{n} conn",
+      "diagramLabel": "Route flow: listeners, groups and exits. Each node opens the Connections view filtered to it.",
+      "nodeIdle": "{column} {name}: idle. Open in Connections",
+      "node": "{column} {name}: {rate}, {n} open connection, {bytes} moved. Open in Connections | {column} {name}: {rate}, {n} open connections, {bytes} moved. Open in Connections",
+      "band": "{route}: {rate}, {n} connection | {route}: {rate}, {n} connections",
+      "tooltip": {
+        "none": "No open connections",
+        "rate": "Rate",
+        "open": "Open",
+        "moved": "Moved"
+      },
+      "table": {
+        "caption": "Route flow data",
+        "column": "Column",
+        "name": "Name",
+        "rate": "Rate",
+        "open": "Open connections",
+        "moved": "Bytes moved"
+      }
+    },
+    "top": {
+      "title": "Top destinations",
+      "empty": "No open connections.",
+      "via": "via {exit}"
+    }
+  }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { Proxy, Rule } from '../../types/api'
 import type { Load } from '../../utils/proxyLoad'
 import { ruleCriteria, targetKind } from '../../utils/rules'
@@ -13,21 +14,22 @@ defineProps<{
   hits: Map<string, Load>
 }>()
 const settings = useSettingsStore()
+const { t } = useI18n()
 </script>
 
 <template>
   <section class="rules-section" :aria-labelledby="`rules-${inbound}`">
     <h2 :id="`rules-${inbound}`" class="title">
-      <RouterLink :to="{ name: 'connections', query: { inbound } }" class="title-link touch-target" :title="`Connections on ${inbound}`">{{ inbound }}</RouterLink>
-      <span class="count">{{ rules.length }} {{ rules.length === 1 ? 'rule' : 'rules' }}</span>
+      <RouterLink :to="{ name: 'connections', query: { inbound } }" class="title-link touch-target" :title="t('rules.section.connectionsTitle', { inbound })">{{ inbound }}</RouterLink>
+      <span class="count">{{ t('rules.section.count', { n: rules.length }, rules.length) }}</span>
     </h2>
     <table class="table">
       <thead>
         <tr>
           <th scope="col" class="c-idx">#</th>
-          <th scope="col">Criteria</th>
-          <th scope="col">Target</th>
-          <th scope="col" class="c-hits">Now</th>
+          <th scope="col">{{ t('rules.section.criteria') }}</th>
+          <th scope="col">{{ t('rules.section.target') }}</th>
+          <th scope="col" class="c-hits">{{ t('rules.section.now') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -35,13 +37,14 @@ const settings = useSettingsStore()
           <td class="c-idx mono">{{ r.index }}</td>
           <td class="c-criteria">
             <span class="criteria mono">{{ ruleCriteria(r) }}</span>
-            <span v-if="r.shoes?.scope && r.shoes.scope !== 'root'" class="tag">scope: {{ r.shoes.scope }}</span>
-            <span v-if="r.shoes?.inherited" class="tag">inherited</span>
+            <span v-if="r.shoes?.scope && r.shoes.scope !== 'root'" class="tag">{{ t('rules.section.scope', { scope: r.shoes.scope }) }}</span>
+            <span v-if="r.shoes?.inherited" class="tag">{{ t('rules.section.inherited') }}</span>
           </td>
           <td class="c-target"><RuleTargetChip :target="r.proxy" :kind="targetKind(r.proxy, proxies)" /></td>
           <td class="c-hits mono">
             <template v-if="hits.get(r.payload)">
-              <span class="live-dot" aria-hidden="true" />{{ hits.get(r.payload)!.count }} open<span class="rate"> · {{ formatRate(hits.get(r.payload)!.rate, settings.byteUnits) }}</span>
+              <span class="hit-count"><span class="live-dot" aria-hidden="true" />{{ t('rules.section.open', { n: hits.get(r.payload)!.count }, hits.get(r.payload)!.count) }}</span>
+              {{ ' ' }}<span class="rate">· {{ formatRate(hits.get(r.payload)!.rate, settings.byteUnits) }}</span>
             </template>
             <span v-else class="none">—</span>
           </td>
@@ -153,7 +156,9 @@ td {
 
 .c-hits {
   text-align: right;
-  white-space: nowrap;
+  /* Count and rate each stay whole; when both don't fit (Russian runs
+     longer), the rate drops under the count instead of clipping. */
+  white-space: normal;
   font-size: 0.74rem;
   color: var(--accent);
 }
@@ -171,6 +176,11 @@ th.c-hits {
   border-radius: 50%;
   background: currentColor;
   vertical-align: 0.1em;
+}
+
+.hit-count,
+.rate {
+  white-space: nowrap;
 }
 
 .rate {

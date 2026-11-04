@@ -2,8 +2,10 @@
 import BrandLockup from '../components/common/BrandLockup.vue'
 import { onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
@@ -38,15 +40,15 @@ async function onSubmit() {
     <div class="login-card">
       <BrandLockup class="card-lockup" />
       <div class="step-head">
-        <h1 class="page-title">Sign in</h1>
-        <p class="page-subtitle">Enter your admin credentials to continue</p>
+        <h1 class="page-title">{{ t('auth.login.title') }}</h1>
+        <p class="page-subtitle">{{ t('auth.login.subtitle') }}</p>
       </div>
 
       <form class="login-form" @submit.prevent="onSubmit">
         <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
 
         <div class="field">
-          <label for="login-user">Username</label>
+          <label for="login-user">{{ t('auth.login.username') }}</label>
           <input
             id="login-user"
             ref="usernameInput"
@@ -61,7 +63,7 @@ async function onSubmit() {
         </div>
 
         <div class="field">
-          <label for="login-pass">Password</label>
+          <label for="login-pass">{{ t('auth.login.password') }}</label>
           <input
             id="login-pass"
             v-model="password"
@@ -73,7 +75,7 @@ async function onSubmit() {
         </div>
 
         <button type="submit" class="ui-btn ui-btn--solid" :disabled="pending || !username || !password">
-          {{ pending ? 'Signing in…' : 'Sign in' }}
+          {{ pending ? t('auth.login.pending') : t('auth.login.submit') }}
         </button>
       </form>
     </div>

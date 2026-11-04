@@ -16,6 +16,7 @@ npm install                                   # npm 11 (npm 10 crashes on vitest
 npm run dev                                   # http://localhost:5173/, mock controller
 npm test                                      # vitest run
 npm run build                                 # vue-tsc -b + production build
+npm run lint                                  # ESLint, scoped to i18n (raw text, keys, locale parity)
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
 ```
 
@@ -65,6 +66,7 @@ src/
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
+├── i18n/                    index (createI18n, setLocale, t), registry (locales, detection), locales/<code>/<area>.json
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
@@ -104,7 +106,7 @@ Views are thin composition surfaces that wire composables to feature components.
 - **Scoped CSS:** every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css`; use them, don't redefine them.
 - **DataCard wrapper:** every content section uses `DataCard`, not raw card markup. Its title is an `<h2>` under the page's `<h1>`.
 - **Shared buttons:** use `.ui-btn` with its modifiers from `main.css` (`--tinted`, `--solid`, `--danger`, `--destructive`, `--ghost`, `--small`); don't define a local button look. A container that sits on a surface sets `--btn-bg` so its buttons stay one tonal step up.
-- **Fonts:** `var(--font-mono)` (IBM Plex Mono) for numbers, addresses and listener labels; `var(--font-display)` (Outfit) for UI text.
+- **Fonts:** `var(--font-mono)` (IBM Plex Mono) for numbers, addresses and listener labels; `var(--font-display)` (Outfit, with Onest for Cyrillic) for UI text.
 - **Byte units from settings:** use `formatBytes(n, settings.byteUnits)` / `formatRate(...)`, never a hardcoded base.
 - **Refcounted singletons:** composables that own shared resources (sockets, intervals) refcount their consumers via `onScopeDispose`. See `useStream` and `useNow`.
 - **Time-derived UI uses `useNow`:** pass `useNow().value` to formatters such as `formatSince(start, now, settings.dateFormat)`.
@@ -119,6 +121,22 @@ Views are thin composition surfaces that wire composables to feature components.
   - State shown by color is always paired with text or a shape.
   - Charts get `role="img"` and an `aria-label` that states the current values.
   - Form labels are tied to their inputs (`for`/`id`), and icon-only buttons get an `aria-label`.
+
+## Translations (spec 08)
+
+The panel ships in English and Russian through vue-i18n 11 (Composition API, `legacy: false`). Every string a person reads or hears goes through `t()`.
+
+- **Files:** `src/i18n/locales/<locale>/<area>.json`, one file per area (`common`, `nav`, `units`, `auth`, `dashboard`, `connections`, `proxies`, `rules`, `logs`, `settings`, `errors`). Each holds a single top-level key named after the file (`{ "logs": { … } }`). English is imported statically (`locales/en/index.ts`) and is the type schema for every key, so a mistyped key fails `vue-tsc`. Other locales load lazily. A new area needs a file in every locale folder and a line in `locales/en/index.ts`.
+- **Keys** are camelCase paths by surface and meaning (`logs.toolbar.pause`, `settings.appearance.theme.label`), not English phrases. Shared words go in `common`. Messages that come from shoes or the hub (`{ message }` bodies) are shown verbatim, not translated.
+- **In components:** `const { t } = useI18n()`, then `t('area.key', { name })` in templates and scripts. Attributes too: `:title`, `:aria-label`, `:placeholder`, `:alt`, and props that are copy (`DataCard :title`, `SettingsField :label`). Outside components (stores, `lib/`, utils), `import { t } from '../i18n'`; it's reactive to the locale when called inside a computed or render.
+- **Plurals:** `"1 rule | {n} rules"` in English; Russian has three forms, `"{n} правило | {n} правила | {n} правил"` (one | few | many). Call `t(key, { n }, n)`.
+- **Markup inside a sentence** (code, links, emphasis): `<i18n-t keypath="…" scope="global">` with a named slot per placeholder. Never `v-html`. Don't name a placeholder `{default}`; it collides with the default slot.
+- **Message syntax:** `{`, `}`, `@`, `$` and `|` are special. Write a literal one as `{'@'}`, `{'|'}` and so on.
+- **Not translated:** product and protocol names (shoes, shoes-admin, UDP, TCP), shoes' own terms when they're values (level names such as `info`, group types such as `Selector`, `REJECT`, `DIRECT`), and anything in `<code>`: commands, env vars, config keys.
+- **Numbers, sizes and times** go through `utils/format.ts` (`formatBytes`, `formatRate`, `formatMs`, `formatDuration`, `formatNumber`, `formatDateTime`). They use `Intl` for the active locale and the `units` messages for unit labels; never `toFixed` or `toLocaleString()` for something a person reads.
+- **Russian copy** is written in Russian, not word-for-word: the same tone (plain, short, instrument-like), «ёлочки» quotes, an em dash with spaces, `ё` where it belongs. It runs 20–40% longer, so check layouts at 375 px.
+- **Russian glossary** (use these everywhere): listener «вход», group «группа», exit «выход», rule «правило», connection «соединение», proxy «прокси», selector «селектор», URL test «URL-тест», load balance «балансировка», latency «задержка», latency test «проверка задержки», chain «цепочка», route «маршрут», destination «назначение», source «источник», controller «контроллер», config reload «перезагрузка конфигурации», generation «поколение конфигурации», server «сервер», secret «секрет», passphrase «парольная фраза», sign in «войти», sign out «выйти», dashboard «Обзор», logs «Журнал», settings «Настройки».
+- **Checks:** `npm run lint` fails on raw text in templates (`code` contents, punctuation and numbers excepted), a missing key, or a key missing in another locale. `src/i18n/__tests__/i18n.spec.ts` checks every locale has the same files, keys and placeholders. Tests run in English (`src/test-setup.ts`); switch with `await setLocale('ru')`.
 
 ## Adding a view
 

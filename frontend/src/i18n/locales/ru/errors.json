@@ -1,3 +1,30 @@
 {
-  "errors": {}
+  "errors": {
+    "connection": {
+      "invalidUrl": "Это некорректный URL.",
+      "badScheme": "URL контроллера должен начинаться с http:// или https://.",
+      "wrongSecret": "Неверный секрет.",
+      "notShoes": "Что-то ответило, но это не контроллер shoes.",
+      "mixedContent": "Смешанное содержимое: панель открыта по HTTPS и не может обращаться к контроллеру по http://. Поставьте контроллер за TLS.",
+      "originRefused": "Контроллер не принимает запросы с этого адреса. Добавьте {origin} в cors_origins в записи clash_api_address и перезапустите shoes.",
+      "unreachable": "Контроллер недоступен. Проверьте URL и что в cors_origins есть {origin} (CORS).",
+      "timeout": "Контроллер не ответил за {n} с. {unreachable}",
+      "httpStatus": "Контроллер ответил HTTP {status}.",
+      "httpStatusDetail": "Контроллер ответил HTTP {status}: {detail}.",
+      "connected": "Подключено — {version}"
+    },
+    "connectionTest": {
+      "test": "Проверить подключение",
+      "testing": "Проверка…"
+    },
+    "stream": {
+      "vaultLocked": "Хранилище заблокировано.",
+      "openFailed": "Не удалось открыть поток.",
+      "frameTooBig": "Контроллер закрыл поток: кадр превысил лимит в 32 МиБ (слишком много открытых соединений в списке).",
+      "signedOut": "Вы вышли."
+    },
+    "panelLocked": "Панель заблокирована",
+    "invalidCiphertext": "Повреждённый шифротекст",
+    "defaultServerName": "Сервер по умолчанию"
+  }
 }

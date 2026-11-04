@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
 import type { SortKey, SortDir } from '../../composables/useConnectionFilter'
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatRate, formatSince } from '../../utils/format'
 import { destinationLabel, sourceLabel } from '../../utils/connections'
+import { useI18n } from 'vue-i18n'
 import VirtualList from '../common/VirtualList.vue'
 import RouteBreadcrumbs from './RouteBreadcrumbs.vue'
 
@@ -24,19 +26,26 @@ const emit = defineEmits<{
   select: [id: string]
 }>()
 
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const ROW_HEIGHT = 48
 
-const columns: { key: SortKey; label: string; cls: string; num?: boolean; aria?: string }[] = [
-  { key: 'dest', label: 'Destination', cls: 'c-dest' },
-  { key: 'inbound', label: 'Listener', cls: 'c-inbound' },
-  { key: 'route', label: 'Route', cls: 'c-route' },
-  { key: 'down', label: '↓/s', cls: 'c-num', num: true, aria: 'Download rate' },
-  { key: 'up', label: '↑/s', cls: 'c-num', num: true, aria: 'Upload rate' },
-  { key: 'downTotal', label: 'Total', cls: 'c-total', num: true, aria: 'Total transferred' },
-  { key: 'age', label: 'Age', cls: 'c-age', num: true },
-]
+const columns = computed<{ key: SortKey; label: string; cls: string; num?: boolean; aria?: string }[]>(() => [
+  { key: 'dest', label: t('connections.table.columns.dest'), cls: 'c-dest' },
+  { key: 'inbound', label: t('connections.table.columns.inbound'), cls: 'c-inbound' },
+  { key: 'route', label: t('connections.table.columns.route'), cls: 'c-route' },
+  { key: 'down', label: t('connections.table.columns.down'), cls: 'c-num', num: true, aria: t('connections.table.columns.downAria') },
+  { key: 'up', label: t('connections.table.columns.up'), cls: 'c-num', num: true, aria: t('connections.table.columns.upAria') },
+  {
+    key: 'downTotal',
+    label: t('connections.table.columns.total'),
+    cls: 'c-total',
+    num: true,
+    aria: t('connections.table.columns.totalAria'),
+  },
+  { key: 'age', label: t('connections.table.columns.age'), cls: 'c-age', num: true },
+])
 
 function ariaSort(key: SortKey) {
   if (props.sort !== key) return 'none'
@@ -59,7 +68,7 @@ function onKey(e: KeyboardEvent, id: string) {
 
 <template>
   <div class="cscroll">
-  <div class="ctable" role="table" aria-label="Open connections" :aria-rowcount="connections.length + 1">
+  <div class="ctable" role="table" :aria-label="t('connections.table.label')" :aria-rowcount="connections.length + 1">
     <div class="crow chead" role="row">
       <div
         v-for="col in columns"
@@ -90,15 +99,15 @@ function onKey(e: KeyboardEvent, id: string) {
           <div role="cell" class="c-dest">
             <span class="dest-line">
             <span class="dest" :title="destinationLabel(c)">{{ destinationLabel(c) }}</span>
-            <span v-if="c.metadata.network === 'udp'" class="tag">udp</span>
+            <span v-if="c.metadata.network === 'udp'" class="tag">{{ c.metadata.network }}</span>
             <span
               v-if="c.shoesGeneration < latestGeneration"
               class="tag muted"
-              title="Pre-reload: opened under an older config, and still follows it"
-              aria-label="pre-reload"
+              :title="t('connections.preReload.title')"
+              :aria-label="t('connections.preReload.label')"
             >↺</span>
             </span>
-            <span class="source mono muted-text" :title="`Source ${sourceLabel(c)}`">from {{ sourceLabel(c) }}</span>
+            <span class="source mono muted-text" :title="t('connections.table.sourceTitle', { addr: sourceLabel(c) })">{{ t('connections.table.from', { addr: sourceLabel(c) }) }}</span>
           </div>
           <div role="cell" class="c-inbound">
             <strong class="proto">{{ c.metadata.type }}</strong>

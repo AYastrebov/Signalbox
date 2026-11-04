@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import ConnectionTest from '../common/ConnectionTest.vue'
 
 const emit = defineEmits<{
   (e: 'submit', server: { name: string; url: string; token: string }): void
 }>()
+
+const { t } = useI18n()
+// An example address, not copy: the same in every locale.
+const URL_EXAMPLE = 'http://127.0.0.1:9090'
 
 const name = ref('')
 const url = ref('')
@@ -26,24 +31,24 @@ function onSubmit() {
 <template>
   <form class="server-setup" @submit.prevent="onSubmit">
     <div class="field">
-      <label for="srv-name">Server name</label>
-      <input id="srv-name" v-model="name" type="text" placeholder="e.g. Frankfurt edge" />
+      <label for="srv-name">{{ t('auth.serverSetup.name') }}</label>
+      <input id="srv-name" v-model="name" type="text" :placeholder="t('auth.serverSetup.namePlaceholder')" />
     </div>
 
     <div class="field">
-      <label for="srv-url">Controller URL</label>
-      <input id="srv-url" v-model="url" type="url" placeholder="http://127.0.0.1:9090" />
+      <label for="srv-url">{{ t('auth.serverSetup.url') }}</label>
+      <input id="srv-url" v-model="url" type="url" :placeholder="URL_EXAMPLE" />
     </div>
 
     <div class="field">
-      <label for="srv-token">Secret</label>
-      <input id="srv-token" v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
+      <label for="srv-token">{{ t('auth.serverSetup.secret') }}</label>
+      <input id="srv-token" v-model="token" type="password" :placeholder="t('auth.serverSetup.secretPlaceholder')" required />
     </div>
 
     <ConnectionTest :url="url" :secret="token" id-prefix="server-setup" />
 
     <button type="submit" class="ui-btn ui-btn--solid" :disabled="!canSubmit">
-      Add server
+      {{ t('auth.serverSetup.submit') }}
     </button>
   </form>
 </template>

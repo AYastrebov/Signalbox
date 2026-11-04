@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import DataCard from '../common/DataCard.vue'
 import TrafficChart from './TrafficChart.vue'
 import { useSettingsStore } from '../../stores/settings'
@@ -17,23 +18,25 @@ const props = defineProps<{
   downloadTotal: number | null
 }>()
 
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const down = computed(() => formatRate(props.traffic.latest?.down ?? 0, settings.byteUnits))
 const up = computed(() => formatRate(props.traffic.latest?.up ?? 0, settings.byteUnits))
-const total = (n: number | null) => (n === null ? '—' : formatBytes(n, settings.byteUnits))
+const total = (n: number | null) =>
+  t('dashboard.traffic.total', { size: n === null ? '—' : formatBytes(n, settings.byteUnits) })
 
 const statusLabel = computed(() => {
   switch (props.status) {
     case 'open':
-      return 'Live'
+      return t('dashboard.traffic.status.live')
     case 'connecting':
     case 'idle':
-      return 'Connecting'
+      return t('dashboard.traffic.status.connecting')
     case 'reconnecting':
-      return 'Reconnecting'
+      return t('dashboard.traffic.status.reconnecting')
     default:
-      return 'Offline'
+      return t('dashboard.traffic.status.offline')
   }
 })
 
@@ -60,8 +63,11 @@ const readout = computed(() => {
   const s = list[i - pad]
   if (!s) return null
   const ago = props.capacity - 1 - i
+  const time = t('units.seconds', { n: ago })
   return {
-    when: ago === 0 ? 'now' : `−${ago}s`,
+    ago,
+    time,
+    when: ago === 0 ? t('dashboard.traffic.now') : t('dashboard.traffic.ago', { time }),
     down: formatRate(s.down, settings.byteUnits),
     up: formatRate(s.up, settings.byteUnits),
   }
@@ -71,20 +77,30 @@ const stats = computed(() => trafficStats(props.traffic.history))
 const fmt = (n: number) => formatRate(n, settings.byteUnits)
 
 // The slider's name stays short; the numbers go in its value text.
-const chartLabel = computed(() => `Traffic, last ${props.capacity} seconds`)
+const chartLabel = computed(() => t('dashboard.traffic.chartLabel', { n: props.capacity }, props.capacity))
+const axisStart = computed(() => t('dashboard.traffic.ago', { time: t('units.seconds', { n: props.capacity }) }))
 const valueText = computed(() => {
   const r = readout.value
-  if (r) return `${r.when === 'now' ? 'Now' : `${r.when.slice(1)} ago`}: ${r.down} down, ${r.up} up. Paused.`
+  if (r) {
+    const sample = { down: r.down, up: r.up }
+    return r.ago === 0
+      ? t('dashboard.traffic.spokenNow', sample)
+      : t('dashboard.traffic.spokenAgo', { ...sample, time: r.time })
+  }
   const s = stats.value
-  return (
-    `Live: ${down.value} down, ${up.value} up. ` +
-    `Peak ${fmt(s.down.peak)} down, ${fmt(s.up.peak)} up. Average ${fmt(s.down.avg)} down, ${fmt(s.up.avg)} up.`
-  )
+  return t('dashboard.traffic.spokenLive', {
+    down: down.value,
+    up: up.value,
+    peakDown: fmt(s.down.peak),
+    peakUp: fmt(s.up.peak),
+    avgDown: fmt(s.down.avg),
+    avgUp: fmt(s.up.avg),
+  })
 })
 </script>
 
 <template>
-  <DataCard title="Traffic">
+  <DataCard :title="t('dashboard.traffic.title')">
     <template #header-actions>
       <span class="live" :class="{ off: status !== 'open' }">
         <span class="live-dot" aria-hidden="true" />
@@ -94,24 +110,24 @@ const valueText = computed(() => {
 
     <div class="rates">
       <div class="rate">
-        <span class="rate-label"><span class="swatch swatch-down" aria-hidden="true" />Download</span>
+        <span class="rate-label"><span class="swatch swatch-down" aria-hidden="true" />{{ t('dashboard.traffic.download') }}</span>
         <span class="rate-value">{{ down }}</span>
-        <span class="rate-total">{{ total(downloadTotal) }} total</span>
+        <span class="rate-total">{{ total(downloadTotal) }}</span>
       </div>
       <div class="rate">
-        <span class="rate-label"><span class="swatch swatch-up" aria-hidden="true" />Upload</span>
+        <span class="rate-label"><span class="swatch swatch-up" aria-hidden="true" />{{ t('dashboard.traffic.upload') }}</span>
         <span class="rate-value">{{ up }}</span>
-        <span class="rate-total">{{ total(uploadTotal) }} total</span>
+        <span class="rate-total">{{ total(uploadTotal) }}</span>
       </div>
     </div>
 
-    <dl class="stats" aria-label="Over the window">
+    <dl class="stats" :aria-label="t('dashboard.traffic.window')">
       <div class="stat">
-        <dt>Peak</dt>
+        <dt>{{ t('dashboard.traffic.peak') }}</dt>
         <dd><span class="down">↓ {{ fmt(stats.down.peak) }}</span> <span class="up">↑ {{ fmt(stats.up.peak) }}</span></dd>
       </div>
       <div class="stat">
-        <dt>Average</dt>
+        <dt>{{ t('dashboard.traffic.average') }}</dt>
         <dd><span class="down">↓ {{ fmt(stats.down.avg) }}</span> <span class="up">↑ {{ fmt(stats.up.avg) }}</span></dd>
       </div>
     </dl>
@@ -126,14 +142,14 @@ const valueText = computed(() => {
       @hover="onHover"
     />
     <p id="traffic-chart-keys" class="visually-hidden">
-      Use the left and right arrow keys to read past seconds; the chart pauses while you do. Escape resumes.
+      {{ t('dashboard.traffic.keys') }}
     </p>
     <div class="axis" aria-hidden="true">
-      <span>−{{ capacity }}s</span>
+      <span>{{ axisStart }}</span>
       <span v-if="readout" class="readout">
-        {{ readout.when }} · <span class="down">↓ {{ readout.down }}</span> · <span class="up">↑ {{ readout.up }}</span> · paused
+        {{ readout.when }} · <span class="down">↓ {{ readout.down }}</span> · <span class="up">↑ {{ readout.up }}</span> · {{ t('dashboard.traffic.paused') }}
       </span>
-      <span>now</span>
+      <span>{{ t('dashboard.traffic.now') }}</span>
     </div>
   </DataCard>
 </template>
