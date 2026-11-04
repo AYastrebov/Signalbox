@@ -94,6 +94,22 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     );
     let config = config::AdminConfig::load(&config_path)?;
     let db = db::Db::open(&data_dir.join("admin.db"))?;
+    let assets = match &config.ui_dir {
+        Some(dir) => Assets::Dir(dir.clone()),
+        None => Assets::Embedded,
+    };
+    // Debug builds read the panel from disk and may run without a frontend;
+    // release builds embed it, so an empty embed is a broken build.
+    if !cfg!(debug_assertions) && !assets.has_index() {
+        match &assets {
+            Assets::Embedded => anyhow::bail!(
+                "this build has no embedded panel (frontend/dist was missing at build time); set ui_dir or rebuild"
+            ),
+            Assets::Dir(dir) => {
+                anyhow::bail!("ui_dir {} has no index.html", dir.display())
+            }
+        }
+    }
     let supervisor = Supervisor::start(
         config.shoes_bin.clone(),
         vec![
@@ -102,10 +118,6 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             config.config_dir.join("panel.shoes.yaml").into_os_string(),
         ],
     );
-    let assets = match &config.ui_dir {
-        Some(dir) => Assets::Dir(dir.clone()),
-        None => Assets::Embedded,
-    };
     let state = AppState {
         config: std::sync::Arc::new(config),
         db,

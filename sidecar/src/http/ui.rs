@@ -11,7 +11,10 @@ use super::AppState;
 use crate::error::ApiError;
 
 #[derive(rust_embed::RustEmbed)]
-#[folder = "$CARGO_MANIFEST_DIR/../frontend/dist"]
+#[folder = "../frontend/dist"]
+// Relative to Cargo.toml. Do not write `$CARGO_MANIFEST_DIR/...`: without
+// rust-embed's `interpolate-folder-path` feature that is taken literally,
+// `allow_missing` swallows the miss, and the binary embeds nothing.
 // Debug builds read from disk at runtime; `cargo build` must work before the
 // frontend has been built.
 #[allow_missing = true]
@@ -27,6 +30,11 @@ pub enum Assets {
 const BASE_TAG: &str = r#"<base href="/">"#;
 
 impl Assets {
+    /// Whether the UI root has an `index.html` (false for a build that embedded nothing).
+    pub fn has_index(&self) -> bool {
+        self.read("index.html").is_some()
+    }
+
     /// `rel` is a slash-separated path relative to the UI root. Anything that
     /// is not a plain descending path (`..`, absolute, backslashes) is refused.
     fn read(&self, rel: &str) -> Option<Vec<u8>> {
@@ -144,4 +152,18 @@ pub async fn spa(
         html,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_index_reflects_dir_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let assets = Assets::Dir(dir.path().to_path_buf());
+        assert!(!assets.has_index());
+        std::fs::write(dir.path().join("index.html"), "<!doctype html>").unwrap();
+        assert!(assets.has_index());
+    }
 }
