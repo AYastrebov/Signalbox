@@ -106,7 +106,8 @@ Views are thin composition surfaces that wire composables to feature components.
 - **Refcounted singletons:** composables that own shared resources (sockets, intervals) refcount their consumers via `onScopeDispose`. See `useStream` and `useNow`.
 - **Time-derived UI uses `useNow`:** pass `useNow().value` to formatters such as `formatSince(start, now, settings.dateFormat)`.
 - **Responsive by default:**
-  - Verify every view at 375, 768 and ≥1280 px, with touch targets ≥ 44 px on mobile.
+  - Verify every view at 375, 768 and ≥1280 px, with touch targets ≥ 44 px on touch screens: `@media (max-width: 768px), (pointer: coarse)`. Give compact links (chips, titles, names) the global `.touch-target` class from `main.css` instead of resizing them.
+  - The root font size is a percentage, so the user's browser text-size setting applies; size everything in rem.
   - Auto-fit grids use `minmax(min(N, 100%), 1fr)` so nothing scrolls horizontally.
   - Fixed and edge elements honor `env(safe-area-inset-*)`.
   - Breakpoints are 1024 / 900 / 768 / 600 / 540 / 480: pick the nearest, don't invent new ones.

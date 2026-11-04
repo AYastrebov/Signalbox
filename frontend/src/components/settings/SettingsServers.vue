@@ -289,4 +289,15 @@ function setActive(id: string) {
     gap: 4px;
   }
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .action-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .add-btn {
+    min-height: 44px;
+  }
+}
 </style>

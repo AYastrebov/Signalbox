@@ -482,6 +482,7 @@ const themeLabel = computed(() => {
   .nav-item {
     padding: 10px 12px;
     justify-content: center;
+    min-width: 44px;
   }
 }
 

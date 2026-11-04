@@ -141,4 +141,10 @@ select {
   width: 100%;
   cursor: pointer;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .text-input {
+    min-height: 44px;
+  }
+}
 </style>

@@ -52,7 +52,7 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
         <span class="about-label">Commit</span>
         <a
           v-if="sha !== 'dev'"
-          class="about-value link"
+          class="about-value link touch-target"
           :href="`${repoUrl}/commit/${sha}`"
           target="_blank"
           rel="noopener"
@@ -74,8 +74,8 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
         <span class="about-value">{{ serverVersion.version }}</span>
       </div>
       <div class="about-links">
-        <a :href="repoUrl" target="_blank" rel="noopener">GitHub repository</a>
-        <a :href="shoesUrl" target="_blank" rel="noopener">shoes</a>
+        <a :href="repoUrl" class="touch-target" target="_blank" rel="noopener">GitHub repository</a>
+        <a :href="shoesUrl" class="touch-target" target="_blank" rel="noopener">shoes</a>
       </div>
     </div>
   </DataCard>

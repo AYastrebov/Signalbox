@@ -18,7 +18,7 @@ const settings = useSettingsStore()
 <template>
   <section class="rules-section" :aria-labelledby="`rules-${inbound}`">
     <h2 :id="`rules-${inbound}`" class="title">
-      <RouterLink :to="{ name: 'connections', query: { inbound } }" class="title-link" :title="`Connections on ${inbound}`">{{ inbound }}</RouterLink>
+      <RouterLink :to="{ name: 'connections', query: { inbound } }" class="title-link touch-target" :title="`Connections on ${inbound}`">{{ inbound }}</RouterLink>
       <span class="count">{{ rules.length }} {{ rules.length === 1 ? 'rule' : 'rules' }}</span>
     </h2>
     <table class="table">
