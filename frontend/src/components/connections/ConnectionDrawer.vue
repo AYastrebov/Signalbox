@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { copyText, selectContents } from '../../lib/clipboard'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
 import { useSettingsStore } from '../../stores/settings'
@@ -26,7 +27,11 @@ const emit = defineEmits<{
 
 const settings = useSettingsStore()
 const heading = useTemplateRef<HTMLElement>('heading')
-const copied = shallowRef(false)
+const dialog = useTemplateRef<HTMLDialogElement>('dialog')
+const pre = useTemplateRef<HTMLElement>('pre')
+const copyState = shallowRef<'idle' | 'copied' | 'manual'>('idle')
+// Whatever had focus when the drawer opened (the row or card); focus goes back there.
+let opener: HTMLElement | null = null
 
 const c = computed(() => props.connection)
 const m = computed(() => c.value.metadata)
@@ -66,28 +71,35 @@ function fmtRate(v: number | null | undefined) {
 const json = computed(() => JSON.stringify(c.value, null, 2))
 
 async function copy() {
-  try {
-    await navigator.clipboard.writeText(json.value)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 1500)
-  } catch {
-    copied.value = false
+  if (await copyText(json.value)) {
+    copyState.value = 'copied'
+    setTimeout(() => (copyState.value = 'idle'), 1500)
+    return
   }
+  // No clipboard access (plain HTTP): select the JSON for a manual copy.
+  if (pre.value) selectContents(pre.value)
+  copyState.value = 'manual'
 }
 
 function formatElapsed(us: number) {
   return us < 1000 ? `${us} µs` : us < 1_000_000 ? `${(us / 1000).toFixed(1)} ms` : `${(us / 1_000_000).toFixed(2)} s`
 }
 
-function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('dismiss')
+/** Clicks on the ::backdrop land on the <dialog> itself; the panel fills the rest. */
+function onDialogClick(e: MouseEvent) {
+  if (e.target === dialog.value) emit('dismiss')
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // A modal <dialog> traps focus, makes the page inert and handles Esc (cancel).
+  if (dialog.value && !dialog.value.open) dialog.value.showModal()
   void nextTick(() => heading.value?.focus())
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  dialog.value?.close()
+  if (opener?.isConnected) opener.focus()
+})
 watch(
   () => props.connection.id,
   () => void nextTick(() => heading.value?.focus()),
@@ -95,8 +107,14 @@ watch(
 </script>
 
 <template>
-  <div class="backdrop" @click="emit('dismiss')" />
-  <aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="conn-drawer-title">
+  <dialog
+    ref="dialog"
+    class="drawer"
+    aria-labelledby="conn-drawer-title"
+    @cancel.prevent="emit('dismiss')"
+    @click="onDialogClick"
+  >
+  <div class="drawer-panel">
     <header class="drawer-head">
       <div class="head-text">
         <h2 id="conn-drawer-title" ref="heading" class="drawer-title" tabindex="-1">{{ destinationLabel(c) }}</h2>
@@ -159,9 +177,12 @@ watch(
       <section class="block">
         <div class="json-head">
           <h3 class="block-title">Raw JSON</h3>
-          <button type="button" class="btn small" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</button>
+          <button type="button" class="btn small" @click="copy">{{ copyState === 'copied' ? 'Copied' : 'Copy' }}</button>
         </div>
-        <pre class="json">{{ json }}</pre>
+        <p v-if="copyState === 'manual'" class="copy-hint" role="status">
+          Clipboard access isn't available here (the panel isn't on HTTPS). The JSON is selected: press Ctrl+C or ⌘C.
+        </p>
+        <pre ref="pre" class="json">{{ json }}</pre>
       </section>
     </div>
 
@@ -176,33 +197,46 @@ watch(
         {{ gone ? 'Connection closed' : closing ? 'Closing…' : 'Close connection' }}
       </button>
     </footer>
-  </aside>
+  </div>
+  </dialog>
 </template>
 
 <style scoped>
-.backdrop {
+.drawer {
+  /* Reset the UA <dialog> box: a full-height panel pinned to the right. */
   position: fixed;
-  inset: 0;
-  z-index: 190;
+  inset: 0 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  max-width: none;
+  max-height: none;
+  height: 100dvh;
+  width: min(460px, 100vw);
+  color: inherit;
+  background: var(--bg-primary);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  animation: slide-in 0.2s ease both;
+}
+
+.drawer::backdrop {
   background: var(--bg-deep);
   opacity: 0.5;
 }
 
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 200;
-  width: min(460px, 100vw);
+.drawer-panel {
   display: flex;
   flex-direction: column;
-  background: var(--bg-primary);
-  border-left: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
+  height: 100%;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
-  animation: slide-in 0.2s ease both;
+}
+
+.copy-hint {
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  color: var(--warning);
 }
 
 @keyframes slide-in {

@@ -140,23 +140,29 @@ last snapshot (the drawer stays readable after it closes).
 - **ConnectionsToolbar:** props `filter`, `facets`, `active`, `paused`,
   `pendingUpdates`, `total`; emits `update(patch)`, `clear`, `togglePause`,
   `closeAll`. Facets are native `<select>`s with counts. Below 600 px they sit
-  behind a Filters button.
+  behind a Filters button. The network switch is `aria-pressed` toggle
+  buttons, not a radiogroup. Search keeps a local value, debounced at 150 ms,
+  and remembers what it sent. Any other change to `q` (Clear filters,
+  back/forward) cancels a pending keystroke.
 - **ConnectionsTable:** a CSS-grid table (`role="table"`) with sortable
   headers (`aria-sort`), 48 px rows inside `VirtualList`. Source is the
   second line of the Destination cell. Totals hide at ≤1024 px, and the
   table scrolls sideways inside its card rather than widening the page.
 - **ConnectionCards:** the ≤600 px layout, 100 px cards in `VirtualList`.
-- **ConnectionDrawer:** a fixed side panel. Esc or the backdrop dismisses it.
+- **ConnectionDrawer:** a native modal `<dialog>` styled as a side panel. `showModal()` traps focus, makes the page inert and handles Esc. A backdrop click also dismisses it, and focus returns to the row that opened it. Copy uses `lib/clipboard.ts` (`copyText`, which falls back to `execCommand` off HTTPS). If that fails, it selects the JSON for a manual copy.
 - **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent. Pass `wrap`
   to let it wrap instead of truncating.
-- **Pre-reload** connections (`shoesGeneration` below the newest seen) get a
+- **Pre-reload** connections (`shoesGeneration` below the newest seen in this
+  stream session, from `useLatestGeneration`, so it never drops back) get a
   muted `↺` tag with a title and an `aria-label`.
 
 ### VirtualList (common)
 
 Generic (`generic="T"`): `items`, `itemHeight`, `itemKey`, `threshold`
 (200), `overscan` (8), `height` (the scroll box's CSS height once
-virtualized). Below the threshold it renders every row in normal flow. Rows
+virtualized), and `role` / `itemRole` for list semantics (`list` /
+`listitem`: the role goes on the row wrapper, so a button inside keeps its
+own). Below the threshold it renders every row in normal flow. Rows
 must have a fixed height.
 
 ## Creating a New Feature Component

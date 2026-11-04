@@ -14,8 +14,10 @@ const props = withDefaults(
     /** CSS height of the scroll box when virtualized. */
     height?: string
     role?: string
+    /** ARIA role for each row wrapper, e.g. `listitem` under `role="list"`. */
+    itemRole?: string
   }>(),
-  { threshold: 200, overscan: 8, height: 'min(70vh, 720px)', role: undefined },
+  { threshold: 200, overscan: 8, height: 'min(70vh, 720px)', role: undefined, itemRole: undefined },
 )
 
 const box = useTemplateRef<HTMLElement>('box')
@@ -75,13 +77,14 @@ onBeforeUnmount(() => observer?.disconnect())
         v-for="row in rows"
         :key="itemKey(row.item)"
         class="vlist-row"
+        :role="itemRole"
         :style="{ transform: `translateY(${row.index * itemHeight}px)`, height: `${itemHeight}px` }"
       >
         <slot :item="row.item" :index="row.index" />
       </div>
     </div>
     <template v-else>
-      <div v-for="row in rows" :key="itemKey(row.item)" class="vlist-row-flow" :style="{ height: `${itemHeight}px` }">
+      <div v-for="row in rows" :key="itemKey(row.item)" class="vlist-row-flow" :role="itemRole" :style="{ height: `${itemHeight}px` }">
         <slot :item="row.item" :index="row.index" />
       </div>
     </template>

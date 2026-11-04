@@ -9,6 +9,7 @@ import { useConnectionRates } from '../composables/useConnectionRates'
 import { useConnectionFilter } from '../composables/useConnectionFilter'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useNow } from '../composables/useNow'
+import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { useSettingsStore } from '../stores/settings'
 import { formatRate } from '../utils/format'
 import ConnectionsToolbar from '../components/connections/ConnectionsToolbar.vue'
@@ -35,11 +36,10 @@ const pendingUpdates = shallowRef(0)
 
 const shownList = computed(() => (paused.value && frozen.value ? frozen.value.list : live.value))
 const shownRates = computed(() => (paused.value && frozen.value ? frozen.value.rates : rates.value))
-const latestGeneration = computed(() => {
-  let max = 0
-  for (const c of live.value) if (c.shoesGeneration > max) max = c.shoesGeneration
-  return max
-})
+// Kept across frames: closing the last post-reload connection mustn't
+// un-mark the older ones.
+const newestGeneration = useLatestGeneration(frame)
+const latestGeneration = computed(() => newestGeneration.value ?? 0)
 
 const { filter, filtered, facets, active, update, toggleSort, clear } = useConnectionFilter(shownList, shownRates)
 

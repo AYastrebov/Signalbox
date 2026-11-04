@@ -85,6 +85,44 @@ describe('ConnectionsView', () => {
     expect(w.find('.drawer .state.closed').exists()).toBe(true)
   })
 
+  it('opens the drawer as a modal dialog and returns focus to the row', async () => {
+    const w = await setup()
+    push(a, b)
+    await flushPromises()
+    const row = w.findAll('.cbody').find((r) => r.text().includes('alpha'))!
+    ;(row.element as HTMLElement).focus()
+    await row.trigger('click')
+    await flushPromises()
+    const dialog = w.find('dialog.drawer')
+    expect((dialog.element as HTMLDialogElement).open).toBe(true)
+    await w.find('.drawer .icon-btn').trigger('click')
+    await flushPromises()
+    expect(w.find('dialog.drawer').exists()).toBe(false)
+    expect(document.activeElement).toBe(row.element)
+  })
+
+  it('a pending search keystroke cannot undo Clear filters', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = await setup()
+      push(a, b)
+      await flushPromises()
+      const input = w.find('.search input')
+      await input.setValue('alp')
+      await vi.advanceTimersByTimeAsync(200)
+      await flushPromises()
+      expect(hosts(w)).toEqual(['alpha.example:443'])
+      await input.setValue('alph') // typed, debounce pending…
+      await w.findAll('.btn.link').find((x) => x.text() === 'Clear filters')!.trigger('click')
+      await vi.advanceTimersByTimeAsync(200)
+      await flushPromises()
+      expect((input.element as HTMLInputElement).value).toBe('')
+      expect(hosts(w)).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('pause freezes the table and counts updates', async () => {
     const w = await setup()
     push(a)
