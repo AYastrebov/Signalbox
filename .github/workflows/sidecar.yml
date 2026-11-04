@@ -47,6 +47,21 @@ jobs:
         working-directory: sidecar
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Fetch pinned shoes
+        run: |
+          set -euo pipefail
+          . deploy/shoes-pins.env
+          asset=shoes-x86_64-unknown-linux-musl.tar.gz
+          mkdir -p "$RUNNER_TEMP/shoes"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"
+          echo "${SHOES_SHA256_x86_64_unknown_linux_musl}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/shoes"
+          bin=$(find "$RUNNER_TEMP/shoes" -type f -name shoes | head -n1)
+          chmod +x "$bin"
+          "$bin" --version
+          echo "SHOES_BIN=$bin" >> "$GITHUB_ENV"
+
       - name: Test
         working-directory: sidecar
         run: cargo test
