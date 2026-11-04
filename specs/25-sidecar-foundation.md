@@ -41,7 +41,7 @@ The frontend gains a hub mode, read from `config.json`: the browser vault, welco
 ## Acceptance criteria
 
 - [x] A single host runs `shoes-admin` as a hub: it supervises stock shoes (pinned `v0.3.6`) as a child process, stores one admin account in SQLite, serves the panel under a random path over HTTPS, and proxies the controller (REST and WebSocket) to the local shoes controller.
-- [x] It installs with Docker Compose and with `install.sh` (systemd). Image smoke test and `test-install.sh` pass locally; the install-script and multi-arch image jobs are verified in CI on first run.
+- [x] It installs with Docker Compose and with `install.sh` (systemd). Image smoke test and `test-install.sh` pass locally; the install-script and multi-arch image jobs run in CI (`sidecar.yml`), and the release jobs (`sidecar-binary`, `package-sidecar`, `sidecar-image`) ran for v0.1.0.
 - [x] The proxy strips `Origin`, `Cookie`, any client `Authorization` header and the `token` query parameter, then adds `Authorization: Bearer <secret>`; shoes never sees browser headers (tested).
 - [x] A shoes that fails at startup (port taken, bad operator file) does not cause a tight restart loop: status shows `state: "exited"`, the restart count and the last stderr line, and the backoff caps at 30 s (tested).
 - [x] `GET /<p>/settings` returns index.html with `<base href="/<p>/">`; `GET /<p>` redirects 308 to `/<p>/`; static assets never fall back to index.html (tested). Nothing is served outside `/<p>/`.

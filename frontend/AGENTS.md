@@ -1,0 +1,131 @@
+# AGENTS.md: frontend
+
+The Vue panel. Repo-wide rules (commits, specs, releases, security) are in the [root AGENTS.md](../AGENTS.md).
+
+## Stack
+
+- Vue 3.5 with the Composition API (`<script setup lang="ts">`), TypeScript strict
+- Vue Router 5 (lazy-loaded routes), Pinia 3 (setup stores)
+- Vite 8, Vitest 5 (jsdom) with `@vue/test-utils`
+- No UI or chart library: a custom CSS design system with dark and light themes, and a hand-written SVG chart
+
+## Commands
+
+```bash
+npm install                                   # npm 11 (npm 10 crashes on vitest 5's peers)
+npm run dev                                   # http://localhost:5173/, mock controller
+npm test                                      # vitest run
+npm run build                                 # vue-tsc -b + production build
+npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
+```
+
+Mock mode is on by default (`VITE_MOCK=true` in `.env`). To use a real controller, run `VITE_MOCK=false npm run dev` and add the server in the welcome flow: the controller URL plus the `secret` of a `clash_api_address` entry. shoes always requires a secret, and the panel origin (`http://localhost:5173`) must be in that entry's `cors_origins`.
+
+Hub mode only exists in production builds served by `shoes-admin`, which writes `"mode": "hub"` into `/config.json`. To try it, build the panel and run the sidecar (see `../sidecar/AGENTS.md`).
+
+## Two modes
+
+`lib/app-mode.ts` → `getAppMode()` returns `'hub'` or `'direct'`; mock builds are always direct.
+
+| | Direct | Hub |
+|---|---|---|
+| Sign-in | optional passphrase vault (`stores/auth`), `/welcome`, `/unlock` | cookie session (`stores/session`), `/login` |
+| Controller | server registry (`stores/server`), URL + secret in the browser | `<base href>` + `api/v1/hosts/local/controller` on the hub, no secret in the browser |
+| 401 / dropped socket | — | `lib/session-expiry.ts` → `confirmSignedOut()` re-checks `/auth/me` before redirecting |
+| Status | — | `lib/hub-api.ts` → `fetchHubStatus()` (`/api/v1/status`) |
+
+`lib/endpoint.ts` → `resolveEndpoint()` is the one place REST and streams get their base URL and token, so both always target the same host. Never build controller URLs anywhere else.
+
+## Layout
+
+```
+src/
+├── assets/main.css          Theme tokens (dark/light), global page chrome, animations
+├── composables/
+│   ├── useApi.ts            REST client for the controller (the mock/real branch lives here)
+│   ├── useStream.ts         Refcounted WebSocket channels with backoff + server retarget
+│   ├── streams.ts           StreamDefs: useTraffic, useMemory, useConnections, useLogs
+│   ├── useNow.ts            Refcounted reactive clock
+│   └── useTheme.ts          Deprecated shim over the settings store
+├── components/
+│   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
+│   ├── common/              DataCard, BrandMark
+│   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
+│   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
+│   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
+├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
+│                            runtime-config (/config.json), vault (WebCrypto), migrations
+├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
+├── router/                  5 routes: / (dashboard), /settings, /login (hub), /welcome, /unlock (direct)
+├── stores/                  Pinia: auth, server, session, settings
+├── types/api.ts             Controller types, field names exactly as shoes serializes them
+├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts
+└── views/                   DashboardView, SettingsView, LoginView, WelcomeView, UnlockView
+```
+
+Views are thin composition surfaces that wire composables to feature components. All state lives in composables and stores. Tests sit next to the code in `__tests__/` folders.
+
+## Key patterns
+
+- **Props down, events up:** typed contracts via `defineProps<T>()`. No Options API.
+- **Mock-first:** a new controller route gets a mock in `mock/server.ts` before real integration.
+  - The mock mirrors the controller's routes, status codes and `{ message }` error bodies: 404 for unknown paths and wrong methods alike, 501 for Mihomo-only controls.
+  - Streams send their first frame immediately, as shoes does.
+  - `mock/__tests__/server.spec.ts` pins that contract.
+  - `mock/data.ts` simulates one instance that mutates on a shared 1 s `tick()`, so snapshots and streams agree.
+  - Views never import from `src/mock/`; the mock/real branch lives only in `useApi` and `useStream`.
+- **Streams via `useStream`:** controller streams (`/traffic`, `/memory`, `/connections`, `/logs`) are declared as a `StreamDef { key, path, initial, reduce }` in `composables/streams.ts` and consumed through exported hooks (`useTraffic()` etc.).
+  - There is one channel per `key`, refcounted via `onScopeDispose`: the socket opens with the first consumer, closes with the last, and reconnects with backoff (1/2/5/10/30 s).
+  - When the active server changes, the channel drops its state and reconnects to the new server.
+  - The secret goes in `?token=`, because browsers can't set WebSocket headers. In hub mode there is no token; the hub adds the Bearer header itself.
+- **Hub auth calls use plain `fetch`, never `useApi`.** `stores/session.ts` and `lib/hub-api.ts` do this, because `useApi`'s 401 handling would loop.
+- **Theme-aware:** all colors come from CSS variables, and the two themes switch via the `data-theme` attribute on `<html>`.
+  - Never hardcode hex or rgb in components.
+  - The accent is chartreuse (`--accent`: dark `#b8f34a`, light `#4d7c0f`).
+  - Background textures use `rgba(var(--texture-rgb), …)`.
+- **Scoped CSS:** every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css`; use them, don't redefine them.
+- **DataCard wrapper:** every content section uses `DataCard`, not raw card markup.
+- **Fonts:** `var(--font-mono)` (IBM Plex Mono) for numbers, addresses and listener labels; `var(--font-display)` (Outfit) for UI text.
+- **Byte units from settings:** use `formatBytes(n, settings.byteUnits)` / `formatRate(...)`, never a hardcoded base.
+- **Refcounted singletons:** composables that own shared resources (sockets, intervals) refcount their consumers via `onScopeDispose`. See `useStream` and `useNow`.
+- **Time-derived UI uses `useNow`:** pass `useNow().value` to formatters such as `formatSince(start, now, settings.dateFormat)`.
+- **Responsive by default:**
+  - Verify every view at 375, 768 and ≥1280 px, with touch targets ≥ 44 px on mobile.
+  - Auto-fit grids use `minmax(min(N, 100%), 1fr)` so nothing scrolls horizontally.
+  - Fixed and edge elements honor `env(safe-area-inset-*)`.
+  - Breakpoints are 1024 / 900 / 768 / 600 / 540 / 480: pick the nearest, don't invent new ones.
+- **Accessibility floor:**
+  - Decorative SVGs get `aria-hidden="true"`.
+  - State shown by color is always paired with text or a shape.
+  - Charts get `role="img"` and an `aria-label` that states the current values.
+  - Form labels are tied to their inputs (`for`/`id`), and icon-only buttons get an `aria-label`.
+
+## Adding a view
+
+1. Add a lazy-loaded route to `src/router/index.ts` (`props: true` if it takes params). The global guard already requires sign-in (hub) or an unlocked vault (direct) for every route. `meta: { blank: true }` is only for shell-less auth pages such as `/login`.
+2. Add a nav item to `navItems` in `SidebarNav.vue`, with an inline SVG icon and the route names it should `match`.
+3. Create the view in `src/views/`. Keep it thin and delegate to feature components in `src/components/<feature>/`.
+4. Add TypeScript interfaces to `src/types/api.ts`, matching shoes' field names and casing.
+5. Add mock data to `src/mock/data.ts` and the route to `src/mock/server.ts`.
+6. Add a fetch method to `src/composables/useApi.ts`, or a `StreamDef` and hook to `src/composables/streams.ts`.
+
+## Adding a controller endpoint
+
+1. Add the interface to `types/api.ts`. Check the shape against upstream shoes' `src/clash_api/` and `src/control/`, and against `.claude/skills/shoes-panel/references/clash-api.md`. Capture a real response when you can.
+2. Add mock data to `mock/data.ts`, driven by `tick()` if it changes over time.
+3. Add the route and its status codes to `mock/server.ts` (`mockFetch` for REST, `MockWebSocket` for streams).
+4. For REST, add a fetch method to `composables/useApi.ts`. For a stream, add a `StreamDef` and an exported hook to `composables/streams.ts`.
+
+In hub mode the request goes through the sidecar's proxy unchanged, so a new controller route usually needs no sidecar change. One exception: the proxy forwards only an allowlist of request headers.
+
+## Reactivity conventions
+
+- `shallowRef()` for primitives
+- `ref()` for objects and arrays that are replaced wholesale (API responses)
+- `computed()` for all derived state
+- `watch()` only for side effects
+
+## Naming
+
+- Component files: PascalCase (`TrafficCard.vue`)
+- Composables: a `use` prefix (`useApi.ts`)

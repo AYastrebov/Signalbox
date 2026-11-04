@@ -9,10 +9,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 | Phase | Backend | shoes changes |
 |---|---|---|
 | 1 · Observe & steer | upstream shoes' built-in Clash-compatible controller (`clash_api_address` entry): reads, selector switching, latency tests | none |
-| 2 · Configure | **shoes-admin** standalone sidecar: owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions; shoes' file watcher (or SIGHUP) reloads | none |
-| 3 · Users & sharing | shoes-admin; one named inbound per user to start | none to start; multi-user inbounds and per-user stats would be upstream PRs to cfal/shoes |
-
-The fork-side designs (`docs/specs/2026-10-12-*.md` on an unpushed AYastrebov/shoes branch) are superseded by [23](specs/23-upstream-shoes.md): no shoes changes are needed until Phase 3 multi-user.
+| 2 · Manage & configure | **shoes-admin** sidecar ([24](specs/24-deep-integration.md)): runs shoes as a supervised child (`--no-reload`), serves the panel with sign-in, proxies the controller; next it owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions and applies with SIGHUP | none |
+| 3 · Users, sharing & fleet | shoes-admin; users, limits, share links, then one hub managing agents on other hosts | none planned; upstream PRs only if a goal can't be met otherwise ([24](specs/24-deep-integration.md) §10) |
 
 ## Already implemented
 
@@ -23,6 +21,7 @@ The fork-side designs (`docs/specs/2026-10-12-*.md` on an unpushed AYastrebov/sh
 - Settings: servers, auth, appearance, about: [04](specs/04-settings.md).
 - **Pivot to shoes:** controller client (`useApi`, per-stream refcounted `useStream`), simulated controller in mock mode, live dashboard (traffic chart, instance, active listeners), new brand: [15](specs/15-shoes-pivot.md).
 - **Upstream shoes:** types, client, mock and dashboard retargeted from the fork to cfal/shoes' built-in controller; idle listeners, config generation, selector and delay-test client methods: [23](specs/23-upstream-shoes.md).
+- **shoes-admin sidecar (v0.1.0):** a Rust hub that supervises stock shoes, holds one admin account in SQLite, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installs with Docker Compose or `install.sh` (systemd), x86_64 and aarch64: [25](specs/25-sidecar-foundation.md), milestone 1 of [24](specs/24-deep-integration.md). Deferred review items: [#36](https://github.com/AYastrebov/shoes-panel/issues/36).
 
 ## Phase 1 — Observe & steer (P1, no shoes changes)
 
@@ -47,39 +46,37 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 #### 8. Internationalization · **M** · [spec](specs/08-i18n.md)
 English and Russian. Should land before the Phase 2 views add many strings.
 
-## Phase 2 — Manage (P1, needs shoes-admin)
+## Phase 2 and 3 — Manage with shoes-admin (P1)
 
-#### 24. Deep integration · **XL** · [spec](specs/24-deep-integration.md)
-The umbrella design for managing shoes from the panel: a Rust `shoes-admin` sidecar that supervises shoes, owns the panel's config and users, and later manages remote agents. It supersedes the backend parts of 21 and 22; their panel UI designs still apply.
+[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestone 1 shipped as [25](specs/25-sidecar-foundation.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### 25. Sidecar foundation · **XL** · [spec](specs/25-sidecar-foundation.md) · [#33](https://github.com/AYastrebov/shoes-panel/issues/33)
-Milestone 1 of 24: `shoes-admin` hub that supervises stock shoes, holds one admin account in SQLite, serves the panel under a random HTTPS path, and proxies the controller. Installs with Docker Compose or `install.sh`; the panel gains a hub mode with cookie sign-in.
+#### M2. Apply pipeline and YAML editor · **L** · spec to write
+Render `panel.shoes.yaml`, check it with `shoes check`, swap, SIGHUP, confirm from shoes' output, roll back on failure; batching and revisions. The YAML editor with schema autocomplete (UI from [21](specs/21-config-editor.md)).
 
-## Phase 2 — Configure (P2, needs shoes-admin)
+#### M3. Protocol forms · **XL** · spec to write
+A schema registry and forms for every protocol shoes supports, server sides first, then client sides, then groups, rules, DNS, TUN, certificates and global settings; Adopt for entries written by hand.
 
-Note: [24](specs/24-deep-integration.md) supersedes the backend parts of 21 and 22.
+#### M4. Users · **XL** · spec to write
+A spike first, then user templates and placements, limits and their enforcement, and traffic history.
 
-#### 21. Config editor · **L** · [spec](specs/21-config-editor.md)
-Edit `panel.shoes.yaml` in CodeMirror (lazy-loaded), validate with shoes' validator across all config files, apply with a diff and optimistic concurrency, see the reload outcome, roll back from history.
+#### M5. Sharing · **L** · spec to write
+Share links in all four formats with golden tests, QR codes, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).
 
-## Phase 3 — Users & sharing (P2, needs shoes-admin)
+#### M6. Fleet · **XL** · spec to write
+Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
 
-#### 22. Inbounds, users and sharing · **XL** · [spec](specs/22-inbounds-and-users.md)
-An inbound wizard (VLESS-Reality, Hysteria2, TUIC, Trojan, SS-2022, AnyTLS presets), user add/remove/rotate, QR codes, share links, subscription URLs, and per-user traffic.
-
-## Phase 4 — Fleet & polish (P3, to be specced)
+## Phase 4 — Polish (P3, to be specced)
 
 Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to be re-specced against shoes:
 
-- **Traffic history:** persisted charts beyond the in-memory window. Either a small store in shoes-admin sampling `/traffic` and `/connections`, or an exporter that turns them into Prometheus metrics.
+- **Metrics export:** Prometheus metrics from shoes-admin (traffic history itself is part of M4).
 - **Health badge and browser notifications:** server unreachable, reload failed, URL-test group dead.
 - **Telegram bot:** read-only alerts first, then user management through shoes-admin.
 - **Geolocation** of connection sources and destinations.
-- **Quotas and expiry** per user. This needs engine enforcement in shoes.
 
 ## Cross-cutting notes
 
-- Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Write features appear only when a server entry has a shoes-admin endpoint, and they're feature-detected through shoes-admin's `/api/v1/status`.
+- Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Served by shoes-admin (hub mode), the same views read through the hub's controller proxy, with no CORS setup. Write features arrive with M2 and are feature-detected through `/api/v1/status`.
 - Do 16 before the other Phase 1 views. Its stream tests protect everything built on `useStream`.
 - 17 and 18 share rate derivation (`utils/rates.ts`). Build 18 first.
 - Mobile shoes clients (iOS/Android FFI) are unaffected: upstream rejects controller entries in FFI builds, and the sidecar is a separate process.

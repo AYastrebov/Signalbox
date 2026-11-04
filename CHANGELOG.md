@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-11-04
+
 The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md` and `specs/23-upstream-shoes.md`.
 
 ### Added (shoes-admin sidecar, spec 25)
@@ -30,7 +32,7 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - New chartreuse-on-black palette, dot-grid background, and a new BrandMark logo and favicon.
 - Live data streams are refcounted per stream, reconnect with backoff (1 s up to 30 s), and reconnect to the new server when the active server changes.
 
-### Added
+### Added (panel)
 - Dashboard: traffic card with live up/down rate, session totals and a 2-minute chart; instance card (version, controller, memory, open and untracked connections, log level, TUN); active listeners card.
 - Mock controller that mirrors shoes' routes, status codes and stream behaviour, for UI work without a shoes instance.
 - Settings page with servers, authentication, appearance (theme, date format, byte units) and about sections.
@@ -39,9 +41,7 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - Peers list, peer detail view, peer search/filter toolbar, and the AWG server, tunnel and system-stats cards.
 - The `/api/v1/ws/stats` WebSocket client (`useWebSocket`).
 
-## [0.1.0] — 2026-05-19
-
-### Added
+### Added (packaging and releases)
 - Docker image build with multi-arch support (`linux/amd64`, `linux/arm64`) published to GHCR.
 - Runtime configuration via `/config.json` — env vars `PANEL_API_URL`, `PANEL_AUTH_MODE`, `PANEL_BASE_PATH`, and `PANEL_PORT` are applied at container start without rebuilding.
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
