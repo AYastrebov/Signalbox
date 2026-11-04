@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Proxy } from '../../types/api'
-import type { ProbeResult } from '../../composables/useProxies'
+import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
 import { delayState } from '../../utils/delay'
 import { useSettingsStore } from '../../stores/settings'
@@ -21,9 +21,11 @@ const props = defineProps<{
   /** This member's share of the group's live traffic, 0–1. */
   share: number
   testing: boolean
-  result?: ProbeResult
+  result?: ManualResult
   /** A second marker, e.g. the URL-test group's UDP incumbent. */
   tag?: string
+  /** A switch for this group is in flight: picking waits until it settles. */
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{ select: []; test: [] }>()
@@ -41,7 +43,8 @@ const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.b
       :type="selectable ? 'button' : undefined"
       :aria-pressed="selectable ? current : undefined"
       :aria-label="selectable ? `Use ${name}${current ? ' (current)' : ''}` : undefined"
-      @click="selectable && !current && emit('select')"
+      :disabled="selectable && busy ? true : undefined"
+      @click="selectable && !current && !busy && emit('select')"
     >
       <span class="mark" aria-hidden="true">{{ current ? '●' : selectable ? '○' : '' }}</span>
       <span class="name" :title="name">{{ name }}</span>
@@ -94,8 +97,13 @@ button.pick {
   cursor: pointer;
 }
 
-button.pick:hover {
+button.pick:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+
+button.pick:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 .current .pick {

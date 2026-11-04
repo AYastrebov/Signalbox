@@ -46,13 +46,18 @@ describe('delayState', () => {
     type: 'VLESS',
     udp: true,
     alive: true,
-    history: delays.map((delay) => ({ time: '', delay })),
+    history: delays.map((delay, i) => ({ time: `t${i}`, delay })),
   })
   it('prefers a manual result, else the last sample', () => {
     expect(delayState(p([]))).toEqual({ kind: 'unprobed' })
     expect(delayState(p([80]))).toEqual({ kind: 'ok', delay: 80, band: 'fast' })
     expect(delayState(p([80, 0]))).toEqual({ kind: 'timeout' })
-    expect(delayState(p([80]), { kind: 'failed', message: 'x' })).toEqual({ kind: 'failed' })
-    expect(delayState(p([]), { kind: 'ok', delay: 900 })).toEqual({ kind: 'ok', delay: 900, band: 'slow' })
+    expect(delayState(p([80]), { result: { kind: 'failed', message: 'x' }, seen: 't0' })).toEqual({ kind: 'failed' })
+    expect(delayState(p([]), { result: { kind: 'ok', delay: 900 }, seen: '' })).toEqual({ kind: 'ok', delay: 900, band: 'slow' })
+  })
+
+  it('lets newer history win over an older manual result', () => {
+    // Manual test succeeded at sample t0; an automatic probe then failed (t1).
+    expect(delayState(p([50, 0]), { result: { kind: 'ok', delay: 50 }, seen: 't0' })).toEqual({ kind: 'timeout' })
   })
 })

@@ -32,8 +32,9 @@ async function load() {
 
 onMounted(load)
 // A config reload can change the rules; a new generation means one happened.
+// It also retries a first load that failed while the controller was down.
 watch(generation, (g, old) => {
-  if (g !== null && g !== old && rules.value) void load()
+  if (g !== null && g !== old) void load()
 })
 
 const hits = computed(() => loadByRule(frame.value?.connections ?? [], rates.value))

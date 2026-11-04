@@ -1,5 +1,5 @@
 import type { Proxy } from '../types/api'
-import type { ProbeResult } from '../composables/useProxies'
+import type { ManualResult } from '../composables/useProxies'
 
 export type DelayState =
   | { kind: 'ok'; delay: number; band: 'fast' | 'medium' | 'slow' }
@@ -13,11 +13,14 @@ export function band(ms: number): 'fast' | 'medium' | 'slow' {
 }
 
 /**
- * What to show for a proxy's latency. A manual test result wins (it tells
- * timeout from failure); otherwise the last history sample, where shoes
- * records a failed probe as delay 0 without saying why, shown as "timeout".
+ * What to show for a proxy's latency. A manual test result wins while it is
+ * the newest thing known (it tells timeout from failure). Once history has a
+ * newer sample (an automatic URL-test probe), that wins: shoes records a
+ * failed probe as delay 0 without saying why, shown as "timeout".
  */
-export function delayState(proxy: Proxy | undefined, result?: ProbeResult): DelayState {
+export function delayState(proxy: Proxy | undefined, manual?: ManualResult): DelayState {
+  const newest = proxy?.history.at(-1)?.time ?? ''
+  const result = manual && manual.seen === newest ? manual.result : undefined
   if (result) {
     if (result.kind === 'ok') return { kind: 'ok', delay: result.delay, band: band(result.delay) }
     return result.kind === 'timeout' ? { kind: 'timeout' } : { kind: 'failed' }
