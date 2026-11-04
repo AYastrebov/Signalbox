@@ -82,7 +82,7 @@ const canConfirm = computed(() => input.value === props.confirmText)
 }
 
 .confirm-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--scrim);
   backdrop-filter: blur(2px);
 }
 
@@ -167,13 +167,14 @@ const canConfirm = computed(() => input.value === props.confirmText)
 }
 
 .btn.danger {
-  background: rgba(255, 71, 87, 0.1);
-  border-color: rgba(255, 71, 87, 0.25);
+  background: var(--danger-tint);
+  border-color: var(--danger-border);
   color: var(--danger);
 }
 
+/* Hover strengthens the border, not the fill: a darker fill drops red text below 4.5:1. */
 .btn.danger:hover:not(:disabled) {
-  background: rgba(255, 71, 87, 0.2);
+  border-color: var(--danger);
 }
 
 .btn.danger:disabled {

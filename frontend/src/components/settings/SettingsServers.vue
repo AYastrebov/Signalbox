@@ -241,7 +241,7 @@ function setActive(id: string) {
 
 .action-btn.danger:hover {
   color: var(--danger);
-  border-color: rgba(255, 71, 87, 0.3);
+  border-color: var(--danger-border);
 }
 
 .active-badge {

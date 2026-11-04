@@ -221,8 +221,7 @@ watch(
 }
 
 .drawer::backdrop {
-  background: var(--bg-deep);
-  opacity: 0.5;
+  background: var(--scrim);
 }
 
 .drawer-panel {
