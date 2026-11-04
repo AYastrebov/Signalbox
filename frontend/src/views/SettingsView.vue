@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import SettingsAccount from '../components/settings/SettingsAccount.vue'
+import { getAppMode } from '../lib/app-mode'
 import SettingsServers from '../components/settings/SettingsServers.vue'
 import SettingsAuth from '../components/settings/SettingsAuth.vue'
 import SettingsAppearance from '../components/settings/SettingsAppearance.vue'
 import SettingsAbout from '../components/settings/SettingsAbout.vue'
 
-const sections = [
+const allSections = [
+  { id: 'account', label: 'Account' },
   { id: 'servers', label: 'Servers' },
   { id: 'auth', label: 'Authentication' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'about', label: 'About' },
 ] as const
+
+// Hub mode: the sidecar owns the controller and sign-in, so no Servers/vault sections.
+const hub = getAppMode() === 'hub'
+const sections = allSections.filter((s) =>
+  hub ? s.id !== 'servers' && s.id !== 'auth' : s.id !== 'account',
+)
 
 const activeSection = ref<string | null>(null)
 const sectionRefs = ref<Record<string, HTMLElement | null>>({})
@@ -58,7 +67,8 @@ function scrollTo(id: string) {
           :ref="(el) => { sectionRefs[s.id] = el as HTMLElement }"
           class="settings-section"
         >
-          <SettingsServers v-if="s.id === 'servers'" />
+          <SettingsAccount v-if="s.id === 'account'" />
+          <SettingsServers v-else-if="s.id === 'servers'" />
           <SettingsAuth v-else-if="s.id === 'auth'" />
           <SettingsAppearance v-else-if="s.id === 'appearance'" />
           <SettingsAbout v-else-if="s.id === 'about'" />

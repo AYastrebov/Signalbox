@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1, read-only. Config editing, users and share links come later through a `shoes-admin` sidecar. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar foundation: install, sign-in and a supervised shoes. Config editing, users and share links come next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -52,6 +52,63 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
   --certificate-identity https://github.com/AYastrebov/shoes-panel/.github/workflows/docker-build-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## Install with shoes-admin
+
+`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.6) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
+
+### Docker Compose
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml logs shoes-admin
+```
+
+The first start creates the config and the admin account. Look for this block in the log; the password is shown once:
+
+```
+shoes-admin initialized.
+Panel:    https://<host>:8443/<random-path>/
+Username: admin
+Password: <20 characters>          (shown once)
+TLS SHA-256 fingerprint: <fingerprint>
+```
+
+The compose file uses host networking, so shoes can bind whatever listener ports you configure. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`).
+
+### Bare install (systemd)
+
+```bash
+curl -fsSL https://github.com/AYastrebov/shoes-panel/releases/latest/download/install.sh | sudo sh
+```
+
+Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443`:
+
+| Flag | Effect |
+|---|---|
+| `--listen ADDR` | Panel address, first install only. Default `0.0.0.0:8443`. |
+| `--upgrade` | Replace the binaries and restart the service; keeps your data and config. |
+| `--uninstall` | Remove the service and binaries; keeps `/var/lib/shoes-admin` and `/etc/shoes`. |
+| `--uninstall --purge` | Also delete the data, the config files it wrote and the `shoes` user if it created it. |
+| `--no-systemd` | Install the unit but do not enable or start it. |
+
+The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, creates the `shoes` system user, runs `init` (it prints the same block as above) and starts the `shoes-admin` service. It refuses to take over a non-empty `/etc/shoes`, or a `/usr/local/bin/shoes`, `/usr/local/bin/shoes-admin` or `shoes-admin.service` unit it did not install, and records what it created in the root-owned `/var/lib/shoes-admin-installer/installed` so uninstall removes only that. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
+
+### First sign-in
+
+Open the `Panel:` URL from the log, sign in as `admin` with the printed password, and change the password under Settings > Account. The path in the URL is random on purpose: any other path on that port returns an empty 404.
+
+### Self-signed certificate
+
+Unless you configure your own certificate, `init` generates a self-signed one, so the browser warns on first visit. Compare the SHA-256 fingerprint in the certificate details with the `TLS SHA-256 fingerprint:` line from `init` before you accept it. The server falls back to plain HTTP only when the listen address is loopback, or when you pass `--insecure-http` to `shoes-admin init`.
+
+### Hub mode and direct mode
+
+Served by shoes-admin, the panel runs in **hub mode**: cookie sign-in, one local shoes, the controller reached through `/<path>/api/v1`. The standalone Docker image and `npm run dev` run in **direct mode**: no sign-in, you add controller URLs and secrets in the browser, as described above.
+
+### Ports
+
+The panel listens on 8443 by default; change it with `--listen` at install time. The shoes controller listens on `127.0.0.1:19090` and is not exposed. Your proxy listeners are separate and defined in shoes' own config.
 
 ## Setting up shoes
 
@@ -99,6 +156,8 @@ You'll go through the welcome flow and add the controller URL and secret there. 
 .
 ├── Dockerfile, docker-entrypoint.sh,     nginx image; PANEL_* env vars → /config.json
 │   config.json.template, nginx.conf
+├── sidecar/                              shoes-admin (Rust): hub server, shoes supervisor
+├── deploy/                               Dockerfile, compose, install.sh, systemd unit, tests
 ├── specs/                                Numbered feature specs (archive/ holds the AWG-era ones)
 ├── ROADMAP.md
 └── frontend/

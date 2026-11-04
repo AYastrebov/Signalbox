@@ -4,13 +4,17 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
+import { useSessionStore } from '../../stores/session'
+import { getAppMode } from '../../lib/app-mode'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const settings = useSettingsStore()
 
-const showLock = computed(() => auth.mode === 'passphrase' && auth.unlocked)
+const session = useSessionStore()
+const hub = getAppMode() === 'hub'
+const showLock = computed(() => hub || (auth.mode === 'passphrase' && auth.unlocked))
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
 const navItems = [
@@ -26,6 +30,14 @@ const activeIndex = computed(() => {
 function lockPanel() {
   auth.lock()
   router.push({ name: 'unlock' })
+}
+
+async function signOut() {
+  try {
+    await session.logout()
+  } finally {
+    router.push({ name: 'login' })
+  }
 }
 
 function cycleTheme() {
@@ -77,12 +89,12 @@ const themeLabel = computed(() => {
     </nav>
 
     <div class="sidebar-footer">
-      <button v-if="showLock" class="lock-btn" @click="lockPanel" title="Lock panel">
+      <button v-if="showLock" class="lock-btn" @click="hub ? signOut() : lockPanel()" :title="hub ? 'Sign out' : 'Lock panel'">
         <svg aria-hidden="true" class="lock-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
           <path d="M5 7V4.5a3 3 0 016 0V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
         </svg>
-        <span class="lock-label">Lock</span>
+        <span class="lock-label">{{ hub ? 'Sign out' : 'Lock' }}</span>
       </button>
 
       <button class="theme-toggle" @click="cycleTheme" :title="`Theme: ${settings.theme}`">
