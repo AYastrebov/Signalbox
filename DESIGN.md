@@ -15,10 +15,12 @@ colors:
   bg-hover: "#1c231d"
   text-primary: "#e6eae3"
   text-secondary: "#8c968a"
-  text-muted: "#4f584e"
+  text-muted: "#7f857e"
   border: "rgba(255, 255, 255, 0.06)"
   warning: "#ffb224"
   danger: "#ff4757"
+  danger-tint: "#281918"
+  danger-border: "#4c2122"
   accent-light: "#4d7c0f"
   accent-dim-light: "#3f6212"
   accent-glow-light: "rgba(77, 124, 15, 0.08)"
@@ -31,7 +33,11 @@ colors:
   bg-hover-light: "#eceee6"
   text-primary-light: "#171a14"
   text-secondary-light: "#5b6356"
-  text-muted-light: "#9da596"
+  text-muted-light: "#6a6f65"
+  warning-light: "#916515"
+  danger-light: "#c83844"
+  danger-tint-light: "#fbf1f2"
+  danger-border-light: "#ecb9be"
   border-light: "rgba(0, 0, 0, 0.08)"
 typography:
   display:
@@ -157,15 +163,19 @@ A green-black console palette with one chartreuse signal, plus amber and red kep
 - **Hover Graphite** (#1c231d / light #eceee6): the hover fill for rows, nav items and secondary buttons.
 - **Signal White** (#e6eae3 / light #171a14): headings, values, primary text.
 - **Lichen Grey** (#8c968a / light #5b6356): labels, body copy, secondary text.
-- **Moss Grey** (#4f584e / light #9da596): card titles, axis labels, idle and offline indicators; never essential information.
+- **Moss Grey** (#7f857e / light #6a6f65): card titles, column headers, axis labels, ages, empty states, idle labels. The quietest text level, but still text: at least 4.5:1 on every surface. Purely decorative strokes (idle outlines, gridlines) use Hairline instead.
 - **Hairline** (6% white / light 8% black): every border and gridline.
 
 ### Status
-- **Amber** (#ffb224): the upload series, reconnecting state, warnings. The same value in both themes.
-- **Alarm Red** (#ff4757): errors, failed probes, REJECT, destructive actions. The same value in both themes; error banners use it at 10% fill with a 20% border.
+- **Amber** (#ffb224 / light Burnt Amber #916515): the upload series, reconnecting state, warnings. The light value is composed for white; the dark amber is 1.8:1 there.
+- **Alarm Red** (#ff4757 / light Brick Red #c83844): errors, failed probes, REJECT, destructive actions.
+- **Alarm Tint** (#281918 / light #fbf1f2) with **Alarm Edge** (#4c2122 / light #ecb9be): error banners and danger buttons. Opaque, not translucent, so red text on them keeps at least 4.5:1 over any background.
+- **Scrim** (black at 60% / light ink at 32%): behind modal dialogs and the details drawer.
 
 ### Named Rules
 **The One Signal Rule.** Chartreuse (olive in light) means live, active or selected. It never decorates a resting surface, and a screen with nothing live should be almost colourless.
+
+**The Readable Quiet Rule.** Every text colour, including the muted level and the status colours, clears 4.5:1 on every surface it can sit on, in both themes. Each theme composes its own status values; neither borrows the other's.
 
 **The Paired Signal Rule.** Colour is never the only carrier of state. Every status colour comes with text or a shape: a "Live" label, a hatched REJECT, a dashed upload line, a ring for failed and a dash for timeout.
 

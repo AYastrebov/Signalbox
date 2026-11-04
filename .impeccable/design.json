@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-04T21:35:23+00:00",
+  "generatedAt": "2026-11-04T21:45:27+00:00",
   "title": "Design System: shoes panel",
   "extensions": {
     "colorMeta": {
@@ -172,16 +172,16 @@
       "text-muted": {
         "role": "neutral",
         "displayName": "Moss Grey",
-        "canonical": "oklch(44.9% 0.020 142.4)",
+        "canonical": "oklch(61.0% 0.013 141.2)",
         "tonalRamp": [
-          "#0a0c0a",
-          "#232622",
-          "#3e443e",
-          "#5c645b",
-          "#7c857b",
-          "#a0a89f",
-          "#c5cbc4",
-          "#ebf0eb"
+          "#0a0b0a",
+          "#242623",
+          "#40433f",
+          "#5e635d",
+          "#7e847d",
+          "#a2a7a1",
+          "#c6cac6",
+          "#edefec"
         ]
       },
       "warning": {
@@ -212,6 +212,81 @@
           "#ff7174",
           "#ffa5a4",
           "#ffd7d4"
+        ]
+      },
+      "text-muted-light": {
+        "role": "neutral",
+        "displayName": "Moss Grey (light)",
+        "canonical": "oklch(53.4% 0.016 128.8)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#242622",
+          "#40433d",
+          "#5f635b",
+          "#7f847a",
+          "#a2a79e",
+          "#c7cac4",
+          "#edefeb"
+        ]
+      },
+      "warning-light": {
+        "role": "status",
+        "displayName": "Burnt Amber",
+        "canonical": "oklch(54.0% 0.106 76.5)",
+        "tonalRamp": [
+          "#110901",
+          "#322207",
+          "#563d13",
+          "#7d5a20",
+          "#a67931",
+          "#c39e68",
+          "#e1c49b",
+          "#ffebce"
+        ]
+      },
+      "danger-light": {
+        "role": "status",
+        "displayName": "Brick Red",
+        "canonical": "oklch(56.0% 0.180 20.8)",
+        "tonalRamp": [
+          "#1a0304",
+          "#441014",
+          "#722127",
+          "#a5343b",
+          "#d84a52",
+          "#f27d7e",
+          "#ffacab",
+          "#ffdbd9"
+        ]
+      },
+      "danger-tint": {
+        "role": "status",
+        "displayName": "Alarm Tint",
+        "canonical": "oklch(23.3% 0.024 23.4)",
+        "tonalRamp": [
+          "#0e0a0a",
+          "#2a2323",
+          "#4a3f3e",
+          "#6c5d5c",
+          "#907d7b",
+          "#b1a19f",
+          "#d3c6c4",
+          "#f5eceb"
+        ]
+      },
+      "danger-tint-light": {
+        "role": "status",
+        "displayName": "Alarm Tint (light)",
+        "canonical": "oklch(96.6% 0.011 10.3)",
+        "tonalRamp": [
+          "#0c0b0b",
+          "#272424",
+          "#454141",
+          "#665f60",
+          "#898081",
+          "#aaa3a4",
+          "#cdc7c8",
+          "#f1edee"
         ]
       }
     },
@@ -399,6 +474,11 @@
       {
         "name": "The One Signal Rule",
         "body": "Chartreuse (olive in light) means live, active or selected. It never decorates a resting surface, and a screen with nothing live should be almost colourless.",
+        "section": "colors"
+      },
+      {
+        "name": "The Readable Quiet Rule",
+        "body": "Every text colour, including the muted level and the status colours, clears 4.5:1 on every surface it can sit on, in both themes. Each theme composes its own status values; neither borrows the other's.",
         "section": "colors"
       },
       {
