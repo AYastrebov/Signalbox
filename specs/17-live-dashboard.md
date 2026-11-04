@@ -37,7 +37,7 @@ Make the dashboard answer "where is my traffic going, right now?" at a glance. T
   - Each band has a `<title>`.
   - A visually hidden table carries the same data.
   - Colour isn't the only signal: hovering also thickens the stroke, and REJECT has a hatched pattern.
-- **Mobile (< 768 px):** the diagram collapses into three stacked ranked lists (listeners, groups, exits) with inline bars. The current `ListenersCard` pattern generalises to all three columns.
+- **Mobile (< 768 px) and touch screens (`pointer: coarse`):** the diagram collapses into three stacked ranked lists (listeners, groups, exits) with inline bars. The current `ListenersCard` pattern generalises to all three columns.
 
 ### Other cards
 

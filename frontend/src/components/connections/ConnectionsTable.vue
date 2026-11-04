@@ -298,6 +298,12 @@ function onKey(e: KeyboardEvent, id: string) {
   color: var(--text-muted);
 }
 
+/* Hover, focus and selection fills sit off the surface, where muted text drops
+   below 4.5:1 (DESIGN.md → Moss Grey); lift it a step in those states. */
+.cbody:is(:hover, :focus-visible, .selected) :is(.muted-text, .tag.muted) {
+  color: var(--text-secondary);
+}
+
 .down {
   color: var(--accent);
 }

@@ -16,7 +16,10 @@ const props = defineProps<{
 }>()
 
 const metric = shallowRef<FlowMetric>('rate')
-const narrow = useMediaQuery('(max-width: 768px)')
+// The diagram's nodes sit 22 viewBox units apart and shrink with the card, so
+// no hit area there can be 44 px without overlapping its neighbour. Touch
+// screens of any width get the ranked lists, whose rows are 48 px.
+const narrow = useMediaQuery('(max-width: 768px), (pointer: coarse)')
 const graph = computed(() => buildFlow(props.connections, props.rates, props.inbounds))
 const empty = computed(() => graph.value.listeners.length === 0)
 
