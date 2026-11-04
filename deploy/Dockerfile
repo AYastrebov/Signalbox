@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+# shoes-admin sidecar image: panel UI + admin agent + pinned upstream shoes.
+# Build from the repo root:  docker build -f deploy/Dockerfile .
+
+# --- 1. frontend ---------------------------------------------------------
+FROM node:24-alpine AS frontend
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# --- 2. shoes-admin (native musl: alpine builds for its own arch) ---------
+FROM rust:1.99.1-alpine AS agent
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY sidecar/ sidecar/
+# rust-embed reads ../frontend/dist relative to sidecar/.
+COPY --from=frontend /src/frontend/dist frontend/dist
+WORKDIR /src/sidecar
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/sidecar/target \
+    cargo build --release --locked \
+ && cp target/release/shoes-admin /shoes-admin
+
+# --- 3. pinned upstream shoes ----------------------------------------------
+FROM alpine:3.22 AS shoes
+ARG TARGETARCH
+ARG PINS_FILE=deploy/shoes-pins.env
+COPY ${PINS_FILE} /pins.env
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) ARCH=x86_64 ;; \
+      arm64) ARCH=aarch64 ;; \
+      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    . /pins.env; \
+    eval "SHA=\${SHOES_SHA256_${ARCH}_unknown_linux_musl}"; \
+    asset="shoes-${ARCH}-unknown-linux-musl.tar.gz"; \
+    wget -q -O "/tmp/${asset}" \
+      "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"; \
+    echo "${SHA}  /tmp/${asset}" | sha256sum -c -; \
+    mkdir /tmp/shoes; tar -xzf "/tmp/${asset}" -C /tmp/shoes; \
+    install -m 0755 "$(find /tmp/shoes -type f -name shoes | head -n1)" /shoes; \
+    /shoes --version
+
+# --- 4. runtime -------------------------------------------------------------
+FROM alpine:3.22
+COPY --from=agent /shoes-admin /usr/local/bin/shoes-admin
+COPY --from=shoes /shoes /usr/local/bin/shoes
+COPY deploy/docker-entrypoint-admin.sh /usr/local/bin/docker-entrypoint-admin.sh
+# shoes binds the listener ports (including <1024) as a non-root user.
+RUN apk add --no-cache libcap \
+ && setcap cap_net_bind_service=+ep /usr/local/bin/shoes \
+ && apk del libcap \
+ && chmod 0755 /usr/local/bin/docker-entrypoint-admin.sh \
+ && install -d -o 65532 -g 65532 -m 0700 /var/lib/shoes-admin \
+ && install -d -o 65532 -g 65532 -m 0700 /etc/shoes
+USER 65532:65532
+VOLUME ["/var/lib/shoes-admin", "/etc/shoes"]
+EXPOSE 8443
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint-admin.sh"]

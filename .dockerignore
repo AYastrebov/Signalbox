@@ -10,3 +10,5 @@ specs
 frontend/node_modules
 frontend/dist
 frontend/.vscode
+sidecar/target
+.superpowers

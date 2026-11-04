@@ -208,6 +208,12 @@ fn push_line(shared: &Shared, line: &str) {
 }
 
 fn handle_line(shared: &Shared, line: &str, is_stderr: bool) {
+    // Pass shoes' output through so it shows up in the container/service log.
+    if is_stderr {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
+    }
     push_line(shared, line);
     let mut status = shared.status.lock().unwrap();
     match parse_line(line) {
