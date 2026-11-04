@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Design system recorded in `DESIGN.md` ("The Patch Board") with an Impeccable sidecar; product context in `PRODUCT.md`.
+- Fonts are bundled (Fontsource: Outfit variable, IBM Plex Mono 400/500/600) instead of loaded from Google Fonts. The panel makes no third-party requests, and the hub's CSP is now `font-src 'self'` with Google removed from `style-src`.
+- Root font size is a percentage, so the browser's text-size setting applies.
+
+### Fixed
+- Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#916515) and red (#c83844). Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
+- Touch targets: Settings controls, Rules chips and titles, Proxies names and phone nav items are at least 44 px on touch screens, including touch laptops (`pointer: coarse`).
+- Reduced motion: card and view entrances fade without sliding, live dots stop pulsing, and the details drawer fades instead of sliding.
+- Rules: live hits are marked with a dot in the Now column instead of a row stripe.
+
 ### Added
 - Proxies view (spec 19): group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
 - Rules view (spec 19): rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.
