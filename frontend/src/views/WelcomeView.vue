@@ -162,7 +162,7 @@ async function onServerAdded(server: { name: string; url: string; token: string 
   color: var(--danger);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: rgba(255, 71, 87, 0.1);
+  background: var(--danger-tint);
 }
 
 .back-link {

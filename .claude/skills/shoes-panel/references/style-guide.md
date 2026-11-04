@@ -23,7 +23,7 @@ All colors are CSS custom properties in `src/assets/main.css`, switched by the
 | `--bg-hover` | `#1c231d` | `#eceee6` | Hover state |
 | `--text-primary` | `#e6eae3` | `#171a14` | Headings, values |
 | `--text-secondary` | `#8c968a` | `#5b6356` | Labels, body |
-| `--text-muted` | `#4f584e` | `#9da596` | Card titles, axis labels, tertiary |
+| `--text-muted` | `#7f857e` | `#6a6f65` | Card titles, column headers, ages, axis labels, tertiary text (≥4.5:1 everywhere) |
 | `--border` | `rgba(255,255,255,0.06)` | `rgba(0,0,0,0.08)` | Subtle borders, chart gridlines |
 | `--shadow-card` | `0 2px 8px rgba(0,0,0,0.3)` | `0 1px 4px rgba(0,0,0,0.06)` | DataCard shadow |
 
@@ -48,8 +48,10 @@ cover, use `rgba(var(--texture-rgb), <alpha>)` rather than a literal.
 |---|---|---|
 | `--online` | `#b8f34a` dark / `#4d7c0f` light | Online / alive / live |
 | `--offline` | `#4f584e` dark / `#9da596` light | Offline indicators |
-| `--warning` | `#ffb224` (both) | Upload series, reconnecting, failed probes |
-| `--danger` | `#ff4757` (both) | Errors, destructive actions |
+| `--warning` | `#ffb224` dark / `#916515` light | Upload series, reconnecting, warnings |
+| `--danger` | `#ff4757` dark / `#c83844` light | Errors, failed probes, destructive actions |
+| `--danger-tint` / `--danger-border` | `#281918` / `#4c2122` dark, `#fbf1f2` / `#ecb9be` light | Error banners, danger buttons (opaque, so red text keeps ≥4.5:1) |
+| `--scrim` | black 60% dark / ink 32% light | Behind modal dialogs and the drawer |
 
 **Texture tokens:** `--grid-opacity` (0.07 dark / 0.12 light) and
 `--glow-opacity` (0.04 / 0.03) drive the `body::before` dot grid (24 px pitch)
@@ -175,5 +177,6 @@ Test every new component in both themes:
 4. **Shadows** — DataCard's `--shadow-card` covers it; don't add more.
 5. **Glow** — `--accent-glow` is subtle in light mode; never rely on glow
    alone to show state.
-6. **Text hierarchy** — primary → secondary → muted holds contrast in both
-   themes. Keep `--text-muted` for non-essential text.
+6. **Text hierarchy** — primary → secondary → muted all clear 4.5:1 in both
+   themes; muted is the quietest *text*, not decoration. Each theme composes
+   its own status colours (light amber and red are darker).

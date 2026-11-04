@@ -35,7 +35,8 @@
 
   --text-primary: #e6eae3;
   --text-secondary: #8c968a;
-  --text-muted: #4f584e;
+  /* ≥4.5:1 on every dark surface: muted text still carries information. */
+  --text-muted: #7f857e;
 
   --border: rgba(255, 255, 255, 0.06);
   --border-accent: rgba(184, 243, 74, 0.22);
@@ -45,6 +46,11 @@
   --grid-opacity: 0.07;
   --glow-opacity: 0.04;
   --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  /* Opaque, so red text on it keeps ≥4.5:1 whatever sits underneath. */
+  --danger-tint: #281918;
+  --danger-border: #4c2122;
+  --scrim: rgba(0, 0, 0, 0.6);
 }
 
 /* ── Light theme ── */
@@ -66,7 +72,15 @@
 
   --text-primary: #171a14;
   --text-secondary: #5b6356;
-  --text-muted: #9da596;
+  --text-muted: #6a6f65;
+
+  /* Status colours composed for white, not borrowed from the dark theme:
+     #ffb224 amber was 1.8:1 and #ff4757 red 3.3:1 here. */
+  --warning: #916515;
+  --danger: #c83844;
+  --danger-tint: #fbf1f2;
+  --danger-border: #ecb9be;
+  --scrim: rgba(23, 26, 20, 0.32);
 
   --border: rgba(0, 0, 0, 0.08);
   --border-accent: rgba(77, 124, 15, 0.25);
@@ -224,8 +238,8 @@ a:hover {
 }
 
 .error-banner {
-  background: rgba(255, 71, 87, 0.1);
-  border: 1px solid rgba(255, 71, 87, 0.2);
+  background: var(--danger-tint);
+  border: 1px solid var(--danger-border);
   color: var(--danger);
   padding: 12px 16px;
   border-radius: var(--radius-sm);

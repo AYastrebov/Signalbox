@@ -78,7 +78,7 @@ function onSubmit() {
   color: var(--danger);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: rgba(255, 71, 87, 0.1);
+  background: var(--danger-tint);
 }
 
 .submit-btn {
