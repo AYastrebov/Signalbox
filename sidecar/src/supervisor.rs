@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -210,10 +211,16 @@ fn push_line(shared: &Shared, line: &str) {
 fn handle_line(shared: &Shared, line: &str, is_stderr: bool) {
     // Pass shoes' output through so it shows up in the container/service log.
     if is_stderr {
-        eprintln!("{line}");
+        handle_line_to(shared, line, true, &mut std::io::stderr().lock());
     } else {
-        println!("{line}");
+        handle_line_to(shared, line, false, &mut std::io::stdout().lock());
     }
+}
+
+fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Write) {
+    // Never panic here: println! would on EPIPE (SIGPIPE is ignored in Rust),
+    // unwinding run_once and leaving shoes dead with no restart.
+    let _ = writeln!(out, "{line}");
     push_line(shared, line);
     let mut status = shared.status.lock().unwrap();
     match parse_line(line) {
@@ -396,6 +403,45 @@ mod tests {
             OutputEvent::ActivationFailed("port taken".into())
         );
         assert_eq!(parse_line("something else"), OutputEvent::Other);
+    }
+
+    /// A log sink whose reader went away (EPIPE).
+    struct BrokenPipe;
+
+    impl Write for BrokenPipe {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    fn test_shared() -> Shared {
+        Shared {
+            status: Mutex::new(ShoesStatus {
+                state: ShoesState::Starting,
+                pid: None,
+                restarts: 0,
+                version: None,
+                last_error: None,
+            }),
+            lines: Mutex::new(VecDeque::new()),
+            stop: watch::channel(false).0,
+            done: watch::channel(false).0,
+        }
+    }
+
+    #[test]
+    fn broken_passthrough_does_not_panic() {
+        let shared = test_shared();
+        handle_line_to(&shared, "starting up", true, &mut BrokenPipe);
+        handle_line_to(&shared, "Servers ready", false, &mut BrokenPipe);
+        assert_eq!(shared.status.lock().unwrap().state, ShoesState::Ready);
+        assert_eq!(
+            shared.lines.lock().unwrap().back().map(String::as_str),
+            Some("Servers ready")
+        );
     }
 
     #[test]
