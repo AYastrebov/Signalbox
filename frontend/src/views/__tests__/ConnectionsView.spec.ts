@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import type { ConnectionsResponse } from '../../types/api'
@@ -19,6 +19,10 @@ const api = vi.hoisted(() => ({
 vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
 
 import ConnectionsView from '../ConnectionsView.vue'
+
+// Unmount every wrapper after each test, so watchers on the shared frame and
+// useNow's interval don't leak into the next one.
+enableAutoUnmount(afterEach)
 
 const a = conn({ id: 'a', metadata: { host: 'alpha.example' } })
 const b = conn({ id: 'b', metadata: { host: 'beta.example' } })

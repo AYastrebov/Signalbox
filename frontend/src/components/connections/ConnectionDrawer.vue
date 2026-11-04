@@ -484,6 +484,14 @@ watch(
   font-size: 0.75rem;
 }
 
+@media (max-width: 768px) {
+  /* Small text, full-size hit target on touch screens. */
+  .btn.small {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .btn.danger {
   border-color: var(--danger);
   color: var(--danger);

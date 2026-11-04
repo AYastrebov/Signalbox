@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { h } from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, enableAutoUnmount } from '@vue/test-utils'
 import VirtualList from '../VirtualList.vue'
+
+enableAutoUnmount(afterEach)
 
 const items = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}` }))
 
