@@ -123,7 +123,7 @@ function setActive(id: string) {
         </div>
       </div>
 
-      <button v-if="!showAdd" class="add-btn" @click="showAdd = true">
+      <button v-if="!showAdd" class="ui-btn add-btn" @click="showAdd = true">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
           <line x1="7" y1="2" x2="7" y2="12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           <line x1="2" y1="7" x2="12" y2="7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
@@ -257,27 +257,7 @@ function setActive(id: string) {
 }
 
 .add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
   align-self: flex-start;
-  min-height: 40px;
-}
-
-.add-btn:hover {
-  border-color: var(--border-accent);
-  color: var(--text-primary);
-  background: var(--bg-hover);
 }
 
 @media (max-width: 540px) {
@@ -294,10 +274,6 @@ function setActive(id: string) {
   .action-btn {
     width: 44px;
     height: 44px;
-  }
-
-  .add-btn {
-    min-height: 44px;
   }
 }
 </style>

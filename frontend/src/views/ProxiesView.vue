@@ -91,7 +91,7 @@ watch(
       <section class="section" aria-labelledby="exits-title">
         <div class="section-head">
           <h2 id="exits-title" class="section-title">Exits</h2>
-          <button type="button" class="toggle" :aria-pressed="showBuiltIns" @click="showBuiltIns = !showBuiltIns">
+          <button type="button" class="ui-btn" :aria-pressed="showBuiltIns" @click="showBuiltIns = !showBuiltIns">
             {{ showBuiltIns ? 'Hide' : 'Show' }} built-ins (DIRECT, REJECT)
           </button>
         </div>
@@ -152,31 +152,8 @@ watch(
   gap: 12px;
 }
 
-.toggle {
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.76rem;
-  cursor: pointer;
-}
-
-.toggle[aria-pressed='true'] {
-  border-color: var(--border-accent);
-  color: var(--accent);
-}
-
 .empty {
   color: var(--text-muted);
   font-size: 0.85rem;
-}
-
-@media (max-width: 600px) {
-  .toggle {
-    min-height: 44px;
-  }
 }
 </style>

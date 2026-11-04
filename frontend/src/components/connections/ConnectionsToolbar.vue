@@ -118,7 +118,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
 
       <button
         type="button"
-        class="btn filters-toggle"
+        class="ui-btn filters-toggle"
         :aria-expanded="filtersOpen"
         aria-controls="connection-facets"
         @click="filtersOpen = !filtersOpen"
@@ -127,7 +127,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
       </button>
 
       <div class="actions">
-        <button type="button" class="btn" :aria-pressed="paused" @click="emit('togglePause')">
+        <button type="button" class="ui-btn" :aria-pressed="paused" @click="emit('togglePause')">
           <svg v-if="!paused" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
             <rect x="2.5" y="2" width="2.2" height="8" rx="0.6" fill="currentColor" />
             <rect x="7.3" y="2" width="2.2" height="8" rx="0.6" fill="currentColor" />
@@ -137,7 +137,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
           </svg>
           {{ paused ? 'Resume' : 'Pause' }}
         </button>
-        <button type="button" class="btn danger" :disabled="total === 0" @click="emit('closeAll')">Close all…</button>
+        <button type="button" class="ui-btn ui-btn--danger" :disabled="total === 0" @click="emit('closeAll')">Close all…</button>
       </div>
     </div>
 
@@ -169,7 +169,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         <button type="button" class="chip-x" aria-label="Remove group filter" @click="emit('update', { group: '' })">×</button>
       </span>
 
-      <button v-if="active" type="button" class="btn link" @click="onClear">Clear filters</button>
+      <button v-if="active" type="button" class="ui-btn ui-btn--ghost" @click="onClear">Clear filters</button>
     </div>
 
     <button v-if="paused && pendingUpdates > 0" type="button" class="updates" @click="emit('togglePause')">
@@ -229,50 +229,6 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn[aria-pressed='true'] {
-  border-color: var(--border-accent);
-  color: var(--accent);
-  background: var(--accent-glow);
-}
-
-.btn.danger {
-  color: var(--danger);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn.link {
-  border-color: transparent;
-  background: transparent;
-  color: var(--accent);
 }
 
 .filters-toggle {
@@ -412,7 +368,6 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   }
 
   .search input,
-  .btn,
   .facet select,
   .net-btn,
   .updates {

@@ -294,3 +294,136 @@ a:hover {
   }
 }
 
+
+/* ── Shared buttons ──
+   DESIGN.md → Components → Buttons. One set for every view instead of a
+   local .btn per component. Background is one tonal step above whatever the
+   button sits on: containers on a surface set --btn-bg (cards and dialogs use
+   --bg-elevated); on the page it defaults to --bg-surface. */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--btn-bg, var(--bg-surface));
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s, opacity 0.2s;
+}
+
+.ui-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ui-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* A toggle that's on (Pause, Show built-ins). */
+.ui-btn[aria-pressed='true'] {
+  border-color: var(--border-accent);
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+
+.ui-btn--small {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+}
+
+/* The main action inside a card or form. */
+.ui-btn--tinted {
+  border-color: var(--border-accent);
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+
+.ui-btn--tinted:hover:not(:disabled) {
+  background: var(--accent-glow-strong);
+  color: var(--text-primary);
+}
+
+/* Sign-in and onboarding only: the one solid accent fill. */
+.ui-btn--solid {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.ui-btn--solid:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 0.9;
+}
+
+.ui-btn--solid:focus-visible {
+  outline-color: var(--text-primary);
+}
+
+/* Starts something destructive (opens a confirmation): quiet, red label. */
+.ui-btn--danger {
+  color: var(--danger);
+}
+
+.ui-btn--danger:hover:not(:disabled) {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+/* Does the destructive thing. The hover strengthens the border, not the
+   fill: a darker fill drops red text below 4.5:1. */
+.ui-btn--destructive {
+  border-color: var(--danger-border);
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+.ui-btn--destructive:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+/* A text-weight action next to other controls (Clear filters). */
+.ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+
+.ui-btn--ghost:hover:not(:disabled) {
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ui-btn {
+    min-height: 44px;
+  }
+
+  .ui-btn--small {
+    min-width: 44px;
+  }
+}

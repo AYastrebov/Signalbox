@@ -32,7 +32,7 @@ function onSubmit() {
 
     <p v-if="props.error" class="form-error">{{ props.error }}</p>
 
-    <button type="submit" class="submit-btn" :disabled="!passphrase">
+    <button type="submit" class="ui-btn ui-btn--solid" :disabled="!passphrase">
       Unlock
     </button>
   </form>
@@ -79,28 +79,5 @@ function onSubmit() {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--danger-tint);
-}
-
-.submit-btn {
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: opacity 0.2s;
-  min-height: 44px;
-}
-
-.submit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.submit-btn:hover:not(:disabled) {
-  opacity: 0.9;
 }
 </style>

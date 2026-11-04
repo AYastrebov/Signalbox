@@ -95,12 +95,12 @@ async function signOut() {
           Password changed. Other sessions were signed out.
         </p>
         <div class="form-actions">
-          <button type="submit" class="btn primary" :disabled="busy">Change password</button>
+          <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy">Change password</button>
         </div>
       </form>
 
       <div class="signout-row">
-        <button type="button" class="btn secondary" data-test="sign-out" @click="signOut">
+        <button type="button" class="ui-btn" data-test="sign-out" @click="signOut">
           Sign out
         </button>
       </div>
@@ -177,43 +177,5 @@ async function signOut() {
 .signout-row {
   padding-top: 14px;
   border-top: 1px solid var(--border);
-}
-
-.btn {
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-  border: 1px solid var(--border);
-  min-height: 44px;
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn.secondary {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.btn.secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn.primary {
-  background: var(--accent-glow);
-  border-color: var(--border-accent);
-  color: var(--accent);
-}
-
-.btn.primary:hover:not(:disabled) {
-  background: var(--accent-glow-strong);
-  color: var(--text-primary);
 }
 </style>
