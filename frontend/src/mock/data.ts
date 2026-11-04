@@ -2,94 +2,112 @@ import type {
   Configs,
   Connection,
   ConnectionsResponse,
-  LeafProxy,
+  DelaySample,
   GroupProxy,
-  Proxy,
+  LeafProxy,
   LogFrame,
   MemoryFrame,
+  Proxy,
+  RejectProxy,
   Rule,
   TrafficFrame,
   VersionInfo,
 } from '../types/api'
 
-// A simulated shoes instance: four listeners, six exits, two load-balance
-// groups, and a connection table that churns over time. Everything mutates in
-// place on `tick()` so snapshots and streams agree with each other.
+// A simulated upstream shoes instance: four named listeners, a selector, a
+// url-test group and a load-balance group over four exits, and a connection
+// table that churns over time. Everything mutates in place on `tick()` so
+// snapshots and streams agree with each other. Shapes were captured from
+// shoes 0.3.6 (cfal/shoes).
 
-export const mockVersion: VersionInfo = { version: '0.5.2', meta: true }
+export const mockVersion: VersionInfo = { version: 'shoes 0.3.6', meta: false }
 
-export const mockConfigs: Configs = {
-  port: 0,
-  'socks-port': 1080,
-  'mixed-port': 0,
-  'redir-port': 0,
-  'tproxy-port': 0,
-  'allow-lan': true,
-  'bind-address': '*',
-  mode: 'rule',
-  'log-level': 'info',
-  ipv6: true,
-  tun: { enable: false },
-}
+export const mockConfigs: Configs = { mode: 'rule', 'mode-list': ['rule'], 'log-level': 'info' }
+
+export const PROBE_URL = 'https://www.gstatic.com/generate_204'
 
 const INBOUNDS = [
-  { label: 'vless@0.0.0.0:443', type: 'vless', network: 'tcp' as const, weight: 5 },
-  { label: 'hysteria2@[::]:443', type: 'hysteria2', network: 'udp' as const, weight: 3 },
-  { label: 'trojan@0.0.0.0:8443', type: 'trojan', network: 'tcp' as const, weight: 1 },
-  { label: 'socks5@127.0.0.1:1080', type: 'socks5', network: 'tcp' as const, weight: 2 },
+  { name: 'reality', type: 'VLESS', network: 'tcp' as const, weight: 5 },
+  { name: 'hy2', type: 'hysteria2', network: 'udp' as const, weight: 3 },
+  { name: 'trojan', type: 'trojan', network: 'tcp' as const, weight: 1 },
+  { name: 'local-socks', type: 'Socks5', network: 'tcp' as const, weight: 2 },
 ]
 
 function leaf(name: string, type: string, udp = true): LeafProxy {
-  return { name, type, udp, alive: true, history: [], extra: {}, upload: 0, download: 0 }
+  return { name, type, udp, alive: true, history: [] }
 }
 
 const leaves: LeafProxy[] = [
-  leaf('direct', 'Direct'),
-  leaf('hk-reality', 'Vless'),
-  leaf('jp-tuic', 'Tuic'),
-  leaf('eu-hy2', 'Hysteria2'),
-  leaf('home-wg', 'WireGuard'),
-  leaf('ru-awg', 'AmneziaWG'),
+  leaf('DIRECT', 'Direct'),
+  leaf('hk-reality', 'VLESS', false),
+  leaf('jp-tuic', 'tuic'),
+  leaf('eu-hy2', 'hysteria2'),
+  leaf('home-wg', 'wireguard'),
 ]
+
+const reject: RejectProxy = { name: 'REJECT', type: 'Reject', udp: false, alive: true, history: [] }
 
 const groups: GroupProxy[] = [
-  { name: 'asia', type: 'LoadBalance', now: '', all: ['hk-reality', 'jp-tuic'], udp: true, history: [], alive: true },
-  { name: 'eu', type: 'LoadBalance', now: '', all: ['eu-hy2', 'home-wg'], udp: true, history: [], alive: true },
+  { name: 'proxy', type: 'Selector', all: ['hk-reality', 'jp-tuic', 'auto'], now: 'hk-reality', udp: false, alive: true, history: [] },
+  {
+    name: 'auto',
+    type: 'URLTest',
+    all: ['eu-hy2', 'home-wg'],
+    now: 'eu-hy2',
+    udpNow: 'eu-hy2',
+    testUrl: PROBE_URL,
+    health: 'healthy',
+    udp: true,
+    alive: true,
+    history: [],
+  },
+  { name: 'asia', type: 'LoadBalance', all: ['hk-reality', 'jp-tuic'], udp: true, alive: true, history: [] },
 ]
+
+function rule(index: number, inbound: string, criteria: string, proxy: string): Rule {
+  return {
+    index,
+    type: 'Shoes',
+    payload: `${inbound} (root): ${criteria}`,
+    proxy,
+    size: -1,
+    shoes: { inbound, scope: 'root' },
+  }
+}
 
 export const mockRules: Rule[] = [
-  { type: 'DomainSuffix', payload: 'openai.com', proxy: 'eu', size: -1 },
-  { type: 'DomainSuffix', payload: 'netflix.com', proxy: 'asia', size: -1 },
-  { type: 'RuleSet', payload: '3 masks, sets: geosite-ru', proxy: 'ru-awg', size: -1 },
-  { type: 'IPCIDR', payload: '10.0.0.0/8', proxy: 'REJECT', size: -1 },
-  { type: 'IPCIDR6', payload: 'fc00::/7', proxy: 'REJECT', size: -1 },
-  { type: 'DomainSuffix', payload: 'github.com', proxy: 'hk-reality', size: -1 },
-  { type: 'Match', payload: '', proxy: 'direct', size: -1 },
+  rule(0, 'reality', '["openai.com","chatgpt.com"]', 'auto'),
+  rule(1, 'reality', '["netflix.com","nflxvideo.net"]', 'asia'),
+  rule(2, 'reality', '"10.0.0.0/8"', 'REJECT'),
+  rule(3, 'reality', 'match all', 'proxy'),
+  rule(4, 'hy2', '["openai.com","chatgpt.com"]', 'auto'),
+  rule(5, 'hy2', 'match all', 'proxy'),
+  rule(6, 'trojan', 'match all', 'proxy'),
+  rule(7, 'local-socks', '["github.com"]', 'proxy'),
+  rule(8, 'local-socks', 'match all', 'DIRECT'),
 ]
 
-// Where a connection to a given host ends up: [exit, group?] and the rule.
-const ROUTES: Array<{ host: string; port: string; chains: string[]; rule: Rule['type']; payload: string }> = [
-  { host: 'chat.openai.com', port: '443', chains: ['eu-hy2', 'eu'], rule: 'DomainSuffix', payload: 'openai.com' },
-  { host: 'api.openai.com', port: '443', chains: ['home-wg', 'eu'], rule: 'DomainSuffix', payload: 'openai.com' },
-  { host: 'www.netflix.com', port: '443', chains: ['hk-reality', 'asia'], rule: 'DomainSuffix', payload: 'netflix.com' },
-  { host: 'ipv4-c001.nflxvideo.net', port: '443', chains: ['jp-tuic', 'asia'], rule: 'DomainSuffix', payload: 'netflix.com' },
-  { host: 'yandex.ru', port: '443', chains: ['ru-awg'], rule: 'RuleSet', payload: '3 masks, sets: geosite-ru' },
-  { host: 'gosuslugi.ru', port: '443', chains: ['ru-awg'], rule: 'RuleSet', payload: '3 masks, sets: geosite-ru' },
-  { host: 'github.com', port: '443', chains: ['hk-reality'], rule: 'DomainSuffix', payload: 'github.com' },
-  { host: 'objects.githubusercontent.com', port: '443', chains: ['hk-reality'], rule: 'DomainSuffix', payload: 'github.com' },
-  { host: 'www.google.com', port: '443', chains: ['direct'], rule: 'Match', payload: '' },
-  { host: 'time.apple.com', port: '123', chains: ['direct'], rule: 'Match', payload: '' },
-  { host: '', port: '53', chains: ['direct'], rule: 'Match', payload: '' },
+// Where a connection to a given host ends up. `target` is the rule's proxy;
+// the chain is resolved through the groups at open time.
+const ROUTES: Array<{ host: string; port: string; target: string; criteria: string }> = [
+  { host: 'chat.openai.com', port: '443', target: 'auto', criteria: '["openai.com","chatgpt.com"]' },
+  { host: 'api.openai.com', port: '443', target: 'auto', criteria: '["openai.com","chatgpt.com"]' },
+  { host: 'www.netflix.com', port: '443', target: 'asia', criteria: '["netflix.com","nflxvideo.net"]' },
+  { host: 'ipv4-c001.nflxvideo.net', port: '443', target: 'asia', criteria: '["netflix.com","nflxvideo.net"]' },
+  { host: 'github.com', port: '443', target: 'proxy', criteria: 'match all' },
+  { host: 'objects.githubusercontent.com', port: '443', target: 'proxy', criteria: 'match all' },
+  { host: 'www.google.com', port: '443', target: 'proxy', criteria: 'match all' },
+  { host: 'time.apple.com', port: '123', target: 'proxy', criteria: 'match all' },
+  { host: '', port: '53', target: 'DIRECT', criteria: 'match all' },
 ]
 
-const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9', '127.0.0.1']
+const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9']
 
-let nextId = 48200
 let uploadTotal = 912_345_678
 let downloadTotal = 8_123_456_789
-let rss = 18_874_368
-let lastTraffic: TrafficFrame = { up: 0, down: 0 }
-const startedAt = Date.now()
+let rss = 38_874_368
+let lastTraffic = { up: 0, down: 0 }
+const generation = 1
 
 const connections: Connection[] = []
 
@@ -107,51 +125,78 @@ function pickInbound() {
   return INBOUNDS[0]
 }
 
-function isoSeconds(ms: number): string {
-  return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+function groupByName(name: string) {
+  return groups.find((g) => g.name === name)
+}
+
+/** Resolve a rule target to a chain, innermost (exit) first, like shoes. */
+function resolveChain(target: string): string[] {
+  const path: string[] = []
+  let name = target
+  for (let depth = 0; depth < 8; depth++) {
+    path.unshift(name)
+    const g = groupByName(name)
+    if (!g) break
+    name = g.type === 'LoadBalance' ? pick(g.all) : (g.now ?? g.all[0])
+  }
+  return path
+}
+
+function uuid(): string {
+  return crypto.randomUUID()
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString().replace('Z', '+00:00')
 }
 
 function openConnection(ageSec = 0): Connection {
   const inbound = pickInbound()
-  const route = pick(ROUTES)
-  const ip = /^\d/.test(route.host) ? route.host : ''
+  let route = pick(ROUTES)
+  // local-socks only proxies github; everything else from it goes direct.
+  if (inbound.name === 'local-socks' && route.target !== 'DIRECT') {
+    route = route.host.includes('github')
+      ? { ...route, criteria: '["github.com"]' }
+      : { ...route, target: 'DIRECT', criteria: 'match all' }
+  }
+  const destination = route.port === '53' ? '1.1.1.1' : ''
+  const host = route.host
   return {
-    id: String(nextId++),
+    id: uuid(),
+    start: iso(Date.now() - ageSec * 1000),
     metadata: {
       network: route.port === '53' || route.port === '123' ? 'udp' : inbound.network,
       type: inbound.type,
-      sourceIP: inbound.label.startsWith('socks5@127') ? '127.0.0.1' : pick(CLIENTS),
+      sourceIP: inbound.name === 'local-socks' ? '127.0.0.1' : pick(CLIENTS),
       sourcePort: String(40000 + Math.floor(Math.random() * 25000)),
-      destinationIP: route.port === '53' ? '1.1.1.1' : ip,
+      destinationIP: destination,
       destinationPort: route.port,
-      host: route.host,
+      host,
+      sniffHost: '',
       dnsMode: 'normal',
+      inboundName: inbound.name,
+      process: '',
       processPath: '',
-      specialProxy: '',
-      inboundName: inbound.label,
+      remoteDestination: `${host || destination}:${route.port}`,
+      shoesOriginalDestination: `${host || destination}:${route.port}`,
     },
+    chains: resolveChain(route.target),
+    providerChains: [],
+    rule: 'Shoes',
+    rulePayload: `${inbound.name} (root): ${route.criteria}`,
     upload: Math.floor(Math.random() * 4000),
     download: Math.floor(Math.random() * 40000),
-    start: isoSeconds(Date.now() - ageSec * 1000),
-    chains: route.chains,
-    rule: route.rule,
-    rulePayload: route.payload,
+    shoesGeneration: generation,
   }
 }
 
 for (let i = 0; i < 18; i++) connections.push(openConnection(Math.floor(Math.random() * 900)))
 
-// Seed some lifetime counters so the outbounds view isn't all zeros.
-for (const l of leaves) {
-  l.upload = Math.floor(Math.random() * 400_000_000)
-  l.download = l.upload * (4 + Math.random() * 8)
-}
-
 /** Advance the simulation by one second. */
 export function tick() {
   // Churn: close a few, open a few, keep the table between 8 and 40.
   for (let i = connections.length - 1; i >= 0; i--) {
-    if (Math.random() < 0.06 && connections.length > 8) connections.splice(i, 1)
+    if (Math.random() < 0.06 && connections.length > 8) closeAt(i)
   }
   const opens = Math.floor(Math.random() * 3)
   for (let i = 0; i < opens && connections.length < 40; i++) connections.push(openConnection())
@@ -167,33 +212,30 @@ export function tick() {
     c.download += dd
     up += du
     down += dd
-    const exit = leaves.find((l) => l.name === c.chains[0])
-    if (exit) {
-      exit.upload += du
-      exit.download += dd
-    }
   }
   uploadTotal += up
   downloadTotal += down
-  rss = Math.max(12_000_000, rss + Math.floor((Math.random() - 0.48) * 400_000) + connections.length * 2000 - 30_000)
+  rss = Math.max(30_000_000, rss + Math.floor((Math.random() - 0.48) * 400_000) + connections.length * 2000 - 30_000)
   lastTraffic = { up, down }
+}
+
+function closeAt(i: number) {
+  connections.splice(i, 1)
 }
 
 export function mockConnections(): ConnectionsResponse {
   return {
-    downloadTotal,
     uploadTotal,
-    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains] })),
+    downloadTotal,
     memory: rss,
-    untracked: 0,
+    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains] })),
   }
 }
 
-export function closeMockConnection(id: string): boolean {
+export function closeMockConnection(id: string) {
+  // shoes cancels by id and answers 204 whether or not the id existed.
   const i = connections.findIndex((c) => c.id === id)
-  if (i === -1) return false
-  connections.splice(i, 1)
-  return true
+  if (i !== -1) closeAt(i)
 }
 
 export function closeAllMockConnections() {
@@ -201,7 +243,12 @@ export function closeAllMockConnections() {
 }
 
 export function mockTraffic(): TrafficFrame {
-  return { ...lastTraffic }
+  return { ...lastTraffic, upTotal: uploadTotal, downTotal: downloadTotal }
+}
+
+/** Before shoes' first 1 s sample, a new socket's first frames are zeros. */
+export function mockTrafficInitial(): TrafficFrame {
+  return { up: 0, down: 0, upTotal: uploadTotal, downTotal: downloadTotal }
 }
 
 export function mockMemory(): MemoryFrame {
@@ -210,101 +257,102 @@ export function mockMemory(): MemoryFrame {
 
 export function mockProxies(): Record<string, Proxy> {
   const all: Record<string, Proxy> = {}
-  for (const l of leaves) all[l.name] = { ...l }
-  for (const g of groups) all[g.name] = { ...g, all: [...g.all] }
-  const names = leaves.map((l) => l.name).sort()
-  all.GLOBAL = { name: 'GLOBAL', type: 'Selector', now: names[0] ?? '', all: names, udp: true, history: [], alive: true }
+  for (const l of leaves) all[l.name] = cloneProxy(l)
+  all.REJECT = { ...reject, history: [] }
+  for (const g of groups) all[g.name] = cloneProxy(g)
   return all
 }
 
-export function mockGroups(): Record<string, Proxy> {
-  const all = mockProxies()
-  return Object.fromEntries(Object.entries(all).filter(([, p]) => 'all' in p))
+export function mockGroups(): GroupProxy[] {
+  return groups.map((g) => cloneProxy(g))
 }
 
-export function mockUptimeSeconds(): number {
-  return Math.floor((Date.now() - startedAt) / 1000) + 3 * 86400 + 4 * 3600
+function cloneProxy<T extends Proxy>(p: T): T {
+  return JSON.parse(JSON.stringify(p)) as T
+}
+
+export function findMockProxy(name: string): Proxy | undefined {
+  return mockProxies()[name]
+}
+
+/** PUT /proxies/:name. Returns an error message, or null on success. */
+export function selectMockProxy(group: string, name: string): { status: number; message: string } | null {
+  const g = groupByName(group)
+  if (!g && !leaves.some((l) => l.name === group) && group !== 'REJECT') return { status: 404, message: 'Not found' }
+  if (!g || g.type !== 'Selector') return { status: 400, message: 'Must be a Selector' }
+  if (!g.all.includes(name)) return { status: 400, message: 'member does not belong to selector' }
+  g.now = name
+  return null
+}
+
+// ── Delay probes ──
+
+const BASE_DELAY: Record<string, number> = {
+  DIRECT: 18,
+  'hk-reality': 62,
+  'jp-tuic': 84,
+  'eu-hy2': 41,
+  'home-wg': 120,
+}
+
+function recordSample(p: LeafProxy | GroupProxy, url: string, delay: number) {
+  const sample: DelaySample = { time: iso(Date.now()), delay }
+  p.history = [...p.history, sample].slice(-10)
+  p.alive = delay > 0
+  const extra = (p.extra ??= {})
+  const entry = (extra[url] ??= { alive: true, history: [] })
+  entry.history = [...entry.history, sample].slice(-10)
+  entry.alive = delay > 0
+}
+
+/** One leaf probe: a delay in ms, or null on failure. home-wg flakes. */
+export function probeMockLeaf(name: string, url: string): number | null {
+  const l = leaves.find((x) => x.name === name)
+  if (!l || BASE_DELAY[name] === undefined) return null
+  const failed = name === 'home-wg' && Math.random() < 0.3
+  const delay = failed ? 0 : Math.round(BASE_DELAY[name] * (0.8 + Math.random() * 0.5))
+  recordSample(l, url, delay)
+  return failed ? null : delay
+}
+
+export function probeMockGroup(name: string, url: string): Record<string, number> | null {
+  const g = groupByName(name)
+  if (!g) return null
+  const out: Record<string, number> = {}
+  for (const member of g.all) {
+    const sub = groupByName(member)
+    const delay = sub ? Object.values(probeMockGroup(member, url) ?? {})[0] ?? null : probeMockLeaf(member, url)
+    if (delay !== null) out[member] = delay
+  }
+  return out
 }
 
 // ── Logs ──
 
-const LOG_TEMPLATES: Array<() => { level: LogFrame['type']; category: string; tag: string; target: string; msg: string }> = [
+const LOG_TEMPLATES: Array<() => { level: LogFrame['level']; message: string }> = [
   () => {
     const c = connections[connections.length - 1]
     return {
       level: 'info',
-      category: 'inbound',
-      tag: '',
-      target: 'shoes::tcp::tcp_server',
-      msg: c ? `accepted ${c.metadata.sourceIP}:${c.metadata.sourcePort} on ${c.metadata.inboundName}` : 'accepted',
+      message: c
+        ? `${c.metadata.sourceIP}:${c.metadata.sourcePort} -> ${c.metadata.host || c.metadata.destinationIP}:${c.metadata.destinationPort} via ${c.chains.join(' < ')}`
+        : 'accepted connection',
     }
   },
-  () => {
-    const r = pick(ROUTES)
-    return {
-      level: 'debug',
-      category: 'router',
-      tag: '',
-      target: 'shoes::client_proxy_selector',
-      msg: `${r.host || '1.1.1.1'}:${r.port} matched ${r.rule}(${r.payload || '*'}) -> ${r.chains.join(' via ')}`,
-    }
-  },
-  () => ({
-    level: 'debug',
-    category: 'dns',
-    tag: '',
-    target: 'shoes::dns',
-    msg: `resolved ${pick(ROUTES).host || 'example.com'} in ${2 + Math.floor(Math.random() * 40)}ms`,
-  }),
-  () => ({
-    level: 'warning',
-    category: 'outbound',
-    tag: '',
-    target: 'shoes::tcp::tcp_handler',
-    msg: `eu-hy2: handshake timed out after 10s, retrying via home-wg`,
-  }),
+  () => ({ level: 'debug', message: `resolved ${pick(ROUTES).host || 'example.com'} in ${2 + Math.floor(Math.random() * 40)}ms` }),
+  () => ({ level: 'warning', message: 'auto: home-wg probe timed out after 5000ms' }),
   () => ({
     level: 'error',
-    category: 'inbound',
-    tag: '',
-    target: 'shoes::vless::vless_server_handler',
-    msg: `${pick(CLIENTS)}: unknown user id, closing`,
+    message: `${pick(CLIENTS)}:${40000 + Math.floor(Math.random() * 25000)} finished with error: Os { code: 54, kind: ConnectionReset, message: "Connection reset by peer" }`,
   }),
 ]
-
-function localIso(d = new Date()): string {
-  const pad = (n: number, w = 2) => String(n).padStart(w, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
-}
-
-const LEVEL_TAG: Record<LogFrame['type'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG' }
-
-function frame(level: LogFrame['type'], category: string, tag: string, target: string, msg: string, at?: Date): LogFrame {
-  return { type: level, payload: `${category}[${tag}]: [${localIso(at)} ${LEVEL_TAG[level]} ${target}] ${msg}` }
-}
 
 export function generateLogFrame(): LogFrame {
   // Weighted: mostly info/debug, occasional warning, rare error.
   const r = Math.random()
-  const t = r < 0.45 ? LOG_TEMPLATES[0] : r < 0.75 ? LOG_TEMPLATES[1] : r < 0.92 ? LOG_TEMPLATES[2] : r < 0.98 ? LOG_TEMPLATES[3] : LOG_TEMPLATES[4]
+  const t = r < 0.5 ? LOG_TEMPLATES[0] : r < 0.85 ? LOG_TEMPLATES[1] : r < 0.95 ? LOG_TEMPLATES[2] : LOG_TEMPLATES[3]
   const e = t()
-  return frame(e.level, e.category, e.tag, e.target, e.msg)
+  return { time: iso(Date.now()), level: e.level, message: e.message, fields: [] }
 }
 
-export function mockLogBacklog(): LogFrame[] {
-  const now = Date.now()
-  const lines: LogFrame[] = [
-    frame('info', 'runtime', 'shoes::main', 'shoes::main', 'shoes 0.5.2 starting with 4 threads', new Date(now - 90_000)),
-    frame('info', 'runtime', 'shoes::main', 'shoes::main', 'loaded 2 config files (main.yaml, panel.shoes.yaml)', new Date(now - 89_500)),
-    frame('info', 'runtime', 'shoes::clash_api', 'shoes::clash_api', 'controller listening on 127.0.0.1:9090', new Date(now - 89_000)),
-  ]
-  for (let i = 0; i < 40; i++) {
-    const f = generateLogFrame()
-    // Backdate: swap the timestamp inside `category[tag]: [<ts> LEVEL …]`.
-    const ts = localIso(new Date(now - 60_000 + i * 1400))
-    lines.push({ ...f, payload: f.payload.replace(/^(\w+\[[^\]]*\]: \[)\S+ /, `$1${ts} `) })
-  }
-  return lines
-}
-
-export const LOG_LEVEL_RANK: Record<string, number> = { error: 0, warning: 1, info: 2, debug: 3, trace: 3 }
+export const LOG_LEVEL_RANK: Record<string, number> = { silent: -1, error: 0, warning: 1, info: 2, debug: 3, trace: 4 }

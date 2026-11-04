@@ -5,9 +5,12 @@ import type {
   VersionInfo,
   Configs,
   ProxiesResponse,
+  GroupsResponse,
   Proxy,
   RulesResponse,
   ConnectionsResponse,
+  DelayResult,
+  GroupDelayResult,
 } from '../types/api'
 import { mockFetch } from '../mock/server'
 
@@ -29,7 +32,7 @@ function handleError(e: unknown) {
 
 /**
  * One request to the shoes controller. The server URL is the controller root
- * (the `clash_api.listen` address), so paths are used as-is: `/proxies`,
+ * (a `clash_api_address` listener), so paths are used as-is: `/proxies`,
  * `/connections`, … Errors arrive as `{ message }`.
  */
 async function request(path: string, serverId?: string, init: RequestInit = {}): Promise<Response> {
@@ -61,7 +64,7 @@ export function useApi(serverId?: string) {
   const error = shallowRef<string | null>(null)
 
   // Tracks loading/error for calls a view awaits on mount. Fire-and-forget
-  // helpers (version probes, metrics) skip it so they don't flicker the UI.
+  // helpers (version probes, delay tests) skip it so they don't flicker the UI.
   async function tracked<T>(fn: () => Promise<T>): Promise<T> {
     loading.value = true
     error.value = null
@@ -88,7 +91,27 @@ export function useApi(serverId?: string) {
       tracked(async () => (await getJson<ProxiesResponse>('/proxies', serverId)).proxies),
     fetchProxy: (name: string) => getJson<Proxy>(`/proxies/${encodeURIComponent(name)}`, serverId),
     fetchGroups: () =>
-      tracked(async () => (await getJson<ProxiesResponse>('/group', serverId)).proxies),
+      tracked(async () => (await getJson<GroupsResponse>('/group', serverId)).proxies),
+    /** Switch a Selector group. Persisted only when shoes has `cache_file_path`. */
+    selectProxy: async (group: string, name: string) => {
+      await request(`/proxies/${encodeURIComponent(group)}`, serverId, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      })
+    },
+    /** HTTP HEAD through one node. 504 on timeout, 503 on failure. */
+    testDelay: (name: string, url: string, timeout = 5000) =>
+      getJson<DelayResult>(
+        `/proxies/${encodeURIComponent(name)}/delay?${new URLSearchParams({ url, timeout: String(timeout) })}`,
+        serverId,
+      ),
+    /** Probe every member of a group; failed members are omitted. */
+    testGroupDelay: (group: string, url: string, timeout = 5000) =>
+      getJson<GroupDelayResult>(
+        `/group/${encodeURIComponent(group)}/delay?${new URLSearchParams({ url, timeout: String(timeout) })}`,
+        serverId,
+      ),
 
     fetchRules: () => tracked(async () => (await getJson<RulesResponse>('/rules', serverId)).rules),
 
@@ -99,9 +122,6 @@ export function useApi(serverId?: string) {
     closeAllConnections: async () => {
       await request('/connections', serverId, { method: 'DELETE' })
     },
-
-    /** Prometheus text exposition from GET /metrics. */
-    fetchMetrics: async () => (await request('/metrics', serverId)).text(),
   }
 }
 

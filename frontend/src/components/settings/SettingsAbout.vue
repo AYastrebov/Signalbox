@@ -25,7 +25,7 @@ watch(
 )
 
 const repoUrl = 'https://github.com/AYastrebov/shoes-panel'
-const shoesUrl = 'https://github.com/AYastrebov/shoes'
+const shoesUrl = 'https://github.com/cfal/shoes'
 
 const buildDate = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : 'dev'
 const version = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'

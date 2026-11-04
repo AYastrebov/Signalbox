@@ -34,8 +34,8 @@ interface Channel<F = unknown, S = unknown> {
   generation: number
 }
 
-// Backoff between reconnect attempts. A controller restart (close 1001 on a
-// reload that changes listen/secret) usually comes back within the first step.
+// Backoff between reconnect attempts. A controller restart (its listener and
+// secret only change on restart) usually comes back within the first step.
 const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000]
 
 const channels = new Map<string, Channel>()
@@ -88,9 +88,9 @@ async function connect(ch: Channel) {
 
   ws.onopen = () => {
     if (generation !== ch.generation) return
-    // Every new socket starts a fresh session: shoes replays its log backlog
-    // and sends a {0,0} traffic frame first, so state from before a drop
-    // would duplicate or misplot.
+    // Every new socket starts a fresh session: a new subscription's first
+    // traffic/memory frames can be zeros, so state from before a drop would
+    // misplot. Logs have no backlog, so lines missed while down stay missed.
     ch.state.value = ch.def.initial()
     ch.attempts = 0
     ch.status.value = 'open'

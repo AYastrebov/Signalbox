@@ -1,6 +1,6 @@
 # shoes-panel
 
-Web UI for [shoes](https://github.com/AYastrebov/shoes), the multi-protocol proxy server. Watch traffic, listeners and connections on one or more shoes instances from the browser.
+Web UI for [shoes](https://github.com/cfal/shoes) ([docs](https://shoes-rs.github.io/)), the multi-protocol proxy server. Watch traffic, listeners and connections on one or more shoes instances from the browser.
 
 Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the `clash_api` block). It runs standalone with a built-in mock controller if you just want to work on the UI.
 
@@ -12,7 +12,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 - Live dashboard
   - Traffic card: current up/down rate, session totals, and a 2-minute chart streamed from `/traffic`
-  - Instance card: shoes version, controller address, memory (RSS), open and untracked connections, log level, TUN state
+  - Instance card: shoes version, controller address, memory (RSS), open connections, config generation (goes up on every reload), log level
   - Active listeners: open connections grouped by the inbound that accepted them
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
 - Optional passphrase mode: secrets are encrypted in the browser (WebCrypto, AES-GCM) and unlocked once per session
@@ -30,7 +30,7 @@ docker run -d \
   ghcr.io/ayastrebov/shoes-panel:latest
 ```
 
-Open `http://localhost:8080`. On first visit you pick an auth mode (none or passphrase) and add a server: a name, the controller URL, and the `clash_api.secret`.
+Open `http://localhost:8080`. On first visit you pick an auth mode (none or passphrase) and add a server: a name, the controller URL, and the controller's `secret`.
 
 ### Environment variables
 
@@ -55,21 +55,23 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ## Setting up shoes
 
-shoes must be built with the `clash-api` Cargo feature (`cargo build --release --features clash-api`). The release binaries published today are built without features, so they have no controller. Its config also needs a controller block:
+Any recent [shoes](https://github.com/cfal/shoes) release works (tested with 0.3.6). The controller is built in; add an entry for it to your config:
 
 ```yaml
-- clash_api:
-    listen: 0.0.0.0:9090
-    secret: "change-me"                          # required unless listen is loopback
-    allow_origins: ["https://panel.example.com"] # optional, see below
+- clash_api_address: "0.0.0.0:9090"
+  secret: "long-random-secret"                  # required
+  cors_origins: ["https://panel.example.com"]   # this panel's exact origin
+
+- cache_file_path: "./cache.db"                 # optional: remember selector choices
 ```
 
-The controller is strict about browsers. The rules that matter for the panel:
+The rules that matter for the panel:
 
-- **If the panel is served from a different origin than the controller, set a `secret`.** Without one, the controller only accepts requests whose Host is loopback (or the listen IP) and whose Origin is listed or equal to `http://<Host>`. Anything else gets 403.
-- With a secret set, leave `allow_origins` empty to allow any origin (`Access-Control-Allow-Origin: *`), or list the panel's exact origin to lock it down.
+- **List the panel's origin in `cors_origins`.** With the default empty list, the controller rejects every browser request (403). `["*"]` allows any origin, but then any website can try your secret.
 - The controller speaks plain HTTP. If the panel is served over HTTPS, put the controller behind a TLS reverse proxy too, or the browser blocks it as mixed content.
 - REST calls send the secret as `Authorization: Bearer <secret>`. WebSocket streams send it as `?token=<secret>`, since browsers can't set headers on a WebSocket handshake.
+- The listener, secret and origins only change on a shoes restart. Everything else hot-reloads.
+- shoes logs at `error` by default, and the log stream only carries what shoes logs. Run it with `RUST_LOG=info` if you want a useful log view.
 
 The full controller reference (routes, CORS table, stream formats, differences from mihomo) is in [`.claude/skills/shoes-panel/references/clash-api.md`](.claude/skills/shoes-panel/references/clash-api.md).
 

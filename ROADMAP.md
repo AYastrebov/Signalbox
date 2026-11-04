@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/AYastrebov/shoes) multi-protocol proxy, and what's planned next. Difficulty is a rough effort signal, not an estimate of hours.
+Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The panel targets **upstream** shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
 
 Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 
@@ -8,14 +8,11 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 
 | Phase | Backend | shoes changes |
 |---|---|---|
-| 1 · Observe | shoes' built-in Clash-compatible controller (`clash_api:` block, `clash-api` feature) | none |
-| 2 · Configure | **shoes-admin** sidecar: owns `panel.shoes.yaml`, validates with shoes' own code, keeps revisions | new binary in the shoes repo, never built for mobile |
-| 3 · Users & sharing | shoes-admin + engine changes (multi-user listeners, per-user stats, per-listener reload) | feature-gated; mobile artifacts unaffected (enforced by `scripts/check-mobile-features.sh`) |
+| 1 · Observe & steer | upstream shoes' built-in Clash-compatible controller (`clash_api_address` entry): reads, selector switching, latency tests | none |
+| 2 · Configure | **shoes-admin** standalone sidecar: owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions; shoes' file watcher (or SIGHUP) reloads | none |
+| 3 · Users & sharing | shoes-admin; one named inbound per user to start | none to start; multi-user inbounds and per-user stats would be upstream PRs to cfal/shoes |
 
-The shoes-side designs live in the shoes repo:
-
-- `docs/specs/2026-10-12-shoes-admin.md`
-- `docs/specs/2026-10-12-multi-user-and-per-user-stats.md`
+The fork-side designs (`docs/specs/2026-10-12-*.md` on an unpushed AYastrebov/shoes branch) are superseded by [23](specs/23-upstream-shoes.md): no shoes changes are needed until Phase 3 multi-user.
 
 ## Already implemented
 
@@ -25,23 +22,24 @@ The shoes-side designs live in the shoes repo:
 - Signed-tag GitHub Releases with dist archives and checksums: [03](specs/03-github-releases.md).
 - Settings: servers, auth, appearance, about: [04](specs/04-settings.md).
 - **Pivot to shoes:** controller client (`useApi`, per-stream refcounted `useStream`), simulated controller in mock mode, live dashboard (traffic chart, instance, active listeners), new brand: [15](specs/15-shoes-pivot.md).
+- **Upstream shoes:** types, client, mock and dashboard retargeted from the fork to cfal/shoes' built-in controller; idle listeners, config generation, selector and delay-test client methods: [23](specs/23-upstream-shoes.md).
 
-## Phase 1 — Observe (P1, no shoes changes)
+## Phase 1 — Observe & steer (P1, no shoes changes)
 
 #### 16. Controller client hardening · **S** · [spec](specs/16-clash-api-client.md)
 A "Test connection" check with messages you can act on (CORS, mixed content, wrong secret), a stream health badge, stopping on auth failure instead of retrying forever, and tests for `useStream`.
 
 #### 18. Connections · **M** · [spec](specs/18-connections.md)
-A live table of every connection: listener, rule → group → exit breadcrumbs, per-connection rates, URL-persisted filters, a details drawer, close one or close all, and virtualization up to shoes' 4096 cap.
+A live table of every connection: listener, rule → group → exit breadcrumbs, per-connection rates, URL-persisted filters, a details drawer, close one or close all, setup-note timelines, and virtualization for large tables.
 
 #### 17. Live dashboard: route flow · **M** · [spec](specs/17-live-dashboard.md)
-An inbound → group → exit flow diagram sized by live bytes/s, idle listeners from `/metrics`, top destinations, and traffic chart stats. Clicking any node opens the filtered Connections view.
+An inbound → group → exit flow diagram sized by live bytes/s, idle listeners from `/rules`, top destinations, and traffic chart stats. Clicking any node opens the filtered Connections view.
 
-#### 19. Outbounds and rules · **S** · [spec](specs/19-outbounds-and-rules.md)
-Exit and group cards with live and lifetime traffic, and an ordered rules table with live hit counts.
+#### 19. Proxies and rules · **M** · [spec](specs/19-proxies-and-rules.md)
+Group cards with selector switching, URL-test health and latency tests; exits with live traffic; rules per listener with live hit counts.
 
 #### 20. Logs · **S** · [spec](specs/20-logs.md)
-A live tail of `/logs` with level and category filters, follow-tail, pause, and links into Connections.
+A live tail of structured `/logs` with level filter, search, follow-tail, pause, and links into Connections.
 
 #### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
 A sidebar server switcher, ⌘K, and a fleet view with health per server. The registry already exists, and streams already retarget on switch. Needs translating from AWG terms before implementation.
@@ -54,7 +52,7 @@ English and Russian. Should land before the Phase 2 views add many strings.
 #### 21. Config editor · **L** · [spec](specs/21-config-editor.md)
 Edit `panel.shoes.yaml` in CodeMirror (lazy-loaded), validate with shoes' validator across all config files, apply with a diff and optimistic concurrency, see the reload outcome, roll back from history.
 
-## Phase 3 — Users & sharing (P2, needs shoes engine + shoes-admin)
+## Phase 3 — Users & sharing (P2, needs shoes-admin)
 
 #### 22. Inbounds, users and sharing · **XL** · [spec](specs/22-inbounds-and-users.md)
 An inbound wizard (VLESS-Reality, Hysteria2, TUIC, Trojan, SS-2022, AnyTLS presets), user add/remove/rotate, QR codes, share links, subscription URLs, and per-user traffic.
@@ -63,15 +61,15 @@ An inbound wizard (VLESS-Reality, Hysteria2, TUIC, Trojan, SS-2022, AnyTLS prese
 
 Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to be re-specced against shoes:
 
-- **Traffic history:** persisted charts beyond the in-memory window. Either a Prometheus scrape of `/metrics` or a small store in shoes-admin.
-- **Health badge and browser notifications:** server unreachable, reload failed, untracked connections.
+- **Traffic history:** persisted charts beyond the in-memory window. Either a small store in shoes-admin sampling `/traffic` and `/connections`, or an exporter that turns them into Prometheus metrics.
+- **Health badge and browser notifications:** server unreachable, reload failed, URL-test group dead.
 - **Telegram bot:** read-only alerts first, then user management through shoes-admin.
 - **Geolocation** of connection sources and destinations.
 - **Quotas and expiry** per user. This needs engine enforcement in shoes.
 
 ## Cross-cutting notes
 
-- Phase 1 works with any shoes ≥ 0.5 built with `--features clash-api`. Write features appear only when a server entry has a shoes-admin endpoint, and they're feature-detected through shoes-admin's `/api/v1/status`.
+- Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Write features appear only when a server entry has a shoes-admin endpoint, and they're feature-detected through shoes-admin's `/api/v1/status`.
 - Do 16 before the other Phase 1 views. Its stream tests protect everything built on `useStream`.
 - 17 and 18 share rate derivation (`utils/rates.ts`). Build 18 first.
-- Mobile shoes clients (iOS/Android FFI) must never pay for panel features. Every shoes-side item is behind a Cargo feature excluded from mobile builds.
+- Mobile shoes clients (iOS/Android FFI) are unaffected: upstream rejects controller entries in FFI builds, and the sidecar is a separate process.

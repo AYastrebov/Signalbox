@@ -90,7 +90,7 @@ tracked by a GitHub issue, and landed via a pull request. Never commit spec
 work directly to `master`.
 
 Current shoes-era specs: `15-shoes-pivot`, `16-clash-api-client`,
-`17-live-dashboard`, `18-connections`, `19-outbounds-and-rules`, `20-logs`,
+`17-live-dashboard`, `18-connections`, `19-proxies-and-rules`, `20-logs`,
 `21-config-editor`, `22-inbounds-and-users`. AWG-era specs are in
 `specs/archive/`.
 
@@ -433,5 +433,5 @@ npx vue-tsc --noEmit -p tsconfig.app.json   # Type-check only
 ```
 
 To test against a real controller, run `VITE_MOCK=false npm run dev` and add
-the server in the welcome flow. A controller listening on `127.0.0.1` passes
-the browser guard without a secret; anything else needs `clash_api.secret`.
+the server in the welcome flow. shoes always requires the entry's `secret`,
+and `http://localhost:5173` must be in its `cors_origins`.

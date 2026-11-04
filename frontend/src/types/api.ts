@@ -1,4 +1,5 @@
-// Types for the shoes Clash-compatible controller (src/clash_api/ in shoes).
+// Types for the Clash-compatible controller in upstream shoes
+// (https://github.com/cfal/shoes, src/clash_api/ and src/control/).
 // Field names and casing match what shoes serializes — see
 // .claude/skills/shoes-panel/references/clash-api.md for the full reference,
 // including where shoes differs from mihomo.
@@ -13,90 +14,126 @@ export interface Hello {
   hello: string
 }
 
-/** GET /version */
+/** GET /version — `version` is "shoes 0.3.6". */
 export interface VersionInfo {
   version: string
   meta: boolean
 }
 
-export type LogLevel = 'silent' | 'error' | 'warning' | 'info' | 'debug'
+export type LogLevel = 'silent' | 'error' | 'warning' | 'info' | 'debug' | 'trace'
 
-/** GET /configs — most fields are constants on shoes today. */
+/** GET /configs — read-only; shoes only offers rule mode. */
 export interface Configs {
-  port: number
-  'socks-port': number
-  'mixed-port': number
-  'redir-port': number
-  'tproxy-port': number
-  'allow-lan': boolean
-  'bind-address': string
-  mode: string
+  mode: 'rule'
+  'mode-list': string[]
   'log-level': LogLevel
-  ipv6: boolean
-  tun: { enable: boolean }
 }
 
-export type LeafType =
-  | 'Direct' | 'Http' | 'Socks5' | 'Shadowsocks' | 'Snell' | 'Vless' | 'Trojan'
-  | 'Mieru' | 'TLS' | 'ShadowTLS' | 'Vmess' | 'WebSocket' | 'HTTPUpgrade' | 'PortForward'
-  | 'AnyTLS' | 'NaiveProxy' | 'WireGuard' | 'AmneziaWG' | 'Hysteria2' | 'Tuic' | 'Unknown'
-  // Unmapped protocol names pass through verbatim.
-  | (string & {})
+/**
+ * Leaf protocol as `protocol_type()` names it: "Socks5", "VLESS", "Vmess",
+ * otherwise the protocol's own name ("shadowsocks", "hysteria2", "direct"…).
+ * Wrappers (TLS, Reality, WebSocket, XHTTP…) report their inner protocol.
+ */
+export type LeafType = string
 
-/** A single outbound. Leaves carry byte counters; groups carry members. */
-export interface LeafProxy {
+/** One URL-test sample. `delay` is ms; 0 means the probe failed. */
+export interface DelaySample {
+  time: string
+  delay: number
+}
+
+interface ProxyBase {
   name: string
+  udp: boolean
+  /** True until a probe fails; false for a dead URL-test incumbent. */
+  alive: boolean
+  history: DelaySample[]
+  /** Per-URL probe history, keyed by probe URL. Absent until probed. */
+  extra?: Record<string, { alive: boolean; history: DelaySample[] }>
+}
+
+export interface LeafProxy extends ProxyBase {
   type: LeafType
-  udp: boolean
-  alive: boolean
-  history: unknown[]
-  extra: Record<string, unknown>
-  upload: number
-  download: number
 }
 
-export interface GroupProxy {
-  name: string
-  type: 'LoadBalance' | 'Selector'
-  /** "" for LoadBalance groups. */
-  now: string
+/** A whole-path chain: `all` lists its hops, outermost first. */
+export interface RelayProxy extends ProxyBase {
+  type: 'Relay'
   all: string[]
-  udp: boolean
-  alive: boolean
-  history: unknown[]
 }
 
-export type Proxy = LeafProxy | GroupProxy
+export interface RejectProxy extends ProxyBase {
+  type: 'Reject'
+}
+
+export type GroupType = 'Selector' | 'LoadBalance' | 'URLTest'
+
+export type UrlTestHealth = 'unprobed' | 'healthy' | 'dead' | 'stale'
+
+export interface GroupProxy extends ProxyBase {
+  type: GroupType
+  all: string[]
+  /** Selector: current choice. URLTest: TCP incumbent. Absent for LoadBalance. */
+  now?: string
+  /** URLTest only. */
+  udpNow?: string | null
+  testUrl?: string
+  health?: UrlTestHealth
+}
+
+export type Proxy = LeafProxy | RelayProxy | RejectProxy | GroupProxy
+
+const GROUP_TYPES: readonly string[] = ['Selector', 'LoadBalance', 'URLTest']
 
 export function isGroup(p: Proxy): p is GroupProxy {
-  return 'all' in p
+  return GROUP_TYPES.includes(p.type)
 }
 
-/** GET /proxies and GET /group (the latter holds groups only, same key). */
+/** GET /proxies and GET /group (the latter holds groups only, as a list). */
 export interface ProxiesResponse {
   proxies: Record<string, Proxy>
 }
 
-export type RuleType = 'DomainSuffix' | 'IPCIDR' | 'IPCIDR6' | 'Match' | 'RuleSet'
+export interface GroupsResponse {
+  proxies: GroupProxy[]
+}
 
-/** GET /rules */
+/** GET /proxies/:name/delay */
+export interface DelayResult {
+  delay: number
+}
+
+/** GET /group/:name/delay — member name → delay (ms), successes only. */
+export type GroupDelayResult = Record<string, number>
+
+/** One routing rule, projected per inbound and scope. */
 export interface Rule {
-  type: RuleType
-  /** "" for Match; "<n> masks[, sets: a,b]" for RuleSet. */
+  index: number
+  /** Always "Shoes": the matcher lives in `payload`. */
+  type: 'Shoes' | (string & {})
+  /** "<inbound> (<scope>): <criteria>" */
   payload: string
-  /** Group name, exit outbound, "chain", or "REJECT". */
+  /** Target: a group or chain name, "DIRECT" or "REJECT". */
   proxy: string
   size: number
+  shoes: {
+    inbound: string
+    scope: string
+    /** Rules inherited from an outer protocol layer. */
+    inherited?: boolean
+  }
 }
 
 export interface RulesResponse {
   rules: Rule[]
 }
 
-/** /traffic frame: bytes since the previous frame (1 s), all inbounds. */
+/** /traffic frame: rates in bytes/s plus lifetime totals. */
 export interface TrafficFrame {
   up: number
   down: number
+  upTotal: number
+  downTotal: number
 }
 
 /** /memory frame: process RSS. */
@@ -105,57 +142,66 @@ export interface MemoryFrame {
   oslimit: number
 }
 
-/** /logs frame. `payload` is `category[tag]: [ts LEVEL target] message`. */
+/** /logs?format=structured frame. */
 export interface LogFrame {
-  type: Exclude<LogLevel, 'silent'>
-  payload: string
+  time: string
+  level: Exclude<LogLevel, 'silent'>
+  message: string
+  fields: unknown[]
 }
 
-export type LogCategory = 'inbound' | 'outbound' | 'dns' | 'router' | 'runtime'
-
-/** A LogFrame with its payload parsed into parts. */
 export interface LogEntry {
   seq: number
-  level: LogFrame['type']
-  category: LogCategory | string
-  tag: string
-  /** ISO local timestamp from the payload, or null if unparseable. */
-  time: string | null
-  target: string
+  level: LogFrame['level']
+  /** RFC 3339 UTC. */
+  time: string
   message: string
-  raw: string
 }
 
 export interface ConnectionMetadata {
   network: 'tcp' | 'udp'
-  /** Lowercase protocol half of the inbound label: socks5, vless, tun… */
+  /** Inbound protocol. */
   type: string
   sourceIP: string
   sourcePort: string
   /** "" unless the destination was an IP literal. */
   destinationIP: string
   destinationPort: string
-  /** Sniffed host, else requested hostname, else "". */
+  /** Requested hostname, else "". */
   host: string
+  sniffHost: string
   dnsMode: string
-  processPath: string
-  specialProxy: string
-  /** Full listener label, e.g. "vless@0.0.0.0:443", or "tun". */
+  /** Listener name (`name:` in config) or generated label. */
   inboundName: string
+  process: string
+  processPath: string
+  remoteDestination: string
+  /** Pre-fake-DNS destination, when one was restored. */
+  shoesOriginalDestination: string
+}
+
+/** A setup note, present only with `connection_notes: true`. */
+export interface ConnectionNote {
+  elapsedUs: number
+  phase: string
+  text: string
 }
 
 export interface Connection {
-  /** Decimal u64, monotonic. */
   id: string
   metadata: ConnectionMetadata
   upload: number
   download: number
-  /** RFC 3339 UTC, second precision. */
+  /** RFC 3339 UTC. */
   start: string
-  /** [exitOutbound, group?]; empty until routed. */
+  /** Selected path, innermost (exit) first. Empty until routed. */
   chains: string[]
-  rule: RuleType
+  providerChains: string[]
+  rule: 'Shoes' | (string & {})
   rulePayload: string
+  /** Config generation the connection was opened under; changes on reload. */
+  shoesGeneration: number
+  notes?: ConnectionNote[]
 }
 
 /** GET /connections snapshot and every /connections stream frame. */
@@ -164,6 +210,4 @@ export interface ConnectionsResponse {
   uploadTotal: number
   connections: Connection[]
   memory: number
-  /** shoes-only: connections served past max_tracked_connections. */
-  untracked: number
 }
