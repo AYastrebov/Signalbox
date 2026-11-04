@@ -47,6 +47,12 @@ interface Channel<F = unknown, S = unknown> {
   attempts: number
   /** Consecutive sockets that closed without ever opening. */
   failedOpens: number
+  /**
+   * Set when the auth probe stopped the channel. Survives periods with no
+   * consumers, so coming back to a view doesn't retry a known-bad secret;
+   * cleared when the server entry changes.
+   */
+  authStop: { server: string; message: string } | null
   /** Bumped on every close so late events from an old socket are ignored. */
   generation: number
 }
@@ -108,6 +114,16 @@ async function probeAuthFailure(): Promise<string | null> {
 
 function markDown(ch: Channel) {
   if (ch.downSince.value === null) ch.downSince.value = Date.now()
+  // Reconnecting from the moment the socket is gone, not only once a retry is
+  // scheduled: the auth or session check in between can take a while.
+  ch.status.value = 'reconnecting'
+}
+
+/** Identity of the active server entry; an edit to the URL or secret changes it. */
+function serverIdentity(): string {
+  if (useMock || getAppMode() === 'hub') return 'hub'
+  const store = useServerStore()
+  return `${store.activeServerId}|${store.activeServer?.url ?? ''}|${store.activeServer?.token ?? ''}`
 }
 
 function fail(ch: Channel, message: string) {
@@ -193,8 +209,10 @@ async function connect(ch: Channel) {
       // server watch reconnects when the entry is edited.
       void probeAuthFailure().then((message) => {
         if (generation !== ch.generation) return
-        if (message) fail(ch, message)
-        else scheduleReconnect(ch)
+        if (message) {
+          ch.authStop = { server: serverIdentity(), message }
+          fail(ch, message)
+        } else scheduleReconnect(ch)
       })
       return
     }
@@ -240,6 +258,8 @@ function installServerWatch() {
     () => [serverStore.activeServerId, serverStore.activeServer?.url, serverStore.activeServer?.token],
     () => {
       for (const ch of channels.values()) {
+        // A new entry deserves a fresh try, even for channels nobody watches now.
+        ch.authStop = null
         if (ch.consumers === 0) continue
         disconnect(ch)
         ch.state.value = ch.def.initial()
@@ -268,6 +288,7 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
       timer: null,
       attempts: 0,
       failedOpens: 0,
+      authStop: null,
       generation: 0,
     }
     channels.set(def.key, ch as Channel)
@@ -281,7 +302,12 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
     // Starting from idle: state left over from an earlier subscription is
     // stale (a traffic history with a gap in it), so begin fresh.
     channel.state.value = channel.def.initial()
-    connect(channel as Channel)
+    const stop = channel.authStop
+    if (stop && stop.server === serverIdentity()) fail(channel as Channel, stop.message)
+    else {
+      channel.authStop = null
+      connect(channel as Channel)
+    }
   }
 
   onScopeDispose(() => {
