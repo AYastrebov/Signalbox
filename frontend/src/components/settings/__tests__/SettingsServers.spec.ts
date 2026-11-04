@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { reactive, toRef } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -17,10 +17,7 @@ vi.mock('../../../stores/server', () => ({ useServerStore: () => reactiveStore }
 const reactiveStore = reactive(store)
 vi.mock('pinia', async (orig) => ({
   ...(await orig<typeof import('pinia')>()),
-  storeToRefs: (s: typeof store) => {
-    const { toRef } = require('vue') as typeof import('vue')
-    return { servers: toRef(s, 'servers'), activeServerId: toRef(s, 'activeServerId') }
-  },
+  storeToRefs: (s: typeof store) => ({ servers: toRef(s, 'servers'), activeServerId: toRef(s, 'activeServerId') }),
 }))
 
 import SettingsServers from '../SettingsServers.vue'
