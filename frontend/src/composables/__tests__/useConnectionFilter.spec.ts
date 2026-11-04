@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, shallowRef } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import {
   parseFilter,
@@ -14,6 +14,8 @@ import {
 import type { Rate } from '../../utils/rates'
 import type { Connection } from '../../types/api'
 import { conn } from '../../utils/__tests__/fixtures'
+
+enableAutoUnmount(afterEach)
 
 const a = conn({ id: 'a', download: 300, start: '2026-11-04T12:00:00Z', metadata: { host: 'alpha.example', inboundName: 'reality' } })
 const b = conn({

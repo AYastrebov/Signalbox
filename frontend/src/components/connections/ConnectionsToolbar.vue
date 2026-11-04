@@ -414,8 +414,15 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   .search input,
   .btn,
   .facet select,
-  .net-btn {
+  .net-btn,
+  .updates {
     min-height: 44px;
+  }
+
+  .chip-x {
+    width: 44px;
+    height: 44px;
+    margin: -10px -4px -10px 0;
   }
 
   .filters-toggle {
@@ -432,6 +439,9 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
 
   .facets {
     flex-direction: column;
+    /* A wrapping column sizes its line to the widest content (long rule
+       labels), which widened the page; one line takes the container width. */
+    flex-wrap: nowrap;
     align-items: stretch;
   }
 
