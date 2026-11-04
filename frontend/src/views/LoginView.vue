@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import BrandMark from '../components/common/BrandMark.vue'
+import BrandLockup from '../components/common/BrandLockup.vue'
 import { onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
@@ -36,12 +36,10 @@ async function onSubmit() {
 <template>
   <div class="login-view">
     <div class="login-card">
-      <div class="brand">
-        <div class="logo-mark">
-          <BrandMark :size="32" />
-        </div>
-        <h1 class="login-title">Sign in</h1>
-        <p class="login-subtitle">Enter your admin credentials to continue</p>
+      <BrandLockup class="card-lockup" />
+      <div class="step-head">
+        <h1 class="page-title">Sign in</h1>
+        <p class="page-subtitle">Enter your admin credentials to continue</p>
       </div>
 
       <form class="login-form" @submit.prevent="onSubmit">
@@ -83,6 +81,24 @@ async function onSubmit() {
 </template>
 
 <style scoped>
+/* Signature, then the task: the lockup is the product name, the <h1> names
+   what this screen is for (global .page-title / .page-subtitle roles). */
+.card-lockup {
+  margin-bottom: 28px;
+}
+
+.step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.step-head .page-subtitle {
+  margin-top: 0;
+  line-height: 1.5;
+}
+
 .login-view {
   min-height: 100vh;
   display: flex;
@@ -100,36 +116,6 @@ async function onSubmit() {
   border-radius: var(--radius);
   padding: 32px;
   box-shadow: var(--shadow-card);
-}
-
-.brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.logo-mark {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-glow);
-  border-radius: 12px;
-  border: 1px solid var(--border-accent);
-}
-
-.login-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.login-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
 }
 
 .login-form {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import BrandMark from '../components/common/BrandMark.vue'
+import BrandLockup from '../components/common/BrandLockup.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -54,34 +54,35 @@ async function onServerAdded(server: { name: string; url: string; token: string 
 <template>
   <div class="welcome-view">
     <div class="welcome-card">
-      <div class="brand">
-        <div class="logo-mark">
-          <BrandMark :size="32" />
-        </div>
-        <h1 class="welcome-title">shoes panel</h1>
-        <p class="welcome-subtitle">Secure your server credentials</p>
-      </div>
+      <BrandLockup class="card-lockup" />
 
       <div v-if="step === 'mode'" class="step">
-        <h2 class="step-title">Choose authentication mode</h2>
+        <div class="step-head">
+          <h1 class="page-title">Choose authentication mode</h1>
+          <p class="page-subtitle">Secure your server credentials</p>
+        </div>
         <ModeChooser :model-value="selectedMode" @update:model-value="onModeChosen" />
       </div>
 
       <div v-else-if="step === 'passphrase'" class="step">
-        <h2 class="step-title">Create a passphrase</h2>
-        <p class="step-desc">
-          This passphrase encrypts all server tokens in your browser. It never leaves this device.
-        </p>
+        <div class="step-head">
+          <h1 class="page-title">Create a passphrase</h1>
+          <p class="page-subtitle">
+            This passphrase encrypts all server tokens in your browser. It never leaves this device.
+          </p>
+        </div>
         <PassphraseSetup @submit="onPassphraseSet" />
         <p v-if="setupError" class="setup-error">{{ setupError }}</p>
         <button class="back-link" @click="step = 'mode'">← Back</button>
       </div>
 
       <div v-else-if="step === 'server'" class="step">
-        <h2 class="step-title">Add your first server</h2>
-        <p class="step-desc">
-          Enter the address and secret of a <code>clash_api_address</code> entry in your shoes config. Add this panel's origin to its <code>cors_origins</code>.
-        </p>
+        <div class="step-head">
+          <h1 class="page-title">Add your first server</h1>
+          <p class="page-subtitle">
+            Enter the address and secret of a <code>clash_api_address</code> entry in your shoes config. Add this panel's origin to its <code>cors_origins</code>.
+          </p>
+        </div>
         <ServerSetup @submit="onServerAdded" />
         <p v-if="setupError" class="setup-error">{{ setupError }}</p>
       </div>
@@ -90,6 +91,24 @@ async function onServerAdded(server: { name: string; url: string; token: string 
 </template>
 
 <style scoped>
+/* Signature, then the task: the lockup is the product name, the <h1> names
+   what this screen is for (global .page-title / .page-subtitle roles). */
+.card-lockup {
+  margin-bottom: 28px;
+}
+
+.step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.step-head .page-subtitle {
+  margin-top: 0;
+  line-height: 1.5;
+}
+
 .welcome-view {
   min-height: 100vh;
   display: flex;
@@ -109,52 +128,10 @@ async function onServerAdded(server: { name: string; url: string; token: string 
   box-shadow: var(--shadow-card);
 }
 
-.brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.logo-mark {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-glow);
-  border-radius: 12px;
-  border: 1px solid var(--border-accent);
-}
-
-.welcome-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.welcome-subtitle {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-}
-
 .step {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.step-title {
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.step-desc {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  line-height: 1.4;
 }
 
 .setup-error {

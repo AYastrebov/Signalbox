@@ -227,6 +227,13 @@ the view scrolls to the route hash once the data is in.
 - **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
   REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
 
+## BrandLockup (common)
+
+The mark tile plus "shoes / CONTROL PANEL", identical to the sidebar header.
+Login, Unlock and Welcome put it at the top of their card, then the task as
+`<h1 class="page-title">` and a `.page-subtitle` lead. The product name is a
+signature, never the heading.
+
 ## Shared Buttons
 
 Buttons come from global classes in `assets/main.css`, not per-component CSS:
