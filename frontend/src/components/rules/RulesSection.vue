@@ -31,7 +31,7 @@ const settings = useSettingsStore()
         </tr>
       </thead>
       <tbody>
-        <tr v-for="r in rules" :key="r.index" :class="{ hot: (hits.get(r.payload)?.count ?? 0) > 0 }">
+        <tr v-for="r in rules" :key="r.index">
           <td class="c-idx mono">{{ r.index }}</td>
           <td class="c-criteria">
             <span class="criteria mono">{{ ruleCriteria(r) }}</span>
@@ -41,7 +41,7 @@ const settings = useSettingsStore()
           <td class="c-target"><RuleTargetChip :target="r.proxy" :kind="targetKind(r.proxy, proxies)" /></td>
           <td class="c-hits mono">
             <template v-if="hits.get(r.payload)">
-              {{ hits.get(r.payload)!.count }} open<span class="rate"> · {{ formatRate(hits.get(r.payload)!.rate, settings.byteUnits) }}</span>
+              <span class="live-dot" aria-hidden="true" />{{ hits.get(r.payload)!.count }} open<span class="rate"> · {{ formatRate(hits.get(r.payload)!.rate, settings.byteUnits) }}</span>
             </template>
             <span v-else class="none">—</span>
           </td>
@@ -127,10 +127,6 @@ td {
   vertical-align: middle;
 }
 
-tr.hot td:first-child {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
 .mono {
   font-family: var(--font-mono);
 }
@@ -164,6 +160,17 @@ tr.hot td:first-child {
 
 th.c-hits {
   text-align: right;
+}
+
+/* Live hits are marked next to the data they describe, not with a row stripe. */
+.live-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.1em;
 }
 
 .rate {
@@ -205,14 +212,6 @@ th.c-hits {
 
   .c-hits {
     text-align: left;
-  }
-
-  tr.hot td:first-child {
-    box-shadow: none;
-  }
-
-  tr.hot {
-    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 </style>
