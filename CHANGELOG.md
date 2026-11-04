@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Connections view (spec 18): a live table of open connections with route breadcrumbs, per-connection rates, totals and age. Search and facet filters live in the URL, and any column sorts. Pause, a details drawer (setup notes, raw JSON, copy), close one, and close all with typed confirmation. Pre-reload connections are tagged. Cards on phones; virtualized past 200 rows.
-- Mock: `VITE_MOCK_CONNECTIONS` sets the table size for load tests; long-lived, pre-reload and noted connections.
+- Route flow on the dashboard (spec 17): listeners → groups → exits, band width by bytes/s or open connections. Hovering or focusing a node highlights its paths and shows rate, open connections and bytes moved; clicking opens Connections filtered to it. Idle listeners from `/rules` are drawn hollow. Ranked lists below 768 px. Replaces the Listeners card.
+- Top destinations card, and peak and average on the Traffic card, plus a crosshair that pauses the chart while hovering.
+- Mock: `VITE_MOCK_CONNECTIONS` sets the table size for load tests; long-lived, pre-reload and noted connections; an idle listener (`ss-legacy`).
 - "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints (spec 16).
 - The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
 

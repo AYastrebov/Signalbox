@@ -85,6 +85,8 @@ export const mockRules: Rule[] = [
   rule(6, 'trojan', 'match all', 'proxy'),
   rule(7, 'local-socks', '["github.com"]', 'proxy'),
   rule(8, 'local-socks', 'match all', 'DIRECT'),
+  // A listener with no traffic: the route flow draws it hollow.
+  rule(9, 'ss-legacy', 'match all', 'proxy'),
 ]
 
 // Where a connection to a given host ends up. `target` is the rule's proxy;

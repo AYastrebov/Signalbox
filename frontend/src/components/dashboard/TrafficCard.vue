@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import DataCard from '../common/DataCard.vue'
 import TrafficChart from './TrafficChart.vue'
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatRate } from '../../utils/format'
 import type { TrafficState } from '../../composables/streams'
 import type { StreamStatus } from '../../composables/useStream'
+import type { TrafficFrame } from '../../types/api'
+import { trafficStats } from '../../utils/trafficStats'
 
 const props = defineProps<{
   traffic: TrafficState
@@ -35,9 +37,50 @@ const statusLabel = computed(() => {
   }
 })
 
-const chartLabel = computed(
-  () => `Traffic over the last ${props.capacity} seconds. Now ${down.value} down, ${up.value} up.`,
-)
+// Hovering the chart freezes it, so the crosshair reads a stable sample.
+const cursor = shallowRef<number | null>(null)
+const frozen = shallowRef<TrafficFrame[] | null>(null)
+const shown = computed(() => frozen.value ?? props.traffic.history)
+
+function onHover(i: number | null) {
+  if (i === null) {
+    cursor.value = null
+    frozen.value = null
+    return
+  }
+  if (!frozen.value) frozen.value = props.traffic.history
+  cursor.value = i
+}
+
+const readout = computed(() => {
+  const i = cursor.value
+  if (i === null) return null
+  const list = shown.value
+  const pad = Math.max(0, props.capacity - list.length)
+  const s = list[i - pad]
+  if (!s) return null
+  const ago = props.capacity - 1 - i
+  return {
+    when: ago === 0 ? 'now' : `−${ago}s`,
+    down: formatRate(s.down, settings.byteUnits),
+    up: formatRate(s.up, settings.byteUnits),
+  }
+})
+
+const stats = computed(() => trafficStats(props.traffic.history))
+const fmt = (n: number) => formatRate(n, settings.byteUnits)
+
+// The slider's name stays short; the numbers go in its value text.
+const chartLabel = computed(() => `Traffic, last ${props.capacity} seconds`)
+const valueText = computed(() => {
+  const r = readout.value
+  if (r) return `${r.when === 'now' ? 'Now' : `${r.when.slice(1)} ago`}: ${r.down} down, ${r.up} up. Paused.`
+  const s = stats.value
+  return (
+    `Live: ${down.value} down, ${up.value} up. ` +
+    `Peak ${fmt(s.down.peak)} down, ${fmt(s.up.peak)} up. Average ${fmt(s.down.avg)} down, ${fmt(s.up.avg)} up.`
+  )
+})
 </script>
 
 <template>
@@ -62,9 +105,34 @@ const chartLabel = computed(
       </div>
     </div>
 
-    <TrafficChart :history="traffic.history" :capacity="capacity" :label="chartLabel" />
+    <dl class="stats" aria-label="Over the window">
+      <div class="stat">
+        <dt>Peak</dt>
+        <dd><span class="down">↓ {{ fmt(stats.down.peak) }}</span> <span class="up">↑ {{ fmt(stats.up.peak) }}</span></dd>
+      </div>
+      <div class="stat">
+        <dt>Average</dt>
+        <dd><span class="down">↓ {{ fmt(stats.down.avg) }}</span> <span class="up">↑ {{ fmt(stats.up.avg) }}</span></dd>
+      </div>
+    </dl>
+
+    <TrafficChart
+      :history="shown"
+      :capacity="capacity"
+      :label="chartLabel"
+      :cursor="cursor"
+      describedby="traffic-chart-keys"
+      :valuetext="valueText"
+      @hover="onHover"
+    />
+    <p id="traffic-chart-keys" class="visually-hidden">
+      Use the left and right arrow keys to read past seconds; the chart pauses while you do. Escape resumes.
+    </p>
     <div class="axis" aria-hidden="true">
       <span>−{{ capacity }}s</span>
+      <span v-if="readout" class="readout">
+        {{ readout.when }} · <span class="down">↓ {{ readout.down }}</span> · <span class="up">↑ {{ readout.up }}</span> · paused
+      </span>
       <span>now</span>
     </div>
   </DataCard>
@@ -146,8 +214,54 @@ const chartLabel = computed(
   color: var(--text-muted);
 }
 
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: -6px 0 14px;
+}
+
+.stat {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.stat dt {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.stat dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+}
+
+.down {
+  color: var(--accent);
+}
+
+.up {
+  color: var(--warning);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.readout {
+  color: var(--text-secondary);
+}
+
 .axis {
   display: flex;
+  gap: 8px;
   justify-content: space-between;
   margin-top: 6px;
   font-family: var(--font-mono);

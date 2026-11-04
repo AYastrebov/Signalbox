@@ -8,7 +8,7 @@ description: >
   routing, mock data, or modifying existing UI. Also trigger when the user mentions
   "panel", "dashboard", "web UI", "frontend", "controller", "Clash API", "shoes-admin",
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
-  ListenersCard, BrandMark, etc.), or features like connections, listeners,
+  RouteFlow, BrandMark, etc.), or features like connections, listeners,
   outbounds, rules, logs, traffic charts or the config editor. Even casual mentions
   like "add a page", "new card component", or "change the sidebar" should trigger
   this skill.
@@ -46,7 +46,7 @@ frontend/src/
 ├── components/
 │   ├── auth/                Welcome / unlock flow pieces (direct mode)
 │   ├── common/              DataCard, BrandMark
-│   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
+│   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlow*, TopDestinationsCard
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
