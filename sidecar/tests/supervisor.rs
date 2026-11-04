@@ -50,10 +50,13 @@ async fn crash_loop_backs_off_and_reports_error() {
     let sup = start("crash", 50);
     wait_for(&sup, "second crash", |s| s.status().restarts >= 2).await;
     // The second exit waits backoff_for(1) = 2 units before the next respawn.
+    // `second_exit` is taken when the poll notices the restart, up to one poll
+    // late, so the measured gap can read slightly under 2 units. 1.5 units
+    // still tells the 2-unit backoff apart from a 1-unit (unbacked-off) retry.
     let second_exit = Instant::now();
     wait_for(&sup, "third crash", |s| s.status().restarts >= 3).await;
     assert!(
-        second_exit.elapsed() >= unit * 2,
+        second_exit.elapsed() >= unit * 3 / 2,
         "second retry came after only {:?}",
         second_exit.elapsed()
     );
