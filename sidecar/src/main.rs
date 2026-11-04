@@ -110,6 +110,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         config: std::sync::Arc::new(config),
         db,
         supervisor: supervisor.clone(),
+        login_limiter: Default::default(),
     };
     let result = http::serve(state, assets).await;
     // Stop shoes whether serving ended by signal or by error.

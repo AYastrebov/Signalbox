@@ -1,5 +1,6 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
+mod auth;
 mod ui;
 
 use std::net::SocketAddr;
@@ -20,6 +21,7 @@ use crate::db::Db;
 use crate::error::ApiError;
 use crate::supervisor::Supervisor;
 
+pub use auth::{LoginLimiter, Session};
 pub use ui::Assets;
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct AppState {
     pub config: Arc<AdminConfig>,
     pub db: Db,
     pub supervisor: Supervisor,
+    pub login_limiter: Arc<LoginLimiter>,
 }
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
@@ -54,9 +57,10 @@ async fn not_found() -> ApiError {
     ApiError::NotFound
 }
 
-/// Routes under `/<panel_path>`. Later tasks add `.nest("/api/v1", …)` here.
+/// Routes under `/<panel_path>`. Later tasks add to the `/api/v1` nest.
 fn panel_router() -> Router<AppState> {
     Router::new()
+        .nest("/api/v1", auth::routes())
         .route("/config.json", get(ui::config_json))
         .route("/assets/{*path}", get(ui::asset))
         .fallback(ui::spa)
@@ -74,6 +78,10 @@ pub fn router(state: AppState, assets: Assets) -> Router {
         .route(&format!("/{p}/"), any(ui::spa))
         .nest(&format!("/{p}"), panel_router())
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::same_origin_guard,
+        ))
         .layer(Extension(assets))
         .layer(middleware::from_fn(security_headers))
         .with_state(state)

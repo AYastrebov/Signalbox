@@ -7,7 +7,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, Response, StatusCode};
 use shoes_admin::config::AdminConfig;
 use shoes_admin::db::Db;
-use shoes_admin::http::{AppState, Assets, router};
+use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
 use shoes_admin::supervisor::Supervisor;
 use tower::ServiceExt;
 
@@ -38,6 +38,7 @@ fn app(dir: &tempfile::TempDir) -> Router {
         config: Arc::new(config),
         db: Db::open_in_memory().unwrap(),
         supervisor: Supervisor::start(fake, vec![OsString::from("ready")]),
+        login_limiter: Arc::new(LoginLimiter::default()),
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
 }

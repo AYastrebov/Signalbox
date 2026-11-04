@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::db::Db;
 
 /// Absolute session lifetime: 7 days.
-const SESSION_TTL_SECS: i64 = 604_800;
+pub const SESSION_TTL_SECS: i64 = 604_800;
 
 const ALNUM: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -100,7 +100,27 @@ pub async fn create_account(db: &Db, username: &str, password: &str) -> anyhow::
     id.ok_or_else(|| anyhow!("account {name} already exists"))
 }
 
+/// Sets the password and ends all of the account's sessions.
 pub async fn set_password(db: &Db, account_id: i64, password: &str) -> anyhow::Result<()> {
+    set_password_inner(db, account_id, password, None).await
+}
+
+/// Sets the password and ends every session except the one for `keep_raw_token`.
+pub async fn set_password_keeping_session(
+    db: &Db,
+    account_id: i64,
+    password: &str,
+    keep_raw_token: &str,
+) -> anyhow::Result<()> {
+    set_password_inner(db, account_id, password, Some(token_hash(keep_raw_token))).await
+}
+
+async fn set_password_inner(
+    db: &Db,
+    account_id: i64,
+    password: &str,
+    keep_hash: Option<Vec<u8>>,
+) -> anyhow::Result<()> {
     let hash = hash_blocking(password).await?;
     let changed = db
         .call(move |conn| {
@@ -109,7 +129,10 @@ pub async fn set_password(db: &Db, account_id: i64, password: &str) -> anyhow::R
                 "UPDATE accounts SET password_hash = ?1, updated_at = ?2 WHERE id = ?3",
                 params![hash, now_secs(), account_id],
             )?;
-            tx.execute("DELETE FROM sessions WHERE account_id = ?1", [account_id])?;
+            tx.execute(
+                "DELETE FROM sessions WHERE account_id = ?1 AND token_hash IS NOT ?2",
+                params![account_id, keep_hash],
+            )?;
             tx.commit()?;
             Ok(n)
         })

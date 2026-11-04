@@ -4,7 +4,10 @@ use axum::response::{IntoResponse, Response};
 
 #[derive(Debug)]
 pub enum ApiError {
+    /// No valid session: `Not signed in`.
     Unauthorized,
+    /// Credentials were checked and are wrong (401 with a specific message).
+    WrongCredentials(String),
     Forbidden(String),
     NotFound,
     TooManyRequests,
@@ -22,7 +25,8 @@ impl From<anyhow::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
-            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()),
+            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "Not signed in".to_string()),
+            ApiError::WrongCredentials(m) => (StatusCode::UNAUTHORIZED, m),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
             ApiError::NotFound => return StatusCode::NOT_FOUND.into_response(),
             ApiError::TooManyRequests => (
@@ -57,7 +61,17 @@ mod tests {
 
     #[tokio::test]
     async fn statuses_and_bodies() {
-        assert_eq!(parts(ApiError::Unauthorized).await.0, 401);
+        assert_eq!(
+            parts(ApiError::Unauthorized).await,
+            (
+                StatusCode::UNAUTHORIZED,
+                r#"{"message":"Not signed in"}"#.into()
+            )
+        );
+        assert_eq!(
+            parts(ApiError::WrongCredentials("w".into())).await,
+            (StatusCode::UNAUTHORIZED, r#"{"message":"w"}"#.into())
+        );
         assert_eq!(
             parts(ApiError::Forbidden("x".into())).await,
             (StatusCode::FORBIDDEN, r#"{"message":"x"}"#.into())
