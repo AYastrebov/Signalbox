@@ -47,7 +47,17 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 #### 8. Internationalization · **M** · [spec](specs/08-i18n.md)
 English and Russian. Should land before the Phase 2 views add many strings.
 
+## Phase 2 — Manage (P1, needs shoes-admin)
+
+#### 24. Deep integration · **XL** · [spec](specs/24-deep-integration.md)
+The umbrella design for managing shoes from the panel: a Rust `shoes-admin` sidecar that supervises shoes, owns the panel's config and users, and later manages remote agents. It supersedes the backend parts of 21 and 22; their panel UI designs still apply.
+
+#### 25. Sidecar foundation · **XL** · [spec](specs/25-sidecar-foundation.md) · [#33](https://github.com/AYastrebov/shoes-panel/issues/33)
+Milestone 1 of 24: `shoes-admin` hub that supervises stock shoes, holds one admin account in SQLite, serves the panel under a random HTTPS path, and proxies the controller. Installs with Docker Compose or `install.sh`; the panel gains a hub mode with cookie sign-in.
+
 ## Phase 2 — Configure (P2, needs shoes-admin)
+
+Note: [24](specs/24-deep-integration.md) supersedes the backend parts of 21 and 22.
 
 #### 21. Config editor · **L** · [spec](specs/21-config-editor.md)
 Edit `panel.shoes.yaml` in CodeMirror (lazy-loaded), validate with shoes' validator across all config files, apply with a diff and optimistic concurrency, see the reload outcome, roll back from history.

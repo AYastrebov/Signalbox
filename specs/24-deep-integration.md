@@ -339,13 +339,13 @@ A plain-HTTP listener exists only for `127.0.0.1`, or with an explicit `--insecu
    - **Networking:** the Compose file uses `network_mode: host`, so per-user ports and UDP work without port mapping.
    - **Privileges:** it adds `NET_BIND_SERVICE`, plus `NET_ADMIN` and `/dev/net/tun` only when TUN is enabled. The process runs as a non-root user with those capabilities.
 2. **Bare install script** (`install.sh`, for Linux with systemd):
-   - Detects the architecture and downloads both binaries. shoes comes from cfal/shoes releases, verified against `SHA256SUMS`.
+   - Detects the architecture and downloads both binaries. shoes comes from cfal/shoes releases, verified against pinned sha256 values in `deploy/shoes-pins.env`, taken from the release API asset digests, because v0.3.6 publishes no `SHA256SUMS`.
    - Creates a `shoes` system user and the directories (`/etc/shoes`, `/var/lib/shoes-admin`, `/run/shoes`).
    - Installs `shoes-admin.service`, with `AmbientCapabilities=CAP_NET_BIND_SERVICE` (plus `CAP_NET_ADMIN` when TUN is enabled) and `ExecStopPost=shoes cleanup-tun`.
    - Runs `shoes-admin init`, which writes `main.yaml`, generates the admin password and paths, and prints the enrollment blob or the hub URL.
    - The script also supports upgrade and uninstall.
 
-**Platforms:** Linux on x86_64, aarch64 and armv7, gnu and musl, matching upstream's targets. macOS is supported for development only. Windows isn't supported, since upstream ships no Windows builds.
+**Platforms:** Linux x86_64 and aarch64 (musl); armv7 once upstream ships it. macOS is supported for development only. Windows isn't supported, since upstream ships no Windows builds.
 
 **Version pinning.** Each `shoes-admin` release declares the range of shoes versions it supports, and checks `shoes version` at startup. The installer and the image ship a shoes version inside that range.
 
