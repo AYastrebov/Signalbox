@@ -13,6 +13,7 @@ import {
   type Mode,
 } from '../lib/vault'
 import { getRuntimeAuthMode } from '../lib/runtime-config'
+import { t } from '../i18n'
 
 export const useAuthStore = defineStore('auth', () => {
   // State
@@ -132,18 +133,18 @@ export const useAuthStore = defineStore('auth', () => {
 
     let oldKey: CryptoKey | null = null
     if (vault.mode === 'passphrase' && vault.salt) {
-      if (!passphrase) throw new Error('Current passphrase required to change mode')
+      if (!passphrase) throw new Error(t('auth.errors.currentPassphraseRequired'))
       const saltBytes = b64decode(vault.salt)
       oldKey = await deriveKey(passphrase, saltBytes)
       if (!vault.canary || !(await verifyCanary(vault.canary, oldKey))) {
-        throw new Error('Wrong passphrase')
+        throw new Error(t('auth.errors.wrongPassphrase'))
       }
     }
 
     let newKey: CryptoKey | null = null
     let newSalt: Uint8Array | undefined
     if (next === 'passphrase') {
-      if (!passphrase) throw new Error('Passphrase required')
+      if (!passphrase) throw new Error(t('auth.errors.passphraseRequired'))
       newSalt = crypto.getRandomValues(new Uint8Array(16))
       newKey = await deriveKey(passphrase, newSalt)
     }
@@ -163,13 +164,13 @@ export const useAuthStore = defineStore('auth', () => {
   async function changePassphrase(current: string, next: string) {
     const vault = loadVault()
     if (!vault || vault.mode !== 'passphrase' || !vault.salt) {
-      throw new Error('Passphrase mode is not active')
+      throw new Error(t('auth.errors.passphraseModeInactive'))
     }
 
     const saltBytes = b64decode(vault.salt)
     const oldKey = await deriveKey(current, saltBytes)
     if (!vault.canary || !(await verifyCanary(vault.canary, oldKey))) {
-      throw new Error('Wrong current passphrase')
+      throw new Error(t('auth.errors.wrongCurrentPassphrase'))
     }
 
     const newSalt = crypto.getRandomValues(new Uint8Array(16))

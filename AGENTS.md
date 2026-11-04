@@ -59,7 +59,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 
 | Area | Command | CI job |
 |---|---|---|
-| Panel | `cd frontend && npm test && npm run build` | docker-build |
+| Panel | `cd frontend && npm run lint && npm test && npm run build` | docker-build (lint-and-typecheck) |
 | Sidecar | `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | sidecar / test |
 | Sidecar with real shoes | `SHOES_BIN=/path/to/shoes cargo test` (otherwise the e2e test skips) | sidecar / test |
 | Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Configs, VersionInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useTraffic, useMemory, useConnections, TRAFFIC_HISTORY } from '../composables/streams'
@@ -13,6 +14,7 @@ import { useConnectionRates } from '../composables/useConnectionRates'
 import { useInbounds } from '../composables/useInbounds'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 
+const { t } = useI18n()
 const { fetchVersion, fetchConfigs } = useApi()
 const { state: traffic, status: trafficStatus } = useTraffic()
 const { state: memory } = useMemory()
@@ -33,8 +35,8 @@ const rates = useConnectionRates(connections)
 const { inbounds, error: inboundsError } = useInbounds(generation, connectionsStatus)
 
 const controller = computed(() => {
-  if (useMock) return 'mock'
-  if (getAppMode() === 'hub') return 'hub (local)'
+  if (useMock) return t('dashboard.controllerMock')
+  if (getAppMode() === 'hub') return t('dashboard.controllerHub')
   const url = serverStore.getResolvedUrl()
   if (!url) return '—'
   try {
@@ -58,8 +60,8 @@ onMounted(async () => {
 <template>
   <div class="dashboard">
     <header class="page-header">
-      <h1 class="page-title">Dashboard</h1>
-      <p class="page-subtitle">Live traffic and where it goes</p>
+      <h1 class="page-title">{{ t('dashboard.title') }}</h1>
+      <p class="page-subtitle">{{ t('dashboard.subtitle') }}</p>
     </header>
 
     <div v-if="loadError || inboundsError" class="error-banner">

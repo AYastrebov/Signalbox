@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import DataCard from '../common/DataCard.vue'
 import { useApi } from '../../composables/useApi'
 import { useServerStore } from '../../stores/server'
 import { getAppMode } from '../../lib/app-mode'
 import { fetchHubStatus } from '../../lib/hub-api'
 import type { VersionInfo } from '../../types/api'
+import { formatDateTime } from '../../utils/format'
+
+const { t } = useI18n()
 
 const { fetchVersion } = useApi()
 const serverStore = useServerStore()
@@ -42,14 +46,14 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
 </script>
 
 <template>
-  <DataCard title="About">
+  <DataCard :title="t('settings.about.title')">
     <div class="about-grid">
       <div class="about-row">
-        <span class="about-label">Panel version</span>
+        <span class="about-label">{{ t('settings.about.panelVersion') }}</span>
         <span class="about-value">{{ version }}</span>
       </div>
       <div class="about-row">
-        <span class="about-label">Commit</span>
+        <span class="about-label">{{ t('settings.about.commit') }}</span>
         <a
           v-if="sha !== 'dev'"
           class="about-value link touch-target"
@@ -62,19 +66,19 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
         <span v-else class="about-value">{{ sha }}</span>
       </div>
       <div class="about-row">
-        <span class="about-label">Build date</span>
-        <span class="about-value">{{ buildDate === 'dev' ? buildDate : new Date(buildDate).toLocaleString() }}</span>
+        <span class="about-label">{{ t('settings.about.buildDate') }}</span>
+        <span class="about-value">{{ buildDate === 'dev' ? buildDate : formatDateTime(new Date(buildDate)) }}</span>
       </div>
       <div v-if="adminVersion" class="about-row">
-        <span class="about-label">Sidecar</span>
+        <span class="about-label">{{ t('settings.about.sidecar') }}</span>
         <span class="about-value">shoes-admin {{ adminVersion }}</span>
       </div>
       <div v-if="serverVersion" class="about-row">
-        <span class="about-label">shoes (active server)</span>
+        <span class="about-label">{{ t('settings.about.shoesActive') }}</span>
         <span class="about-value">{{ serverVersion.version }}</span>
       </div>
       <div class="about-links">
-        <a :href="repoUrl" class="touch-target" target="_blank" rel="noopener">GitHub repository</a>
+        <a :href="repoUrl" class="touch-target" target="_blank" rel="noopener">{{ t('settings.about.repo') }}</a>
         <a :href="shoesUrl" class="touch-target" target="_blank" rel="noopener">shoes</a>
       </div>
     </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Proxy } from '../../types/api'
 import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
@@ -17,6 +18,7 @@ const props = defineProps<{
   result?: ManualResult
 }>()
 const emit = defineEmits<{ test: [] }>()
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const delay = computed(() => delayState(props.proxy, props.result))
@@ -27,7 +29,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 <template>
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
-      <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="`Connections leaving through ${proxy.name}`">
+      <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: proxy.name })">
         <span class="name-text">{{ proxy.name }}</span>
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />
@@ -39,10 +41,10 @@ const testable = computed(() => props.proxy.type !== 'Reject')
     <div class="row stats">
       <DelayBadge v-if="testable" :state="delay" :testing="testing" />
       <DelaySparkline v-if="testable" :history="proxy.history" />
-      <span class="live">{{ load ? `${formatRate(load.rate, settings.byteUnits)} · ${load.count} open` : 'idle' }}</span>
+      <span class="live">{{ load ? t('proxies.live.open', { rate: formatRate(load.rate, settings.byteUnits), n: load.count }, load.count) : t('proxies.live.idle') }}</span>
     </div>
-    <button v-if="testable" type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="`Test latency of ${proxy.name}`" @click="emit('test')">
-      Test
+    <button v-if="testable" type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="t('proxies.member.testLabel', { name: proxy.name })" @click="emit('test')">
+      {{ t('proxies.member.test') }}
     </button>
   </article>
 </template>

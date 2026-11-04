@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Proxy } from '../../types/api'
 import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
@@ -29,6 +30,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ select: []; test: [] }>()
+const { t } = useI18n()
 const settings = useSettingsStore()
 
 const delay = computed(() => delayState(props.proxy, props.result))
@@ -42,13 +44,13 @@ const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.b
       class="pick"
       :type="selectable ? 'button' : undefined"
       :aria-pressed="selectable ? current : undefined"
-      :aria-label="selectable ? `Use ${name}${current ? ' (current)' : ''}` : undefined"
+      :aria-label="selectable ? t(current ? 'proxies.member.useCurrent' : 'proxies.member.use', { name }) : undefined"
       :disabled="selectable && busy ? true : undefined"
       @click="selectable && !current && !busy && emit('select')"
     >
       <span class="mark" aria-hidden="true">{{ current ? '●' : selectable ? '○' : '' }}</span>
       <span class="name" :title="name">{{ name }}</span>
-      <span v-if="current" class="now">{{ selectable ? 'selected' : 'active' }}</span>
+      <span v-if="current" class="now">{{ selectable ? t('proxies.member.selected') : t('proxies.member.active') }}</span>
       <span v-if="tag" class="now muted">{{ tag }}</span>
     </component>
     <span class="meta">
@@ -56,12 +58,12 @@ const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.b
       <DelayBadge :state="delay" :testing="testing" />
       <DelaySparkline :history="proxy?.history ?? []" />
     </span>
-    <span class="share" :title="load ? `${load.count} open connections` : 'No open connections'">
+    <span class="share" :title="load ? t('proxies.member.openTitle', { n: load.count }, load.count) : t('proxies.member.noneTitle')">
       <span class="bar" aria-hidden="true"><span class="fill" :style="{ width: `${Math.round(share * 100)}%` }" /></span>
       <span class="rate">{{ load ? `${rate} · ${load.count}` : '—' }}</span>
     </span>
-    <button type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="`Test latency of ${name}`" @click="emit('test')">
-      Test
+    <button type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="t('proxies.member.testLabel', { name })" @click="emit('test')">
+      {{ t('proxies.member.test') }}
     </button>
   </li>
 </template>

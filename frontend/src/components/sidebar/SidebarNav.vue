@@ -418,7 +418,9 @@ const themeLabel = computed(() => {
     flex-direction: row;
     padding: 8px 4px;
     gap: 4px;
-    justify-content: center;
+    /* `safe`: if the items ever overflow, they scroll from the first one
+       instead of spilling past the left edge out of reach. */
+    justify-content: safe center;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -473,9 +475,18 @@ const themeLabel = computed(() => {
   }
 }
 
-@media (max-width: 540px) {
-  /* Three nav items plus the footer don't fit with labels; icons keep their aria-label. */
+/* As a top bar, six items plus the footer don't fit with labels at any
+   width up to 768 px (and Russian labels run longer still), so the bar shows
+   icons; each keeps its aria-label, and the page title names the
+   view. */
+@media (max-width: 768px) {
   .nav-label {
+    display: none;
+  }
+
+  /* The wordmark stays; the role line ("Панель управления" runs twice as
+     wide as "Control Panel") would take the nav's room. */
+  .logo-subtitle {
     display: none;
   }
 
@@ -491,8 +502,19 @@ const themeLabel = computed(() => {
     display: none;
   }
 
+  /* Six 44 px items, the mark and the theme button fit a 375 px bar only
+     without gaps; narrower phones scroll the items (from the first one). */
   .sidebar-header {
-    padding: 10px 6px 10px 12px;
+    padding: 10px 4px 10px 10px;
+  }
+
+  .sidebar-nav {
+    gap: 0;
+    padding: 8px 0;
+  }
+
+  .sidebar-footer {
+    padding: 8px 10px 8px 0;
   }
 }
 

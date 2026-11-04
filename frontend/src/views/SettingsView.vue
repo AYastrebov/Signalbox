@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SettingsAccount from '../components/settings/SettingsAccount.vue'
 import { getAppMode } from '../lib/app-mode'
 import SettingsServers from '../components/settings/SettingsServers.vue'
@@ -7,12 +8,14 @@ import SettingsAuth from '../components/settings/SettingsAuth.vue'
 import SettingsAppearance from '../components/settings/SettingsAppearance.vue'
 import SettingsAbout from '../components/settings/SettingsAbout.vue'
 
+const { t } = useI18n()
+
 const allSections = [
-  { id: 'account', label: 'Account' },
-  { id: 'servers', label: 'Servers' },
-  { id: 'auth', label: 'Authentication' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'about', label: 'About' },
+  { id: 'account', label: () => t('settings.account.title') },
+  { id: 'servers', label: () => t('settings.servers.title') },
+  { id: 'auth', label: () => t('settings.auth.title') },
+  { id: 'appearance', label: () => t('settings.appearance.title') },
+  { id: 'about', label: () => t('settings.about.title') },
 ] as const
 
 // Hub mode: the sidecar owns the controller and sign-in, so no Servers/vault sections.
@@ -54,8 +57,8 @@ function scrollTo(id: string) {
 <template>
   <div class="settings-view">
     <header class="page-header">
-      <h1 class="page-title">Settings</h1>
-      <p class="page-subtitle">Configure the panel and connected servers</p>
+      <h1 class="page-title">{{ t('settings.title') }}</h1>
+      <p class="page-subtitle">{{ t('settings.subtitle') }}</p>
     </header>
 
     <div class="settings-layout">
@@ -75,7 +78,7 @@ function scrollTo(id: string) {
         </section>
       </div>
 
-      <nav v-if="showToc" class="settings-toc" aria-label="Settings sections">
+      <nav v-if="showToc" class="settings-toc" :aria-label="t('settings.toc.label')">
         <ul>
           <li v-for="s in sections" :key="s.id">
             <a
@@ -85,7 +88,7 @@ function scrollTo(id: string) {
               :aria-current="activeSection === s.id ? 'location' : undefined"
               @click.prevent="scrollTo(s.id)"
             >
-              {{ s.label }}
+              {{ s.label() }}
             </a>
           </li>
         </ul>

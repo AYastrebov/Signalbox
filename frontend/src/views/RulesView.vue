@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { Proxy, Rule } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useConnections } from '../composables/streams'
@@ -9,6 +10,7 @@ import { loadByRule } from '../utils/proxyLoad'
 import { matchesRule, sectionsByListener } from '../utils/rules'
 import RulesSection from '../components/rules/RulesSection.vue'
 
+const { t } = useI18n()
 const { fetchRules, fetchProxies } = useApi()
 const { state: frame } = useConnections()
 const rates = useConnectionRates(frame)
@@ -50,20 +52,20 @@ const total = computed(() => rules.value?.length ?? 0)
 <template>
   <div class="rules-view">
     <header class="page-header">
-      <h1 class="page-title">Rules</h1>
-      <p class="page-subtitle">Routing rules per listener, in match order, with live hits</p>
+      <h1 class="page-title">{{ t('rules.title') }}</h1>
+      <p class="page-subtitle">{{ t('rules.subtitle') }}</p>
     </header>
 
     <div v-if="loadError" class="error-banner" role="alert">{{ loadError }}</div>
 
     <label class="search">
-      <span class="visually-hidden">Search rules by criteria or target</span>
-      <input v-model="search" type="search" placeholder="Search criteria or target" autocomplete="off" spellcheck="false" />
+      <span class="visually-hidden">{{ t('rules.searchLabel') }}</span>
+      <input v-model="search" type="search" :placeholder="t('rules.searchPlaceholder')" autocomplete="off" spellcheck="false" />
     </label>
 
-    <p v-if="rules === null && !loadError" class="empty">Loading…</p>
-    <p v-else-if="total === 0 && rules" class="empty">shoes reported no rules.</p>
-    <p v-else-if="sections.length === 0 && rules" class="empty">No rules match “{{ search }}”.</p>
+    <p v-if="rules === null && !loadError" class="empty">{{ t('rules.loading') }}</p>
+    <p v-else-if="total === 0 && rules" class="empty">{{ t('rules.noRules') }}</p>
+    <p v-else-if="sections.length === 0 && rules" class="empty">{{ t('rules.noMatch', { q: search }) }}</p>
 
     <RulesSection
       v-for="s in sections"

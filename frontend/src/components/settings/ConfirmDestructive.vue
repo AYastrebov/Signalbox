@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   open: boolean
@@ -13,6 +14,7 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+const { t } = useI18n()
 const input = ref('')
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
@@ -48,7 +50,9 @@ const canConfirm = computed(() => input.value === props.confirmText)
       <p class="dialog-desc">{{ description }}</p>
       <div class="dialog-input-wrap">
         <label class="dialog-input-label">
-          Type <strong>{{ confirmText }}</strong> to confirm
+          <i18n-t keypath="settings.confirm.prompt" scope="global">
+            <template #text><strong>{{ confirmText }}</strong></template>
+          </i18n-t>
         </label>
         <input
           v-model="input"
@@ -60,7 +64,7 @@ const canConfirm = computed(() => input.value === props.confirmText)
         />
       </div>
       <div class="dialog-actions">
-        <button type="button" class="ui-btn" @click="onClose">Cancel</button>
+        <button type="button" class="ui-btn" @click="onClose">{{ t('settings.confirm.cancel') }}</button>
         <button type="submit" class="ui-btn ui-btn--destructive" :disabled="!canConfirm">
           {{ title }}
         </button>

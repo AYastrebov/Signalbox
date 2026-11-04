@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { layoutFlow, DEFAULT_LAYOUT, type NodeBox } from '../../utils/flowLayout'
 import { useSettingsStore } from '../../stores/settings'
-import { formatBytes, formatRate } from '../../utils/format'
+import { formatBytes, formatNumber, formatRate } from '../../utils/format'
 import { flowLink, columnLabel } from './flowLinks'
 
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
 
+const { t } = useI18n()
 const router = useRouter()
 const settings = useSettingsStore()
 
@@ -23,21 +25,30 @@ const activeBox = computed(() => (active.value ? (layout.value.nodes.get(active.
 
 const rate = (n: number) => formatRate(n, settings.byteUnits)
 const valueOf = (n: FlowNode) =>
-  n.idle ? 'idle' : props.metric === 'rate' ? rate(n.rate) : `${n.count} conn`
+  n.idle
+    ? t('dashboard.flow.idle')
+    : props.metric === 'rate'
+      ? rate(n.rate)
+      : t('dashboard.flow.conn', { n: formatNumber(n.count) })
 
 function clip(text: string, max: number) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
 function ariaLabel(n: FlowNode) {
-  if (n.idle) return `${columnLabel(n.column)} ${n.name}: idle. Open in Connections`
-  return `${columnLabel(n.column)} ${n.name}: ${rate(n.rate)}, ${n.count} open connections, ${formatBytes(n.bytes, settings.byteUnits)} moved. Open in Connections`
+  const column = columnLabel(n.column)
+  if (n.idle) return t('dashboard.flow.nodeIdle', { column, name: n.name })
+  return t(
+    'dashboard.flow.node',
+    { column, name: n.name, rate: rate(n.rate), n: formatNumber(n.count), bytes: formatBytes(n.bytes, settings.byteUnits) },
+    n.count,
+  )
 }
 
 function bandTitle(b: (typeof layout.value.bands)[number]) {
   const p = b.path
   const route = [p.listener, p.group, p.exit].filter(Boolean).join(' → ')
-  return `${route}: ${rate(p.rate)}, ${p.count} connections`
+  return t('dashboard.flow.band', { route, rate: rate(p.rate), n: formatNumber(p.count) }, p.count)
 }
 
 function open(n: FlowNode) {
@@ -87,7 +98,7 @@ const tooltipStyle = computed(() => {
       class="flow-svg"
       :viewBox="`0 0 ${W} ${viewH}`"
       role="group"
-      aria-label="Route flow: listeners, groups and exits. Each node opens the Connections view filtered to it."
+      :aria-label="t('dashboard.flow.diagramLabel')"
     >
       <defs>
         <pattern id="flow-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -155,26 +166,32 @@ const tooltipStyle = computed(() => {
       <strong class="tt-name">{{ activeBox.node.name }}</strong>
       <span class="tt-kind">{{ columnLabel(activeBox.node.column) }}{{ activeBox.node.protocol ? ` · ${activeBox.node.protocol}` : '' }}</span>
       <template v-if="activeBox.node.idle">
-        <span class="tt-row">No open connections</span>
+        <span class="tt-row">{{ t('dashboard.flow.tooltip.none') }}</span>
       </template>
       <template v-else>
-        <span class="tt-row"><span>Rate</span><span class="mono">{{ rate(activeBox.node.rate) }}</span></span>
-        <span class="tt-row"><span>Open</span><span class="mono">{{ activeBox.node.count }}</span></span>
-        <span class="tt-row"><span>Moved</span><span class="mono">{{ formatBytes(activeBox.node.bytes, settings.byteUnits) }}</span></span>
+        <span class="tt-row"><span>{{ t('dashboard.flow.tooltip.rate') }}</span><span class="mono">{{ rate(activeBox.node.rate) }}</span></span>
+        <span class="tt-row"><span>{{ t('dashboard.flow.tooltip.open') }}</span><span class="mono">{{ formatNumber(activeBox.node.count) }}</span></span>
+        <span class="tt-row"><span>{{ t('dashboard.flow.tooltip.moved') }}</span><span class="mono">{{ formatBytes(activeBox.node.bytes, settings.byteUnits) }}</span></span>
       </template>
     </div>
 
     <table class="visually-hidden">
-      <caption>Route flow data</caption>
+      <caption>{{ t('dashboard.flow.table.caption') }}</caption>
       <thead>
-        <tr><th scope="col">Column</th><th scope="col">Name</th><th scope="col">Rate</th><th scope="col">Open connections</th><th scope="col">Bytes moved</th></tr>
+        <tr>
+          <th scope="col">{{ t('dashboard.flow.table.column') }}</th>
+          <th scope="col">{{ t('dashboard.flow.table.name') }}</th>
+          <th scope="col">{{ t('dashboard.flow.table.rate') }}</th>
+          <th scope="col">{{ t('dashboard.flow.table.open') }}</th>
+          <th scope="col">{{ t('dashboard.flow.table.moved') }}</th>
+        </tr>
       </thead>
       <tbody>
         <tr v-for="b in layout.nodes.values()" :key="b.node.id">
           <td>{{ columnLabel(b.node.column) }}</td>
           <td>{{ b.node.name }}</td>
-          <td>{{ b.node.idle ? 'idle' : rate(b.node.rate) }}</td>
-          <td>{{ b.node.count }}</td>
+          <td>{{ b.node.idle ? t('dashboard.flow.idle') : rate(b.node.rate) }}</td>
+          <td>{{ formatNumber(b.node.count) }}</td>
           <td>{{ formatBytes(b.node.bytes, settings.byteUnits) }}</td>
         </tr>
       </tbody>

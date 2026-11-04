@@ -69,7 +69,7 @@ series don't depend on colour alone.
 
 | Variable | Font | Weights | Use |
 |---|---|---|---|
-| `--font-display` | Outfit (variable, `'Outfit Variable'`) | 300–700 | Headings, labels, buttons, body |
+| `--font-display` | Outfit (variable, `'Outfit Variable'`), then Onest for Cyrillic | 300–700 | Headings, labels, buttons, body |
 | `--font-mono` | IBM Plex Mono | 400–600 | Numbers, rates, addresses, listener labels, hostnames, timestamps |
 
 Fonts are bundled with Fontsource (`@fontsource-variable/outfit`, `@fontsource/ibm-plex-mono` 400/500/600, imported in `main.ts`). Never add a font CDN: the hub's CSP is `font-src 'self'`, and the panel must work without third-party requests.

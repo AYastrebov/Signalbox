@@ -1,3 +1,31 @@
 {
-  "rules": {}
+  "rules": {
+    "title": "Rules",
+    "subtitle": "Routing rules per listener, in match order, with live hits",
+    "searchLabel": "Search rules by criteria or target",
+    "searchPlaceholder": "Search criteria or target",
+    "loading": "Loading…",
+    "noRules": "shoes reported no rules.",
+    "noMatch": "No rules match “{q}”.",
+    "unknownListener": "(unknown listener)",
+    "section": {
+      "connectionsTitle": "Connections on {inbound}",
+      "count": "1 rule | {n} rules",
+      "criteria": "Criteria",
+      "target": "Target",
+      "now": "Now",
+      "scope": "scope: {scope}",
+      "inherited": "inherited",
+      "open": "{n} open"
+    },
+    "target": {
+      "kind": {
+        "group": "group",
+        "exit": "exit",
+        "direct": "direct",
+        "reject": "blocked"
+      },
+      "showTitle": "Show {target} in Proxies"
+    }
+  }
 }

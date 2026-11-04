@@ -1,26 +1,33 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { DelayState } from '../../utils/delay'
+import { formatMs } from '../../utils/format'
 
 // Latency as text plus a shape: colour is never the only signal.
 const props = defineProps<{ state: DelayState; testing?: boolean }>()
+const { t } = useI18n()
 
 const text = computed(() => {
-  if (props.testing) return 'testing…'
+  if (props.testing) return t('proxies.delay.testing')
   switch (props.state.kind) {
     case 'ok':
-      return `${props.state.delay} ms`
+      return formatMs(props.state.delay)
     case 'timeout':
-      return 'timeout'
+      return t('proxies.delay.timeout')
     case 'failed':
-      return 'failed'
+      return t('proxies.delay.failed')
     default:
       return '—'
   }
 })
 const cls = computed(() => (props.testing ? 'testing' : props.state.kind === 'ok' ? props.state.band : props.state.kind))
 const title = computed(() =>
-  props.state.kind === 'unprobed' ? 'Not tested yet' : props.state.kind === 'ok' ? `Last delay ${props.state.delay} ms` : `Last test: ${text.value}`,
+  props.state.kind === 'unprobed'
+    ? t('proxies.delay.unprobedTitle')
+    : props.state.kind === 'ok'
+      ? t('proxies.delay.okTitle', { ms: formatMs(props.state.delay) })
+      : t('proxies.delay.lastTitle', { result: text.value }),
 )
 </script>
 

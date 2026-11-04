@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   error?: string
@@ -19,13 +22,13 @@ function onSubmit() {
 <template>
   <form class="unlock-form" @submit.prevent="onSubmit">
     <div class="field">
-      <label for="unlock-pass">Passphrase</label>
+      <label for="unlock-pass">{{ t('auth.unlock.label') }}</label>
       <input
         id="unlock-pass"
         v-model="passphrase"
         type="password"
         autocomplete="current-password"
-        placeholder="Enter your passphrase"
+        :placeholder="t('auth.unlock.placeholder')"
         autofocus
       />
     </div>
@@ -33,7 +36,7 @@ function onSubmit() {
     <p v-if="props.error" class="form-error">{{ props.error }}</p>
 
     <button type="submit" class="ui-btn ui-btn--solid" :disabled="!passphrase">
-      Unlock
+      {{ t('auth.unlock.submit') }}
     </button>
   </form>
 </template>
