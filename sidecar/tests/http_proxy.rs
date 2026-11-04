@@ -1,0 +1,487 @@
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::ws::{Message as AxMessage, WebSocketUpgrade};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Response, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{any, get};
+use common::{Ctx, SECRET, ctx_with, login, peer, text};
+use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tower::ServiceExt;
+
+const BASE: &str = "/abc123/api/v1/hosts/local/controller";
+
+#[derive(Clone, Debug)]
+struct Seen {
+    method: String,
+    path_and_query: String,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+type Log = Arc<Mutex<Vec<Seen>>>;
+
+async fn record(log: &Log, req: Request) -> Seen {
+    let (parts, body) = req.into_parts();
+    let body = axum::body::to_bytes(body, 1 << 20)
+        .await
+        .unwrap_or_default();
+    let seen = Seen {
+        method: parts.method.to_string(),
+        path_and_query: parts
+            .uri
+            .path_and_query()
+            .map(|p| p.to_string())
+            .unwrap_or_default(),
+        headers: parts.headers,
+        body,
+    };
+    log.lock().unwrap().push(seen.clone());
+    seen
+}
+
+async fn fake_rest(State(log): State<Log>, req: Request) -> Response<Body> {
+    let seen = record(&log, req).await;
+    let path = seen.path_and_query.split('?').next().unwrap().to_string();
+    match (seen.method.as_str(), path.as_str()) {
+        ("GET", "/version") => (
+            [
+                ("content-type", "application/json"),
+                ("set-cookie", "upstream=1"),
+            ],
+            r#"{"version":"0.3.6"}"#,
+        )
+            .into_response(),
+        ("GET", "/proxies/x") => (
+            [("content-type", "application/json")],
+            r#"{"name":"x","type":"Selector","now":"a","all":["a","b"]}"#,
+        )
+            .into_response(),
+        ("PUT", "/proxies/x") => (
+            StatusCode::BAD_REQUEST,
+            [("content-type", "application/json")],
+            r#"{"message":"Must be a Selector"}"#,
+        )
+            .into_response(),
+        _ => (
+            StatusCode::NOT_FOUND,
+            [("content-type", "application/json")],
+            r#"{"message":"Not found"}"#,
+        )
+            .into_response(),
+    }
+}
+
+async fn fake_traffic(
+    State(log): State<Log>,
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+) -> Response<Body> {
+    log.lock().unwrap().push(Seen {
+        method: "GET".into(),
+        path_and_query: "/traffic".into(),
+        headers,
+        body: Bytes::new(),
+    });
+    ws.on_upgrade(move |mut s| async move {
+        let _ = s.send(AxMessage::Text(r#"{"up":1,"down":2}"#.into())).await;
+        let _ = s.send(AxMessage::Text(r#"{"up":3,"down":4}"#.into())).await;
+        let mark = |method: &str, body: Bytes| {
+            log.lock().unwrap().push(Seen {
+                method: method.into(),
+                path_and_query: "/traffic".into(),
+                headers: HeaderMap::new(),
+                body,
+            })
+        };
+        while let Some(Ok(m)) = s.recv().await {
+            match m {
+                AxMessage::Text(t) => mark("TEXT", Bytes::from(t.as_str().to_string())),
+                AxMessage::Close(_) => break,
+                _ => {}
+            }
+        }
+        mark("CLOSED", Bytes::new());
+    })
+}
+
+/// Chunked NDJSON that sends one line and then never ends.
+async fn fake_logs() -> Response<Body> {
+    let first = futures_util::stream::once(async {
+        Ok::<_, std::io::Error>(Bytes::from_static(
+            b"{\"type\":\"info\",\"payload\":\"hi\"}\n",
+        ))
+    });
+    (
+        [("content-type", "application/x-ndjson")],
+        Body::from_stream(first.chain(futures_util::stream::pending())),
+    )
+        .into_response()
+}
+
+/// An axum "controller" on 127.0.0.1:0 that records every request.
+async fn fake_controller() -> (SocketAddr, Log) {
+    let log: Log = Arc::default();
+    let app = Router::new()
+        .route("/traffic", get(fake_traffic))
+        .route("/logs", get(fake_logs))
+        .fallback(any(fake_rest))
+        .with_state(log.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, log)
+}
+
+async fn setup() -> (Ctx, Log, String) {
+    let (addr, log) = fake_controller().await;
+    let c = ctx_with(false, addr).await;
+    let t = login(&c).await;
+    (c, log, t)
+}
+
+fn req(method: &str, uri: &str, token: Option<&str>) -> axum::http::request::Builder {
+    let mut b = axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("host", "panel.example:8443");
+    if let Some(t) = token {
+        b = b.header("cookie", format!("shoes_admin_session={t}"));
+    }
+    b
+}
+
+async fn send(c: &Ctx, r: axum::http::Request<Body>) -> Response<Body> {
+    let mut r = r;
+    r.extensions_mut().insert(peer("10.0.0.1"));
+    c.app.clone().oneshot(r).await.unwrap()
+}
+
+fn put_json(uri: &str, token: &str, body: &str) -> axum::http::Request<Body> {
+    req("PUT", uri, Some(token))
+        .header("content-type", "application/json")
+        .header("content-length", body.len())
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn proxies_get_with_bearer_and_no_origin() {
+    let (c, log, t) = setup().await;
+    let uri = format!("{BASE}/proxies/x?token=leak&foo=a%20b&%74oken=leak2");
+    let r = req("GET", &uri, Some(&t))
+        .header("origin", "https://hub.example")
+        .header("authorization", "Bearer browser-supplied")
+        .header("accept", "application/json")
+        .header("x-custom", "nope")
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/json");
+    assert!(text(r).await.contains(r#""now":"a""#));
+
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    let s = &seen[0];
+    assert_eq!(s.method, "GET");
+    assert_eq!(s.path_and_query, "/proxies/x?foo=a%20b");
+    assert_eq!(s.headers["authorization"], format!("Bearer {SECRET}"));
+    assert_eq!(s.headers.get_all("authorization").iter().count(), 1);
+    assert_eq!(s.headers["accept"], "application/json");
+    for h in ["origin", "cookie", "x-custom"] {
+        assert!(s.headers.get(h).is_none(), "{h} leaked: {:?}", s.headers);
+    }
+    assert_ne!(s.headers["host"], "panel.example:8443");
+}
+
+#[tokio::test]
+async fn query_without_token_is_dropped_entirely() {
+    let (c, log, t) = setup().await;
+    let r = req("GET", &format!("{BASE}/version?token=leak"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(
+        r.headers().get("set-cookie").is_none(),
+        "upstream Set-Cookie passed"
+    );
+    assert_eq!(text(r).await, r#"{"version":"0.3.6"}"#);
+    assert_eq!(log.lock().unwrap()[0].path_and_query, "/version");
+}
+
+#[tokio::test]
+async fn passes_controller_errors_through() {
+    let (c, _log, t) = setup().await;
+    let r = send(
+        &c,
+        put_json(&format!("{BASE}/proxies/x"), &t, r#"{"name":"b"}"#),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(r.headers()["content-type"], "application/json");
+    assert_eq!(text(r).await, r#"{"message":"Must be a Selector"}"#);
+    // Unknown controller routes keep shoes' own 404 body.
+    let r = req("GET", &format!("{BASE}/nope"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert_eq!(text(r).await, r#"{"message":"Not found"}"#);
+}
+
+#[tokio::test]
+async fn put_body_forwarded() {
+    let (c, log, t) = setup().await;
+    send(
+        &c,
+        put_json(&format!("{BASE}/proxies/x"), &t, r#"{"name":"b"}"#),
+    )
+    .await;
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen[0].method, "PUT");
+    assert_eq!(seen[0].body, Bytes::from_static(br#"{"name":"b"}"#));
+    assert_eq!(seen[0].headers["content-type"], "application/json");
+}
+
+#[tokio::test]
+async fn delete_without_body_forwarded() {
+    let (c, log, t) = setup().await;
+    let r = req("DELETE", &format!("{BASE}/connections/abc"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    send(&c, r).await;
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen[0].method, "DELETE");
+    assert_eq!(seen[0].path_and_query, "/connections/abc");
+}
+
+#[tokio::test]
+async fn body_over_64k_is_413() {
+    let (c, log, t) = setup().await;
+    let big = format!(r#"{{"name":"{}"}}"#, "a".repeat(64 * 1024));
+    let r = send(&c, put_json(&format!("{BASE}/proxies/x"), &t, &big)).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(text(r).await, r#"{"message":"Request body too large"}"#);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn requires_session() {
+    let (c, log, _t) = setup().await;
+    let r = req("GET", &format!("{BASE}/version"), None)
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(text(r).await, r#"{"message":"Not signed in"}"#);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn ndjson_stream_is_not_buffered() {
+    use http_body_util::BodyExt;
+    let (c, _log, t) = setup().await;
+    let r = req("GET", &format!("{BASE}/logs?level=info"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/x-ndjson");
+    let mut body = r.into_body();
+    let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        .await
+        .expect("first line arrives while the stream stays open")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        frame.into_data().unwrap(),
+        Bytes::from_static(b"{\"type\":\"info\",\"payload\":\"hi\"}\n")
+    );
+}
+
+async fn dead_addr() -> SocketAddr {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    l.local_addr().unwrap()
+}
+
+#[tokio::test]
+async fn unreachable_controller_502() {
+    let c = ctx_with(false, dead_addr().await).await;
+    let t = login(&c).await;
+    let r = req("GET", &format!("{BASE}/version"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        text(r).await,
+        r#"{"message":"shoes controller unreachable"}"#
+    );
+}
+
+/// Serve the panel on a real socket (WebSocket upgrades need one).
+async fn serve(c: &Ctx) -> SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = c.app.clone();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
+    addr
+}
+
+fn ws_request(
+    panel: SocketAddr,
+    token: &str,
+) -> tokio_tungstenite::tungstenite::handshake::client::Request {
+    let mut r = format!("ws://{panel}{BASE}/traffic?token=leak")
+        .into_client_request()
+        .unwrap();
+    r.headers_mut().insert(
+        "cookie",
+        format!("shoes_admin_session={token}").parse().unwrap(),
+    );
+    r
+}
+
+async fn next_text(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> Message {
+    tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .expect("frame in time")
+        .expect("stream open")
+        .expect("frame ok")
+}
+
+#[tokio::test]
+async fn websocket_frames_relayed() {
+    let (c, log, t) = setup().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    assert_eq!(
+        next_text(&mut ws).await,
+        Message::Text(r#"{"up":1,"down":2}"#.into())
+    );
+    assert_eq!(
+        next_text(&mut ws).await,
+        Message::Text(r#"{"up":3,"down":4}"#.into())
+    );
+    ws.close(None).await.unwrap();
+
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen[0].method, "GET");
+    let h = &seen[0].headers;
+    assert_eq!(h["authorization"], format!("Bearer {SECRET}"));
+    for k in ["origin", "cookie"] {
+        assert!(h.get(k).is_none(), "{k} leaked on upgrade: {h:?}");
+    }
+}
+
+#[tokio::test]
+async fn websocket_requires_session() {
+    let (c, log, _t) = setup().await;
+    let panel = serve(&c).await;
+    let err = tokio_tungstenite::connect_async(ws_request(panel, "bogus"))
+        .await
+        .unwrap_err();
+    match err {
+        tokio_tungstenite::tungstenite::Error::Http(r) => assert_eq!(r.status(), 401),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn websocket_cross_origin_refused() {
+    let (c, log, t) = setup().await;
+    let panel = serve(&c).await;
+    let mut r = ws_request(panel, &t);
+    r.headers_mut()
+        .insert("origin", "https://evil.example".parse().unwrap());
+    let err = tokio_tungstenite::connect_async(r).await.unwrap_err();
+    match err {
+        tokio_tungstenite::tungstenite::Error::Http(r) => assert_eq!(r.status(), 403),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn websocket_unreachable_closes_1011() {
+    let c = ctx_with(false, dead_addr().await).await;
+    let t = login(&c).await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    match next_text(&mut ws).await {
+        Message::Close(Some(f)) => {
+            assert_eq!(f.code, CloseCode::Error);
+            assert_eq!(f.reason.as_str(), "shoes controller unreachable");
+        }
+        other => panic!("expected close, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn browser_close_ends_upstream() {
+    let (c, log, t) = setup().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    next_text(&mut ws).await;
+    ws.send(Message::Text("hello".into())).await.unwrap();
+    ws.close(None).await.unwrap();
+    // The relay ends and answers the close; the stream then finishes.
+    let rest = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(m) = ws.next().await {
+            if m.is_err() {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(rest.is_ok(), "browser socket never finished closing");
+    // Upstream got the text frame, then the close.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let methods: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.method.clone())
+            .collect();
+        if methods.last().map(String::as_str) == Some("CLOSED") {
+            assert_eq!(methods, ["GET", "TEXT", "CLOSED"]);
+            assert_eq!(log.lock().unwrap()[1].body, Bytes::from_static(b"hello"));
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "upstream not closed: {methods:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

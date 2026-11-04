@@ -257,7 +257,7 @@ fn normalize_authority(a: &str) -> String {
         .unwrap_or(a)
 }
 
-fn origin_matches_host(origin: &str, host: Option<&str>) -> bool {
+pub(super) fn origin_matches_host(origin: &str, host: Option<&str>) -> bool {
     let Some(host) = host else { return false };
     let Some((_, authority)) = origin.split_once("://") else {
         return false; // "null" and garbage

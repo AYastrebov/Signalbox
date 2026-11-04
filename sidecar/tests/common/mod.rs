@@ -18,6 +18,7 @@ use shoes_admin::supervisor::Supervisor;
 use tower::ServiceExt;
 
 pub const PW: &str = "correct-horse-battery";
+pub const SECRET: &str = "s3cret-controller";
 pub const LOGIN: &str = "/abc123/api/v1/auth/login";
 
 pub struct Ctx {
@@ -28,6 +29,11 @@ pub struct Ctx {
 }
 
 pub async fn ctx(tls: bool) -> Ctx {
+    ctx_with(tls, "127.0.0.1:19090".parse().unwrap()).await
+}
+
+/// Like `ctx`, with the controller at `controller_addr`.
+pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
     let config = AdminConfig {
@@ -41,8 +47,8 @@ pub async fn ctx(tls: bool) -> Ctx {
         tls_cert: None,
         tls_key: None,
         panel_path: "abc123".into(),
-        controller_addr: "127.0.0.1:19090".parse().unwrap(),
-        controller_secret: "s".into(),
+        controller_addr,
+        controller_secret: SECRET.into(),
         ui_dir: None,
     };
     let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
@@ -54,6 +60,7 @@ pub async fn ctx(tls: bool) -> Ctx {
         db: db.clone(),
         supervisor: supervisor.clone(),
         login_limiter: Arc::new(LoginLimiter::default()),
+        http: shoes_admin::http::controller_client(),
     };
     Ctx {
         app: router(state, Assets::Dir(dir.path().to_path_buf())),

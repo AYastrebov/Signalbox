@@ -39,6 +39,7 @@ fn app(dir: &tempfile::TempDir) -> Router {
         db: Db::open_in_memory().unwrap(),
         supervisor: Supervisor::start(fake, vec![OsString::from("ready")]),
         login_limiter: Arc::new(LoginLimiter::default()),
+        http: shoes_admin::http::controller_client(),
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
 }

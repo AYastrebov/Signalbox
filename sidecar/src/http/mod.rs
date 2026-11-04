@@ -1,6 +1,7 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
 mod auth;
+mod proxy;
 mod status;
 mod ui;
 
@@ -23,6 +24,7 @@ use crate::error::ApiError;
 use crate::supervisor::Supervisor;
 
 pub use auth::{LoginLimiter, Session};
+pub use proxy::{HttpClient, controller_client};
 pub use ui::Assets;
 
 #[derive(Clone)]
@@ -31,6 +33,7 @@ pub struct AppState {
     pub db: Db,
     pub supervisor: Supervisor,
     pub login_limiter: Arc<LoginLimiter>,
+    pub http: HttpClient,
 }
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
@@ -63,7 +66,9 @@ fn panel_router() -> Router<AppState> {
     Router::new()
         .nest(
             "/api/v1",
-            auth::routes().route("/status", get(status::status)),
+            auth::routes()
+                .route("/status", get(status::status))
+                .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))
         .route("/assets/{*path}", get(ui::asset))
