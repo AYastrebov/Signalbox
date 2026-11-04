@@ -4,6 +4,8 @@ import { resolveEndpoint, redirectToUnlock, AuthLockedError } from '../lib/endpo
 import { MockWebSocket } from '../mock/server'
 import { getAppMode } from '../lib/app-mode'
 import { confirmSignedOut } from '../lib/session-expiry'
+import { classifyResponse, TEST_TIMEOUT_MS } from '../lib/connection-test'
+import { useNow } from './useNow'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
@@ -22,28 +24,56 @@ export interface StreamDef<F, S> {
 
 export type StreamStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'
 
-type Socket = WebSocket | MockWebSocket
+/** What a channel needs from a socket. WebSocket, MockWebSocket and test fakes all fit. */
+export interface Socket {
+  onopen: ((event?: unknown) => void) | null
+  onmessage: ((event: { data: string }) => void) | null
+  onclose: ((event?: unknown) => void) | null
+  onerror: ((event?: unknown) => void) | null
+  close(): void
+}
 
 interface Channel<F = unknown, S = unknown> {
   def: StreamDef<F, S>
   state: ShallowRef<S>
   status: ShallowRef<StreamStatus>
+  /** Why the channel stopped, when `status` is `error`. */
+  error: ShallowRef<string | null>
+  /** When the channel last lost its connection; null while open or idle. */
+  downSince: ShallowRef<number | null>
   consumers: number
   ws: Socket | null
   timer: ReturnType<typeof setTimeout> | null
   attempts: number
+  /** Consecutive sockets that closed without ever opening. */
+  failedOpens: number
+  /**
+   * Set when the auth probe stopped the channel. Survives periods with no
+   * consumers, so coming back to a view doesn't retry a known-bad secret;
+   * cleared when the server entry changes.
+   */
+  authStop: { server: string; message: string } | null
   /** Bumped on every close so late events from an old socket are ignored. */
   generation: number
 }
 
 // Backoff between reconnect attempts. A controller restart (its listener and
 // secret only change on restart) usually comes back within the first step.
-const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000]
+export const BACKOFF_MS = [1000, 2000, 5000, 10000, 30000]
+/**
+ * A rejected upgrade (wrong secret, refused origin) looks like a plain close
+ * in the browser. After this many closes without an open, ask /version why.
+ */
+export const AUTH_PROBE_AFTER = 3
+/** Unreachable for this long turns the health badge from Reconnecting to Offline. */
+export const OFFLINE_AFTER_MS = 30_000
 
 const channels = new Map<string, Channel>()
+// Reactive mirror of `channels` for useStreamHealth; the Map itself isn't reactive.
+const channelList = shallowRef<Channel[]>([])
 let serverWatchInstalled = false
 
-async function openSocket(path: string): Promise<Socket> {
+async function defaultOpenSocket(path: string): Promise<Socket> {
   if (useMock) return new MockWebSocket(`mock://${path}`)
 
   const { base, token } = await resolveEndpoint()
@@ -51,7 +81,54 @@ async function openSocket(path: string): Promise<Socket> {
   // Browsers can't set headers on a WebSocket handshake; shoes accepts the
   // secret as ?token= on upgrades only.
   if (token) url.searchParams.set('token', token)
-  return new WebSocket(url.toString())
+  // DOM handler types take an Event; the channel only reads `data` off messages.
+  return new WebSocket(url.toString()) as unknown as Socket
+}
+
+let openSocket: (path: string) => Promise<Socket> = defaultOpenSocket
+
+/** Test seam: replace how sockets are opened. Pass null to restore the default. */
+export function setSocketFactory(factory: ((path: string) => Promise<Socket>) | null) {
+  openSocket = factory ?? defaultOpenSocket
+}
+
+/**
+ * Direct mode: after repeated failed upgrades, ask GET /version (with the
+ * header) whether the secret or origin is the problem. Returns a message on
+ * 401/403, or null when the cause looks like the network.
+ */
+async function probeAuthFailure(): Promise<string | null> {
+  let res: Response
+  try {
+    const { base, token } = await resolveEndpoint()
+    res = await fetch(`${base}/version`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+    })
+  } catch {
+    return null
+  }
+  if (res.status !== 401 && res.status !== 403) return null
+  return (await classifyResponse(res, window.location.origin)).message
+}
+
+function markDown(ch: Channel) {
+  if (ch.downSince.value === null) ch.downSince.value = Date.now()
+  // Reconnecting from the moment the socket is gone, not only once a retry is
+  // scheduled: the auth or session check in between can take a while.
+  ch.status.value = 'reconnecting'
+}
+
+/** Identity of the active server entry; an edit to the URL or secret changes it. */
+function serverIdentity(): string {
+  if (useMock || getAppMode() === 'hub') return 'hub'
+  const store = useServerStore()
+  return `${store.activeServerId}|${store.activeServer?.url ?? ''}|${store.activeServer?.token ?? ''}`
+}
+
+function fail(ch: Channel, message: string) {
+  ch.status.value = 'error'
+  ch.error.value = message
 }
 
 function scheduleReconnect(ch: Channel) {
@@ -76,8 +153,12 @@ async function connect(ch: Channel) {
     // Failing before a socket exists (locked vault, undecryptable secret,
     // malformed URL) won't fix itself on a timer. Stop here; the server
     // watch retries when the server entry changes.
-    ch.status.value = 'error'
-    if (e instanceof AuthLockedError) redirectToUnlock()
+    if (e instanceof AuthLockedError) {
+      fail(ch, 'The vault is locked.')
+      redirectToUnlock()
+    } else {
+      fail(ch, (e as Error).message || 'Could not open the stream.')
+    }
     return
   }
 
@@ -87,6 +168,7 @@ async function connect(ch: Channel) {
     return
   }
   ch.ws = ws
+  let opened = false
 
   ws.onopen = () => {
     if (generation !== ch.generation) return
@@ -94,7 +176,11 @@ async function connect(ch: Channel) {
     // traffic/memory frames can be zeros, so state from before a drop would
     // misplot. Logs have no backlog, so lines missed while down stay missed.
     ch.state.value = ch.def.initial()
+    opened = true
     ch.attempts = 0
+    ch.failedOpens = 0
+    ch.downSince.value = null
+    ch.error.value = null
     ch.status.value = 'open'
   }
   ws.onmessage = (event: { data: string }) => {
@@ -108,8 +194,26 @@ async function connect(ch: Channel) {
   ws.onclose = () => {
     if (generation !== ch.generation) return
     ch.ws = null
-    if (useMock || getAppMode() !== 'hub') {
+    markDown(ch)
+    if (!opened) ch.failedOpens++
+    if (useMock) {
       scheduleReconnect(ch)
+      return
+    }
+    if (getAppMode() !== 'hub') {
+      if (ch.failedOpens < AUTH_PROBE_AFTER) {
+        scheduleReconnect(ch)
+        return
+      }
+      // A wrong secret would otherwise retry forever. Stop on 401/403; the
+      // server watch reconnects when the entry is edited.
+      void probeAuthFailure().then((message) => {
+        if (generation !== ch.generation) return
+        if (message) {
+          ch.authStop = { server: serverIdentity(), message }
+          fail(ch, message)
+        } else scheduleReconnect(ch)
+      })
       return
     }
     // Hub mode: a close may mean the session expired. Retrying would only
@@ -117,7 +221,7 @@ async function connect(ch: Channel) {
     // fails too and we keep the usual backoff.
     void confirmSignedOut().then((signedOut) => {
       if (generation !== ch.generation) return
-      if (signedOut) ch.status.value = 'error'
+      if (signedOut) fail(ch, 'Signed out.')
       else scheduleReconnect(ch)
     })
   }
@@ -135,6 +239,9 @@ function disconnect(ch: Channel) {
   ch.ws?.close()
   ch.ws = null
   ch.attempts = 0
+  ch.failedOpens = 0
+  ch.downSince.value = null
+  ch.error.value = null
   ch.status.value = 'idle'
 }
 
@@ -151,6 +258,8 @@ function installServerWatch() {
     () => [serverStore.activeServerId, serverStore.activeServer?.url, serverStore.activeServer?.token],
     () => {
       for (const ch of channels.values()) {
+        // A new entry deserves a fresh try, even for channels nobody watches now.
+        ch.authStop = null
         if (ch.consumers === 0) continue
         disconnect(ch)
         ch.state.value = ch.def.initial()
@@ -172,13 +281,18 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
       def,
       state: shallowRef(def.initial()) as ShallowRef<S>,
       status: shallowRef<StreamStatus>('idle'),
+      error: shallowRef<string | null>(null),
+      downSince: shallowRef<number | null>(null),
       consumers: 0,
       ws: null,
       timer: null,
       attempts: 0,
+      failedOpens: 0,
+      authStop: null,
       generation: 0,
     }
     channels.set(def.key, ch as Channel)
+    channelList.value = [...channels.values()]
   }
   const channel = ch
 
@@ -188,7 +302,12 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
     // Starting from idle: state left over from an earlier subscription is
     // stale (a traffic history with a gap in it), so begin fresh.
     channel.state.value = channel.def.initial()
-    connect(channel as Channel)
+    const stop = channel.authStop
+    if (stop && stop.server === serverIdentity()) fail(channel as Channel, stop.message)
+    else {
+      channel.authStop = null
+      connect(channel as Channel)
+    }
   }
 
   onScopeDispose(() => {
@@ -199,7 +318,41 @@ export function useStream<F, S>(def: StreamDef<F, S>) {
   return {
     state: channel.state,
     status: channel.status,
+    error: channel.error,
     connected: computed(() => channel.status.value === 'open'),
+  }
+}
+
+export type StreamHealth = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'error'
+
+/**
+ * One state for every live channel. `error` wins (it won't fix itself), then
+ * `offline` (down for OFFLINE_AFTER_MS), `reconnecting`, `connecting`, and
+ * `live` only when every active channel is open.
+ */
+export function summariseHealth(
+  list: ReadonlyArray<{ status: StreamStatus; downSince: number | null }>,
+  now: number,
+): StreamHealth {
+  const active = list.filter((c) => c.status !== 'idle')
+  if (active.length === 0) return 'idle'
+  if (active.some((c) => c.status === 'error')) return 'error'
+  const down = active.filter((c) => c.status === 'reconnecting')
+  if (down.some((c) => c.downSince !== null && now - c.downSince >= OFFLINE_AFTER_MS)) return 'offline'
+  if (down.length > 0) return 'reconnecting'
+  if (active.some((c) => c.status === 'connecting')) return 'connecting'
+  return 'live'
+}
+
+/** Summary of every open stream, for the shell's status badge. */
+export function useStreamHealth() {
+  const now = useNow(1000)
+  const snapshot = () =>
+    channelList.value.map((c) => ({ status: c.status.value, downSince: c.downSince.value, error: c.error.value }))
+  return {
+    health: computed(() => summariseHealth(snapshot(), now.value)),
+    /** The first channel's error message, when health is `error`. */
+    error: computed(() => snapshot().find((c) => c.status === 'error')?.error ?? null),
   }
 }
 

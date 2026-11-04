@@ -53,6 +53,7 @@ frontend/src/
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
 │   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub)
 │   ├── api-error.ts                 ApiRequestError
+│   ├── connection-test.ts           testControllerConnection(): "Test connection" diagnostics
 │   ├── runtime-config.ts            Fetches /config.json (prod only); env fallbacks
 │   ├── vault.ts                     localStorage vault, PBKDF2 + AES-GCM sealing, canary
 │   └── migrations.ts                Legacy localStorage key migration
@@ -68,6 +69,7 @@ frontend/src/
 ├── components/
 │   ├── common/
 │   │   ├── DataCard.vue             Card wrapper (title + header-actions slot + body)
+│   │   ├── ConnectionTest.vue       "Test connection" button + result (ServerForm, ServerSetup)
 │   │   └── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
 │   ├── dashboard/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
@@ -78,7 +80,8 @@ frontend/src/
 │   ├── settings/                    SettingsServers/Auth/Account/Appearance/About, ServerForm,
 │   │                                SettingsField, ConfirmDestructive
 │   └── sidebar/
-│       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button
+│       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button,
+│                                    stream health badge (useStreamHealth)
 │
 └── views/
     ├── DashboardView.vue            TrafficCard + InstanceCard + ListenersCard
@@ -89,7 +92,7 @@ frontend/src/
 ```
 
 Tests sit in `__tests__/` next to the code (`lib/`, `stores/`, `router/`,
-`mock/`, `utils/`, `components/settings/`).
+`mock/`, `utils/`, `composables/`, `components/settings/`).
 
 ## Data Flow
 
@@ -210,6 +213,7 @@ Use `isGroup(p)` (`'all' in p`) to tell groups from leaves.
 {
   loading: ShallowRef<boolean>
   error: ShallowRef<string | null>
+  testConnection(url, secret): Promise<{ ok: boolean; message: string }>
   fetchHello(): Promise<Hello>
   fetchVersion(): Promise<VersionInfo>
   fetchConfigs(): Promise<Configs>
@@ -244,6 +248,7 @@ interface StreamDef<F, S> {
 useStream(def): {
   state: ShallowRef<S>
   status: ShallowRef<'idle' | 'connecting' | 'open' | 'reconnecting' | 'error'>
+  error: ShallowRef<string | null>  // why the channel stopped, when status is 'error'
   connected: ComputedRef<boolean>   // status === 'open'
 }
 ```
@@ -251,6 +256,22 @@ useStream(def): {
 Must be called inside a component setup or effect scope (it registers
 `onScopeDispose`). When a channel goes from zero consumers to one, its state
 is reset to `initial()`.
+
+Backoff is 1/2/5/10/30 s and resets when a socket opens. A rejected upgrade
+looks like a plain close, so in direct mode, after `AUTH_PROBE_AFTER` (3)
+closes without an open, the channel probes `GET /version` with the header:
+on 401/403 it goes to `error` with that message and stops until the server
+entry changes. In hub mode, `confirmSignedOut()` plays that role.
+
+`setSocketFactory(fn | null)` swaps how sockets are opened; tests use it to
+inject a fake socket (`composables/__tests__/useStream.spec.ts`).
+
+### useStreamHealth()
+
+`{ health, error }`: one state for every active channel, for the sidebar
+badge. `health` is `idle` (no streams), `connecting`, `live` (all open),
+`reconnecting`, `offline` (a channel down for `OFFLINE_AFTER_MS`, 30 s) or
+`error`. `summariseHealth(list, now)` is the pure core.
 
 ### useNow(intervalMs = 30_000)
 

@@ -43,7 +43,8 @@ src/
 ├── assets/main.css          Theme tokens (dark/light), global page chrome, animations
 ├── composables/
 │   ├── useApi.ts            REST client for the controller (the mock/real branch lives here)
-│   ├── useStream.ts         Refcounted WebSocket channels with backoff + server retarget
+│   ├── useStream.ts         Refcounted WebSocket channels with backoff + server retarget;
+│   │                        auth probe on repeated failed upgrades; useStreamHealth for the badge
 │   ├── streams.ts           StreamDefs: useTraffic, useMemory, useConnections, useLogs
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
@@ -54,7 +55,7 @@ src/
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
-│                            runtime-config (/config.json), vault (WebCrypto), migrations
+│                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
 ├── router/                  5 routes: / (dashboard), /settings, /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
@@ -78,6 +79,9 @@ Views are thin composition surfaces that wire composables to feature components.
   - There is one channel per `key`, refcounted via `onScopeDispose`: the socket opens with the first consumer, closes with the last, and reconnects with backoff (1/2/5/10/30 s).
   - When the active server changes, the channel drops its state and reconnects to the new server.
   - The secret goes in `?token=`, because browsers can't set WebSocket headers. In hub mode there is no token; the hub adds the Bearer header itself.
+  - A refused upgrade (wrong secret) looks like a plain close. In direct mode, after 3 closes without an open, the channel probes `GET /version` and stops with an `error` on 401/403 until the server entry changes.
+  - `useStreamHealth()` sums every active channel into one state for the sidebar badge (Live, Reconnecting, Offline after 30 s, Error).
+  - Tests swap the socket with `setSocketFactory()`; see `composables/__tests__/useStream.spec.ts`.
 - **Hub auth calls use plain `fetch`, never `useApi`.** `stores/session.ts` and `lib/hub-api.ts` do this, because `useApi`'s 401 handling would loop.
 - **Theme-aware:** all colors come from CSS variables, and the two themes switch via the `data-theme` attribute on `<html>`.
   - Never hardcode hex or rgb in components.
