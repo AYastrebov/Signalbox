@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { ServerInput } from '../../stores/server'
+import ConnectionTest from '../common/ConnectionTest.vue'
 
 const props = defineProps<{
   open: boolean
   initial?: ServerInput & { id?: string }
   submitLabel?: string
+  /** Unique per form instance: the add form and an edit form can be open together. */
+  idPrefix?: string
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +51,7 @@ function onSubmit() {
       <label class="form-label">Secret</label>
       <input v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
     </div>
+    <ConnectionTest :url="url" :secret="token" :id-prefix="idPrefix ?? `server-${initial?.id ?? 'new'}`" />
     <div class="form-actions">
       <button type="button" class="btn secondary" @click="emit('cancel')">Cancel</button>
       <button type="submit" class="btn primary">{{ submitLabel || 'Save' }}</button>

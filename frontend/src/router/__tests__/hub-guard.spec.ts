@@ -151,8 +151,11 @@ describe('hub session expiry', () => {
       vi.useFakeTimers()
       fetchMock.mockRejectedValueOnce(new TypeError('network'))
       FakeWS.last!.onclose!()
-      await vi.waitFor(() => expect(stream.status.value).toBe('reconnecting'))
-      expect(vi.getTimerCount()).toBe(1)
+      // Reconnecting from the moment the socket closes; the retry timer follows
+      // once the session check fails.
+      expect(stream.status.value).toBe('reconnecting')
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
+      expect(stream.status.value).toBe('reconnecting')
       vi.useRealTimers()
       scope.stop()
     })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import ConnectionTest from '../common/ConnectionTest.vue'
 
 const emit = defineEmits<{
   (e: 'submit', server: { name: string; url: string; token: string }): void
@@ -38,6 +39,8 @@ function onSubmit() {
       <label for="srv-token">Secret</label>
       <input id="srv-token" v-model="token" type="password" placeholder="secret from the clash_api_address entry" required />
     </div>
+
+    <ConnectionTest :url="url" :secret="token" id-prefix="server-setup" />
 
     <button type="submit" class="submit-btn" :disabled="!canSubmit">
       Add server

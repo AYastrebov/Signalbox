@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
 import { useSessionStore } from '../../stores/session'
 import { getAppMode } from '../../lib/app-mode'
+import { useStreamHealth, type StreamHealth } from '../../composables/useStream'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,6 +17,20 @@ const session = useSessionStore()
 const hub = getAppMode() === 'hub'
 const showLock = computed(() => hub || (auth.mode === 'passphrase' && auth.unlocked))
 const useMock = import.meta.env.VITE_MOCK === 'true'
+
+const { health, error: streamError } = useStreamHealth()
+const HEALTH_LABEL: Record<StreamHealth, string> = {
+  idle: 'Idle',
+  connecting: 'Connecting',
+  live: 'Live',
+  reconnecting: 'Reconnecting',
+  offline: 'Offline',
+  error: 'Error',
+}
+const badgeLabel = computed(() => (useMock ? 'Mock · ' : '') + HEALTH_LABEL[health.value])
+const badgeTitle = computed(() =>
+  health.value === 'error' && streamError.value ? streamError.value : undefined,
+)
 
 const navItems = [
   { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
@@ -122,10 +137,11 @@ const themeLabel = computed(() => {
         <span class="theme-label">{{ themeLabel }} mode</span>
       </button>
 
-      <div class="footer-badge">
-        <span class="badge-dot" :class="{ mock: useMock }" />
-        <span class="badge-text">{{ useMock ? 'Mock Mode' : 'Live' }}</span>
+      <div class="footer-badge" role="status" :title="badgeTitle">
+        <span class="badge-dot" :class="health" aria-hidden="true" />
+        <span class="badge-text">{{ badgeLabel }}</span>
       </div>
+      <p v-if="health === 'error' && streamError" class="badge-error">{{ streamError }}</p>
     </div>
   </aside>
 </template>
@@ -315,9 +331,27 @@ const themeLabel = computed(() => {
   background: var(--online);
 }
 
-.badge-dot.mock {
+.badge-dot.idle {
+  background: var(--offline);
+}
+
+.badge-dot.connecting,
+.badge-dot.reconnecting {
   background: var(--warning);
   animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.badge-dot.offline,
+.badge-dot.error {
+  background: var(--danger);
+}
+
+.badge-error {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 
 .badge-text {
@@ -413,7 +447,8 @@ const themeLabel = computed(() => {
     display: none;
   }
 
-  .footer-badge {
+  .footer-badge,
+  .badge-error {
     display: none;
   }
 }
