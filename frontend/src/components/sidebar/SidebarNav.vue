@@ -490,4 +490,13 @@ const themeLabel = computed(() => {
     padding: 10px 6px 10px 12px;
   }
 }
+
+/* Touch screens at any width (a touch laptop keeps the side layout). */
+@media (pointer: coarse) {
+  .nav-item,
+  .lock-btn,
+  .theme-toggle {
+    min-height: 44px;
+  }
+}
 </style>
