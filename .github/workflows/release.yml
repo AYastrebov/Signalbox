@@ -28,7 +28,7 @@ jobs:
         run: |
           git verify-tag "$TAG" || exit 1
 
-      - name: Check tag matches package.json
+      - name: Check tag matches package and crate versions
         run: node tools/check-tag-matches-package.mjs
         env:
           TAG: ${{ env.TAG }}
