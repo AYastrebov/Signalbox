@@ -192,7 +192,7 @@ Both are bundled through Fontsource (`main.ts`), never loaded from a font CDN. O
 
 ### Hierarchy
 - **Display** (Plex Mono 500, 1.9rem, −0.03em, tabular figures): hero readings, such as the current download and upload rates. Steps down to 1.5rem at 480 px and below.
-- **Headline** (Outfit 600, 1.5rem, −0.02em): page titles, one per view.
+- **Headline** (Outfit 600, 1.5rem, −0.02em, balanced wrapping): page titles and auth-screen tasks, one per view.
 - **Title** (Plex Mono 600, 0.78rem, 0.08em tracking, uppercase, Moss Grey): card titles such as TRAFFIC and ROUTE FLOW; quiet section labels.
 - **Body** (Outfit 400–500, 0.78–0.87rem): labels, descriptions, nav items, buttons.
 - **Data** (Plex Mono 400–500, 0.72–0.82rem, tabular figures): values in tables, rows, breadcrumbs and drawers.
@@ -268,6 +268,9 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 - **Hover:** a Hover Graphite fill with Signal White text.
 - **Active:** an accent-glow fill, accent text, and a 3 px accent indicator on the sidebar's edge with a soft signal glow.
 - **Mobile:** at 768 px and below the sidebar becomes a fixed top bar; below 540 px items are icon-only with `aria-label`s.
+
+### Auth Screens
+Sign-in, unlock and onboarding share one composition. A single card (480 px max) holds the **brand lockup**: the sidebar's mark tile plus "shoes / CONTROL PANEL", left-aligned. It's a signature, not a heading. Below it comes the **task as the `<h1>`** in the Headline role ("Sign in", "Panel locked", the onboarding step), then a Body lead in Lichen Grey, then the form. The product name is never the `<h1>`, and no icon tile stacks above a title.
 
 ### Route Flow (signature)
 The board metaphor drawn literally. Listeners on the left, groups in the middle, exits on the right, joined by translucent chartreuse cubic bands whose width is live bytes/s or connection count. Hovering or focusing a node brightens and thickens its bands and dims the rest. Idle listeners are dashed hollow outlines. REJECT is hatched red. Below 768 px it becomes ranked lists with thin bars.

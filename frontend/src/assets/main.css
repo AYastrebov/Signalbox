@@ -255,6 +255,8 @@ a:hover {
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.02em;
+  /* Wrapped titles split evenly instead of leaving one word behind. */
+  text-wrap: balance;
 }
 
 .page-subtitle {
