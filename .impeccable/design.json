@@ -1,0 +1,462 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-04T21:35:23+00:00",
+  "title": "Design System: shoes panel",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Live-Route Chartreuse",
+        "canonical": "oklch(89.3% 0.201 126.9)",
+        "tonalRamp": [
+          "#060e00",
+          "#192c00",
+          "#2f4d00",
+          "#487000",
+          "#629500",
+          "#8ab738",
+          "#b4d87f",
+          "#dffabd"
+        ]
+      },
+      "accent-light": {
+        "role": "primary",
+        "displayName": "Field Olive",
+        "canonical": "oklch(53.2% 0.141 131.6)",
+        "tonalRamp": [
+          "#060e01",
+          "#1a2b07",
+          "#304b13",
+          "#486e1f",
+          "#639330",
+          "#8bb468",
+          "#b5d59b",
+          "#e0f7cf"
+        ]
+      },
+      "accent-dim": {
+        "role": "primary",
+        "displayName": "Chartreuse Dim",
+        "canonical": "oklch(75.6% 0.182 127.6)",
+        "tonalRamp": [
+          "#060e00",
+          "#1a2b00",
+          "#304c00",
+          "#496f00",
+          "#639400",
+          "#8bb649",
+          "#b5d788",
+          "#e0f9c2"
+        ]
+      },
+      "bg-deep": {
+        "role": "neutral",
+        "displayName": "Board Black",
+        "canonical": "oklch(13.7% 0.005 165.2)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242525",
+          "#414242",
+          "#5f6261",
+          "#808382",
+          "#a3a6a4",
+          "#c7cac9",
+          "#edefee"
+        ]
+      },
+      "bg-primary": {
+        "role": "neutral",
+        "displayName": "Panel Black",
+        "canonical": "oklch(16.0% 0.006 156.4)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242524",
+          "#404341",
+          "#5f6260",
+          "#7f8381",
+          "#a2a6a4",
+          "#c7cac8",
+          "#edefee"
+        ]
+      },
+      "bg-surface": {
+        "role": "neutral",
+        "displayName": "Card Graphite",
+        "canonical": "oklch(18.6% 0.009 153.1)",
+        "tonalRamp": [
+          "#0a0b0b",
+          "#242624",
+          "#404341",
+          "#5e625f",
+          "#7f8480",
+          "#a2a6a3",
+          "#c7cac7",
+          "#edefed"
+        ]
+      },
+      "bg-elevated": {
+        "role": "neutral",
+        "displayName": "Raised Graphite",
+        "canonical": "oklch(21.5% 0.011 151.2)",
+        "tonalRamp": [
+          "#0a0b0b",
+          "#232624",
+          "#3f4340",
+          "#5e635f",
+          "#7e847f",
+          "#a1a7a2",
+          "#c6cac7",
+          "#ecefed"
+        ]
+      },
+      "bg-hover": {
+        "role": "neutral",
+        "displayName": "Hover Graphite",
+        "canonical": "oklch(24.7% 0.015 149.2)",
+        "tonalRamp": [
+          "#0a0c0a",
+          "#232623",
+          "#3f433f",
+          "#5d635d",
+          "#7c857e",
+          "#a0a7a1",
+          "#c5cbc6",
+          "#ecf0ec"
+        ]
+      },
+      "bg-deep-light": {
+        "role": "neutral",
+        "displayName": "Paper Ash",
+        "canonical": "oklch(96.5% 0.007 115.7)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#252524",
+          "#424240",
+          "#61625e",
+          "#82837e",
+          "#a5a5a2",
+          "#c9c9c6",
+          "#eeefed"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Signal White",
+        "canonical": "oklch(93.2% 0.010 131.4)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#242523",
+          "#41433f",
+          "#5f625d",
+          "#80847d",
+          "#a3a6a1",
+          "#c8cac6",
+          "#edefec"
+        ]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "Lichen Grey",
+        "canonical": "oklch(66.1% 0.021 140.5)",
+        "tonalRamp": [
+          "#0a0c0a",
+          "#232622",
+          "#3e443d",
+          "#5c645b",
+          "#7c867a",
+          "#a0a89e",
+          "#c5cbc4",
+          "#ebf0ea"
+        ]
+      },
+      "text-muted": {
+        "role": "neutral",
+        "displayName": "Moss Grey",
+        "canonical": "oklch(44.9% 0.020 142.4)",
+        "tonalRamp": [
+          "#0a0c0a",
+          "#232622",
+          "#3e443e",
+          "#5c645b",
+          "#7c857b",
+          "#a0a89f",
+          "#c5cbc4",
+          "#ebf0eb"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Amber",
+        "canonical": "oklch(81.7% 0.164 75.8)",
+        "tonalRamp": [
+          "#150800",
+          "#381e00",
+          "#603800",
+          "#8c5300",
+          "#b87000",
+          "#d49837",
+          "#efc07e",
+          "#ffe9bc"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Alarm Red",
+        "canonical": "oklch(66.9% 0.219 20.9)",
+        "tonalRamp": [
+          "#1d0103",
+          "#49060f",
+          "#7b111f",
+          "#b01e31",
+          "#e73046",
+          "#ff7174",
+          "#ffa5a4",
+          "#ffd7d4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Reading",
+        "purpose": "Hero live readings such as current rates; tabular figures."
+      },
+      "headline": {
+        "displayName": "Page title",
+        "purpose": "One per view."
+      },
+      "title": {
+        "displayName": "Card caption",
+        "purpose": "Uppercase mono card and section captions in Moss Grey."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Labels, descriptions, nav, buttons."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Every value the proxy reports, in tables, rows and drawers."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Live badges, column headers, status chips."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card-rest",
+        "value": "0 2px 8px rgba(0, 0, 0, 0.3)",
+        "purpose": "Content cards only (light theme: 0 1px 4px rgba(0, 0, 0, 0.06))."
+      },
+      {
+        "name": "signal-glow",
+        "value": "0 0 8px var(--accent-glow-strong)",
+        "purpose": "Live or active elements only, such as the active-nav indicator."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-change",
+        "value": "0.2s ease",
+        "purpose": "Hover, colour and border transitions."
+      },
+      {
+        "name": "theme-switch",
+        "value": "0.3s",
+        "purpose": "Background and colour transitions when the theme changes."
+      },
+      {
+        "name": "fade-in",
+        "value": "0.4s ease, translateY(8px → 0)",
+        "purpose": "Views and cards on mount."
+      },
+      {
+        "name": "data-tween",
+        "value": "0.6s ease",
+        "purpose": "Band, bar and stroke widths following live data; off under reduced motion."
+      },
+      {
+        "name": "pulse-glow",
+        "value": "2s ease-in-out infinite, opacity 1 → 0.5",
+        "purpose": "Live status dots; off under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "480px"
+      },
+      {
+        "name": "stack-rows",
+        "value": "540px"
+      },
+      {
+        "name": "cards",
+        "value": "600px"
+      },
+      {
+        "name": "top-bar",
+        "value": "768px"
+      },
+      {
+        "name": "one-column",
+        "value": "900px"
+      },
+      {
+        "name": "tablet",
+        "value": "1024px"
+      },
+      {
+        "name": "up-1920",
+        "value": "1920px"
+      },
+      {
+        "name": "up-2560",
+        "value": "2560px"
+      },
+      {
+        "name": "up-3440",
+        "value": "3440px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The default action button: hairline frame, quiet grey label.",
+      "html": "<button class=\"ds-btn-secondary\">Pause</button>",
+      "css": ".ds-btn-secondary { min-height: 40px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-secondary); font-family: var(--font-display); font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: all 0.2s; } .ds-btn-secondary:hover { background: var(--bg-hover); color: var(--text-primary); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Tinted Button",
+      "kind": "button",
+      "refersTo": "button-tinted",
+      "description": "The primary action inside cards and forms: accent tint, accent label.",
+      "html": "<button class=\"ds-btn-tinted\">Save</button>",
+      "css": ".ds-btn-tinted { min-height: 40px; padding: 8px 16px; border: 1px solid var(--border-accent); border-radius: var(--radius-sm); background: var(--accent-glow); color: var(--accent); font-family: var(--font-display); font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: all 0.2s; } .ds-btn-tinted:hover { background: var(--accent-glow-strong); color: var(--text-primary); } .ds-btn-tinted:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Solid Button",
+      "kind": "button",
+      "refersTo": "button-solid",
+      "description": "Sign-in and onboarding only: the one solid accent fill.",
+      "html": "<button class=\"ds-btn-solid\">Sign in</button>",
+      "css": ".ds-btn-solid { min-height: 44px; padding: 10px 16px; border: none; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-family: var(--font-display); font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: opacity 0.2s; } .ds-btn-solid:hover { opacity: 0.9; } .ds-btn-solid:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Text and URL fields: hairline frame, mono value, accent border on focus.",
+      "html": "<input class=\"ds-input\" type=\"search\" placeholder=\"Host, IP, id or listener\" />",
+      "css": ".ds-input { width: 100%; max-width: 360px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); font-family: var(--font-mono); font-size: 0.82rem; transition: border-color 0.2s; } .ds-input:focus, .ds-input:focus-visible { outline: none; border-color: var(--accent); }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Pill labels for type, kind and state; REJECT gets the hatched variant.",
+      "html": "<span class=\"ds-chip\">Selector</span> <span class=\"ds-chip ds-chip-reject\">blocked REJECT</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--border-accent); border-radius: 999px; color: var(--accent); font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500; letter-spacing: 0.04em; } .ds-chip-reject { border-color: var(--danger); color: var(--danger); background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--bg-elevated) 4px 8px); text-transform: uppercase; }"
+    },
+    {
+      "name": "Data Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Every content section: 10px radius, mono uppercase caption, 24px body, the one card shadow.",
+      "html": "<section class=\"ds-card\"><header class=\"ds-card-head\"><h3 class=\"ds-card-title\">Traffic</h3><span class=\"ds-live\"><span class=\"ds-live-dot\"></span>Live</span></header><div class=\"ds-card-body\"><span class=\"ds-reading\">547.0 KiB/s</span></div></section>",
+      "css": ".ds-card { max-width: 420px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-card); overflow: hidden; } .ds-card-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px 14px; border-bottom: 1px solid var(--border); } .ds-card-title { margin: 0; font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); } .ds-card-body { padding: 24px; } .ds-reading { font-family: var(--font-mono); font-size: 1.9rem; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text-primary); } .ds-live { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); } .ds-live-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Sidebar items: grey at rest, accent tint and a 3px edge indicator when active.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" href=\"#\">Dashboard</a><a class=\"ds-nav-item ds-nav-active\" href=\"#\" aria-current=\"page\">Connections<span class=\"ds-nav-ind\"></span></a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 236px; padding: 12px; background: var(--bg-primary); } .ds-nav-item { position: relative; display: flex; align-items: center; padding: 10px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); font-family: var(--font-display); font-size: 0.87rem; font-weight: 450; text-decoration: none; transition: all 0.2s; } .ds-nav-item:hover { background: var(--bg-hover); color: var(--text-primary); } .ds-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-nav-active, .ds-nav-active:hover { background: var(--accent-glow); color: var(--accent); } .ds-nav-ind { position: absolute; right: -12px; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; border-radius: 3px 0 0 3px; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow-strong); }"
+    },
+    {
+      "name": "Segmented Toggle",
+      "kind": "custom",
+      "refersTo": "button-tinted",
+      "description": "Mutually exclusive filters (All/TCP/UDP, bytes/s vs connections) as aria-pressed toggles in one hairline frame.",
+      "html": "<div class=\"ds-seg\" role=\"group\" aria-label=\"Network\"><button aria-pressed=\"true\">All</button><button aria-pressed=\"false\">TCP</button><button aria-pressed=\"false\">UDP</button></div>",
+      "css": ".ds-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; } .ds-seg button { min-height: 36px; padding: 6px 12px; border: none; background: var(--bg-surface); color: var(--text-secondary); font-family: var(--font-mono); font-size: 0.74rem; cursor: pointer; } .ds-seg button + button { border-left: 1px solid var(--border); } .ds-seg button[aria-pressed='true'] { background: var(--accent-glow); color: var(--accent); } .ds-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Patch Board",
+    "overview": "The panel is a patch board for routes. Near-black, faintly green surfaces carry a 24 px dot matrix like the holes of a board, and live routes are patched across it in a single chartreuse. The routes are listeners through rules and groups to exits. When nothing is happening, the board is dark and still. When a connection is live, a selector is chosen or a stream is open, that state, and only that state, lights up.\n\nThe mood is quiet, precise and instrument-like. Data reads as instrument readings: numbers, addresses, hostnames and rates in IBM Plex Mono with tabular figures, so live values update without jitter. Chrome steps back into muted greys, and labels sit in small uppercase mono. Expression lives in exact details (a hairline border, a 3 px active-nav indicator, a dashed upload line), never in decoration. The light theme is the same board in daylight. Chartreuse fails contrast on white, so it becomes a field olive.\n\nThe system serves an operator checking a proxy, often from a phone over a bad link. Density is moderate, and every view must hold at 375 px and in both themes.",
+    "keyCharacteristics": [
+      "One accent, reserved for live, active or selected state.",
+      "Mono for every machine value; Outfit for every human word.",
+      "Depth from tonal steps and hairlines; one soft shadow, on cards only.",
+      "A dark default with a full light theme; neither is an afterthought.",
+      "State always carries text or shape as well as colour."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Chartreuse (olive in light) means live, active or selected. It never decorates a resting surface, and a screen with nothing live should be almost colourless.",
+        "section": "colors"
+      },
+      {
+        "name": "The Paired Signal Rule",
+        "body": "Colour is never the only carrier of state. Every status colour comes with text or a shape: a \"Live\" label, a hatched REJECT, a dashed upload line, a ring for failed and a dash for timeout.",
+        "section": "colors"
+      },
+      {
+        "name": "The Download/Upload Rule",
+        "body": "Download is always the accent, as a solid line or filled area; upload is always amber, as a dashed line. No exceptions across charts, bars and rates.",
+        "section": "colors"
+      },
+      {
+        "name": "The Machine Voice Rule",
+        "body": "Anything the proxy reports (bytes, rates, IPs, hosts, ids, listener names, timestamps) is set in Plex Mono. Anything the operator reads as an instruction or label is Outfit.",
+        "section": "typography"
+      },
+      {
+        "name": "The Steady Number Rule",
+        "body": "Numbers that update live use tabular figures, so columns never jitter as values change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed Ladder Rule",
+        "body": "Breakpoints are 1024 / 900 / 768 / 600 / 540 / 480 down and 1920 / 2560 / 3440 up. Pick the nearest; never invent a width.",
+        "section": "layout"
+      },
+      {
+        "name": "The Thumb Rule",
+        "body": "On phones every control is at least 44 by 44 px, and nothing widens the page past 375 px.",
+        "section": "layout"
+      },
+      {
+        "name": "The Tonal Depth Rule",
+        "body": "A new layer is a tonal step plus a hairline, not a new shadow. Cards keep their one soft shadow, and nothing else gets one.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Glow Means Live Rule",
+        "body": "Glow appears only where something is live or focused, and always alongside text or shape.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the theme tokens for every colour, and `rgba(var(--texture-rgb), α)` for a tint the tokens don't cover.",
+      "Do set every value the proxy reports in Plex Mono with tabular figures.",
+      "Do pair every status colour with text or a shape (label, ring, dash, hatch, dashed line).",
+      "Do build new sections as cards: 10 px radius, a Title-style caption, a 24 px body.",
+      "Do check every new component in both themes and at 375, 768 and 1280 px.",
+      "Do keep motion short (0.2 s state changes, 0.4 s fade-in on mount, 0.6 s band and bar width tweens) and respect reduced motion."
+    ],
+    "donts": [
+      "Don't use the accent on resting surfaces or as decoration; it means live, active or selected.",
+      "Don't add shadows beyond the single card shadow; make depth with a tonal step and a hairline.",
+      "Don't hardcode hex or rgb values in components.",
+      "Don't set human-facing labels in mono, or machine values in Outfit.",
+      "Don't invent breakpoints outside the ladder, or ship a control under 44 px on phones.",
+      "Don't use chartreuse on a white background; the light theme's olive exists for contrast."
+    ]
+  }
+}

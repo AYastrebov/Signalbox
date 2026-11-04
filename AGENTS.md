@@ -35,7 +35,7 @@ docs/          implementation plans (docs/superpowers/plans/)
 - Read [`PRODUCT.md`](PRODUCT.md) first: users, positioning, principles, and the binding constraints (phone-first, English + Russian, the accessibility floor).
 - Use `/impeccable <command>` (`critique`, `audit`, `polish`, `layout`, …) for design passes. The frontend skill and `frontend/AGENTS.md` still own architecture and code conventions.
 - The engine binary under `scripts/bin/` is gitignored; the skill's launcher downloads it on first use and checks it against `engine-checksums.txt`. Update with `npx impeccable update`.
-- `DESIGN.md` doesn't exist yet. `/impeccable document` records the current visual system from the code.
+- [`DESIGN.md`](DESIGN.md) is the visual authority ("The Patch Board"): tokens in its frontmatter, named rules in the body, component snippets in `.impeccable/design.json`. When the CSS tokens in `frontend/src/assets/main.css` change, re-run `/impeccable document` so it doesn't drift.
 
 ## Setup and build
 
