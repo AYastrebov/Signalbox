@@ -30,6 +30,8 @@ pub struct InitOutcome {
     pub tls_fingerprint: Option<String>,
 }
 
+/// First line of the main.yaml init writes; marks the file as init's own.
+const MAIN_YAML_HEADER: &str = "# Written by shoes-admin init";
 const CONTROLLER_ADDR: &str = "127.0.0.1:19090";
 const PANEL_PATH_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -37,6 +39,19 @@ pub async fn run_init(opts: InitOptions) -> anyhow::Result<InitOutcome> {
     let config_path = AdminConfig::path_in(&opts.data_dir);
     if config_path.exists() {
         bail!("already initialized ({} exists)", config_path.display());
+    }
+
+    // Never touch an operator's files: check everything before writing.
+    let main_yaml = opts.config_dir.join("main.yaml");
+    ensure_main_yaml_is_ours(&main_yaml)?;
+    let panel_yaml = opts.config_dir.join("panel.shoes.yaml");
+    let db_path = opts.data_dir.join("admin.db");
+    if db_path.exists() && db_has_accounts(&db_path)? {
+        bail!(
+            "{} already has accounts but {} is missing; restore the config or move the database aside",
+            db_path.display(),
+            config_path.display()
+        );
     }
 
     create_dir(&opts.data_dir, Some(0o700))?;
@@ -57,15 +72,18 @@ pub async fn run_init(opts: InitOptions) -> anyhow::Result<InitOutcome> {
     };
 
     write_private(
-        &opts.config_dir.join("main.yaml"),
+        &main_yaml,
         format!(
-            "# Written by shoes-admin init. Restart-only; do not edit.\n\
+            "{MAIN_YAML_HEADER}. Restart-only; do not edit.\n\
              - clash_api_address: \"{}\"\n  secret: \"{}\"\n",
             config.controller_addr, config.controller_secret
         )
         .as_bytes(),
     )?;
-    write_private(&opts.config_dir.join("panel.shoes.yaml"), b"[]\n")?;
+    // An existing panel.shoes.yaml holds the panel's servers: keep it.
+    if !panel_yaml.exists() {
+        write_private(&panel_yaml, b"[]\n")?;
+    }
 
     let mut tls_fingerprint = None;
     if config.uses_tls() {
@@ -81,8 +99,8 @@ pub async fn run_init(opts: InitOptions) -> anyhow::Result<InitOutcome> {
         tls_fingerprint = Some(fingerprint);
     }
 
-    // A database left behind by an interrupted init has no config marker.
-    let db_path = opts.data_dir.join("admin.db");
+    // A database left behind by an interrupted init has no config marker
+    // and no accounts (checked above).
     for suffix in ["", "-wal", "-shm"] {
         let mut p = db_path.clone().into_os_string();
         p.push(suffix);
@@ -103,6 +121,43 @@ pub async fn run_init(opts: InitOptions) -> anyhow::Result<InitOutcome> {
         panel_url_path,
         tls_fingerprint,
     })
+}
+
+/// main.yaml may be overwritten only when init wrote it.
+fn ensure_main_yaml_is_ours(path: &Path) -> anyhow::Result<()> {
+    let text = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    if !text.starts_with(MAIN_YAML_HEADER.as_bytes()) {
+        bail!(
+            "{} already exists and was not written by shoes-admin init; move it aside or adopt it later",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Whether a leftover admin.db holds any account (a partial init holds none).
+fn db_has_accounts(path: &Path) -> anyhow::Result<bool> {
+    use rusqlite::{Connection, OpenFlags};
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("opening {}", path.display()))?;
+    let has_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounts')",
+            [],
+            |r| r.get(0),
+        )
+        .with_context(|| format!("reading {}", path.display()))?;
+    if !has_table {
+        return Ok(false);
+    }
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
+        .with_context(|| format!("reading {}", path.display()))?;
+    Ok(rows > 0)
 }
 
 fn create_dir(path: &Path, mode: Option<u32>) -> anyhow::Result<()> {
