@@ -1,6 +1,7 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
 mod auth;
+mod status;
 mod ui;
 
 use std::net::SocketAddr;
@@ -60,7 +61,10 @@ async fn not_found() -> ApiError {
 /// Routes under `/<panel_path>`. Later tasks add to the `/api/v1` nest.
 fn panel_router() -> Router<AppState> {
     Router::new()
-        .nest("/api/v1", auth::routes())
+        .nest(
+            "/api/v1",
+            auth::routes().route("/status", get(status::status)),
+        )
         .route("/config.json", get(ui::config_json))
         .route("/assets/{*path}", get(ui::asset))
         .fallback(ui::spa)
