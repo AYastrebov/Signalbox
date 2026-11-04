@@ -48,7 +48,7 @@ cover, use `rgba(var(--texture-rgb), <alpha>)` rather than a literal.
 |---|---|---|
 | `--online` | `#b8f34a` dark / `#4d7c0f` light | Online / alive / live |
 | `--offline` | `#4f584e` dark / `#9da596` light | Offline indicators |
-| `--warning` | `#ffb224` (both) | Upload series, reconnecting, untracked connections |
+| `--warning` | `#ffb224` (both) | Upload series, reconnecting, failed probes |
 | `--danger` | `#ff4757` (both) | Errors, destructive actions |
 
 **Texture tokens:** `--grid-opacity` (0.07 dark / 0.12 light) and

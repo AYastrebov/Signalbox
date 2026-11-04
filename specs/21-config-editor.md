@@ -1,6 +1,6 @@
 # Spec 21 — Config editor (via shoes-admin)
 
-**Status:** planned · **Priority:** P2 · **Difficulty:** L · **Depends on:** shoes `docs/specs/2026-10-12-shoes-admin.md` (sidecar), [16-clash-api-client.md](16-clash-api-client.md)
+**Status:** planned · **Priority:** P2 · **Difficulty:** L · **Depends on:** shoes-admin sidecar ([23](23-upstream-shoes.md)), [16-clash-api-client.md](16-clash-api-client.md)
 
 ## Goal
 
@@ -22,7 +22,7 @@ shoes concatenates several config files (`shoes main.yaml panel.shoes.yaml`). Ow
 
 ## Panel ↔ shoes-admin contract (summary)
 
-The shoes-admin spec (`docs/specs/2026-10-12-shoes-admin.md` in shoes, section "The admin API") is authoritative. The panel uses JSON over HTTP under the prefix `/api/v1`, with a bearer admin token.
+shoes-admin is a standalone sidecar (see [23-upstream-shoes.md](23-upstream-shoes.md)); it needs no changes to shoes. It owns `panel.shoes.yaml`, validates candidates with `shoes check` over the full file set, writes atomically, and lets shoes' file watcher reload it (or sends SIGHUP to skip the 5 s debounce). The panel uses JSON over HTTP under the prefix `/api/v1`, with a bearer admin token.
 
 - **Scopes:** `read` sees everything except credentials; `admin` is required for routes marked *secret* and for writes.
 - **Concurrency:** writes carry `If-Match: "<revision>"`. A stale revision returns **412**, with the current revision in `ETag`.
@@ -37,9 +37,9 @@ The shoes-admin spec (`docs/specs/2026-10-12-shoes-admin.md` in shoes, section "
 | `GET` | `/api/v1/config/revisions` | `[{revision, at, token_name, summary, applied}]` |
 | `GET` | `/api/v1/config/revisions/{n}` | The YAML at that revision (*secret*) |
 | `POST` | `/api/v1/config/revisions/{n}/restore` | Same responses as `PUT /config/panel` |
-| `POST` | `/api/v1/engine/reload` | `202`; forwards to shoes' new `POST /shoes/reload` |
+| `POST` | `/api/v1/engine/reload` | `202`; sends SIGHUP to shoes |
 
-Reload outcome comes from shoes itself: the new `GET /shoes/reload` on the controller reports generation, trigger, outcome, error text and per-file SHA-256. shoes-admin waits for the engine to report the new file's hash before answering a `PUT`. The panel shows the `reload` object it gets back and doesn't need to poll in the common case.
+Upstream shoes has no reload API. shoes-admin infers the outcome: `shoes check` passing makes a failed activation unlikely, and the controller's `shoesGeneration` (seen on new connections) and the log stream confirm it. A failed reload leaves the previous config running, so shoes-admin restores the previous file and reports 409 with the logged error. Upstreaming a small reload-status endpoint to cfal/shoes would make this exact; until then the panel shows "applied, reload pending confirmation" when it can't tell.
 
 The registry gains an optional **admin endpoint** per server: `adminUrl` plus `adminToken`, sealed in the vault the same way as the controller secret. If it is absent, every write UI is hidden and the panel stays a read-only monitor. Capabilities come from `engine.features` and the status response; the panel never infers them from version strings.
 
@@ -55,12 +55,12 @@ The registry gains an optional **admin endpoint** per server: `adminUrl` plus `a
   - Errors without a line number attach to the top of the file, with the message verbatim. shoes' messages are written to be read (shoes #46).
 - **Review & apply:**
   - Opens a side-by-side diff against the live revision.
-  - Shows a warning when the change affects listeners: "Applying restarts the listeners it touches; their open connections drop." Until shoes has per-server reload (multi-user spec, item 3) the warning reads "**all** listeners restart."
+  - Shows a warning when the change affects listeners: "Applying reloads shoes: TCP listeners on unchanged addresses keep their sockets and existing connections drain for `reload_grace_secs`; TUN, WireGuard and QUIC listeners restart and their sessions drop."
   - Apply sends `PUT` with `If-Match`. On **412** the editor shows "Someone else changed the config" and offers reload/merge.
 - **After apply:** shoes-admin answers once the engine has reported the reload.
   - **200** gives a toast: "Applied revision 14; shoes reloaded."
   - **409** means the engine refused the config and shoes-admin already rolled back. Show the engine's error text verbatim, with the YAML still in the editor so it can be fixed.
-  - **Engine unreachable or reload status unknown** shows "shoes-admin couldn't confirm the reload. Check that shoes runs with the `clash-api` feature and isn't started with `--no-reload`.
+  - **Engine unreachable or reload status unknown** shows "shoes-admin couldn't confirm the reload. Check that shoes isn't started with `--no-reload` (SIGHUP still works) and that shoes-admin can signal it.
 - **History:** a drawer with revisions; for each one, view, diff against current, or restore (`POST …/restore`).
 - **Unsaved changes** are kept as a local draft (localStorage, per server) and restored on return, with a banner.
 

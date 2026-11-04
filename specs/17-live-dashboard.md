@@ -27,9 +27,9 @@ Make the dashboard answer "where is my traffic going, right now?" at a glance. T
 - **Band width** is proportional to the selected metric:
   - Bytes/s is the default. It comes from the deltas between two consecutive `/connections` frames, per connection id.
   - Connections counts open connections.
-- **Hover/focus on a node** highlights its paths and shows a tooltip with rate, open connections and lifetime bytes. Lifetime bytes come from `/proxies` for outbounds, and from `/metrics` `shoes_inbound_bytes_total` for listeners.
+- **Hover/focus on a node** highlights its paths and shows a tooltip with rate, open connections and lifetime bytes. Bytes are summed over open connections; shoes has no per-outbound or per-listener lifetime counters.
 - **Clicking a node** opens Connections ([18](18-connections.md)) pre-filtered to that listener, group or outbound.
-- **Idle listeners** (from `/metrics` `shoes_inbound_connections_active{inbound=…} 0`) render as hollow nodes with no bands, so the diagram shows the whole config, not just what's busy.
+- **Idle listeners** (names from `/rules` `shoes.inbound` with no open connections) render as hollow nodes with no bands, so the diagram shows the whole config, not just what's busy.
 - **Accessibility:**
   - Each band has a `<title>`.
   - A visually hidden table carries the same data.
@@ -51,7 +51,7 @@ components/dashboard/
   TopDestinationsCard.vue
 composables/
   useRouteFlow.ts        connections frames → { nodes, links } with per-link rate
-  useMetrics.ts          polls /metrics every 10 s, parses the exposition into a typed map
+  useInbounds.ts         listener names from /rules, refetched when shoesGeneration changes
 utils/
   prometheus.ts          tiny text-exposition parser (counter/gauge, labels), unit-tested
   flowLayout.ts          deterministic column layout: sort by weight, stack bands, cubic links
@@ -68,13 +68,13 @@ utils/
 3. `flowLayout.ts` with tests: deterministic output for fixed input.
 4. `RouteFlow.vue` and `RouteFlowList.vue`; deep links into Connections.
 5. TrafficCard stats and crosshair; `TopDestinationsCard`.
-6. Extend the mock: idle listener, REJECT traffic, `/metrics` inbound totals.
+6. Extend the mock: idle listener, REJECT traffic.
 
 ## Acceptance criteria
 
 - [ ] With the mock, bands visibly follow churn. The REJECT node appears for blocked traffic.
 - [ ] Clicking a node lands on Connections with the right filter applied.
-- [ ] Idle listeners from `/metrics` are drawn.
+- [ ] Idle listeners from `/rules` are drawn.
 - [ ] Usable at 375 px (list fallback) and at 1280 px or wider. Passes keyboard-only navigation.
 - [ ] No new runtime dependency.
 

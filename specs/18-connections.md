@@ -37,7 +37,8 @@ Connections · 23 open · ↓ 1.2 MiB/s ↑ 88 KiB/s            [Pause] [Close a
 - **Pause** freezes the table so a row can be read or clicked. Frames keep arriving in the background, and a "N updates" pill offers to resume.
 - **Row click** opens a side drawer with the full metadata JSON, a copy button, and **Close connection** (`DELETE /connections/{id}`, optimistic: the row greys out until it disappears from a frame).
 - **Close all** asks for confirmation through `ConfirmDestructive` ("type `close all`"), because it cuts every user off.
-- **`untracked > 0`** shows a banner: "N connections are not shown — shoes stops tracking past `max_tracked_connections` (4096 by default)."
+- **Reload marker:** connections opened under an older `shoesGeneration` than the newest seen get a muted "pre-reload" tag, since they still follow the old config.
+- **Setup notes:** when a connection has `notes` (shoes `connection_notes: true`), the drawer shows them as a timeline (`elapsedUs`, phase, text).
 - **Mobile:** cards instead of rows (destination, route breadcrumbs, rates), with the filter sheet behind a button. Touch targets are at least 44 px.
 
 ## Architecture
@@ -55,7 +56,7 @@ composables/
   useConnectionFilter.ts     URL-backed filter/sort, like archived usePeerFilter
 ```
 
-- **Virtualization:** fixed row height and a windowed render. No dependency, about 60 lines. It switches on past 200 rows, since shoes caps at 4096.
+- **Virtualization:** fixed row height and a windowed render. No dependency, about 60 lines. It switches on past 200 rows. Upstream shoes has no tracking cap; the 32 MiB snapshot limit (WebSocket close 1009) is the practical ceiling, so the view shows a clear error on that close code.
 - **Rates:** `useConnectionRates` shares its logic with `useRouteFlow` (spec 17). Extract it into `utils/rates.ts` and use it from both.
 - **Route:** `/connections`. Add it to the sidebar nav with an inline SVG icon (two arrows crossing).
 

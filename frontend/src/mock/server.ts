@@ -1,6 +1,6 @@
 // In-browser stand-in for the shoes controller. Routes, status codes and
-// error bodies follow src/clash_api/mod.rs in shoes, so the real and mock
-// paths through useApi/useStream are the same code.
+// error bodies follow src/clash_api/router.rs in upstream shoes, so the real
+// and mock paths through useApi/useStream are the same code.
 import {
   mockVersion,
   mockConfigs,
@@ -11,13 +11,17 @@ import {
   closeMockConnection,
   closeAllMockConnections,
   mockTraffic,
+  mockTrafficInitial,
   mockMemory,
-  mockUptimeSeconds,
+  findMockProxy,
+  selectMockProxy,
+  probeMockLeaf,
+  probeMockGroup,
   generateLogFrame,
-  mockLogBacklog,
   LOG_LEVEL_RANK,
   tick,
 } from './data'
+import { isGroup } from '../types/api'
 
 const MOCK_DELAY = 200
 
@@ -39,26 +43,17 @@ function error(status: number, message: string): Response {
   return json({ message }, status)
 }
 
-function metricsText(): string {
-  const c = mockConnections()
-  const lines = [
-    '# HELP shoes_build_info Build metadata.',
-    '# TYPE shoes_build_info gauge',
-    `shoes_build_info{version="${mockVersion.version}"} 1`,
-    '# TYPE shoes_connections_active gauge',
-    `shoes_connections_active ${c.connections.length}`,
-    '# TYPE shoes_bytes_total counter',
-    `shoes_bytes_total{direction="up"} ${c.uploadTotal}`,
-    `shoes_bytes_total{direction="down"} ${c.downloadTotal}`,
-    '# TYPE shoes_inbound_connections_active gauge',
-  ]
-  const byInbound = new Map<string, number>()
-  for (const conn of c.connections) {
-    byInbound.set(conn.metadata.inboundName, (byInbound.get(conn.metadata.inboundName) ?? 0) + 1)
-  }
-  for (const [label, n] of byInbound) lines.push(`shoes_inbound_connections_active{inbound="${label}"} ${n}`)
-  lines.push(`# mock uptime ${mockUptimeSeconds()}s`)
-  return lines.join('\n') + '\n'
+const noContent = () => new Response(null, { status: 204 })
+
+/** Mihomo controls shoes answers with an explicit 501, never fake success. */
+function unsupported(method: string, segs: string[]): boolean {
+  const [a, b] = segs
+  return (
+    ((method === 'PATCH' || method === 'PUT') && a === 'configs' && segs.length === 1) ||
+    (method === 'POST' && (a === 'restart' || a === 'upgrade')) ||
+    (method === 'PATCH' && a === 'rules' && b === 'disable') ||
+    (method === 'POST' && a === 'cache')
+  )
 }
 
 export async function mockFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -68,46 +63,68 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
   const url = new URL(input, 'http://mock')
   const method = (init.method || 'GET').toUpperCase()
   const segs = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+  const [a, b, c] = segs
 
   if (method === 'GET') {
     if (segs.length === 0) return json({ hello: 'shoes' })
-    if (segs[0] === 'version' && segs.length === 1) return json(mockVersion)
-    if (segs[0] === 'configs' && segs.length === 1) return json(mockConfigs)
-    if (segs[0] === 'proxies' && segs.length === 1) return json({ proxies: mockProxies() })
-    if (segs[0] === 'group' && segs.length === 1) return json({ proxies: mockGroups() })
-    if ((segs[0] === 'proxies' || segs[0] === 'group') && segs.length === 2) {
-      const p = mockProxies()[segs[1]]
-      return p ? json(p) : error(404, 'proxy not found')
+    if (a === 'version' && segs.length === 1) return json(mockVersion)
+    if (a === 'configs' && segs.length === 1) return json(mockConfigs)
+    if (a === 'proxies' && segs.length === 1) return json({ proxies: mockProxies() })
+    if (a === 'group' && segs.length === 1) return json({ proxies: mockGroups() })
+    if ((a === 'proxies' || a === 'group') && segs.length === 2) {
+      const p = findMockProxy(b)
+      if (!p || (a === 'group' && !isGroup(p))) return error(404, 'Not found')
+      return json(p)
     }
-    if (segs[0] === 'rules' && segs.length === 1) return json({ rules: mockRules })
-    if (segs[0] === 'connections' && segs.length === 1) return json(mockConnections())
-    if (segs[0] === 'metrics' && segs.length === 1) {
-      return new Response(metricsText(), { headers: { 'Content-Type': 'text/plain; version=0.0.4' } })
+    if ((a === 'proxies' || a === 'group') && c === 'delay' && segs.length === 3) {
+      const testUrl = url.searchParams.get('url')
+      if (!testUrl) return error(400, 'invalid probe parameters')
+      if (!findMockProxy(b)) return error(404, 'Not found')
+      if (a === 'group') {
+        const result = probeMockGroup(b, testUrl)
+        return result ? json(result) : error(404, 'Not found')
+      }
+      const d = probeMockLeaf(b, testUrl)
+      return d === null ? error(503, 'delay test failed or unavailable') : json({ delay: d })
     }
+    if (a === 'rules' && segs.length === 1) return json({ rules: mockRules })
+    if (a === 'providers' && (b === 'proxies' || b === 'rules') && segs.length === 2) return json({ providers: {} })
+    if (a === 'connections' && segs.length === 1) return json(mockConnections())
   }
 
-  if (method === 'DELETE' && segs[0] === 'connections') {
+  if (method === 'PUT' && a === 'proxies' && segs.length === 2) {
+    let body: { name?: unknown } | null = null
+    try {
+      body = JSON.parse(String(init.body ?? ''))
+    } catch {
+      body = null
+    }
+    if (!body || typeof body.name !== 'string') return error(400, 'invalid selection body')
+    const failure = selectMockProxy(b, body.name)
+    return failure ? error(failure.status, failure.message) : noContent()
+  }
+
+  if (method === 'DELETE' && a === 'connections') {
     if (segs.length === 1) {
       closeAllMockConnections()
-      return new Response(null, { status: 204 })
+      return noContent()
     }
     if (segs.length === 2) {
-      return closeMockConnection(segs[1]) ? new Response(null, { status: 204 }) : error(404, 'connection not found')
+      closeMockConnection(b)
+      return noContent()
     }
   }
 
-  if (method === 'PATCH' && segs[0] === 'configs' && segs.length === 1) return new Response(null, { status: 204 })
-
-  const known = ['version', 'traffic', 'memory', 'logs', 'configs', 'proxies', 'group', 'rules', 'connections', 'metrics']
-  if (segs.length === 0 || known.includes(segs[0])) return error(405, 'Method Not Allowed')
-  return error(404, 'Not Found')
+  if (unsupported(method, segs)) return error(501, 'operation is not supported by Shoes')
+  // shoes answers wrong methods and unknown paths alike.
+  return error(404, 'Not found')
 }
 
 type StreamKind = 'traffic' | 'memory' | 'connections' | 'logs'
 
 /**
  * Mirrors a controller WebSocket: one JSON object per text frame, first
- * periodic frame immediately, then on the interval.
+ * periodic frame immediately, then on the interval. Logs have no backlog.
  */
 export class MockWebSocket {
   private timers: Array<ReturnType<typeof setInterval> | ReturnType<typeof setTimeout>> = []
@@ -130,12 +147,10 @@ export class MockWebSocket {
 
         if (kind === 'logs') {
           const max = LOG_LEVEL_RANK[parsed.searchParams.get('level') || 'info'] ?? 2
-          const keep = (f: { type: string }) => LOG_LEVEL_RANK[f.type] <= max
-          for (const f of mockLogBacklog()) if (keep(f)) send(f)
           this.timers.push(
             setInterval(() => {
               const f = generateLogFrame()
-              if (keep(f)) send(f)
+              if (LOG_LEVEL_RANK[f.level] <= max) send(f)
             }, 900),
           )
           return
@@ -146,9 +161,10 @@ export class MockWebSocket {
           this.close()
           return
         }
-        const interval = kind === 'connections' ? Number(parsed.searchParams.get('interval')) || 1000 : 1000
-        // shoes' first /traffic frame is always zeros.
-        send(kind === 'traffic' ? { up: 0, down: 0 } : produce())
+        const interval = Number(parsed.searchParams.get('interval')) || 1000
+        // A fresh subscription's first traffic frame carries totals but no rate,
+        // and its first memory frame is 0, before shoes' sampler catches up.
+        send(kind === 'traffic' ? mockTrafficInitial() : kind === 'memory' ? { inuse: 0, oslimit: 0 } : produce())
         this.timers.push(setInterval(() => send(produce()), interval))
       }, 80),
     )

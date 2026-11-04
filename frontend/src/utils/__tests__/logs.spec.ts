@@ -2,50 +2,34 @@ import { describe, it, expect } from 'vitest'
 import { parseLogFrame } from '../logs'
 
 describe('parseLogFrame', () => {
-  it('splits a shoes payload into its parts', () => {
+  it('maps a structured shoes frame to an entry', () => {
+    // Captured from shoes 0.3.6: /logs?level=debug&format=structured
     const e = parseLogFrame(
       {
-        type: 'info',
-        payload: 'inbound[]: [2026-10-12T14:52:01.123 INFO shoes::tcp::tcp_server] accepted 192.168.1.20:51344',
+        time: '2026-11-04T09:19:22.944666+00:00',
+        level: 'error',
+        message: '127.0.0.1:53874 finished with error: Os { code: 54, kind: ConnectionReset }',
+        fields: [],
       },
       7,
     )
-    expect(e).toMatchObject({
+    expect(e).toEqual({
       seq: 7,
-      level: 'info',
-      category: 'inbound',
-      tag: '',
-      time: '2026-10-12T14:52:01.123',
-      target: 'shoes::tcp::tcp_server',
-      message: 'accepted 192.168.1.20:51344',
+      level: 'error',
+      time: '2026-11-04T09:19:22.944666+00:00',
+      message: '127.0.0.1:53874 finished with error: Os { code: 54, kind: ConnectionReset }',
     })
-  })
-
-  it('keeps the runtime tag', () => {
-    const e = parseLogFrame(
-      { type: 'warning', payload: 'runtime[shoes::main]: [2026-10-12T14:52:02.004 WARN shoes::main] config reloaded' },
-      1,
-    )
-    expect(e.category).toBe('runtime')
-    expect(e.tag).toBe('shoes::main')
-    expect(e.message).toBe('config reloaded')
-  })
-
-  it('falls back to the raw payload when the format is unknown', () => {
-    const e = parseLogFrame({ type: 'error', payload: 'something odd' }, 2)
-    expect(e.message).toBe('something odd')
-    expect(e.time).toBeNull()
   })
 })
 
-describe('mock log backlog', () => {
-  it('produces payloads the parser understands', async () => {
-    const { mockLogBacklog } = await import('../../mock/data')
-    const entries = mockLogBacklog().map((f, i) => parseLogFrame(f, i))
-    expect(entries.length).toBeGreaterThan(0)
-    for (const e of entries) {
-      expect(e.time).not.toBeNull()
-      expect(e.raw).toMatch(/^\w+\[[^\]]*\]: \[/)
+describe('mock log frames', () => {
+  it('have the structured shape', async () => {
+    const { generateLogFrame } = await import('../../mock/data')
+    for (let i = 0; i < 20; i++) {
+      const f = generateLogFrame()
+      expect(Number.isNaN(Date.parse(f.time))).toBe(false)
+      expect(['error', 'warning', 'info', 'debug']).toContain(f.level)
+      expect(f.fields).toEqual([])
     }
   })
 })

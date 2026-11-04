@@ -91,7 +91,7 @@ Tests sit in `__tests__/` next to the code: `lib/__tests__/vault.spec.ts`,
 ```
 stores/server.ts  (registry in the vault, localStorage key panel.vault.v1)
    getResolvedUrl(serverId?)    → controller root, e.g. http://127.0.0.1:9090
-   getResolvedToken(serverId?)  → clash_api.secret (decrypted if passphrase mode;
+   getResolvedToken(serverId?)  → controller secret (decrypted if passphrase mode;
                                    throws AuthLockedError while locked)
 ```
 
@@ -137,30 +137,36 @@ replaced (late `onclose` after a server switch, token resolved after unmount).
 
 | Stream | Path | Frame | State |
 |---|---|---|---|
-| traffic | `/traffic` | `{ up, down }` bytes in the last second | `{ latest, history[≤120] }`; first `{0,0}` frame dropped |
-| memory | `/memory` | `{ inuse, oslimit }` | latest frame |
+| traffic | `/traffic` | `{ up, down, upTotal, downTotal }` (B/s + totals) | `{ latest, history[≤120] }`; first zero-rate frame dropped |
+| memory | `/memory` | `{ inuse, oslimit }` | latest frame; `inuse: 0` ignored |
 | connections | `/connections?interval=1000` | full `ConnectionsResponse` snapshot | latest frame |
-| logs | `/logs?level=<level>` | `{ type, payload }` (backlog ≤512 first) | `LogEntry[≤1000]` via `parseLogFrame` |
+| logs | `/logs?level=<level>&format=structured` | `{ time, level, message, fields }` (no backlog) | `LogEntry[≤1000]` via `parseLogFrame` |
 
 ### Mock controller
 
-`mock/data.ts` simulates one instance: four listeners (vless, hysteria2,
-trojan, socks5), six leaf outbounds, two LoadBalance groups, rules, and a
-connection table that churns. `tick()` mutates everything once a second on a
-single shared clock (started lazily by `ensureClock()`), so the `/traffic`
-deltas, the `/connections` totals and the per-outbound counters agree.
+`mock/data.ts` simulates one upstream shoes 0.3.6 instance: four named
+listeners (`reality`, `hy2`, `trojan`, `local-socks`), leaves plus `DIRECT`
+and `REJECT`, a Selector (`proxy`), a URLTest (`auto`) and a LoadBalance
+(`asia`) group, per-inbound rules, and a connection table that churns.
+`tick()` mutates everything once a second on a single shared clock (started
+lazily by `ensureClock()`), so `/traffic` and `/connections` totals agree.
+Chains resolve through the groups' current choices, innermost first.
 
-`mock/server.ts` follows shoes' `src/clash_api/mod.rs`:
+`mock/server.ts` follows upstream `src/clash_api/router.rs`:
 
-- `GET /`, `/version`, `/configs`, `/proxies`, `/proxies/{n}`, `/group`,
-  `/group/{n}`, `/rules`, `/connections`, `/metrics` (Prometheus text)
-- `DELETE /connections` and `/connections/{id}` → 204 / 404
-  `connection not found`; `PATCH /configs` → 204
-- Unknown proxy → 404 `proxy not found`; wrong method on a known prefix → 405
-  `Method Not Allowed`; unknown prefix → 404 `Not Found`
-- `MockWebSocket` streams send the first frame immediately (traffic's first is
-  `{0,0}`), honour `?interval=` on connections and `?level=` on logs, and
-  replay a log backlog before live lines
+- `GET /`, `/version`, `/configs`, `/proxies`, `/proxies/{n}`, `/group`
+  (array), `/group/{n}`, `/proxies|group/{n}/delay`, `/rules`,
+  `/providers/{proxies,rules}`, `/connections`
+- `PUT /proxies/{n}` `{name}` → 204, or 400 `Must be a Selector` /
+  `member does not belong to selector`
+- `DELETE /connections` and `/connections/{id}` → 204 (unknown ids too)
+- Unknown path or wrong method → 404 `Not found`; Mihomo-only controls
+  (`PATCH /configs`, restart, …) → 501
+- `MockWebSocket` streams send the first frame immediately (traffic's first
+  has no rate, memory's first is `inuse: 0`), honour `?interval=` and
+  `?level=`, and send no log backlog
+
+`mock/__tests__/server.spec.ts` pins these status codes and bodies.
 
 `mockFetch` adds a 200 ms delay to every request so loading states are visible.
 

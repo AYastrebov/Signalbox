@@ -115,17 +115,18 @@ adding a chart library.
 
 ### InstanceCard
 
-Label/value list (`<dl>`): version (`shoes 0.5.2`), controller host (or
-`mock`), memory RSS, open connections, untracked connections (only when > 0,
-styled as a warning), log level and TUN from `/configs`. All props are
-nullable and render "—" until data arrives.
+Label/value list (`<dl>`): version (`shoes 0.3.6`, as `/version` reports it),
+controller host (or `mock`), memory RSS, open connections, config generation
+(highest `shoesGeneration` among open connections; it rises on every reload)
+and log level from `/configs`. All props are nullable and render "—" until
+data arrives.
 
 ### ListenersCard
 
-Groups `Connection[]` by `metadata.inboundName`, splits the label at `@` into
-protocol and bind address, and shows per-listener connection count with a
-relative bar and bytes on open connections. Only listeners with open
-connections appear — the controller doesn't list idle ones (`/metrics` does).
+Lists every listener: names come from `/rules` (`rule.shoes.inbound`), so
+idle listeners show at zero, and `Connection[]` grouped by
+`metadata.inboundName` adds the protocol (`metadata.type`), connection count
+with a relative bar, and bytes on open connections.
 Spec 17's flow diagram is planned to replace it.
 
 ## Creating a New Feature Component
