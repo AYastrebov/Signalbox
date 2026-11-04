@@ -102,25 +102,6 @@ pub async fn create_account(db: &Db, username: &str, password: &str) -> anyhow::
 
 /// Sets the password and ends all of the account's sessions.
 pub async fn set_password(db: &Db, account_id: i64, password: &str) -> anyhow::Result<()> {
-    set_password_inner(db, account_id, password, None).await
-}
-
-/// Sets the password and ends every session except the one for `keep_raw_token`.
-pub async fn set_password_keeping_session(
-    db: &Db,
-    account_id: i64,
-    password: &str,
-    keep_raw_token: &str,
-) -> anyhow::Result<()> {
-    set_password_inner(db, account_id, password, Some(token_hash(keep_raw_token))).await
-}
-
-async fn set_password_inner(
-    db: &Db,
-    account_id: i64,
-    password: &str,
-    keep_hash: Option<Vec<u8>>,
-) -> anyhow::Result<()> {
     let hash = hash_blocking(password).await?;
     let changed = db
         .call(move |conn| {
@@ -129,10 +110,7 @@ async fn set_password_inner(
                 "UPDATE accounts SET password_hash = ?1, updated_at = ?2 WHERE id = ?3",
                 params![hash, now_secs(), account_id],
             )?;
-            tx.execute(
-                "DELETE FROM sessions WHERE account_id = ?1 AND token_hash IS NOT ?2",
-                params![account_id, keep_hash],
-            )?;
+            tx.execute("DELETE FROM sessions WHERE account_id = ?1", [account_id])?;
             tx.commit()?;
             Ok(n)
         })
@@ -141,6 +119,39 @@ async fn set_password_inner(
         return Err(anyhow!("no such account"));
     }
     Ok(())
+}
+
+/// Changes the password from a verified login, keeping only the session for
+/// `keep_raw_token`. Compare-and-swap: nothing changes (`Ok(false)`) when the
+/// password is no longer the one `login` matched or that session has ended,
+/// so of two concurrent changes from different sessions only the first wins.
+pub async fn change_password_if_unchanged(
+    db: &Db,
+    login: &VerifiedLogin,
+    new_password: &str,
+    keep_raw_token: &str,
+) -> anyhow::Result<bool> {
+    let hash = hash_blocking(new_password).await?;
+    let (id, expected) = (login.account_id, login.password_hash.clone());
+    let keep = token_hash(keep_raw_token);
+    db.call(move |conn| {
+        let tx = conn.transaction()?;
+        let n = tx.execute(
+            "UPDATE accounts SET password_hash = ?1, updated_at = ?2 \
+             WHERE id = ?3 AND password_hash = ?4 AND EXISTS \
+             (SELECT 1 FROM sessions WHERE account_id = ?3 AND token_hash = ?5)",
+            params![hash, now_secs(), id, expected, keep],
+        )?;
+        if n == 1 {
+            tx.execute(
+                "DELETE FROM sessions WHERE account_id = ?1 AND token_hash IS NOT ?2",
+                params![id, keep],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n == 1)
+    })
+    .await
 }
 
 /// Credentials that checked out, pinned to the password hash they matched so a
@@ -397,6 +408,72 @@ mod tests {
         delete_other_sessions(&db, id, &keep).await.unwrap();
         assert!(session_account(&db, &keep, 2).await.unwrap().is_some());
         assert_eq!(session_account(&db, &other, 2).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn change_password_keeps_own_session_ends_others() {
+        let (db, id) = db_with_admin().await;
+        let now = now_secs();
+        let keep = create_session(&db, id, now).await.unwrap();
+        let other = create_session(&db, id, now).await.unwrap();
+        let login = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            change_password_if_unchanged(&db, &login, "new-pass-123", &keep)
+                .await
+                .unwrap()
+        );
+        assert!(session_account(&db, &keep, now).await.unwrap().is_some());
+        assert_eq!(session_account(&db, &other, now).await.unwrap(), None);
+        assert!(
+            verify_login(&db, "admin", "new-pass-123")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_password_changes_only_first_wins() {
+        let (db, id) = db_with_admin().await;
+        let now = now_secs();
+        let a = create_session(&db, id, now).await.unwrap();
+        let b = create_session(&db, id, now).await.unwrap();
+        // Both sessions verify the same current password before either writes.
+        let la = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        let lb = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            change_password_if_unchanged(&db, &la, "from-a-1234", &a)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !change_password_if_unchanged(&db, &lb, "from-b-1234", &b)
+                .await
+                .unwrap()
+        );
+        assert!(
+            verify_login(&db, "admin", "from-a-1234")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            verify_login(&db, "admin", "from-b-1234")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(session_account(&db, &a, now).await.unwrap().is_some());
+        assert_eq!(session_account(&db, &b, now).await.unwrap(), None);
     }
 
     #[tokio::test]
