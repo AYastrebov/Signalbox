@@ -221,7 +221,9 @@ the view scrolls to the route hash once the data is in.
 - **ExitCard:** relay hops as a breadcrumb; REJECT has no Test.
   DIRECT/REJECT sit behind "Show built-ins".
 - **RulesSection:** a fixed-layout table (same columns in every section),
-  stacked rows below 600 px, and an accent bar on rules with open connections.
+  stacked rows below 600 px. A rule with open connections shows a small accent
+  dot before its hit count in the Now column; there's no row stripe (the
+  Impeccable detector flags edge bars as a side-tab anti-pattern).
 - **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
   REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
 

@@ -59,7 +59,7 @@ Group actions:
   - Within a section, an ordered table: `#`, criteria (the `payload` after `"<inbound> (<scope>): "`), scope when not `root`, and target.
   - Inherited rules get an "inherited" tag.
 - **Target chip** coloured by kind (group, exit, `DIRECT`, `REJECT`), and always labelled in text.
-- **Live hit column:** open connections whose `rulePayload` equals the rule's `payload`, and their combined rate. A rule with traffic gets a subtle accent bar.
+- **Live hit column:** open connections whose `rulePayload` equals the rule's `payload`, and their combined rate. A rule with traffic gets a small accent dot before its hit count. (It shipped as an edge bar first; that was replaced because the Impeccable detector flags it as a side-tab anti-pattern, and the hit cell already carries the signal.)
 - **Search** filters by criteria or target.
 
 ## Architecture
