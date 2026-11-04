@@ -1,28 +1,37 @@
 /**
- * A tiny concurrency limiter: at most `max` tasks run at once, the rest wait
- * in FIFO order. shoes runs at most 16 probes at once, and the panel keeps
- * its own latency tests to half of that (spec 19).
+ * A tiny concurrency limiter: at most `max` slots in use at once, the rest
+ * wait in FIFO order. A task can take several slots (a group latency test
+ * makes shoes probe each member). shoes runs at most 16 probes at once, and
+ * the panel keeps its own latency tests to half of that (spec 19).
  */
 export function createLimiter(max: number) {
-  let running = 0
-  const queue: Array<() => void> = []
+  let used = 0
+  const queue: Array<{ weight: number; start: () => void }> = []
 
   function next() {
-    if (running >= max) return
-    const start = queue.shift()
-    if (start) start()
+    // FIFO: the head waits until it fits, so a heavy task can't be starved.
+    while (queue.length && used + queue[0].weight <= max) queue.shift()!.start()
   }
 
-  function run<T>(task: () => Promise<T>): Promise<T> {
+  /** Run `task` once `weight` slots (clamped to 1..max) are free. */
+  function run<T>(task: () => Promise<T>, weight = 1): Promise<T> {
+    const w = Math.min(Math.max(1, Math.ceil(weight)), max)
     return new Promise<T>((resolve, reject) => {
-      queue.push(() => {
-        running++
-        task()
-          .then(resolve, reject)
-          .finally(() => {
-            running--
+      queue.push({
+        weight: w,
+        start: () => {
+          used += w
+          let p: Promise<T>
+          try {
+            p = task()
+          } catch (e) {
+            p = Promise.reject(e)
+          }
+          p.then(resolve, reject).finally(() => {
+            used -= w
             next()
           })
+        },
       })
       next()
     })
@@ -30,8 +39,9 @@ export function createLimiter(max: number) {
 
   return {
     run,
+    /** Slots in use. */
     get running() {
-      return running
+      return used
     },
     get pending() {
       return queue.length

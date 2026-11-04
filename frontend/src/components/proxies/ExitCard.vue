@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Proxy } from '../../types/api'
-import type { ProbeResult } from '../../composables/useProxies'
+import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
 import { delayState } from '../../utils/delay'
 import { useSettingsStore } from '../../stores/settings'
@@ -14,7 +14,7 @@ const props = defineProps<{
   proxy: Proxy
   load: Load | undefined
   testing: boolean
-  result?: ProbeResult
+  result?: ManualResult
 }>()
 const emit = defineEmits<{ test: [] }>()
 const settings = useSettingsStore()
