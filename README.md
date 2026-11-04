@@ -11,9 +11,10 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 ## What's in it
 
 - Live dashboard
-  - Traffic card: current up/down rate, session totals, and a 2-minute chart streamed from `/traffic`
+  - Traffic card: current up/down rate, session totals, peak and average, and a 2-minute chart streamed from `/traffic` with a hover crosshair
   - Instance card: shoes version, controller address, memory (RSS), open connections, config generation (goes up on every reload), log level
-  - Active listeners: open connections grouped by the inbound that accepted them
+  - Route flow: live listener → group → exit diagram sized by bytes/s or connections, idle listeners included. Every node opens the Connections view filtered to it; ranked lists on phones
+  - Top destinations: the busiest hosts right now and the exit they leave through
 - Connections: a live table of every open connection with its listener, rule → group → exit route, per-connection rates, totals and age. Filters and sort live in the URL; pause, a details drawer with setup notes and raw JSON, close one or close all (typed confirmation). Cards on phones; virtualized past 200 rows
 - "Test connection" in the server forms explains wrong secrets, CORS and mixed content; the sidebar badge shows stream health
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
@@ -186,7 +187,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
         ├── components/
         │   ├── auth/                     Welcome and unlock flows
         │   ├── common/                   DataCard, BrandMark
-        │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, ListenersCard
+        │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, RouteFlow, TopDestinationsCard
         │   ├── settings/                 Servers, authentication, account (hub), appearance, about
         │   └── sidebar/                  SidebarNav
         ├── composables/                  useApi (REST), useStream + streams (WebSocket), useNow, useTheme

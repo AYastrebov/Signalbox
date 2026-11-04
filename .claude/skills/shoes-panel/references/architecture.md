@@ -40,7 +40,9 @@ frontend/src/
 │   ├── streams.ts                   trafficDef/memoryDef/connectionsDef/logsDef + hooks
 │   ├── useConnectionRates.ts        Frame deltas → Map<id, { upRate, downRate }>
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
-│   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards)
+│   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
+│   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
+│   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -69,7 +71,10 @@ frontend/src/
 │   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
 │   ├── logs.ts                      parseLogFrame: payload → LogEntry
 │   ├── rates.ts                     deriveRates/sumRates: per-connection rates from snapshots
-│   └── connections.ts               destination/source labels, route parts, rule label, search text
+│   ├── connections.ts               destination/source labels, route parts, rule label, search text
+│   ├── flow.ts                      buildFlow (paths, nodes, idle, REJECT), rankNodes, topDestinations
+│   ├── flowLayout.ts                layoutFlow: deterministic columns, band slots, Bézier links
+│   └── trafficStats.ts              peak / average / now over the traffic window
 │
 ├── components/
 │   ├── common/
@@ -87,7 +92,11 @@ frontend/src/
 │   │   ├── TrafficCard.vue          Live rates, session totals, chart, Live/Reconnecting
 │   │   ├── TrafficChart.vue         Dependency-free SVG area/line chart
 │   │   ├── InstanceCard.vue         Version, controller, RSS, connections, log level, TUN
-│   │   └── ListenersCard.vue        Open connections grouped by inboundName
+│   │   ├── RouteFlowCard.vue        Route flow card: metric toggle, SVG vs list
+│   │   ├── RouteFlow.vue            SVG flow: listeners → groups → exits, deep links
+│   │   ├── RouteFlowList.vue        ≤768 px: three ranked lists with bars
+│   │   ├── TopDestinationsCard.vue  Top 8 hosts by bytes/s with their exit
+│   │   └── flowLinks.ts             flowLink(node) → /connections filter
 │   ├── auth/                        ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
 │   ├── settings/                    SettingsServers/Auth/Account/Appearance/About, ServerForm,
 │   │                                SettingsField, ConfirmDestructive
@@ -96,7 +105,7 @@ frontend/src/
 │                                    stream health badge (useStreamHealth)
 │
 └── views/
-    ├── DashboardView.vue            TrafficCard + InstanceCard + ListenersCard
+    ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
     ├── ConnectionsView.vue          Live connection table (spec 18)
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
@@ -212,7 +221,7 @@ what shoes serializes; see `references/clash-api.md` for shapes and quirks.
 | `Rule`, `RulesResponse` | `GET /rules` | rules (spec 19) |
 | `TrafficFrame` | `/traffic` | TrafficCard, TrafficChart |
 | `MemoryFrame` | `/memory` | InstanceCard |
-| `Connection`, `ConnectionMetadata`, `ConnectionsResponse` | `/connections` | ListenersCard, InstanceCard, TrafficCard totals |
+| `Connection`, `ConnectionMetadata`, `ConnectionsResponse` | `/connections` | Connections view, RouteFlowCard, TopDestinationsCard, InstanceCard, TrafficCard totals |
 | `LogFrame`, `LogEntry`, `LogCategory` | `/logs` | logs (spec 20) |
 | `ApiError` | every error body | `ApiRequestError` |
 

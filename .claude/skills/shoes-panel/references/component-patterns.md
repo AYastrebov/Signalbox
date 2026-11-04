@@ -121,13 +121,48 @@ controller host (or `mock`), memory RSS, open connections, config generation
 and log level from `/configs`. All props are nullable and render "—" until
 data arrives.
 
-### ListenersCard
+### RouteFlowCard, RouteFlow, RouteFlowList (spec 17)
 
-Lists every listener: names come from `/rules` (`rule.shoes.inbound`), so
-idle listeners show at zero, and `Connection[]` grouped by
-`metadata.inboundName` adds the protocol (`metadata.type`), connection count
-with a relative bar, and bytes on open connections.
-Spec 17's flow diagram is planned to replace it.
+`RouteFlowCard` takes `connections`, `rates` (from `useConnectionRates`),
+`inbounds` (from `useInbounds(generation, connectionsStatus)`, which reloads
+when the stream opens or the generation changes and clears on a server
+switch) and `loading`. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
+`utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
+connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
+(≤768 px). Both take `{ graph, metric }`.
+
+- **Graph:** one path per (listener, outermost group, exit). Idle listeners
+  from `/rules` render hollow. `REJECT` is hatched; today it never has data,
+  because shoes doesn't track blocked flows.
+- **Layout:** `utils/flowLayout.ts` → `layoutFlow()` is pure and
+  deterministic. Columns are listeners, groups (only when present) and exits.
+  Each column is ranked by the metric, one band per path, with cubic links.
+  Every node gets at least a `labelSlot` of height.
+- **Interaction:** nodes are `<g role="link" tabindex="0">`. Hover or focus
+  highlights the bands through the node (thicker, dims the rest) and shows a
+  tooltip. The tooltip sits above the node, or below it in the top part of
+  the diagram so the card doesn't clip it. Click, Enter or Space goes to `flowLink(node)` →
+  `/connections?inbound=|group=|exit=`. A visually hidden table carries the
+  same numbers.
+- Only band `stroke-width` tweens (600 ms, off under reduced motion). Bars
+  don't tween, so they never drift off the bands.
+
+### TopDestinationsCard
+
+The top 8 hosts by bytes/s (`topDestinations()`): host, rate, main exit,
+count and a relative bar. Each row links to `/connections?q=<host>`.
+
+### TrafficCard stats and crosshair
+
+Peak and average per direction come from `utils/trafficStats.ts`.
+`TrafficChart` is a `role="slider"` over the samples. It emits
+`hover(index | null)` from pointer events, and from the keyboard: ←/→ step
+samples, Home/End and PageUp/PageDown jump, and Esc or blur resumes.
+`aria-valuenow` is the sample index, and `aria-valuetext` (from
+`TrafficCard`) is the reading, or the live stats when not inspecting. It
+draws a crosshair at `cursor`. While inspecting, `TrafficCard` freezes the
+history it passes down, so the visible readout (`−Ns · ↓ · ↑ · paused`)
+stays put.
 
 ## Connections Components (spec 18)
 
@@ -256,7 +291,7 @@ ellipsis. Stack at 540 px.
 full label as the key.
 
 **Relative bars** — a track in `--bg-elevated` with a fill in `--accent`,
-width as a percentage of the max in the set (`ListenersCard`). Pair with the
+width as a percentage of the max in the set (`RouteFlowList`, `TopDestinationsCard`). Pair with the
 number in text.
 
 **Live indicator** — a mono uppercase label with a pulsing dot in
