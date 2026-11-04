@@ -8,3 +8,8 @@ dist/
 
 # Rust sidecar
 sidecar/target/
+
+# Impeccable's engine binary (~22 MB per agent). The skill's launcher downloads
+# it on first use and verifies it against scripts/engine-checksums.txt.
+.claude/skills/impeccable/scripts/bin/
+.pi/skills/impeccable/scripts/bin/
