@@ -70,6 +70,18 @@ async fn crash_loop_backs_off_and_reports_error() {
 }
 
 #[tokio::test]
+async fn info_on_stderr_is_not_an_error_while_ready() {
+    let sup = start("readyinfo", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    wait_for(&sup, "trailing INFO line", |s| {
+        s.recent_lines().iter().any(|l| l.contains("listening on"))
+    })
+    .await;
+    assert_eq!(sup.status().last_error, None);
+    sup.shutdown().await;
+}
+
+#[tokio::test]
 async fn shutdown_stops_child_and_restart_loop() {
     let sup = start("ready", 50);
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;

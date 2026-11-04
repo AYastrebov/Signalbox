@@ -102,6 +102,9 @@ impl SupervisorTiming {
 struct Shared {
     status: Mutex<ShoesStatus>,
     lines: Mutex<VecDeque<String>>,
+    /// Latest stderr line of the current run. shoes logs everything (INFO
+    /// included) to stderr, so this only becomes `last_error` on exit.
+    last_stderr: Mutex<Option<String>>,
     stop: watch::Sender<bool>,
     done: watch::Sender<bool>,
 }
@@ -130,6 +133,7 @@ impl Supervisor {
                 last_error: None,
             }),
             lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
+            last_stderr: Mutex::new(None),
             stop: watch::channel(false).0,
             done: watch::channel(false).0,
         });
@@ -228,13 +232,14 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
             if status.state == ShoesState::Starting {
                 status.state = ShoesState::Ready;
             }
+            status.last_error = None;
         }
         OutputEvent::RejectedRetained(_)
         | OutputEvent::RejectedRestored(_)
         | OutputEvent::ActivationFailed(_) => status.last_error = Some(line.to_string()),
         OutputEvent::Other => {
             if is_stderr {
-                status.last_error = Some(line.to_string());
+                *shared.last_stderr.lock().unwrap() = Some(line.to_string());
             }
         }
     }
@@ -274,8 +279,14 @@ async fn run_loop(
             let mut s = shared.status.lock().unwrap();
             s.state = ShoesState::Starting;
         }
+        *shared.last_stderr.lock().unwrap() = None;
         match run_once(&shared, &bin, &args, &mut stop, timing).await {
-            Ok(()) => {}
+            Ok(()) => {
+                // The child exited: its last stderr line is the best clue why.
+                if let Some(line) = shared.last_stderr.lock().unwrap().take() {
+                    shared.status.lock().unwrap().last_error = Some(line);
+                }
+            }
             Err(err) => {
                 let mut s = shared.status.lock().unwrap();
                 s.last_error = Some(format!("failed to start {}: {err}", bin.display()));
@@ -427,6 +438,7 @@ mod tests {
                 last_error: None,
             }),
             lines: Mutex::new(VecDeque::new()),
+            last_stderr: Mutex::new(None),
             stop: watch::channel(false).0,
             done: watch::channel(false).0,
         }
@@ -442,6 +454,21 @@ mod tests {
             shared.lines.lock().unwrap().back().map(String::as_str),
             Some("Servers ready")
         );
+    }
+
+    #[test]
+    fn stderr_lines_wait_for_exit_but_rejections_report_at_once() {
+        let shared = test_shared();
+        handle_line_to(&shared, "INFO shoes: starting", true, &mut Vec::new());
+        assert_eq!(shared.status.lock().unwrap().last_error, None);
+        let rejected = "Reload rejected; current servers retained: bad yaml";
+        handle_line_to(&shared, rejected, true, &mut Vec::new());
+        assert_eq!(
+            shared.status.lock().unwrap().last_error.as_deref(),
+            Some(rejected)
+        );
+        handle_line_to(&shared, "Servers ready", false, &mut Vec::new());
+        assert_eq!(shared.status.lock().unwrap().last_error, None);
     }
 
     #[test]
