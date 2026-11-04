@@ -78,3 +78,16 @@ describe('testControllerConnection', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })
+
+describe('testControllerConnection body timeout', () => {
+  it('reports a stall after the headers as a timeout, not as "not shoes"', async () => {
+    const body = {
+      status: 200,
+      ok: true,
+      text: () => Promise.reject(new DOMException('signal timed out', 'TimeoutError')),
+    } as unknown as Response
+    const r = await testControllerConnection('http://c:9090', 's', async () => body, new URL('http://localhost:5173/'))
+    expect(r.ok).toBe(false)
+    expect(r.message).toContain("didn't answer")
+  })
+})

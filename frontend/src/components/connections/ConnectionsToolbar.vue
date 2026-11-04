@@ -21,23 +21,45 @@ const emit = defineEmits<{
 // The search box is local so typing stays snappy; the URL follows after 150 ms.
 const search = shallowRef(props.filter.q)
 let timer: ReturnType<typeof setTimeout> | null = null
+/** The value this component last wrote to the URL, until the URL echoes it back. */
+let sent: string | null = null
+
+function cancelPending() {
+  if (timer) clearTimeout(timer)
+  timer = null
+}
+
 watch(
   () => props.filter.q,
   (q) => {
-    // An outside change (Clear filters, back/forward) wins unless the user is mid-typing.
-    if (!timer && q !== search.value) search.value = q
+    if (sent !== null && q === sent) {
+      sent = null // our own update coming back; keep whatever is being typed
+      return
+    }
+    // Anything else (Clear filters, back/forward, a deep link) wins over a
+    // pending keystroke, so a stale debounce can't write old text back.
+    sent = null
+    cancelPending()
+    search.value = q
   },
 )
 watch(search, (q) => {
-  if (timer) clearTimeout(timer)
+  cancelPending()
+  if (q === props.filter.q) return
   timer = setTimeout(() => {
     timer = null
-    if (q !== props.filter.q) emit('update', { q })
+    sent = q
+    emit('update', { q })
   }, 150)
 })
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer)
-})
+onBeforeUnmount(cancelPending)
+
+function onClear() {
+  cancelPending()
+  sent = null
+  search.value = ''
+  emit('clear')
+}
 
 function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && search.value) {
@@ -128,15 +150,14 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         </select>
       </label>
 
-      <div class="net" role="radiogroup" aria-label="Network">
+      <div class="net" role="group" aria-label="Network">
         <button
           v-for="n in nets"
           :key="n.value"
           type="button"
-          role="radio"
           class="net-btn"
           :class="{ on: filter.net === n.value }"
-          :aria-checked="filter.net === n.value"
+          :aria-pressed="filter.net === n.value"
           @click="emit('update', { net: n.value })"
         >
           {{ n.label }}
@@ -148,7 +169,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         <button type="button" class="chip-x" aria-label="Remove group filter" @click="emit('update', { group: '' })">×</button>
       </span>
 
-      <button v-if="active" type="button" class="btn link" @click="emit('clear')">Clear filters</button>
+      <button v-if="active" type="button" class="btn link" @click="onClear">Clear filters</button>
     </div>
 
     <button v-if="paused && pendingUpdates > 0" type="button" class="updates" @click="emit('togglePause')">
@@ -420,6 +441,8 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
 
   .facet select {
     flex: 1;
+    /* A select's intrinsic width is its longest option; let it shrink to the row. */
+    min-width: 0;
     max-width: none;
   }
 

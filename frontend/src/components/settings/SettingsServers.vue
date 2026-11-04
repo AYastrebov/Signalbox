@@ -12,23 +12,43 @@ const { servers, activeServerId } = storeToRefs(serverStore)
 const showAdd = ref(false)
 const editingId = ref<string | null>(null)
 const deletingId = ref<string | null>(null)
+// The decrypted secret of the server being edited. In passphrase mode the
+// stored token is ciphertext; the form must show (and re-seal) the plain one.
+const editingToken = ref('')
+const editError = ref<string | null>(null)
 
 const editingServer = computed(() => {
   if (!editingId.value) return undefined
   const s = servers.value.find((sv) => sv.id === editingId.value)
   if (!s) return undefined
-  return { id: s.id, name: s.name, url: s.url, token: s.token }
+  return { id: s.id, name: s.name, url: s.url, token: editingToken.value }
 })
 
-function addServer(input: ServerInput) {
-  serverStore.addServer(input)
+async function startEdit(id: string) {
+  editError.value = null
+  try {
+    editingToken.value = (await serverStore.getResolvedToken(id)) ?? ''
+    editingId.value = id
+  } catch (e) {
+    editError.value = `Couldn't decrypt this server's secret: ${(e as Error).message}`
+  }
+}
+
+function cancelEdit() {
+  editingId.value = null
+  editingToken.value = ''
+}
+
+async function addServer(input: ServerInput) {
+  // The async variant seals the secret in passphrase mode; the sync one doesn't.
+  await serverStore.addServerAsync(input)
   showAdd.value = false
 }
 
 async function updateServer(input: ServerInput) {
   if (!editingId.value) return
   await serverStore.updateServerAsync(editingId.value, { name: input.name, url: input.url, token: input.token })
-  editingId.value = null
+  cancelEdit()
 }
 
 function removeServer() {
@@ -50,6 +70,7 @@ function setActive(id: string) {
 <template>
   <DataCard title="Servers">
     <div class="servers-section">
+      <p v-if="editError" class="edit-error" role="alert">{{ editError }}</p>
       <div v-if="servers.length === 0" class="empty-state">
         No servers configured.
       </div>
@@ -78,7 +99,7 @@ function setActive(id: string) {
               </svg>
             </button>
             <span v-else class="active-badge">Active</span>
-            <button class="action-btn" title="Edit" @click="editingId = server.id">
+            <button class="action-btn" title="Edit" @click="startEdit(server.id)">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                 <path d="M2 10l1-1 6-6 1.5 1.5-6 6-1 1H2v-1.5z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -96,7 +117,7 @@ function setActive(id: string) {
             :initial="editingServer"
             submit-label="Update"
             @submit="updateServer"
-            @cancel="editingId = null"
+            @cancel="cancelEdit"
           />
         </div>
       </div>
@@ -134,6 +155,11 @@ function setActive(id: string) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.edit-error {
+  font-size: 0.8rem;
+  color: var(--danger);
 }
 
 .empty-state {

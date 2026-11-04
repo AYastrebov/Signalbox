@@ -35,12 +35,12 @@ function rate(c: Connection, dir: 'up' | 'down') {
     :item-key="(c) => c.id"
     height="min(72vh, 720px)"
     role="list"
+    item-role="listitem"
     class="cards"
   >
     <template #default="{ item: c }">
       <button
         type="button"
-        role="listitem"
         class="ccard"
         :class="{ closing: closing.has(c.id) }"
         @click="emit('select', c.id)"

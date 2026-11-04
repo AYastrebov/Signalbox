@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
 
 ### Fixed
+- Settings → Servers in passphrase mode: editing a server filled the form with the encrypted secret, so saving sealed the ciphertext again and broke the server. Adding a server stored its secret unencrypted. The form now shows the decrypted secret, and adds are sealed.
 - The page no longer widens past the viewport when its content is wider (`.main-content` gets `min-width: 0`). Below 540 px, nav items show icons only, so three items fit in the top bar.
 - A stream closed with code 1009 (frame over shoes' 32 MiB limit) stops with an explanation instead of retrying.
 - A wrong controller secret no longer reconnects forever: after three refused upgrades the stream checks `/version` and stops with "Wrong secret." until the server entry changes.
