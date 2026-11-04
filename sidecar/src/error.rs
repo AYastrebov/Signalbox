@@ -1,0 +1,79 @@
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+
+#[derive(Debug)]
+pub enum ApiError {
+    Unauthorized,
+    Forbidden(String),
+    NotFound,
+    TooManyRequests,
+    BadRequest(String),
+    Upstream(String),
+    Internal(anyhow::Error),
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        ApiError::Internal(e)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()),
+            ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
+            ApiError::NotFound => return StatusCode::NOT_FOUND.into_response(),
+            ApiError::TooManyRequests => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many attempts, try again later".to_string(),
+            ),
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+            ApiError::Upstream(m) => (StatusCode::BAD_GATEWAY, m),
+            ApiError::Internal(e) => {
+                eprintln!("internal error: {e:#}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Internal error".to_string(),
+                )
+            }
+        };
+        (status, Json(serde_json::json!({ "message": message }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+
+    async fn parts(e: ApiError) -> (StatusCode, String) {
+        let r = e.into_response();
+        let s = r.status();
+        let b = to_bytes(r.into_body(), 4096).await.unwrap();
+        (s, String::from_utf8(b.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn statuses_and_bodies() {
+        assert_eq!(parts(ApiError::Unauthorized).await.0, 401);
+        assert_eq!(
+            parts(ApiError::Forbidden("x".into())).await,
+            (StatusCode::FORBIDDEN, r#"{"message":"x"}"#.into())
+        );
+        assert_eq!(
+            parts(ApiError::NotFound).await,
+            (StatusCode::NOT_FOUND, String::new())
+        );
+        let (s, b) = parts(ApiError::TooManyRequests).await;
+        assert_eq!(s, 429);
+        assert_eq!(b, r#"{"message":"Too many attempts, try again later"}"#);
+        assert_eq!(parts(ApiError::BadRequest("b".into())).await.0, 400);
+        assert_eq!(parts(ApiError::Upstream("u".into())).await.0, 502);
+        assert_eq!(
+            parts(ApiError::Internal(anyhow::anyhow!("boom"))).await.0,
+            500
+        );
+    }
+}
