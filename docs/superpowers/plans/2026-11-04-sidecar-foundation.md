@@ -322,7 +322,7 @@ git commit -m "docs: spec 25 sidecar foundation and M1 plan"
 **Interfaces:**
 - Consumes: `AdminConfig`, `Db`, `Supervisor`.
 - Produces:
-  - `pub struct AppState { config: Arc<AdminConfig>, db: Db, supervisor: Supervisor, login_limiter: Arc<LoginLimiter> /* Task 7 */, http: HttpClient /* Task 9 */ }`.
+  - `pub struct AppState { config: Arc<AdminConfig>, db: Db, supervisor: Supervisor }` (Clone). Task 7 adds `login_limiter: Arc<LoginLimiter>`; Task 9 adds `http: HttpClient`.
   - `pub fn router(state: AppState, assets: Assets) -> axum::Router`.
   - `pub async fn serve(state: AppState, assets: Assets) -> anyhow::Result<()>`: TLS via axum-server rustls with the configured or generated cert, or plain HTTP when `!uses_tls()`.
   - `pub enum Assets { Embedded, Dir(PathBuf) }`. `Dir` is used when `ui_dir` is set, and in tests.
@@ -430,6 +430,7 @@ git commit -m "docs: spec 25 sidecar foundation and M1 plan"
 **Interfaces:**
 - Consumes: `Session`, `AdminConfig { controller_addr, controller_secret }`.
 - Produces:
+  - `pub type HttpClient = hyper_util::client::legacy::Client<hyper_util::client::legacy::connect::HttpConnector, axum::body::Body>`, built once in `serve` and stored in `AppState.http`.
   - `ANY /<p>/api/v1/hosts/local/controller/{*path}` (session required). It forwards the method, path, query, `Content-Type` and body (capped at 64 KiB, matching shoes' own limit) to `http://<controller_addr>/<path>?<query>`.
   - It returns the controller's status, `Content-Type` and body unchanged, so shoes' `{message}` errors reach the panel as-is.
   - **Headers:** drops `Origin`, `Cookie`, `Authorization`, `Host` and hop-by-hop headers. Removes any `token` query parameter. Adds `Authorization: Bearer <controller_secret>`.
@@ -626,7 +627,7 @@ git commit -m "docs: spec 25 sidecar foundation and M1 plan"
 - [ ] **Step 1:** Extend `release.yml`. Verify with `act` or a dry-run job on a test tag (`v0.0.0-test`) in a fork branch that the assets are named exactly as `install.sh` expects.
 - [ ] **Step 2: Update the docs.** README commands must match `install.sh` flags and Compose service names exactly.
 - [ ] **Step 3: Full verification:**
-  - `cargo fmt --check && cargo clippy --all-targets -D warnings && cargo test` in `sidecar/`;
+  - `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` in `sidecar/`;
   - `npm test && npm run build` in `frontend/`;
   - `deploy/test-image.sh`;
   - `deploy/test-install.sh`;
