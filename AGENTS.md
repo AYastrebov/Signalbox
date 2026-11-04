@@ -28,6 +28,15 @@ docs/          implementation plans (docs/superpowers/plans/)
 .github/       CI: docker-build, sidecar (test, install-script, image, publish), release
 ```
 
+## Design work
+
+[Impeccable](https://impeccable.style/) is installed as a project skill for Claude Code (`.claude/skills/impeccable/`) and pi (`.pi/skills/impeccable/`), with its subagents in `.claude/agents/`. For any UI design, critique or polish work:
+
+- Read [`PRODUCT.md`](PRODUCT.md) first: users, positioning, principles, and the binding constraints (phone-first, English + Russian, the accessibility floor).
+- Use `/impeccable <command>` (`critique`, `audit`, `polish`, `layout`, …) for design passes. The frontend skill and `frontend/AGENTS.md` still own architecture and code conventions.
+- The engine binary under `scripts/bin/` is gitignored; the skill's launcher downloads it on first use and checks it against `engine-checksums.txt`. Update with `npx impeccable update`.
+- `DESIGN.md` doesn't exist yet. `/impeccable document` records the current visual system from the code.
+
 ## Setup and build
 
 ```bash
