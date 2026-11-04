@@ -5,6 +5,7 @@ import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
 import { useSessionStore } from '../../stores/session'
 import { ApiRequestError } from '../../lib/api-error'
+import { confirmSignedOut } from '../../lib/session-expiry'
 
 const MIN_LENGTH = 12
 
@@ -37,6 +38,10 @@ async function submit() {
     confirm.value = ''
     success.value = true
   } catch (e) {
+    // A 401 is either a wrong current password or a session that ended
+    // (expired, signed out elsewhere). Ask the sidecar which; when signed
+    // out, confirmSignedOut() sends us to the login view with a way back.
+    if (e instanceof ApiRequestError && e.status === 401 && (await confirmSignedOut())) return
     error.value = e instanceof ApiRequestError ? e.message : 'Could not change password'
   } finally {
     busy.value = false

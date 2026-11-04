@@ -6,6 +6,14 @@ import { ApiRequestError } from '../../../lib/api-error'
 const push = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('../../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode: 'hub' }) }))
+// The app router, as used by lib/session-expiry's confirmSignedOut().
+const appPush = vi.fn()
+vi.mock('../../../router', () => ({
+  default: {
+    currentRoute: { value: { name: 'settings', fullPath: '/settings?tab=account' } },
+    push: (...args: unknown[]) => appPush(...args),
+  },
+}))
 
 import SettingsAccount from '../SettingsAccount.vue'
 import { useSessionStore } from '../../../stores/session'
@@ -16,8 +24,9 @@ function setup() {
   session.username = 'admin'
   const logout = vi.spyOn(session, 'logout').mockResolvedValue()
   const changePassword = vi.spyOn(session, 'changePassword').mockResolvedValue()
+  const refresh = vi.spyOn(session, 'refresh').mockResolvedValue(true)
   const wrapper = mount(SettingsAccount)
-  return { wrapper, logout, changePassword }
+  return { wrapper, logout, changePassword, refresh }
 }
 
 async function fill(wrapper: ReturnType<typeof setup>['wrapper'], cur: string, next: string, confirm: string) {
@@ -29,7 +38,10 @@ async function fill(wrapper: ReturnType<typeof setup>['wrapper'], cur: string, n
 }
 
 describe('SettingsAccount', () => {
-  beforeEach(() => push.mockReset())
+  beforeEach(() => {
+    push.mockReset()
+    appPush.mockReset()
+  })
   afterEach(() => vi.restoreAllMocks())
 
   it('shows username and signs out', async () => {
@@ -55,12 +67,27 @@ describe('SettingsAccount', () => {
     expect(wrapper.text()).toContain('New password must be at least 12 characters')
   })
 
-  it('shows server error on wrong current password', async () => {
-    const { wrapper, changePassword } = setup()
+  it('shows server error on wrong current password (session still valid)', async () => {
+    const { wrapper, changePassword, refresh } = setup()
     changePassword.mockRejectedValueOnce(new ApiRequestError('Current password is wrong', 401))
     await fill(wrapper, 'wrong', 'a-long-new-password', 'a-long-new-password')
     expect(changePassword).toHaveBeenCalledWith('wrong', 'a-long-new-password')
+    expect(refresh).toHaveBeenCalled()
     expect(wrapper.text()).toContain('Current password is wrong')
+    expect(appPush).not.toHaveBeenCalled()
+  })
+
+  it('redirects to login with a way back on a 401 when the session is gone', async () => {
+    const { wrapper, changePassword, refresh } = setup()
+    changePassword.mockRejectedValueOnce(new ApiRequestError('Not signed in', 401))
+    refresh.mockResolvedValueOnce(false)
+    await fill(wrapper, 'old-password', 'a-long-new-password', 'a-long-new-password')
+    expect(refresh).toHaveBeenCalled()
+    expect(appPush).toHaveBeenCalledWith({
+      name: 'login',
+      query: { redirect: '/settings?tab=account' },
+    })
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 
   it('shows success and clears fields', async () => {
