@@ -18,6 +18,8 @@ fn app(dir: &tempfile::TempDir) -> Router {
     std::fs::write(dir.path().join("index.html"), INDEX).unwrap();
     std::fs::create_dir_all(dir.path().join("assets")).unwrap();
     std::fs::write(dir.path().join("assets/app.js"), "console.log(1)").unwrap();
+    std::fs::write(dir.path().join("favicon.svg"), "<svg/>").unwrap();
+    std::fs::write(dir.path().join("robots.txt"), "User-agent: *").unwrap();
     let config = AdminConfig {
         data_dir: dir.path().into(),
         config_dir: dir.path().into(),
@@ -154,4 +156,67 @@ async fn config_json_reports_hub() {
     assert_eq!(r.headers()["cache-control"], "no-store");
     assert_eq!(r.headers()["content-type"], "application/json");
     assert_eq!(text(r).await, r#"{"mode":"hub"}"#);
+}
+
+#[tokio::test]
+async fn root_level_files_are_served_from_ui_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir);
+    let r = get(&app, "/abc123/favicon.svg").await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-cache");
+    assert_eq!(r.headers()["content-type"], "image/svg+xml");
+    assert_eq!(text(r).await, "<svg/>");
+    let r = get(&app, "/abc123/robots.txt").await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(
+        r.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain")
+    );
+    // A missing one is 404, never index.html.
+    let r = get(&app, "/abc123/missing.ico").await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert!(text(r).await.is_empty());
+    // Nested file-like paths are not served from the root.
+    assert_eq!(
+        get(&app, "/abc123/sub/favicon.svg").await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn spa_fallback_is_get_head_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir);
+    for method in ["POST", "PUT", "DELETE", "PATCH"] {
+        for uri in ["/abc123/", "/abc123/settings", "/abc123/nope/x"] {
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+            assert!(text(r).await.is_empty(), "{method} {uri}");
+        }
+    }
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("HEAD")
+                .uri("/abc123/settings")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
 }

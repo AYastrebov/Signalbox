@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use axum::Extension;
 use axum::extract::{Path as UrlPath, State};
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Redirect, Response};
 
 use super::AppState;
@@ -84,21 +84,45 @@ pub async fn asset(
         .into_response())
 }
 
-/// Fallback inside the panel path: index.html for app routes (no extension),
-/// 404 for anything that looks like a file, and for `assets/`.
+/// Fallback inside the panel path (GET/HEAD only): index.html for app routes
+/// (no extension), root-level UI files, 404 for anything else file-like and
+/// for `assets/`.
 pub async fn spa(
     State(state): State<AppState>,
     Extension(assets): Extension<Assets>,
+    method: Method,
     uri: Uri,
 ) -> Result<Response, ApiError> {
+    if method != Method::GET && method != Method::HEAD {
+        return Err(ApiError::NotFound);
+    }
     let rest = uri.path().trim_start_matches('/');
     let rest = rest
         .strip_prefix(state.config.panel_path.as_str())
         .unwrap_or(rest)
         .trim_start_matches('/');
     let last = rest.rsplit('/').next().unwrap_or("");
-    if rest == "assets" || rest.starts_with("assets/") || last.contains('.') {
+    if rest == "assets" || rest.starts_with("assets/") {
         return Err(ApiError::NotFound);
+    }
+    if last.contains('.') {
+        // Only root-level files (favicon.svg, robots.txt) come from the UI root.
+        if rest.contains('/') {
+            return Err(ApiError::NotFound);
+        }
+        let body = assets.read(rest).ok_or(ApiError::NotFound)?;
+        let mime = mime_guess::from_path(rest).first_or_octet_stream();
+        return Ok((
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_str(mime.as_ref()).expect("mime is ascii"),
+                ),
+                (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            ],
+            body,
+        )
+            .into_response());
     }
     let raw = assets.read("index.html").ok_or(ApiError::NotFound)?;
     let html = String::from_utf8_lossy(&raw).replacen(

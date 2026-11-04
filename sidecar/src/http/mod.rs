@@ -13,7 +13,7 @@ use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{any, get};
 
 use crate::config::AdminConfig;
 use crate::db::Db;
@@ -71,7 +71,7 @@ pub fn router(state: AppState, assets: Assets) -> Router {
             get(move || async move { ui::redirect_to_slash(&redirect_to) }),
         )
         // axum's nest does not match the bare trailing-slash root.
-        .route(&format!("/{p}/"), get(ui::spa))
+        .route(&format!("/{p}/"), any(ui::spa))
         .nest(&format!("/{p}"), panel_router())
         .fallback(not_found)
         .layer(Extension(assets))
