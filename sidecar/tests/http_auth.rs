@@ -364,3 +364,49 @@ async fn body_requires_json_content_type() {
     let r = c.app.clone().oneshot(req).await.unwrap();
     assert_eq!(r.status(), StatusCode::NO_CONTENT);
 }
+
+async fn h2_style(c: &Ctx, origin: &str) -> StatusCode {
+    let body = good_login();
+    let mut req = Request::post("https://panel.example:8443/abc123/api/v1/auth/login")
+        .header("origin", origin)
+        .header("content-type", "application/json")
+        .header("content-length", body.len())
+        .body(Body::from(body))
+        .unwrap();
+    assert!(req.headers().get("host").is_none());
+    req.extensions_mut().insert(peer("10.0.0.1"));
+    c.app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn authority_without_host_header_is_used() {
+    let c = ctx(true).await;
+    assert_eq!(
+        h2_style(&c, "https://panel.example:8443").await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h2_style(&c, "https://evil.example").await,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_bad_logins_respect_the_limit() {
+    let c = ctx(false).await;
+    let bad = r#"{"username":"admin","password":"nope"}"#;
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let app = c.app.clone();
+        set.spawn(async move { post(LOGIN, bad).send(&app).await.status() });
+    }
+    let (mut n401, mut n429) = (0, 0);
+    while let Some(s) = set.join_next().await {
+        match s.unwrap() {
+            StatusCode::UNAUTHORIZED => n401 += 1,
+            StatusCode::TOO_MANY_REQUESTS => n429 += 1,
+            other => panic!("unexpected {other}"),
+        }
+    }
+    assert_eq!((n401, n429), (5, 5));
+}

@@ -55,6 +55,20 @@ impl LoginLimiter {
         }
     }
 
+    /// Atomically reserve an attempt: records it and returns true when under
+    /// the limit, false (recording nothing) when limited. The entry stays on a
+    /// wrong password; success calls `clear`.
+    pub fn try_acquire(&self, ip: IpAddr, now: Instant) -> bool {
+        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        let q = map.entry(ip).or_default();
+        Self::prune(q, now);
+        if q.len() >= MAX_FAILURES {
+            return false;
+        }
+        q.push_back(now);
+        true
+    }
+
     pub fn record_failure(&self, ip: IpAddr, now: Instant) {
         let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         let q = map.entry(ip).or_default();
@@ -138,12 +152,11 @@ async fn login(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     let ip = peer.ip();
-    if !state.login_limiter.check(ip, Instant::now()) {
+    if !state.login_limiter.try_acquire(ip, Instant::now()) {
         return Err(ApiError::TooManyRequests);
     }
     let now = accounts::now_secs();
     let Some(id) = accounts::verify_login(&state.db, &body.username, &body.password).await? else {
-        state.login_limiter.record_failure(ip, Instant::now());
         accounts::audit(
             &state.db,
             &body.username,
@@ -281,7 +294,9 @@ pub async fn same_origin_guard(
     let mutating = !matches!(*req.method(), Method::GET | Method::HEAD);
     if mutating && req.uri().path().starts_with(&api_prefix) {
         let h = req.headers();
-        let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+        // HTTP/2 carries the host as :authority (exposed via the URI), not Host.
+        let uri_authority = req.uri().authority().map(|a| a.as_str());
+        let host = uri_authority.or_else(|| h.get(header::HOST).and_then(|v| v.to_str().ok()));
         let origin_bad = h
             .get(header::ORIGIN)
             .is_some_and(|o| !o.to_str().is_ok_and(|o| origin_matches_host(o, host)));
