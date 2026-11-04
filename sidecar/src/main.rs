@@ -6,6 +6,7 @@ mod config;
 mod db;
 mod error;
 mod init;
+mod supervisor;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
