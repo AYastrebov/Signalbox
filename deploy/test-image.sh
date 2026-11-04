@@ -70,6 +70,17 @@ fi
 body=$(curl -sk --max-time 10 "https://${HOST}:8443${path}/config.json") || fail "curl failed"
 [ "$body" = '{"mode":"hub"}' ] || fail "unexpected config.json body: $body"
 
+# 4b. the panel itself is embedded: index page with the rewritten <base>, and
+# one of its hashed JS bundles.
+code=$(curl -sk --max-time 10 -o /tmp/index.$$ -w '%{http_code}' "https://${HOST}:8443${path}/") || fail "curl ${path}/ failed"
+[ "$code" = 200 ] || { rm -f /tmp/index.$$; fail "GET ${path}/ returned $code, want 200"; }
+index=$(cat /tmp/index.$$); rm -f /tmp/index.$$
+grep -qF "<base href=\"${path}/\">" <<<"$index" || fail "index.html lacks <base href=\"${path}/\">"
+js=$(grep -oE 'assets/[^"]+\.js' <<<"$index" | head -n1)
+[ -n "$js" ] || fail "index.html references no assets/*.js"
+code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://${HOST}:8443${path}/${js}") || fail "curl ${js} failed"
+[ "$code" = 200 ] || fail "GET ${path}/${js} returned $code, want 200"
+
 # 5. no controller secret in the log
 if grep -qi 'secret' <<<"$logs" && grep -Eq '[0-9a-f]{64}' <<<"$logs"; then
   fail "logs appear to contain the controller secret"
@@ -81,4 +92,4 @@ uid=$("$CONTAINER" exec "$NAME" id -u)
 pid1=$("$CONTAINER" exec "$NAME" stat -c %u /proc/1)
 [ "$pid1" = 65532 ] || fail "pid 1 uid is $pid1, want 65532"
 
-echo "PASS: ${IMAGE} serves ${path}/config.json as uid ${uid}"
+echo "PASS: ${IMAGE} serves ${path}/ (index, ${js}) and config.json as uid ${uid}"
