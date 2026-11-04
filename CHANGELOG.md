@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints (spec 16).
+- The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
+
+### Fixed
+- A wrong controller secret no longer reconnects forever: after three refused upgrades the stream checks `/version` and stops with "Wrong secret." until the server entry changes.
+
 ## [0.1.0] — 2026-11-04
 
 The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md` and `specs/23-upstream-shoes.md`.

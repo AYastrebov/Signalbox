@@ -16,6 +16,7 @@ import { mockFetch } from '../mock/server'
 import { ApiRequestError } from '../lib/api-error'
 import { getAppMode } from '../lib/app-mode'
 import { confirmSignedOut } from '../lib/session-expiry'
+import { testControllerConnection, type ConnectionTestResult } from '../lib/connection-test'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
 
@@ -48,6 +49,14 @@ async function request(path: string, serverId?: string, init: RequestInit = {}):
   return res
 }
 
+/**
+ * Check a controller URL and secret as typed, before saving. Bypasses the
+ * server store and the hub, so it only makes sense in direct mode.
+ */
+export function testConnection(url: string, secret: string): Promise<ConnectionTestResult> {
+  return testControllerConnection(url, secret, useMock ? mockFetch : undefined)
+}
+
 async function getJson<T>(path: string, serverId?: string): Promise<T> {
   const res = await request(path, serverId)
   return (await res.json()) as T
@@ -76,6 +85,8 @@ export function useApi(serverId?: string) {
   return {
     loading,
     error,
+
+    testConnection,
 
     fetchHello: () => getJson<Hello>('/', serverId),
     fetchVersion: () => getJson<VersionInfo>('/version', serverId),
@@ -120,3 +131,4 @@ export function useApi(serverId?: string) {
 }
 
 export { AuthLockedError, ApiRequestError }
+export type { ConnectionTestResult }

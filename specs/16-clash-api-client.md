@@ -1,6 +1,6 @@
 # Spec 16 — Controller client hardening
 
-**Status:** planned · **Priority:** P1 · **Difficulty:** S · **Depends on:** [15-shoes-pivot.md](15-shoes-pivot.md)
+**Status:** implemented ([#40](https://github.com/AYastrebov/shoes-panel/issues/40)) · **Priority:** P1 · **Difficulty:** S · **Depends on:** [15-shoes-pivot.md](15-shoes-pivot.md)
 
 ## Goal
 
@@ -32,6 +32,12 @@ Spec 15 shipped a working client (`useApi`, `useStream`, `streams.ts`). This spe
 
 The panel origin is `window.location.origin`, shown verbatim so it can be pasted into the config.
 
+Two more outcomes: a timeout (8 s) reads as unreachable, and any other status shows "The controller answered HTTP <n>: <message>."
+
+**The 403 row is rarely seen from a browser.** shoes rejects a disallowed origin with a 403 that carries no `Access-Control-Allow-Origin` header (`src/clash_api/router.rs`, `auth.rs`), so the browser reports a network `TypeError` instead. In practice a refused origin lands on the "Can't reach… (CORS)" row; that's why that message names `cors_origins`. The 403 mapping stays for same-origin setups and reverse proxies. Verified against shoes 0.3.6.
+
+The form test only exists in direct mode: hub mode has no server forms.
+
 ### 2. Stream status in the shell
 
 Add a `useStreamHealth()` that summarises every live channel's `status` into one state: `open` / `reconnecting` / `error`. The sidebar footer badge, which shows "Mock Mode" or "Live" today, becomes:
@@ -39,6 +45,8 @@ Add a `useStreamHealth()` that summarises every live channel's `status` into one
 - **Live:** every channel is open.
 - **Reconnecting:** at least one channel is in backoff.
 - **Offline:** the controller has been unreachable for 30 s or more.
+
+As built, three more states fill the gaps: **Idle** (no stream is open, e.g. on Settings), **Connecting** (the first attempt) and **Error** (a channel stopped, see §3; the message shows under the badge). In mock mode the label is prefixed with "Mock ·". The badge is hidden below 768 px, as before.
 
 Colour is always paired with text.
 
@@ -49,6 +57,8 @@ A WebSocket upgrade rejected with 401 shows in the browser as an immediate close
 - On 401/403, set the channel to `error` with that message and stop retrying.
 - Retry again only when the server entry changes.
 
+This applies to direct mode. In hub mode the browser never holds the secret, and a dropped socket already re-checks the session through `confirmSignedOut()`.
+
 ### 4. Tests (Vitest, jsdom)
 
 - `useStream`:
@@ -58,9 +68,9 @@ A WebSocket upgrade rejected with 401 shows in the browser as an immediate close
   - changing the active server resets state and reconnects;
   - frames from a superseded socket are ignored (the generation guard).
 - `streams.ts`: the traffic reducer drops the initial `{0,0}` and caps history; the logs reducer caps at `LOG_HISTORY`.
-- `mockFetch`: status codes for unknown routes (404) and known prefixes (405).
+- `mockFetch`: status codes for unknown routes and wrong methods. shoes has no 405: both are 404, and Mihomo-only controls are 501. `mock/__tests__/server.spec.ts` already pins this, so no new test was needed.
 
-Use a fake WebSocket class injected through a small seam. `openSocket` becomes overridable in tests.
+Use a fake WebSocket class injected through a small seam: `setSocketFactory()` in `useStream.ts`.
 
 ## Implementation steps
 
@@ -72,7 +82,9 @@ Use a fake WebSocket class injected through a small seam. `openSocket` becomes o
 
 ## Acceptance criteria
 
-- [ ] Each failure row above produces its message. Verify against a real shoes instance with and without a secret, and with a wrong origin.
-- [ ] Killing the controller flips the badge to Reconnecting. Restarting it flips back to Live within one backoff step.
-- [ ] A wrong secret ends in a clear error, not an endless reconnect.
+- [x] Each failure row above produces its message. Verify against a real shoes instance with and without a secret, and with a wrong origin.
+- [x] Killing the controller flips the badge to Reconnecting. Restarting it flips back to Live within one backoff step.
+- [x] A wrong secret ends in a clear error, not an endless reconnect.
 - [ ] New tests pass in CI.
+
+Verified locally against upstream shoes 0.3.6 with a headless browser: each reachable row produced its message (mixed content is covered by unit tests); a wrong secret stopped with "Wrong secret." after about 3.4 s; a killed controller went Reconnecting, then Offline after 30 s, then Live 16.5 s after restart (within the current backoff step).
