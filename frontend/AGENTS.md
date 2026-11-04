@@ -49,13 +49,14 @@ src/
 │   ├── useConnectionRates.ts  /connections frames → per-connection rates (utils/rates.ts)
 │   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
 │   ├── useMediaQuery.ts     Reactive matchMedia
+│   ├── useInbounds.ts       Listener names from /rules (idle listeners), refetched per generation
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
 │   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList
 │   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
-│   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, ListenersCard
+│   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
@@ -65,7 +66,8 @@ src/
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts,
-│                            rates.ts (frame deltas), connections.ts (labels, route parts)
+│                            rates.ts (frame deltas), connections.ts (labels, route parts),
+│                            flow.ts + flowLayout.ts (route flow), trafficStats.ts
 └── views/                   DashboardView, ConnectionsView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 

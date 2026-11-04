@@ -7,9 +7,12 @@ import { useServerStore } from '../stores/server'
 import { getAppMode } from '../lib/app-mode'
 import TrafficCard from '../components/dashboard/TrafficCard.vue'
 import InstanceCard from '../components/dashboard/InstanceCard.vue'
-import ListenersCard from '../components/dashboard/ListenersCard.vue'
+import RouteFlowCard from '../components/dashboard/RouteFlowCard.vue'
+import TopDestinationsCard from '../components/dashboard/TopDestinationsCard.vue'
+import { useConnectionRates } from '../composables/useConnectionRates'
+import { useInbounds } from '../composables/useInbounds'
 
-const { fetchVersion, fetchConfigs, fetchRules } = useApi()
+const { fetchVersion, fetchConfigs } = useApi()
 const { state: traffic, status: trafficStatus } = useTraffic()
 const { state: memory } = useMemory()
 const { state: connections } = useConnections()
@@ -17,8 +20,6 @@ const serverStore = useServerStore()
 
 const version = shallowRef<VersionInfo | null>(null)
 const configs = shallowRef<Configs | null>(null)
-/** Listener names from /rules, so idle listeners show too. */
-const inbounds = shallowRef<string[]>([])
 const loadError = shallowRef<string | null>(null)
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
@@ -26,6 +27,10 @@ const generation = computed(() => {
   const open = connections.value?.connections
   return open?.length ? Math.max(...open.map((c) => c.shoesGeneration)) : null
 })
+const open = computed(() => connections.value?.connections ?? [])
+const rates = useConnectionRates(connections)
+/** Listener names from /rules, so idle listeners show too. */
+const { inbounds, error: inboundsError } = useInbounds(generation)
 
 const controller = computed(() => {
   if (useMock) return 'mock'
@@ -41,10 +46,9 @@ const controller = computed(() => {
 
 onMounted(async () => {
   try {
-    const [v, c, rules] = await Promise.all([fetchVersion(), fetchConfigs(), fetchRules()])
+    const [v, c] = await Promise.all([fetchVersion(), fetchConfigs()])
     version.value = v
     configs.value = c
-    inbounds.value = [...new Set(rules.map((r) => r.shoes?.inbound).filter((n): n is string => !!n))]
   } catch (e) {
     loadError.value = (e as Error).message
   }
@@ -55,11 +59,11 @@ onMounted(async () => {
   <div class="dashboard">
     <header class="page-header">
       <h1 class="page-title">Dashboard</h1>
-      <p class="page-subtitle">Live traffic and listener activity</p>
+      <p class="page-subtitle">Live traffic and where it goes</p>
     </header>
 
-    <div v-if="loadError" class="error-banner">
-      {{ loadError }}
+    <div v-if="loadError || inboundsError" class="error-banner">
+      {{ loadError || inboundsError }}
     </div>
 
     <TrafficCard
@@ -70,6 +74,10 @@ onMounted(async () => {
       :download-total="connections?.downloadTotal ?? null"
     />
 
+    <div class="flow-row">
+      <RouteFlowCard :connections="open" :rates="rates" :inbounds="inbounds" :loading="connections === null" />
+    </div>
+
     <div class="dashboard-grid">
       <InstanceCard
         :version="version"
@@ -79,7 +87,7 @@ onMounted(async () => {
         :active-connections="connections?.connections.length ?? null"
         :generation="generation"
       />
-      <ListenersCard :connections="connections?.connections ?? []" :inbounds="inbounds" />
+      <TopDestinationsCard :connections="open" :rates="rates" />
     </div>
   </div>
 </template>
@@ -87,6 +95,10 @@ onMounted(async () => {
 <style scoped>
 .dashboard {
   animation: fade-in 0.4s ease both;
+}
+
+.flow-row {
+  margin-top: 20px;
 }
 
 .dashboard-grid {

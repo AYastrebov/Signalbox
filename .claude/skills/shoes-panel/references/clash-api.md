@@ -125,6 +125,8 @@ Every proxy has `name`, `type`, `udp`, `alive` and `history: [{time, delay}]` (d
 
 Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connections` by `chains[0]`.
 
+**Blocked connections never appear in `/connections`.** shoes registers a flow (`register_flow` in `src/client_proxy_chain.rs`) only once a chain connects, and a `REJECT` decision returns before that. Byte counters also move only as shoes reads from upstream: once a slow client lets the buffers fill, a busy download reads 0 B/s until it drains.
+
 ### Rule
 
 ```json

@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import RouteFlow from '../RouteFlow.vue'
+import RouteFlowList from '../RouteFlowList.vue'
+import { buildFlow } from '../../../utils/flow'
+import type { Rate } from '../../../utils/rates'
+import { conn } from '../../../utils/__tests__/fixtures'
+
+const graph = buildFlow(
+  [
+    conn({ id: 'a', chains: ['hk-reality', 'proxy'], metadata: { inboundName: 'reality', type: 'VLESS' } }),
+    conn({ id: 'b', chains: ['DIRECT'], metadata: { inboundName: 'local-socks', type: 'Socks5' } }),
+  ],
+  new Map<string, Rate>([
+    ['a', { downRate: 2048, upRate: 0 }],
+    ['b', { downRate: 1024, upRate: 0 }],
+  ]),
+  ['reality', 'local-socks', 'ss-legacy'],
+)
+
+async function setup(component: typeof RouteFlow | typeof RouteFlowList) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { render: () => null } },
+      { path: '/connections', name: 'connections', component: { render: () => null } },
+    ],
+  })
+  await router.push('/')
+  const w = mount(component, { props: { graph, metric: 'rate' }, global: { plugins: [router] } })
+  return { w, router }
+}
+
+beforeEach(() => setActivePinia(createPinia()))
+
+describe('RouteFlow', () => {
+  it('draws every node as a focusable link, idle listeners hollow', async () => {
+    const { w } = await setup(RouteFlow)
+    const nodes = w.findAll('g.node')
+    expect(nodes.map((n) => n.attributes('aria-label')!.split(':')[0])).toEqual([
+      'Listener reality',
+      'Listener local-socks',
+      'Listener ss-legacy',
+      'Group proxy',
+      'Exit hk-reality',
+      'Exit DIRECT',
+    ])
+    expect(nodes.every((n) => n.attributes('tabindex') === '0')).toBe(true)
+    expect(w.find('g.node.idle').attributes('aria-label')).toContain('ss-legacy: idle')
+    expect(w.findAll('path.band')).toHaveLength(2)
+    expect(w.findAll('table tbody tr')).toHaveLength(6)
+  })
+
+  it('highlights a node’s paths on focus and opens Connections on Enter', async () => {
+    const { w, router } = await setup(RouteFlow)
+    const group = w.findAll('g.node').find((n) => n.attributes('aria-label')!.startsWith('Group proxy'))!
+    await group.trigger('focus')
+    expect(w.findAll('path.band.hl')).toHaveLength(1)
+    expect(w.findAll('path.band.dim')).toHaveLength(1)
+    expect(w.find('.tooltip').text()).toContain('proxy')
+    await group.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/connections?group=proxy')
+  })
+
+  it('links listeners and exits with their own filters', async () => {
+    const { w, router } = await setup(RouteFlow)
+    await w.findAll('g.node')[0].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ inbound: 'reality' })
+    await w.findAll('g.node')[5].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ exit: 'DIRECT' })
+  })
+})
+
+describe('RouteFlowList', () => {
+  it('ranks each column with links into Connections', async () => {
+    const { w } = await setup(RouteFlowList)
+    expect(w.findAll('.section-title').map((t) => t.text())).toEqual(['Listeners', 'Groups', 'Exits'])
+    const hrefs = w.findAll('a.item').map((a) => a.attributes('href'))
+    expect(hrefs).toContain('/connections?inbound=reality')
+    expect(hrefs).toContain('/connections?group=proxy')
+    expect(hrefs).toContain('/connections?exit=hk-reality')
+    expect(w.find('a.item.idle').text()).toContain('ss-legacy')
+  })
+})
