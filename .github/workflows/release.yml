@@ -112,8 +112,121 @@ jobs:
             SHA256SUMS
           retention-days: 1
 
+  # shoes-admin sidecar: one native musl build per arch via the Dockerfile's
+  # agent stage (same toolchain as the image; no cross-compiling, no QEMU).
+  sidecar-binary:
+    needs: [validate]
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build shoes-admin (musl)
+        run: |
+          set -euo pipefail
+          docker buildx build --target agent --load -t shoes-agent:release -f deploy/Dockerfile .
+          mkdir -p build
+          id=$(docker create shoes-agent:release)
+          docker cp "$id:/shoes-admin" build/shoes-admin
+          docker rm "$id"
+
+      - name: Package
+        run: tools/package-sidecar.sh "${{ needs.validate.outputs.version }}" "${{ matrix.arch }}" build/shoes-admin sidecar-out
+
+      - name: Upload sidecar artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-${{ matrix.arch }}
+          path: sidecar-out/
+          retention-days: 1
+
+  sidecar-image:
+    needs: [validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/shoes-admin
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
+
+      - name: Build and push multi-arch
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  package-sidecar:
+    needs: [validate, sidecar-binary]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Download sidecar artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: sidecar-*
+          path: sidecar/
+          merge-multiple: true
+
+      - name: Bake install.sh
+        run: |
+          mkdir -p sidecar-release
+          cp sidecar/shoes-admin-* sidecar-release/
+          tools/bake-install.sh "${{ needs.validate.outputs.version }}" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
+
+      - name: Upload sidecar release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-release
+          path: sidecar-release/
+          retention-days: 1
+
   release:
-    needs: [validate, docker, package-bundle]
+    needs: [validate, docker, package-bundle, sidecar-image, package-sidecar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,6 +240,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: release-artifacts
+          path: release/
+
+      - name: Download sidecar release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: sidecar-release
           path: release/
 
       - name: Build release body
@@ -148,6 +267,10 @@ jobs:
             fi
             echo ""
             echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
+            echo ""
+            echo "## shoes-admin"
+            echo "- Image: \`ghcr.io/${{ github.repository_owner }}/shoes-admin:${VERSION}\`"
+            echo "- Bare install: \`curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/install.sh | sudo sh\`"
             echo ""
             echo "## Verify"
             echo '```bash'
@@ -172,4 +295,6 @@ jobs:
           files: |
             release/*.zip
             release/*.tar.gz
+            release/*.sha256
+            release/install.sh
             release/SHA256SUMS

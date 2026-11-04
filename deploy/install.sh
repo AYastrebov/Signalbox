@@ -154,7 +154,9 @@ if [ -n "${SHOES_ADMIN_TARBALL:-}" ]; then
     echo "install.sh: warning: no $admin_tgz.sha256, skipping shoes-admin checksum" >&2
   fi
 else
-  [ "$SHOES_ADMIN_VERSION" != "@SHOES_ADMIN_VERSION@" ] || die "shoes-admin version is not baked in; set SHOES_ADMIN_VERSION"
+  case "$SHOES_ADMIN_VERSION" in
+    @*) die "shoes-admin version is not baked in; set SHOES_ADMIN_VERSION" ;;
+  esac
   say "Downloading shoes-admin $SHOES_ADMIN_VERSION"
   base="https://github.com/${SHOES_ADMIN_REPO}/releases/download/v${SHOES_ADMIN_VERSION}"
   admin_tgz="$WORK/$ADMIN_ASSET"

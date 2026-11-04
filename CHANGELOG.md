@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md` and `specs/23-upstream-shoes.md`.
 
+### Added (shoes-admin sidecar, spec 25)
+- `shoes-admin`: a Rust sidecar that supervises stock shoes, stores one admin account in SQLite, serves the panel under a random HTTPS path and proxies the controller. Subcommands: `init`, `serve`, `reset-password`, `version`.
+- Install with Docker Compose (`deploy/docker-compose.yml`, image `ghcr.io/ayastrebov/shoes-admin`) or `install.sh` (systemd, x86_64 and aarch64 musl).
+- Panel hub mode: cookie sign-in, session expiry redirect, account settings (password change). Direct mode is unchanged.
+- Releases attach `shoes-admin-<version>-<arch>-unknown-linux-musl.tar.gz` with `.sha256` files and a baked `install.sh`, and push the `shoes-admin` image.
+
 ### Changed (upstream shoes)
 - **Breaking:** the controller is upstream shoes' built-in Clash API (`clash_api_address` entry, required `secret`, `cors_origins`), not the fork's `clash-api` feature. Release binaries work without a custom build.
 - Types, mock and dashboard follow upstream payloads: UUID connection ids, per-flow config generation, traffic totals on `/traffic`, structured logs, URL-test groups. `/metrics` and the untracked count are gone.
