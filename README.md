@@ -17,11 +17,12 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
   - Top destinations: the busiest hosts right now and the exit they leave through
 - Connections: a live table of every open connection with its listener, rule → group → exit route, per-connection rates, totals and age. Filters and sort live in the URL; pause, a details drawer with setup notes and raw JSON, close one or close all (typed confirmation). Cards on phones; virtualized past 200 rows
 - Proxies: group cards with selector switching, URL-test health and latency tests (per member or per group, at most 8 at once), exits with live traffic; Rules: rules per listener with live hits and search
+- Logs: a live tail of shoes' log stream with a level filter, search, follow-tail, pause and wrap; addresses in a line open the matching connections
 - "Test connection" in the server forms explains wrong secrets, CORS and mixed content; the sidebar badge shows stream health
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
 - Optional passphrase mode: secrets are encrypted in the browser (WebCrypto, AES-GCM) and unlocked once per session
 - Dark and light themes (or follow the OS), remembered between sessions
-- Mock mode: an in-browser stand-in for the controller, so the UI runs without a shoes instance (`VITE_MOCK_CONNECTIONS=4000` load-tests the Connections view)
+- Mock mode: an in-browser stand-in for the controller, so the UI runs without a shoes instance (`VITE_MOCK_CONNECTIONS=4000` load-tests the Connections view, `VITE_MOCK_LOG_RATE=50` the Logs view)
 
 ## Run with Docker
 

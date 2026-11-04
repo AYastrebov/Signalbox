@@ -61,6 +61,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => observer?.disconnect())
+
+// The scroll box, for parents that drive scrolling (LogList's follow-tail).
+// A `scroll` listener on the component falls through to it as well.
+defineExpose({ box })
 </script>
 
 <template>

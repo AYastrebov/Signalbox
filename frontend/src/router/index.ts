@@ -30,6 +30,11 @@ const router = createRouter({
       component: () => import('../views/RulesView.vue'),
     },
     {
+      path: '/logs',
+      name: 'logs',
+      component: () => import('../views/LogsView.vue'),
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('../views/LoginView.vue'),

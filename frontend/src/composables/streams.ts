@@ -49,16 +49,21 @@ const connectionsDef: StreamDef<ConnectionsResponse, ConnectionsResponse | null>
   reduce: (_s, frame) => frame,
 }
 
+// One counter for every log channel and reconnect: a line's seq never repeats,
+// so views can key rows by it and remember "everything up to seq N" (Clear,
+// the unseen count) across a reconnect that resets the buffer.
+let logSeq = 0
+
 function logsDef(level: Exclude<LogLevel, 'silent'>): StreamDef<LogFrame, LogEntry[]> {
-  let seq = 0
   return {
     key: `logs:${level}`,
     path: `/logs?level=${level}&format=structured`,
-    initial: () => {
-      seq = 0
-      return []
+    initial: () => [],
+    reduce: (s, frame) => {
+      const next = s.length >= LOG_HISTORY ? s.slice(s.length - LOG_HISTORY + 1) : s.slice()
+      next.push(parseLogFrame(frame, ++logSeq))
+      return next
     },
-    reduce: (s, frame) => [...s, parseLogFrame(frame, seq++)].slice(-LOG_HISTORY),
   }
 }
 
