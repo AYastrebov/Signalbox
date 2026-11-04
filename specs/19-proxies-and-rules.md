@@ -1,6 +1,6 @@
 # Spec 19 — Proxies and rules
 
-**Status:** planned · **Priority:** P1 · **Difficulty:** M · **Depends on:** [16-clash-api-client.md](16-clash-api-client.md)
+**Status:** implemented ([#47](https://github.com/AYastrebov/shoes-panel/issues/47)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [16-clash-api-client.md](16-clash-api-client.md)
 
 ## Goal
 
@@ -71,6 +71,15 @@ components/rules/RulesSection.vue, RuleTargetChip.vue
 composables/useProxies.ts   GET /proxies on mount + every 5 s while visible; select() and test() update it in place
 ```
 
+As built:
+
+- **Badges and helpers:** there is also `DelaySparkline.vue`. The helpers live in `utils/delay.ts` (delay state and bands), `utils/proxyLoad.ts` (live load per proxy, per group member and per rule) and `utils/rules.ts` (sections, criteria, target kind).
+- **Limiter:** `lib/limit.ts` is the probe limiter, shared app-wide at 8.
+- **Probe URL:** a setting under Settings → Appearance ("Latency test URL", stored as `settings.probeUrl`).
+- **Delay display:** a manual test result shows *timeout* (504) or *failed* (503 or other) exactly. History alone can't tell them apart, since shoes records both as delay 0, so a failed last sample shows as *timeout*, as the spec says.
+- **URL-test groups:** the current member is marked *active* (not *selected*), and the UDP incumbent gets a *UDP* tag when it differs.
+- **Mock:** a group test now moves a URL-test group to its fastest healthy member, and `jp-tuic` sometimes answers 504.
+
 Live rates reuse `utils/rates.ts` from spec 18. Add both routes to the sidebar.
 
 ## Implementation steps
@@ -84,10 +93,18 @@ Live rates reuse `utils/rates.ts` from spec 18. Add both routes to the sidebar.
 
 ## Acceptance criteria
 
-- [ ] Switching a selector in the mock updates `now` and new connections follow it.
-- [ ] A failed switch rolls back, and shows shoes' message.
-- [ ] URL-test groups show health in text; their member rows aren't clickable for selection.
-- [ ] Latency tests show delay, timeout and failure distinctly, and never run more than 8 at once.
-- [ ] Rules are grouped by listener, and REJECT targets are distinct by text, not colour alone.
-- [ ] Polling stops while the tab is hidden.
-- [ ] Usable at 375 px.
+- [x] Switching a selector in the mock updates `now` and new connections follow it.
+- [x] A failed switch rolls back, and shows shoes' message.
+- [x] URL-test groups show health in text; their member rows aren't clickable for selection.
+- [x] Latency tests show delay, timeout and failure distinctly, and never run more than 8 at once.
+- [x] Rules are grouped by listener, and REJECT targets are distinct by text, not colour alone.
+- [x] Polling stops while the tab is hidden.
+- [x] Usable at 375 px.
+
+Verified in headless Chromium against the mock at 375, 768 and 1280 px, with no horizontal page scroll:
+
+- Switching `proxy` to `jp-tuic` stuck.
+- A group test on `auto` reported Healthy, with one member failed.
+- A rule's target chip opened `/proxies#proxy-auto` scrolled to the card.
+
+Unit tests cover the rollback, the visibility-aware polling, the three probe outcomes, the 8-probe cap and the group-test refusal. The status codes come from upstream `src/clash_api/router.rs`: 400 `Must be a Selector`, 504 `Timeout`, 503 `delay test failed or unavailable`, and 400 `group exceeds probe member limit`.

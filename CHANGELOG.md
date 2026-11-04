@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Proxies view (spec 19): group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
+- Rules view (spec 19): rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.
+- Settings → Appearance: "Latency test URL".
 - Connections view (spec 18): a live table of open connections with route breadcrumbs, per-connection rates, totals and age. Search and facet filters live in the URL, and any column sorts. Pause, a details drawer (setup notes, raw JSON, copy), close one, and close all with typed confirmation. Pre-reload connections are tagged. Cards on phones; virtualized past 200 rows.
 - Route flow on the dashboard (spec 17): listeners → groups → exits, band width by bytes/s or open connections. Hovering or focusing a node highlights its paths and shows rate, open connections and bytes moved; clicking opens Connections filtered to it. Idle listeners from `/rules` are drawn hollow. Ranked lists below 768 px. Replaces the Listeners card.
 - Top destinations card, and peak and average on the Traffic card, plus a crosshair that pauses the chart while hovering.

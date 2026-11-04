@@ -16,6 +16,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
   - Route flow: live listener → group → exit diagram sized by bytes/s or connections, idle listeners included. Every node opens the Connections view filtered to it; ranked lists on phones
   - Top destinations: the busiest hosts right now and the exit they leave through
 - Connections: a live table of every open connection with its listener, rule → group → exit route, per-connection rates, totals and age. Filters and sort live in the URL; pause, a details drawer with setup notes and raw JSON, close one or close all (typed confirmation). Cards on phones; virtualized past 200 rows
+- Proxies: group cards with selector switching, URL-test health and latency tests (per member or per group, at most 8 at once), exits with live traffic; Rules: rules per listener with live hits and search
 - "Test connection" in the server forms explains wrong secrets, CORS and mixed content; the sidebar badge shows stream health
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
 - Optional passphrase mode: secrets are encrypted in the browser (WebCrypto, AES-GCM) and unlocked once per session
@@ -187,6 +188,8 @@ You'll go through the welcome flow and add the controller URL and secret there. 
         ├── components/
         │   ├── auth/                     Welcome and unlock flows
         │   ├── common/                   DataCard, BrandMark
+        │   ├── proxies/                  GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
+        │   ├── rules/                    RulesSection, RuleTargetChip
         │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, RouteFlow, TopDestinationsCard
         │   ├── settings/                 Servers, authentication, account (hub), appearance, about
         │   └── sidebar/                  SidebarNav

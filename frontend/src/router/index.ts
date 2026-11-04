@@ -20,6 +20,16 @@ const router = createRouter({
       component: () => import('../views/ConnectionsView.vue'),
     },
     {
+      path: '/proxies',
+      name: 'proxies',
+      component: () => import('../views/ProxiesView.vue'),
+    },
+    {
+      path: '/rules',
+      name: 'rules',
+      component: () => import('../views/RulesView.vue'),
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('../views/LoginView.vue'),
