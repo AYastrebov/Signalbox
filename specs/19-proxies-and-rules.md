@@ -76,7 +76,9 @@ As built:
 - **Badges and helpers:** there is also `DelaySparkline.vue`. The helpers live in `utils/delay.ts` (delay state and bands), `utils/proxyLoad.ts` (live load per proxy, per group member and per rule) and `utils/rules.ts` (sections, criteria, target kind).
 - **Limiter:** `lib/limit.ts` is the probe limiter, shared app-wide at 8.
 - **Probe URL:** a setting under Settings → Appearance ("Latency test URL", stored as `settings.probeUrl`).
-- **Delay display:** a manual test result shows *timeout* (504) or *failed* (503 or other) exactly. History alone can't tell them apart, since shoes records both as delay 0, so a failed last sample shows as *timeout*, as the spec says.
+- **The 8-probe cap counts probes, not requests.** shoes probes a group's members concurrently (up to 16), so a group test takes one limiter slot per member. Groups with more than 8 members are tested member by member through the limiter instead. That keeps the cap, at the cost of shoes' own group-probe bookkeeping for those groups.
+- **One switch per group at a time.** Its members can't be picked until the pending switch settles, so a late failure can't roll back a later success. Queued tests are dropped when the view goes away, so they can't reach a server picked afterwards.
+- **Delay display:** a manual test result shows *timeout* (504) or *failed* (503 or other) exactly. History alone can't tell them apart, since shoes records both as delay 0, so a failed last sample shows as *timeout*, as the spec says. A manual result holds only until a newer history sample arrives (an automatic URL-test probe, say). Member tests use the URL of the group whose card they're in; exits on their own use the setting.
 - **URL-test groups:** the current member is marked *active* (not *selected*), and the UDP incumbent gets a *UDP* tag when it differs.
 - **Mock:** a group test now moves a URL-test group to its fastest healthy member, and `jp-tuic` sometimes answers 504.
 

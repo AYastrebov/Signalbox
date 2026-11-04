@@ -123,7 +123,7 @@ describe('useProxies', () => {
     expect(await s.test('a', 'https://p')).toEqual({ kind: 'timeout' })
     api.testDelay.mockRejectedValueOnce(new ApiRequestError('delay test failed or unavailable', 503))
     expect(await s.test('b', 'https://p')).toEqual({ kind: 'failed', message: 'delay test failed or unavailable' })
-    expect(s.results.value.get('b')?.kind).toBe('failed')
+    expect(s.results.value.get('b')?.result.kind).toBe('failed')
     expect(s.testing.value.size).toBe(0)
     s.scope.stop()
   })
@@ -163,11 +163,89 @@ describe('useProxies', () => {
     await flushPromises()
     api.testGroupDelay.mockResolvedValueOnce({ a: 30 })
     await s.testGroup('sel', 'https://p')
-    expect(s.results.value.get('a')).toEqual({ kind: 'ok', delay: 30 })
-    expect(s.results.value.get('b')?.kind).toBe('failed')
+    expect(s.results.value.get('a')?.result).toEqual({ kind: 'ok', delay: 30 })
+    expect(s.results.value.get('b')?.result.kind).toBe('failed')
     api.testGroupDelay.mockRejectedValueOnce(new ApiRequestError('group exceeds probe member limit', 400))
     await s.testGroup('sel', 'https://p')
     expect(s.groupErrors.value.get('sel')).toContain('group exceeds probe member limit')
     s.scope.stop()
+  })
+
+  it('allows one switch per group at a time', async () => {
+    let fail!: (e: Error) => void
+    api.selectProxy.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)))
+    const s = setup()
+    await flushPromises()
+    const first = s.select('sel', 'b')
+    expect(s.switching.value.has('sel')).toBe(true)
+    // A second switch while the first is in flight is refused, not raced.
+    expect(await s.select('sel', 'a')).toBe(false)
+    expect(api.selectProxy).toHaveBeenCalledTimes(1)
+    fail(new ApiRequestError('nope', 400))
+    expect(await first).toBe(false)
+    expect((s.proxies.value!.sel as GroupProxy).now).toBe('a')
+    expect(s.switching.value.has('sel')).toBe(false)
+    s.scope.stop()
+  })
+
+  it('keeps a shared member testing until every owning test is done', async () => {
+    const releases: Array<() => void> = []
+    api.testGroupDelay.mockImplementation(() => new Promise((r) => releases.push(() => r({ a: 1, b: 2 }))))
+    const s = setup()
+    await flushPromises()
+    const one = s.testGroup('sel', 'https://p')
+    const two = s.testGroup('fast', 'https://p')
+    await flushPromises()
+    expect(s.testing.value.has('a')).toBe(true)
+    releases[0]()
+    await one
+    // The other group test still owns "a".
+    expect(s.testing.value.has('a')).toBe(true)
+    releases[1]()
+    await two
+    expect(s.testing.value.has('a')).toBe(false)
+    s.scope.stop()
+  })
+
+  it('a group test takes one slot per member; bigger groups go member by member', async () => {
+    const big = group('big', 'LoadBalance', Array.from({ length: 12 }, (_, i) => `m${i}`))
+    api.fetchProxies.mockImplementation(async () => ({ ...list(), big }))
+    let inFlight = 0
+    let peak = 0
+    api.testDelay.mockImplementation(async () => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((r) => setTimeout(r, 10))
+      inFlight--
+      return { delay: 5 }
+    })
+    const s = setup()
+    await flushPromises()
+    const done = s.testGroup('big', 'https://p')
+    await vi.advanceTimersByTimeAsync(200)
+    await done
+    expect(api.testGroupDelay).not.toHaveBeenCalled()
+    expect(api.testDelay).toHaveBeenCalledTimes(12)
+    expect(peak).toBe(PROBE_CONCURRENCY)
+    expect(s.results.value.get('m11')?.result).toEqual({ kind: 'ok', delay: 5 })
+    s.scope.stop()
+  })
+
+  it('drops queued tests when the view goes away', async () => {
+    const releases: Array<() => void> = []
+    api.testDelay.mockImplementation(() => new Promise((r) => releases.push(() => r({ delay: 1 }))))
+    const s = setup()
+    await flushPromises()
+    const all = Array.from({ length: PROBE_CONCURRENCY + 4 }, (_, i) => s.test(`n${i}`, 'https://p'))
+    await flushPromises()
+    expect(api.testDelay).toHaveBeenCalledTimes(PROBE_CONCURRENCY)
+    s.scope.stop()
+    while (releases.length) {
+      releases.shift()!()
+      await flushPromises()
+    }
+    await Promise.all(all)
+    // The queued four never reached the controller.
+    expect(api.testDelay).toHaveBeenCalledTimes(PROBE_CONCURRENCY)
   })
 })

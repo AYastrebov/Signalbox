@@ -26,3 +26,34 @@ describe('createLimiter', () => {
     expect(l.running).toBe(0)
   })
 })
+
+describe('createLimiter weights', () => {
+  it('counts a weighted task as several slots and keeps FIFO order', async () => {
+    const l = createLimiter(8)
+    const started: string[] = []
+    const gate: Record<string, () => void> = {}
+    const task = (id: string) => () =>
+      new Promise<void>((resolve) => {
+        started.push(id)
+        gate[id] = resolve
+      })
+    const heavy = l.run(task('heavy'), 6)
+    const a = l.run(task('a'))
+    const b = l.run(task('b'))
+    const c = l.run(task('c')) // 6 + 1 + 1 = 8; c has to wait
+    await Promise.resolve()
+    expect(started).toEqual(['heavy', 'a', 'b'])
+    expect(l.running).toBe(8)
+    gate.a()
+    await a
+    await Promise.resolve()
+    expect(started).toEqual(['heavy', 'a', 'b', 'c'])
+    gate.heavy()
+    gate.b()
+    gate.c()
+    await Promise.all([heavy, b, c])
+    expect(l.running).toBe(0)
+    // Weights above the cap are clamped, so they still run.
+    await l.run(async () => {}, 50)
+  })
+})

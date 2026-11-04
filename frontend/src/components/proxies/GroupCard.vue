@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { GroupProxy, Proxy } from '../../types/api'
-import type { ProbeResult } from '../../composables/useProxies'
+import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
 import { useSettingsStore } from '../../stores/settings'
 import { formatRate } from '../../utils/format'
@@ -13,8 +13,10 @@ const props = defineProps<{
   load: Load | undefined
   memberLoads: Map<string, Load>
   testing: ReadonlySet<string>
-  results: ReadonlyMap<string, ProbeResult>
+  results: ReadonlyMap<string, ManualResult>
   error?: string
+  /** A selector switch is in flight. */
+  switching?: boolean
 }>()
 
 const emit = defineEmits<{ select: [member: string]; test: [member: string]; testGroup: [] }>()
@@ -87,6 +89,7 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
         :testing="testing.has(m)"
         :result="results.get(m)"
         :tag="udpDiffers && group.udpNow === m ? 'UDP' : undefined"
+        :busy="switching"
         @select="emit('select', m)"
         @test="emit('test', m)"
       />

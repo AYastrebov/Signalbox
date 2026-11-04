@@ -212,7 +212,8 @@ the view scrolls to the route hash once the data is in.
   new connections only, `cache_file_path`). It shows a per-group error from a
   refused switch or a refused group test. Members are `MemberRow`s.
 - **MemberRow:** in a Selector the name is a `<button aria-pressed>` (the
-  current one does nothing). In URL-test and load-balance groups it's plain
+  current one does nothing, and all are disabled while a switch for the
+  group is pending). In URL-test and load-balance groups it's plain
   text. Then a protocol badge, a `DelayBadge`, a `DelaySparkline`, the share
   of the group's live rate, and Test.
 - **DelayBadge:** text plus a shape per state. Fast/medium/slow is a dot or a

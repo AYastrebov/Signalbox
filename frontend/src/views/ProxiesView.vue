@@ -11,7 +11,7 @@ import { loadByProxy, memberLoad } from '../utils/proxyLoad'
 import GroupCard from '../components/proxies/GroupCard.vue'
 import ExitCard from '../components/proxies/ExitCard.vue'
 
-const { proxies, error, testing, results, groupErrors, select, test, testGroup } = useProxies()
+const { proxies, error, testing, results, groupErrors, switching, select, test, testGroup } = useProxies()
 const { state: frame } = useConnections()
 const rates = useConnectionRates(frame)
 const settings = useSettingsStore()
@@ -33,16 +33,13 @@ const memberLoads = computed(() => {
   return out
 })
 
-/** A URL-test group probes its own test URL; everything else the configured one. */
-function urlFor(name: string): string {
-  for (const g of groups.value) {
-    if (g.type === 'URLTest' && (g.name === name || g.all.includes(name)) && g.testUrl) return g.testUrl
-  }
-  return settings.probeUrl
-}
-
-function testGroupOf(g: GroupProxy) {
-  void testGroup(g.name, g.type === 'URLTest' && g.testUrl ? g.testUrl : settings.probeUrl)
+/**
+ * The URL a test from this group's card uses: a URL-test group's own test
+ * URL, otherwise the configured one. Exits outside a card always use the
+ * configured URL, even when some URL-test group also contains them.
+ */
+function urlOf(g: GroupProxy): string {
+  return g.type === 'URLTest' && g.testUrl ? g.testUrl : settings.probeUrl
 }
 
 // Deep links from Rules: /proxies#proxy-<name>. Wait for the cards, then scroll.
@@ -83,9 +80,10 @@ watch(
             :testing="testing"
             :results="results"
             :error="groupErrors.get(g.name)"
+            :switching="switching.has(g.name)"
             @select="(m) => select(g.name, m)"
-            @test="(m) => test(m, urlFor(m))"
-            @test-group="testGroupOf(g)"
+            @test="(m) => test(m, urlOf(g))"
+            @test-group="testGroup(g.name, urlOf(g))"
           />
         </div>
       </section>
@@ -106,7 +104,7 @@ watch(
             :load="loads.get(p.name)"
             :testing="testing.has(p.name)"
             :result="results.get(p.name)"
-            @test="test(p.name, urlFor(p.name))"
+            @test="test(p.name, settings.probeUrl)"
           />
         </div>
       </section>

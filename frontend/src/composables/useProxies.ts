@@ -17,9 +17,22 @@ export type ProbeResult =
   /** 503 or anything else: the request through this node failed. */
   | { kind: 'failed'; message: string }
 
+/**
+ * A manual test result plus the history sample it lines up with. Once
+ * polling brings a newer sample (an automatic URL-test probe, say), the
+ * history is more current and wins.
+ */
+export interface ManualResult {
+  result: ProbeResult
+  /** `time` of the newest history sample when the result was recorded. */
+  seen: string
+}
+
 // One limiter for the whole panel, so two views can't double the load.
 const limiter = createLimiter(PROBE_CONCURRENCY)
 export const probeLimiter = limiter
+
+class Cancelled extends Error {}
 
 function toProbeResult(e: unknown): ProbeResult {
   if (e instanceof ApiRequestError && e.status === 504) return { kind: 'timeout' }
@@ -34,14 +47,18 @@ export function useProxies() {
   const api = useApi()
   const proxies = shallowRef<Record<string, Proxy> | null>(null)
   const error = shallowRef<string | null>(null)
-  /** Names with a latency test in flight. */
+  /** Names with a latency test in flight (any number of owning operations). */
   const testing = shallowRef<ReadonlySet<string>>(new Set())
-  /** The last manual test result per name, until the next one. */
-  const results = shallowRef<ReadonlyMap<string, ProbeResult>>(new Map())
+  /** The last manual test result per name. */
+  const results = shallowRef<ReadonlyMap<string, ManualResult>>(new Map())
   /** Per-group errors from switching or group tests. */
   const groupErrors = shallowRef<ReadonlyMap<string, string>>(new Map())
+  /** Groups with a switch in flight; their members can't be picked meanwhile. */
+  const switching = shallowRef<ReadonlySet<string>>(new Set())
   /** Selections in flight: group → member chosen, kept over polls until settled. */
   const pending = new Map<string, string>()
+  /** How many operations are testing each name (two group tests can share an exit). */
+  const testCount = new Map<string, number>()
   let disposed = false
 
   function withPending(list: Record<string, Proxy>): Record<string, Proxy> {
@@ -77,15 +94,25 @@ export function useProxies() {
     proxies.value = { ...proxies.value, [name]: p }
   }
 
+  function setSwitching(group: string, on: boolean) {
+    const next = new Set(switching.value)
+    if (on) next.add(group)
+    else next.delete(group)
+    switching.value = next
+  }
+
   /**
    * Switch a selector. The new member shows at once and rolls back if shoes
-   * refuses; the error is kept per group. Only new connections follow.
+   * refuses; the error is kept per group. One switch per group at a time, so
+   * a late failure can't roll back over a later success. Only new
+   * connections follow.
    */
   async function select(group: string, member: string): Promise<boolean> {
     const g = proxies.value?.[group]
-    if (!g || !isGroup(g) || g.type !== 'Selector' || g.now === member) return false
+    if (!g || !isGroup(g) || g.type !== 'Selector' || g.now === member || pending.has(group)) return false
     const previous = g.now
     pending.set(group, member)
+    setSwitching(group, true)
     patch(group, { ...g, now: member })
     setGroupError(group, null)
     try {
@@ -98,46 +125,73 @@ export function useProxies() {
       return false
     } finally {
       pending.delete(group)
+      if (!disposed) setSwitching(group, false)
     }
   }
 
   function mark(names: string[], on: boolean) {
-    const next = new Set(testing.value)
-    for (const n of names) (on ? next.add(n) : next.delete(n))
-    testing.value = next
+    for (const n of names) {
+      const c = (testCount.get(n) ?? 0) + (on ? 1 : -1)
+      if (c > 0) testCount.set(n, c)
+      else testCount.delete(n)
+    }
+    testing.value = new Set(testCount.keys())
   }
 
+  function newestSample(name: string): string {
+    return proxies.value?.[name]?.history.at(-1)?.time ?? ''
+  }
+
+  /** Record results against the history as it stands now (call after refreshing). */
   function record(entries: Array<[string, ProbeResult]>) {
     const next = new Map(results.value)
-    for (const [n, r] of entries) next.set(n, r)
+    for (const [n, result] of entries) next.set(n, { result, seen: newestSample(n) })
     results.value = next
   }
 
-  /** GET /proxies/:name/delay through the shared limiter. */
-  async function test(name: string, url: string): Promise<ProbeResult> {
-    mark([name], true)
-    let result: ProbeResult
+  /** Run on the shared limiter, unless this view is gone by the time a slot frees up. */
+  function scheduled<T>(task: () => Promise<T>, weight = 1): Promise<T> {
+    return limiter.run(() => (disposed ? Promise.reject(new Cancelled()) : task()), weight)
+  }
+
+  async function probeOne(name: string, url: string): Promise<ProbeResult> {
     try {
-      const r = await limiter.run(() => api.testDelay(name, url, PROBE_TIMEOUT_MS))
-      result = { kind: 'ok', delay: r.delay }
+      const r = await scheduled(() => api.testDelay(name, url, PROBE_TIMEOUT_MS))
+      return { kind: 'ok', delay: r.delay }
     } catch (e) {
-      result = toProbeResult(e)
+      if (e instanceof Cancelled) throw e
+      return toProbeResult(e)
     }
-    if (disposed) return result
-    record([[name, result]])
-    mark([name], false)
-    // The probe added a history sample; pick it up.
+  }
+
+  /** GET /proxies/:name/delay through the shared limiter. */
+  async function test(name: string, url: string): Promise<ProbeResult | null> {
+    mark([name], true)
     try {
-      patch(name, await api.fetchProxy(name))
-    } catch {
-      // The next poll will catch up.
+      const result = await probeOne(name, url)
+      if (disposed) return result
+      // The probe added a history sample; pick it up before recording.
+      try {
+        patch(name, await api.fetchProxy(name))
+      } catch {
+        // The next poll will catch up.
+      }
+      record([[name, result]])
+      return result
+    } catch (e) {
+      if (e instanceof Cancelled) return null
+      throw e
+    } finally {
+      if (!disposed) mark([name], false)
     }
-    return result
   }
 
   /**
-   * GET /group/:name/delay. Members missing from the answer failed. A group
-   * shoes won't probe (over 1024 members) gets its message as a group error.
+   * Test a whole group. shoes probes a group's members concurrently, so a
+   * group test takes one limiter slot per member. Groups bigger than the
+   * panel's cap are probed member by member instead, so the cap holds.
+   * Members missing from shoes' answer failed; a group shoes won't probe
+   * (over 1024 members) gets its message as a group error.
    */
   async function testGroup(group: string, url: string): Promise<void> {
     const g = proxies.value?.[group]
@@ -146,19 +200,25 @@ export function useProxies() {
     mark([group, ...members], true)
     setGroupError(group, null)
     try {
-      const r = await limiter.run(() => api.testGroupDelay(group, url, PROBE_TIMEOUT_MS))
-      if (disposed) return
-      record(
-        members.map((m): [string, ProbeResult] =>
+      let entries: Array<[string, ProbeResult]>
+      if (members.length <= PROBE_CONCURRENCY) {
+        const r = await scheduled(() => api.testGroupDelay(group, url, PROBE_TIMEOUT_MS), members.length)
+        entries = members.map((m): [string, ProbeResult] =>
           typeof r[m] === 'number' ? [m, { kind: 'ok', delay: r[m] }] : [m, { kind: 'failed', message: 'no answer' }],
-        ),
-      )
+        )
+      } else {
+        entries = await Promise.all(members.map(async (m): Promise<[string, ProbeResult]> => [m, await probeOne(m, url)]))
+      }
+      if (disposed) return
+      await load()
+      record(entries)
     } catch (e) {
-      if (!disposed) setGroupError(group, `Group test failed: ${(e as Error).message}`)
+      if (e instanceof Cancelled || disposed) return
+      setGroupError(group, `Group test failed: ${(e as Error).message}`)
+      await load()
+    } finally {
+      if (!disposed) mark([group, ...members], false)
     }
-    if (disposed) return
-    mark([group, ...members], false)
-    await load()
   }
 
   // Poll while the page is visible; a hidden tab costs nothing.
@@ -189,5 +249,5 @@ export function useProxies() {
     document.removeEventListener('visibilitychange', onVisibility)
   })
 
-  return { proxies, error, testing, results, groupErrors, load, select, test, testGroup }
+  return { proxies, error, testing, results, groupErrors, switching, load, select, test, testGroup }
 }
