@@ -128,7 +128,7 @@ pub async fn controller(
         return ApiError::NotFound.into_response();
     };
     match ws {
-        Ok(ws) => websocket(state, target, ws, &original, req.headers()),
+        Ok(ws) => websocket(state, target, ws, &original, req.headers()).await,
         // A malformed upgrade gets axum's rejection, not a REST forward.
         Err(rejection) if is_upgrade(req.headers()) => rejection.into_response(),
         Err(_) => rest(state, target, req)
@@ -184,7 +184,7 @@ async fn rest(state: AppState, target: String, req: Request) -> Result<Response,
     Ok(res)
 }
 
-fn websocket(
+async fn websocket(
     state: AppState,
     target: String,
     ws: WebSocketUpgrade,
@@ -211,12 +211,13 @@ fn websocket(
         Err(e) => return e.into_response(),
     };
     let url = format!("ws://{}{target}", state.config.controller_addr);
-    ws.on_upgrade(move |browser| async move {
-        match dial(&url, bearer).await {
-            Ok(upstream) => relay(browser, upstream).await,
-            Err(reason) => close_browser(browser, reason).await,
-        }
-    })
+    // Dial first: a down controller fails the browser's handshake with a 502
+    // (so its reconnect backoff grows) instead of a 101 that closes at once.
+    let upstream = match dial(&url, bearer).await {
+        Ok(u) => u,
+        Err(reason) => return json_error(StatusCode::BAD_GATEWAY, reason),
+    };
+    ws.on_upgrade(move |browser| relay(browser, upstream))
 }
 
 type Upstream =
@@ -232,14 +233,6 @@ async fn dial(url: &str, bearer: HeaderValue) -> Result<Upstream, &'static str> 
         Ok(Err(tungstenite::Error::Http(_))) => Err("shoes controller refused the stream"),
         _ => Err(UNREACHABLE),
     }
-}
-
-async fn close_browser(mut browser: WebSocket, reason: &'static str) {
-    let frame = CloseFrame {
-        code: 1011,
-        reason: reason.into(),
-    };
-    let _ = tokio::time::timeout(CLOSE_GRACE, browser.send(ws::Message::Close(Some(frame)))).await;
 }
 
 fn to_upstream(m: ws::Message) -> tungstenite::Message {

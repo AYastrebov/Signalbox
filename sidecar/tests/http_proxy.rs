@@ -15,7 +15,6 @@ use common::{Ctx, SECRET, ctx_with, login, peer, text};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tower::ServiceExt;
 
 const BASE: &str = "/abc123/api/v1/hosts/local/controller";
@@ -473,20 +472,26 @@ async fn websocket_cross_origin_refused() {
     assert!(log.lock().unwrap().is_empty());
 }
 
+/// The upstream is dialled before the browser upgrade completes, so a down
+/// controller is a failed handshake (the client backs off), not a 101 that
+/// closes at once.
 #[tokio::test]
-async fn websocket_unreachable_closes_1011() {
+async fn websocket_unreachable_is_502_not_an_upgrade() {
     let c = ctx_with(false, dead_addr().await).await;
     let t = login(&c).await;
     let panel = serve(&c).await;
-    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+    let err = tokio_tungstenite::connect_async(ws_request(panel, &t))
         .await
-        .unwrap();
-    match next_text(&mut ws).await {
-        Message::Close(Some(f)) => {
-            assert_eq!(f.code, CloseCode::Error);
-            assert_eq!(f.reason.as_str(), "shoes controller unreachable");
+        .unwrap_err();
+    match err {
+        tokio_tungstenite::tungstenite::Error::Http(r) => {
+            assert_eq!(r.status(), 502);
+            assert_eq!(
+                r.body().as_deref(),
+                Some(&br#"{"message":"shoes controller unreachable"}"#[..])
+            );
         }
-        other => panic!("expected close, got {other:?}"),
+        other => panic!("expected an HTTP 502, got {other:?}"),
     }
 }
 
