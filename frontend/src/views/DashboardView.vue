@@ -4,6 +4,7 @@ import type { Configs, VersionInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useTraffic, useMemory, useConnections, TRAFFIC_HISTORY } from '../composables/streams'
 import { useServerStore } from '../stores/server'
+import { getAppMode } from '../lib/app-mode'
 import TrafficCard from '../components/dashboard/TrafficCard.vue'
 import InstanceCard from '../components/dashboard/InstanceCard.vue'
 import ListenersCard from '../components/dashboard/ListenersCard.vue'
@@ -28,6 +29,7 @@ const generation = computed(() => {
 
 const controller = computed(() => {
   if (useMock) return 'mock'
+  if (getAppMode() === 'hub') return 'hub (local)'
   const url = serverStore.getResolvedUrl()
   if (!url) return '—'
   try {

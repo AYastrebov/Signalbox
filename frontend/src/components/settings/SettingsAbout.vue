@@ -3,6 +3,8 @@ import { shallowRef, watch } from 'vue'
 import DataCard from '../common/DataCard.vue'
 import { useApi } from '../../composables/useApi'
 import { useServerStore } from '../../stores/server'
+import { getAppMode } from '../../lib/app-mode'
+import { fetchHubStatus } from '../../lib/hub-api'
 import type { VersionInfo } from '../../types/api'
 
 const { fetchVersion } = useApi()
@@ -23,6 +25,13 @@ watch(
   },
   { immediate: true },
 )
+
+const adminVersion = shallowRef<string | null>(null)
+if (getAppMode() === 'hub') {
+  fetchHubStatus()
+    .then((s) => { adminVersion.value = s.admin_version })
+    .catch(() => {})
+}
 
 const repoUrl = 'https://github.com/AYastrebov/shoes-panel'
 const shoesUrl = 'https://github.com/cfal/shoes'
@@ -55,6 +64,10 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
       <div class="about-row">
         <span class="about-label">Build date</span>
         <span class="about-value">{{ buildDate === 'dev' ? buildDate : new Date(buildDate).toLocaleString() }}</span>
+      </div>
+      <div v-if="adminVersion" class="about-row">
+        <span class="about-label">Sidecar</span>
+        <span class="about-value">shoes-admin {{ adminVersion }}</span>
       </div>
       <div v-if="serverVersion" class="about-row">
         <span class="about-label">shoes (active server)</span>
