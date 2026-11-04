@@ -26,25 +26,37 @@ export function unreachableMessage(origin: string): string {
   return `Can't reach the controller. Check the URL, and that cors_origins includes ${origin} (CORS).`
 }
 
+function parseJson(text: string): { message?: unknown; version?: unknown } | null {
+  try {
+    const v = JSON.parse(text)
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Map a controller's status and (already read) body to a result. */
+export function classifyResult(status: number, body: { message?: unknown; version?: unknown } | null, origin: string): ConnectionTestResult {
+  if (status === 401) return { ok: false, message: MSG_WRONG_SECRET }
+  // shoes' origin rejection carries no Access-Control-Allow-Origin, so a
+  // browser usually sees it as a network error instead. Same-origin setups
+  // and reverse proxies can still surface the 403 itself.
+  if (status === 403) return { ok: false, message: originRefusedMessage(origin) }
+  if (status === 404) return { ok: false, message: MSG_NOT_SHOES }
+  if (status < 200 || status >= 300) {
+    const detail = typeof body?.message === 'string' ? `: ${body.message}` : ''
+    return { ok: false, message: `The controller answered HTTP ${status}${detail}.` }
+  }
+  if (typeof body?.version !== 'string') return { ok: false, message: MSG_NOT_SHOES }
+  return { ok: true, message: `Connected — ${body.version}` }
+}
+
 /**
  * Map a controller's HTTP response to a result. Shared by the form test and
  * the stream auth probe, so both describe a 401/403 the same way.
  */
 export async function classifyResponse(res: Response, origin: string): Promise<ConnectionTestResult> {
-  if (res.status === 401) return { ok: false, message: MSG_WRONG_SECRET }
-  // shoes' origin rejection carries no Access-Control-Allow-Origin, so a
-  // browser usually sees it as a network error instead. Same-origin setups
-  // and reverse proxies can still surface the 403 itself.
-  if (res.status === 403) return { ok: false, message: originRefusedMessage(origin) }
-  if (res.status === 404) return { ok: false, message: MSG_NOT_SHOES }
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    const detail = typeof body?.message === 'string' ? `: ${body.message}` : ''
-    return { ok: false, message: `The controller answered HTTP ${res.status}${detail}.` }
-  }
-  const body = await res.json().catch(() => null)
-  if (typeof body?.version !== 'string') return { ok: false, message: MSG_NOT_SHOES }
-  return { ok: true, message: `Connected — ${body.version}` }
+  return classifyResult(res.status, parseJson(await res.text().catch(() => '')), origin)
 }
 
 /** Map a failed fetch (no HTTP response at all) to a result. */
@@ -80,14 +92,19 @@ export async function testControllerConnection(
   }
   const base = target.toString().replace(/\/+$/, '')
 
-  let res: Response
+  let status: number
+  let text: string
   try {
-    res = await fetchImpl(`${base}/version`, {
+    const res = await fetchImpl(`${base}/version`, {
       headers: secret ? { Authorization: `Bearer ${secret}` } : {},
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     })
+    status = res.status
+    // Read the body under the same timeout: fetch resolves on headers, and a
+    // server that stalls after them is a timeout, not "not a shoes controller".
+    text = await res.text()
   } catch (e) {
     return classifyFetchError(e, target, page)
   }
-  return classifyResponse(res, page.origin)
+  return classifyResult(status, parseJson(text), page.origin)
 }

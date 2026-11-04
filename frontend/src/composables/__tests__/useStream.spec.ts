@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, type EffectScope } from 'vue'
 
 vi.mock('../../router', () => ({ default: { push: vi.fn(), currentRoute: { value: { fullPath: '/' } } } }))
-vi.mock('../../lib/app-mode', () => ({ getAppMode: () => 'direct', hubApiBase: () => '/api/v1' }))
-vi.mock('../../lib/session-expiry', () => ({ confirmSignedOut: vi.fn(async () => false) }))
+const appMode = vi.hoisted(() => ({ value: 'direct' as 'direct' | 'hub' }))
+vi.mock('../../lib/app-mode', () => ({ getAppMode: () => appMode.value, hubApiBase: () => '/api/v1' }))
+const session = vi.hoisted(() => ({ confirmSignedOut: (): Promise<boolean> => Promise.resolve(false) }))
+vi.mock('../../lib/session-expiry', () => ({ confirmSignedOut: () => session.confirmSignedOut() }))
 // A reactive stand-in for the server store; the module is re-created per test.
 vi.mock('../../stores/server', async () => {
   const { reactive } = await import('vue')
@@ -102,6 +104,8 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  appMode.value = 'direct'
+  session.confirmSignedOut = () => Promise.resolve(false)
   scopes.forEach((s) => s.stop())
   mod.setSocketFactory(null)
   vi.useRealTimers()
@@ -225,6 +229,52 @@ describe('useStream', () => {
     const count = sockets.length
     await vi.advanceTimersByTimeAsync(60_000)
     expect(sockets).toHaveLength(count)
+  })
+
+  it('hub mode: shows reconnecting while the session check is still pending', async () => {
+    appMode.value = 'hub'
+    let release!: (signedOut: boolean) => void
+    session.confirmSignedOut = () => new Promise<boolean>((r) => (release = r))
+    const { value } = subscribe(() => mod.useStream(def))
+    await flush()
+    last().open()
+    expect(value.status.value).toBe('open')
+    last().drop()
+    // The session check hasn't answered, but the socket is gone: not Live.
+    expect(value.status.value).toBe('reconnecting')
+    release(false)
+    await flush()
+    expect(value.status.value).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sockets).toHaveLength(2)
+  })
+
+  it('remembers an auth stop when nobody is subscribed, until the entry changes', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 }))
+    const first = subscribe(() => mod.useStream(def))
+    await flush()
+    for (let i = 0; i < mod.AUTH_PROBE_AFTER; i++) {
+      last().drop()
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect(first.value.status.value).toBe('error')
+    first.scope.stop()
+    const count = sockets.length
+
+    // Leaving and coming back doesn't retry the same secret.
+    const again = subscribe(() => mod.useStream(def))
+    await flush()
+    expect(sockets).toHaveLength(count)
+    expect(again.value.status.value).toBe('error')
+    expect(again.value.error.value).toBe('Wrong secret.')
+    again.scope.stop()
+
+    // Editing the entry while nobody is subscribed clears the stop.
+    store.activeServer = { url: 'http://ctl:9090', token: 'fixed' }
+    await nextTick()
+    subscribe(() => mod.useStream(def))
+    await flush()
+    expect(sockets).toHaveLength(count + 1)
   })
 
   it('keeps backing off when the probe says the controller is fine or unreachable', async () => {
