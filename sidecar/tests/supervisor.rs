@@ -86,3 +86,19 @@ async fn shutdown_stops_child_and_restart_loop() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(sup.status().state, ShoesState::Exited, "no respawn");
 }
+
+#[tokio::test]
+async fn invalid_utf8_line_does_not_stop_reading() {
+    let sup = start("badutf8", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let lines = sup.recent_lines();
+    let bad = lines
+        .iter()
+        .position(|l| l == "x\u{FFFD}y")
+        .expect("lossy line");
+    assert_eq!(
+        lines.get(bad + 1).map(String::as_str),
+        Some("Servers ready")
+    );
+    sup.shutdown().await;
+}

@@ -11,7 +11,7 @@ use std::time::Duration;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde::Serialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -161,6 +161,44 @@ async fn stopped(rx: &mut watch::Receiver<bool>) {
     let _ = rx.wait_for(|s| *s).await;
 }
 
+/// Line reader tolerant of invalid UTF-8 (decoded lossily). Only EOF, or a
+/// second consecutive read error, ends the stream.
+struct LineReader<R> {
+    reader: BufReader<R>,
+    buf: Vec<u8>,
+    last_failed: bool,
+}
+
+impl<R: AsyncRead + Unpin> LineReader<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader: BufReader::new(reader),
+            buf: Vec::new(),
+            last_failed: false,
+        }
+    }
+
+    /// Cancel-safe: partial data stays in `buf` until a full line is read.
+    async fn next(&mut self) -> Option<String> {
+        loop {
+            match self.reader.read_until(b'\n', &mut self.buf).await {
+                Ok(0) if self.buf.is_empty() => return None,
+                Ok(_) => {
+                    self.last_failed = false;
+                    while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
+                        self.buf.pop();
+                    }
+                    let line = String::from_utf8_lossy(&self.buf).into_owned();
+                    self.buf.clear();
+                    return Some(line);
+                }
+                Err(_) if self.last_failed => return None,
+                Err(_) => self.last_failed = true,
+            }
+        }
+    }
+}
+
 fn push_line(shared: &Shared, line: &str) {
     let mut ring = shared.lines.lock().unwrap();
     if ring.len() == RING_CAPACITY {
@@ -272,8 +310,8 @@ async fn run_once(
         .spawn()?;
     shared.status.lock().unwrap().pid = child.id();
 
-    let mut out = BufReader::new(child.stdout.take().expect("piped")).lines();
-    let mut err = BufReader::new(child.stderr.take().expect("piped")).lines();
+    let mut out = LineReader::new(child.stdout.take().expect("piped"));
+    let mut err = LineReader::new(child.stderr.take().expect("piped"));
     let (mut out_done, mut err_done) = (false, false);
     let reset = tokio::time::sleep(timing.reset_after);
     tokio::pin!(reset);
@@ -288,13 +326,13 @@ async fn run_once(
                 drain(shared, &mut out, &mut err).await;
                 return Ok(());
             }
-            line = out.next_line(), if !out_done => match line {
-                Ok(Some(l)) => handle_line(shared, &l, false),
-                _ => out_done = true,
+            line = out.next(), if !out_done => match line {
+                Some(l) => handle_line(shared, &l, false),
+                None => out_done = true,
             },
-            line = err.next_line(), if !err_done => match line {
-                Ok(Some(l)) => handle_line(shared, &l, true),
-                _ => err_done = true,
+            line = err.next(), if !err_done => match line {
+                Some(l) => handle_line(shared, &l, true),
+                None => err_done = true,
             },
             _ = child.wait(), if !exited => exited = true,
             _ = &mut reset, if !reset_fired => {
@@ -308,14 +346,14 @@ async fn run_once(
 
 async fn drain(
     shared: &Shared,
-    out: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
-    err: &mut tokio::io::Lines<BufReader<tokio::process::ChildStderr>>,
+    out: &mut LineReader<tokio::process::ChildStdout>,
+    err: &mut LineReader<tokio::process::ChildStderr>,
 ) {
     let _ = tokio::time::timeout(Duration::from_millis(200), async {
-        while let Ok(Some(l)) = out.next_line().await {
+        while let Some(l) = out.next().await {
             handle_line(shared, &l, false);
         }
-        while let Ok(Some(l)) = err.next_line().await {
+        while let Some(l) = err.next().await {
             handle_line(shared, &l, true);
         }
     })

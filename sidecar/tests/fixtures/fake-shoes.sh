@@ -16,6 +16,11 @@ case "$mode" in
     # `exec` keeps one process, so SIGTERM reaches the sleeper directly.
     exec sleep 100000
     ;;
+  badutf8)
+    printf 'x\377y\n'
+    echo "Servers ready"
+    exec sleep 100000
+    ;;
   *)
     echo "fake-shoes: unknown FAKE_SHOES_MODE '$mode'" >&2
     exit 2
