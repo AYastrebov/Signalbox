@@ -10,9 +10,18 @@ export const QUIET_AFTER_MS = 30_000
 
 const RANK: Record<LogLevel, number> = { silent: -1, error: 0, warning: 1, info: 2, debug: 3, trace: 4 }
 
-/** True when shoes, logging at `processLevel`, never emits lines at `level`. */
+/**
+ * True when `level` is below shoes' default log level. `/configs` reports the
+ * default directive only: a target directive (`RUST_LOG=shoes=debug`) can
+ * still let such lines through, so this means "probably", not "never".
+ */
 export function belowProcessLevel(level: StreamLevel, processLevel: LogLevel): boolean {
   return RANK[level] > RANK[processLevel]
+}
+
+/** The `RUST_LOG` spelling of a level: shoes' controller says `warning`, its env parser only takes `warn`. */
+export function rustLogLevel(level: StreamLevel): string {
+  return level === 'warning' ? 'warn' : level
 }
 
 export function isLogLevel(v: unknown): v is StreamLevel {

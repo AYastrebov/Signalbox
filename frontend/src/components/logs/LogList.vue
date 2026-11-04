@@ -20,7 +20,8 @@ const wrapped = computed(() => props.wrap || phone.value)
 // VirtualList is generic, so InstanceType can't name it; it exposes its box.
 const vlist = useTemplateRef<{ box: HTMLElement | null }>('vlist')
 const flow = useTemplateRef<HTMLElement>('flow')
-const scroller = () => (wrapped.value ? flow.value : (vlist.value?.box ?? null))
+const boxFor = (isWrapped: boolean) => (isWrapped ? flow.value : (vlist.value?.box ?? null))
+const scroller = () => boxFor(wrapped.value)
 
 // Follow-tail: on while the view sits at the bottom. Scrolling up stops it,
 // and the lines that arrive meanwhile are counted for the Jump button.
@@ -68,14 +69,51 @@ watch(
     while (dropped < prev.length && prev[dropped].seq < first) dropped++
     if (dropped) el.scrollTop = Math.max(0, el.scrollTop - dropped * ROW)
   },
+  // Also on mount: the list remounts with a full buffer (say, when a search
+  // stops matching nothing), and following has to start at the newest line.
+  { immediate: true },
 )
 
-// Toggling wrap swaps the scroll box; keep following if it was on.
-watch(wrapped, async () => {
-  if (!following.value) return
-  await nextTick()
-  scrollToEnd()
-})
+/** The first row at least partly in view, and how far the view is into it. */
+function anchor(isWrapped: boolean): { seq: number; offset: number } | null {
+  const el = boxFor(isWrapped)
+  if (!el || !props.entries.length) return null
+  if (!isWrapped) {
+    const i = Math.min(props.entries.length - 1, Math.floor(el.scrollTop / ROW))
+    return { seq: props.entries[i].seq, offset: el.scrollTop - i * ROW }
+  }
+  for (const row of el.children as HTMLCollectionOf<HTMLElement>) {
+    if (row.offsetTop + row.offsetHeight > el.scrollTop) return { seq: Number(row.dataset.seq), offset: el.scrollTop - row.offsetTop }
+  }
+  return null
+}
+
+function restore(a: { seq: number; offset: number }) {
+  const el = scroller()
+  if (!el) return
+  if (!wrapped.value) {
+    const i = props.entries.findIndex((e) => e.seq >= a.seq)
+    if (i >= 0) el.scrollTop = i * ROW + Math.min(a.offset, ROW - 1)
+    return
+  }
+  const row = el.querySelector<HTMLElement>(`[data-seq="${a.seq}"]`)
+  if (row) el.scrollTop = row.offsetTop + Math.min(a.offset, row.offsetHeight - 1)
+}
+
+// Toggling wrap (or crossing the phone breakpoint) swaps the scroll box. A
+// follower stays at the end; a reader stays on the line they were reading.
+// `flush: 'pre'` runs before the swap, while the old box can still be read.
+watch(
+  wrapped,
+  async (_now, was) => {
+    // `wrapped` already holds the new mode; the box on screen is still the old one.
+    const a = following.value ? null : anchor(was)
+    await nextTick()
+    if (following.value) scrollToEnd()
+    else if (a) restore(a)
+  },
+  { flush: 'pre' },
+)
 
 defineExpose({ following, jump })
 </script>
@@ -97,7 +135,7 @@ defineExpose({ following, jump })
       @scroll.passive="onScroll"
     >
       <template #default="{ item }">
-        <LogRow :entry="item" :wrap="false" :date-format="settings.dateFormat" />
+        <LogRow :entry="item" :wrap="false" :date-format="settings.dateFormat" :data-seq="item.seq" />
       </template>
     </VirtualList>
     <div
@@ -110,7 +148,7 @@ defineExpose({ following, jump })
       :style="{ height: HEIGHT }"
       @scroll.passive="onScroll"
     >
-      <LogRow v-for="e in entries" :key="e.seq" :entry="e" :wrap="true" :date-format="settings.dateFormat" />
+      <LogRow v-for="e in entries" :key="e.seq" :entry="e" :wrap="true" :date-format="settings.dateFormat" :data-seq="e.seq" />
     </div>
 
     <button v-if="!following" type="button" class="jump" @click="jump">
@@ -129,6 +167,7 @@ defineExpose({ following, jump })
 }
 
 .flow {
+  position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
