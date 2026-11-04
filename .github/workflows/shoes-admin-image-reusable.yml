@@ -2,7 +2,8 @@ name: shoes-admin image (reusable)
 
 # Builds ghcr.io/<owner>/shoes-admin for amd64 and arm64 on native runners
 # (no QEMU: emulating the Rust release build takes an hour or more), pushes
-# each platform by digest, then joins them into one multi-arch tag set.
+# each platform by digest, then joins them into one multi-arch tag set and
+# signs it keyless with cosign. Callers must grant `id-token: write`.
 
 on:
   workflow_call:
@@ -19,6 +20,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/shoes-admin
@@ -118,6 +120,19 @@ jobs:
           docker buildx imagetools create "${args[@]}"
 
       - name: Inspect
+        id: inspect
         env:
           FIRST_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
-        run: docker buildx imagetools inspect "$FIRST_TAG"
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$FIRST_TAG"
+          digest=$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image
+        env:
+          DIGEST: ${{ steps.inspect.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
