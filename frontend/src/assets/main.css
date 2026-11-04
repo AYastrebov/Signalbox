@@ -101,7 +101,8 @@
 }
 
 html {
-  font-size: 16px;
+  /* A percentage, not px: the user's browser text-size setting must still apply. */
+  font-size: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -109,15 +110,15 @@ html {
 /* Upscale on large monitors. Every rem-based dimension scales with the root,
    so this proportionally bumps text, spacing, and gauges across the panel. */
 @media (min-width: 1920px) {
-  html { font-size: 17px; }
+  html { font-size: 106.25%; } /* 17px at the default 16px */
 }
 
 @media (min-width: 2560px) {
-  html { font-size: 19px; }
+  html { font-size: 118.75%; } /* 19px */
 }
 
 @media (min-width: 3440px) {
-  html { font-size: 21px; }
+  html { font-size: 131.25%; } /* 21px */
 }
 
 body {
@@ -247,3 +248,24 @@ a:hover {
   font-size: 0.8rem;
   margin-bottom: 20px;
 }
+
+/* Touch hit area. Compact links (chips, card and section titles, names) keep
+   their look; on touch screens an invisible box at least 44×44 px centred on
+   them takes the tap. Width alone doesn't tell the input method, so coarse
+   pointers get it at any size. */
+.touch-target {
+  position: relative;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .touch-target::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+

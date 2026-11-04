@@ -107,4 +107,15 @@ const showSaved = computed(() => {
 .fade-leave-to {
   opacity: 0;
 }
+
+/* Touch screens: full-size fields (The Thumb Rule). */
+@media (max-width: 768px), (pointer: coarse) {
+  .field-control :deep(select),
+  .field-control :deep(input[type="text"]),
+  .field-control :deep(input[type="url"]),
+  .field-control :deep(input[type="password"]),
+  .field-control :deep(input[type="number"]) {
+    min-height: 44px;
+  }
+}
 </style>

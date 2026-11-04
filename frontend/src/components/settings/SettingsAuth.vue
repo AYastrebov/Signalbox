@@ -247,4 +247,12 @@ select {
   gap: 10px;
   justify-content: flex-end;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  select,
+  .passphrase-form input,
+  .btn {
+    min-height: 44px;
+  }
+}
 </style>

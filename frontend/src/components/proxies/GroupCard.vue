@@ -46,7 +46,7 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
     <header class="head">
       <div class="title-row">
         <h3 :id="`group-${group.name}-title`" class="title">
-          <RouterLink :to="{ name: 'connections', query: { group: group.name } }" class="title-link" :title="`Connections through ${group.name}`">
+          <RouterLink :to="{ name: 'connections', query: { group: group.name } }" class="title-link touch-target" :title="`Connections through ${group.name}`">
             {{ group.name }}
           </RouterLink>
         </h3>
