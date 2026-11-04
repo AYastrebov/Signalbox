@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest'
+import { i18n, setLocale } from '..'
+import { LOCALES, detectLocale, resolveLocale } from '../registry'
+import { formatBytes, formatDuration, formatMs, formatRate } from '../../utils/format'
+
+// Every locale file, read the way the app's lazy loader sees them.
+const files = import.meta.glob<Record<string, unknown>>('../locales/*/*.json', { eager: true, import: 'default' })
+const folders = [...new Set(Object.keys(files).map((p) => p.split('/')[2]))]
+
+function keys(obj: unknown, prefix = ''): string[] {
+  if (typeof obj !== 'object' || obj === null) return [prefix]
+  return Object.entries(obj).flatMap(([k, v]) => keys(v, prefix ? `${prefix}.${k}` : k))
+}
+
+function load(code: string): Record<string, Record<string, unknown>> {
+  const prefix = `../locales/${code}/`
+  return Object.fromEntries(
+    Object.entries(files)
+      .filter(([p]) => p.startsWith(prefix))
+      .map(([p, body]) => [p.slice(prefix.length), body] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  )
+}
+
+describe('locale files', () => {
+  const en = load('en')
+
+  it('every registry locale has a folder', () => {
+    expect(folders.sort()).toEqual(LOCALES.map((l) => l.code).sort())
+  })
+
+  it.each(LOCALES.filter((l) => l.code !== 'en').map((l) => l.code))('%s has exactly the English files and keys', (code) => {
+    const other = load(code)
+    expect(Object.keys(other)).toEqual(Object.keys(en))
+    for (const file of Object.keys(en)) expect(keys(other[file]).sort(), file).toEqual(keys(en[file]).sort())
+  })
+
+  it('each file holds one top-level key named after the file', () => {
+    for (const code of LOCALES.map((l) => l.code)) {
+      for (const [file, body] of Object.entries(load(code))) expect(Object.keys(body), `${code}/${file}`).toEqual([file.replace(/\.json$/, '')])
+    }
+  })
+
+  it('placeholders match between English and each translation', () => {
+    const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+    for (const code of LOCALES.map((l) => l.code).filter((c) => c !== 'en')) {
+      const other = load(code)
+      for (const file of Object.keys(en)) {
+        for (const key of keys(en[file])) {
+          const get = (o: unknown) => key.split('.').reduce<unknown>((a, k) => (a as Record<string, unknown>)?.[k], o)
+          const a = new Set(placeholders(String(get(en[file]))))
+          const b = new Set(placeholders(String(get(other[file]))))
+          expect([...b].sort(), `${code}: ${key}`).toEqual([...a].sort())
+        }
+      }
+    }
+  })
+})
+
+describe('locale detection', () => {
+  it('takes the first browser language the panel has, by primary subtag', () => {
+    expect(detectLocale(['ru-RU', 'en-US'])).toBe('ru')
+    expect(detectLocale(['de-DE', 'ru'])).toBe('ru')
+    expect(detectLocale(['de-DE', 'fr'])).toBe('en')
+    expect(detectLocale([])).toBe('en')
+  })
+
+  it('auto follows the browser, a choice wins', () => {
+    expect(resolveLocale('auto', ['ru-RU'])).toBe('ru')
+    expect(resolveLocale('en', ['ru-RU'])).toBe('en')
+  })
+})
+
+describe('switching locale', () => {
+  it('sets the html lang and translates without a reload', async () => {
+    await setLocale('ru')
+    expect(document.documentElement.lang).toBe('ru')
+    expect(i18n.global.t('nav.settings')).toBe('Настройки')
+    await setLocale('en')
+    expect(document.documentElement.lang).toBe('en')
+    expect(i18n.global.t('nav.settings')).toBe('Settings')
+  })
+
+  it('uses three Russian plural forms', async () => {
+    await setLocale('ru')
+    const jump = (n: number) => i18n.global.t('logs.list.jumpNew', { n }, n)
+    expect(jump(1)).toBe('К последним (1 новая)')
+    expect(jump(3)).toBe('К последним (3 новые)')
+    expect(jump(5)).toBe('К последним (5 новых)')
+    expect(jump(11)).toBe('К последним (11 новых)')
+    expect(jump(21)).toBe('К последним (21 новая)')
+    expect(jump(24)).toBe('К последним (24 новые)')
+  })
+
+  it('formats numbers and units for the active locale', async () => {
+    expect(formatBytes(1536)).toBe('1.5 KiB')
+    expect(formatRate(1234567, 'decimal')).toBe('1.2 MB/s')
+    expect(formatDuration(3725)).toBe('1h 2m')
+    expect(formatMs(1234)).toBe('1,234 ms')
+    await setLocale('ru')
+    expect(formatBytes(1536)).toBe('1,5 КиБ')
+    expect(formatRate(1234567, 'decimal')).toBe('1,2 МБ/с')
+    expect(formatDuration(3725)).toBe('1 ч 2 мин')
+    expect(formatMs(1234)).toMatch(/^1\s234 мс$/)
+  })
+})
