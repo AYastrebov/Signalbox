@@ -1,0 +1,126 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { LogEntry } from '../../types/api'
+import { formatLogTime, linkify } from '../../utils/logs'
+import type { DateFormat } from '../../stores/settings'
+
+const props = defineProps<{ entry: LogEntry; wrap: boolean; dateFormat: DateFormat }>()
+
+const segments = computed(() => linkify(props.entry.message))
+const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', trace: 'TRACE' } as const
+</script>
+
+<template>
+  <div class="row" :class="[entry.level, { wrap }]">
+    <time class="time" :datetime="entry.time" :title="entry.time">{{ formatLogTime(entry.time, dateFormat) }}</time>
+    <span class="level">{{ LABEL[entry.level] }}</span>
+    <span class="message" :title="wrap ? undefined : entry.message"
+      ><template v-for="(s, i) in segments" :key="i"
+        ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr" :title="`Connections matching ${s.q}`">{{ s.text }}</RouterLink
+        ><template v-else>{{ s.text }}</template></template
+      ></span>
+  </div>
+</template>
+
+<style scoped>
+.row {
+  display: grid;
+  grid-template-columns: 12ch 5ch minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  height: 100%;
+  padding: 0 16px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 28px;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+}
+
+.row.wrap {
+  height: auto;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  line-height: 1.55;
+}
+
+.time {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Text first, colour second: the label carries the level on its own. */
+.level {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.error .level {
+  color: var(--danger);
+}
+
+.warning .level {
+  color: var(--warning);
+}
+
+.info .level {
+  color: var(--accent);
+}
+
+.debug .level,
+.trace .level {
+  color: var(--text-muted);
+}
+
+.message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wrap .message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.error .message {
+  color: var(--danger);
+}
+
+.addr {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border-accent);
+  text-underline-offset: 2px;
+}
+
+.addr:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
+.addr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* Phones: time and level above, the message on its own line. */
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: auto 1fr;
+    gap: 0 10px;
+    padding: 6px 14px;
+    line-height: 1.5;
+    height: auto;
+  }
+
+  .message {
+    grid-column: 1 / -1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+</style>
