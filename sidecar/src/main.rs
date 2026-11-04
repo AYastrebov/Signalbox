@@ -1,18 +1,9 @@
-// Config and error types are consumed by later tasks.
-#![allow(dead_code)]
-
-mod accounts;
-mod config;
-mod db;
-mod error;
-mod init;
-mod supervisor;
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use shoes_admin::{accounts, config, db, init};
 
 #[derive(Parser)]
 #[command(name = "shoes-admin", about = "Admin agent for the shoes proxy panel")]

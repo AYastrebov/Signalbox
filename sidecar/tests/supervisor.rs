@@ -1,15 +1,10 @@
-// The crate is a binary, so compile the module straight into this test.
-#[allow(dead_code)]
-#[path = "../src/supervisor.rs"]
-mod supervisor;
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
-use supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
 
 fn fake_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh")
