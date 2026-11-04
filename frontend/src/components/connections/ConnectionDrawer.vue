@@ -177,7 +177,7 @@ watch(
       <section class="block">
         <div class="json-head">
           <h3 class="block-title">Raw JSON</h3>
-          <button type="button" class="btn small" @click="copy">{{ copyState === 'copied' ? 'Copied' : 'Copy' }}</button>
+          <button type="button" class="ui-btn ui-btn--small" @click="copy">{{ copyState === 'copied' ? 'Copied' : 'Copy' }}</button>
         </div>
         <p v-if="copyState === 'manual'" class="copy-hint" role="status">
           Clipboard access isn't available here (the panel isn't on HTTPS). The JSON is selected: press Ctrl+C or ⌘C.
@@ -190,7 +190,7 @@ watch(
       <p v-if="closeError" class="close-error" role="alert">{{ closeError }}</p>
       <button
         type="button"
-        class="btn danger"
+        class="ui-btn ui-btn--destructive"
         :disabled="gone || closing"
         @click="emit('closeConnection', c.id)"
       >
@@ -469,42 +469,5 @@ watch(
 .close-error {
   font-size: 0.78rem;
   color: var(--danger);
-}
-
-.btn {
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.btn.small {
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
-}
-
-@media (max-width: 768px) {
-  /* Small text, full-size hit target on touch screens. */
-  .btn.small {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
-.btn.danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 </style>

@@ -7,7 +7,7 @@ defineProps<{
 <template>
   <div class="data-card">
     <div v-if="title" class="card-header">
-      <h3 class="card-title">{{ title }}</h3>
+      <h2 class="card-title">{{ title }}</h2>
       <slot name="header-actions" />
     </div>
     <div class="card-body">
@@ -18,6 +18,8 @@ defineProps<{
 
 <style scoped>
 .data-card {
+  /* Buttons inside a card sit one tonal step up. */
+  --btn-bg: var(--bg-elevated);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

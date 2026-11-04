@@ -235,11 +235,16 @@ A gently rounded, hairline-bordered language. Cards and large containers use a 1
 All components are **hairline and exact**: thin borders, small radii and quiet fills. State shows through an accent border or tint, never through bulk.
 
 ### Buttons
-- **Shape:** gently rounded (6 px); at least 40 px tall on desktop and 44 px on phones.
+One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, `--danger`, `--destructive`, `--ghost` and `--small` modifiers. Components don't define their own button looks; a local class may only place a button (grid area, position).
+
+- **Shape:** gently rounded (6 px); 40 px tall on desktop (32 px small) and 44 px on touch screens.
+- **Background:** one tonal step above what it sits on, through `--btn-bg`. Cards, group cards and dialogs set Raised Graphite; the server form's elevated panel sets Card Graphite; the page default is Card Graphite.
 - **Secondary (default):** Card Graphite fill, a Hairline border, Lichen Grey Outfit 500 at 0.82rem. Hover moves to Hover Graphite with Signal White text.
 - **Tinted (primary in cards and forms):** an accent-glow fill, a border-accent border and accent text. Hover deepens to accent-glow-strong.
 - **Solid (sign-in and onboarding only):** an accent fill with on-accent text, Outfit 600, 44 px; disabled at 50% opacity.
-- **Danger:** secondary styling with Alarm Red text, or a red border for confirmations.
+- **Danger (`--danger`):** secondary styling with Alarm Red text, for an action that opens a confirmation (Close all…).
+- **Destructive (`--destructive`):** Alarm Tint fill with an Alarm Edge border, for the action that actually destroys (the confirm button, Close connection). Hover strengthens the border, never the fill.
+- **Ghost (`--ghost`):** no frame, accent label, for text-weight actions beside other controls (Clear filters).
 - **Toggle groups:** segmented buttons that share a Hairline frame; the pressed one takes the tinted treatment and exposes `aria-pressed`.
 
 ### Chips

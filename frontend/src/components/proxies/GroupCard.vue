@@ -58,7 +58,7 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
       </div>
       <div class="actions">
         <span class="live">{{ load ? `${formatRate(load.rate, settings.byteUnits)} · ${load.count} open` : 'idle' }}</span>
-        <button type="button" class="btn" :disabled="testing.has(group.name)" @click="emit('testGroup')">
+        <button type="button" class="ui-btn" :disabled="testing.has(group.name)" @click="emit('testGroup')">
           {{ testing.has(group.name) ? 'Testing…' : 'Test group' }}
         </button>
       </div>
@@ -99,6 +99,7 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
 
 <style scoped>
 .group {
+  --btn-bg: var(--bg-elevated);
   padding: 18px 20px 12px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -221,28 +222,6 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
   color: var(--text-muted);
 }
 
-.btn {
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
 .note {
   margin: 8px 0 10px;
   font-size: 0.76rem;
@@ -275,10 +254,6 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
 @media (max-width: 600px) {
   .group {
     padding: 14px 14px 8px;
-  }
-
-  .btn {
-    min-height: 44px;
   }
 }
 </style>

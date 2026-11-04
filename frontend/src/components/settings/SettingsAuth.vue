@@ -126,7 +126,7 @@ watch(showPassphraseForm, (isOpen) => {
         <div class="passphrase-section">
           <button
             v-if="!showPassphraseForm"
-            class="btn secondary"
+            class="ui-btn"
             @click="showPassphraseForm = true"
           >
             Change passphrase
@@ -153,10 +153,10 @@ watch(showPassphraseForm, (isOpen) => {
             />
             <p v-if="passphraseError" class="error-text">{{ passphraseError }}</p>
             <div class="form-actions">
-              <button type="button" class="btn secondary" @click="showPassphraseForm = false">
+              <button type="button" class="ui-btn" @click="showPassphraseForm = false">
                 Cancel
               </button>
-              <button type="submit" class="btn primary">Update passphrase</button>
+              <button type="submit" class="ui-btn ui-btn--tinted">Update passphrase</button>
             </div>
           </form>
         </div>
@@ -180,39 +180,6 @@ select {
 
 .passphrase-section {
   padding-top: 8px;
-}
-
-.btn {
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-  border: 1px solid var(--border);
-  min-height: 40px;
-}
-
-.btn.secondary {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.btn.secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn.primary {
-  background: var(--accent-glow);
-  border-color: var(--border-accent);
-  color: var(--accent);
-}
-
-.btn.primary:hover {
-  background: var(--accent-glow-strong);
-  color: var(--text-primary);
 }
 
 .passphrase-form {
@@ -250,8 +217,7 @@ select {
 
 @media (max-width: 768px), (pointer: coarse) {
   select,
-  .passphrase-form input,
-  .btn {
+  .passphrase-form input {
     min-height: 44px;
   }
 }

@@ -41,7 +41,7 @@ async function onTest() {
   <div class="conn-test">
     <button
       type="button"
-      class="test-btn"
+      class="ui-btn"
       :disabled="!canTest"
       :aria-describedby="result ? resultId : undefined"
       @click="onTest"
@@ -69,30 +69,6 @@ async function onTest() {
   gap: 8px;
 }
 
-.test-btn {
-  padding: 8px 14px;
-  min-height: 40px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-}
-
-.test-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.test-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .test-result {
   display: flex;
   gap: 8px;
@@ -113,11 +89,5 @@ async function onTest() {
 .result-mark {
   font-weight: 700;
   flex-shrink: 0;
-}
-
-@media (max-width: 768px) {
-  .test-btn {
-    min-height: 44px;
-  }
 }
 </style>
