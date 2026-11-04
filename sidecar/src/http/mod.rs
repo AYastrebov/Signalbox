@@ -42,8 +42,10 @@ pub struct AppState {
 /// Default for [`AppState::session_recheck`].
 pub const SESSION_RECHECK: Duration = Duration::from_secs(15);
 
+/// Everything is same-origin: the panel bundles its fonts, so no third party
+/// (Google Fonts included) is allowed to load anything.
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com";
+style-src 'self' 'unsafe-inline'; font-src 'self'";
 
 async fn security_headers(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;

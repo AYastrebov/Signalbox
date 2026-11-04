@@ -68,7 +68,7 @@ const isSecure = typeof window !== 'undefined' && window.isSecureContext
   border: 1px solid var(--border);
   background: var(--bg-surface);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
 
 .mode-option:hover:not(.disabled) {

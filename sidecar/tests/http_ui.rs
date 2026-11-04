@@ -65,11 +65,11 @@ async fn index_has_rewritten_base() {
     assert_eq!(r.headers()["content-type"], "text/html; charset=utf-8");
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.headers()["referrer-policy"], "no-referrer");
-    assert!(
-        r.headers()["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .starts_with("default-src 'self'")
+    // The exact policy: a prefix check would let a third-party origin slip in.
+    assert_eq!(
+        r.headers()["content-security-policy"],
+        "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
+         style-src 'self' 'unsafe-inline'; font-src 'self'"
     );
     let body = text(r).await;
     assert!(body.contains(r#"<base href="/abc123/">"#), "{body}");

@@ -1,8 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap');
-
 :root {
-  /* Typography */
-  --font-display: 'Outfit', sans-serif;
+  /* Typography: bundled through Fontsource (see main.ts). Outfit is the
+     variable build, so any weight 300–700 renders true. */
+  --font-display: 'Outfit Variable', 'Outfit', sans-serif;
   --font-mono: 'IBM Plex Mono', monospace;
 
   /* Spacing */
