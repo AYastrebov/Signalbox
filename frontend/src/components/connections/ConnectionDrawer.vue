@@ -245,6 +245,13 @@ watch(
   }
 }
 
+/* Reduced motion: the drawer fades in (the global fade-in has no movement there). */
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    animation: fade-in 0.2s ease both;
+  }
+}
+
 .drawer-head {
   display: flex;
   align-items: flex-start;

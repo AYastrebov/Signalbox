@@ -220,6 +220,32 @@ a:hover {
   transform: translateY(-4px);
 }
 
+/* Reduced motion: no spatial movement, no idle loops. Fades stay, because they
+   still mark that a view or card arrived; live state stays readable from the
+   dot plus its "Live" / "Reconnecting" label. These keyframes override the ones
+   above for every component that names them (scoped copies won't, so keep
+   these names global). */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes slide-in-left {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { opacity: 1; }
+  }
+
+  .fade-enter-from,
+  .fade-leave-to {
+    transform: none;
+  }
+}
+
 /* Shared page chrome — used by every route-level view. */
 .page-header {
   margin-bottom: 28px;
