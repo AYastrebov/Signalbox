@@ -34,7 +34,13 @@ pub struct AppState {
     pub supervisor: Supervisor,
     pub login_limiter: Arc<LoginLimiter>,
     pub http: HttpClient,
+    /// How often an open stream (WebSocket relay, streamed REST body)
+    /// re-checks its session; it ends once the session is gone.
+    pub session_recheck: Duration,
 }
+
+/// Default for [`AppState::session_recheck`].
+pub const SESSION_RECHECK: Duration = Duration::from_secs(15);
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com";

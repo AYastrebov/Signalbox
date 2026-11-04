@@ -5,9 +5,11 @@
 //! the browser crosses over: shoes refuses any `Origin` outside its
 //! `cors_origins`, and the cookie and any client token must never reach it.
 
+use std::future::Future;
 use std::time::Duration;
 
 use axum::body::Body;
+use axum::body::HttpBody as _;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{self, CloseFrame, WebSocket, WebSocketUpgrade};
 use axum::extract::{OriginalUri, Request, State};
@@ -22,6 +24,8 @@ use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use super::{AppState, Session, auth};
+use crate::accounts;
+use crate::db::Db;
 use crate::error::ApiError;
 
 /// Shared HTTP client for the controller.
@@ -33,6 +37,9 @@ const MAX_BODY: usize = 64 * 1024;
 const UNREACHABLE: &str = "shoes controller unreachable";
 /// How long to wait for a close handshake before dropping the sockets.
 const CLOSE_GRACE: Duration = Duration::from_secs(2);
+/// WebSocket close code for a relay ended by sign-out / expiry (policy violation).
+const SESSION_ENDED_CODE: u16 = 1008;
+const SESSION_ENDED: &str = "session ended";
 
 /// Build the controller client (5 s connect timeout, no overall timeout so
 /// streaming responses can stay open).
@@ -117,8 +124,23 @@ fn is_upgrade(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
 }
 
+/// Resolves once `raw_token` no longer names a live session (signed out,
+/// password changed, expired), checking every `every`. A failed lookup keeps
+/// the stream and checks again next time. Lazy: nothing runs until polled.
+async fn session_ended(db: Db, raw_token: String, every: Duration) {
+    let start = tokio::time::Instant::now() + every;
+    let mut tick = tokio::time::interval_at(start, every);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        if let Ok(None) = accounts::session_account(&db, &raw_token, accounts::now_secs()).await {
+            return;
+        }
+    }
+}
+
 pub async fn controller(
-    _session: Session,
+    session: Session,
     State(state): State<AppState>,
     OriginalUri(original): OriginalUri,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
@@ -127,17 +149,23 @@ pub async fn controller(
     let Some(target) = upstream_target(&state, &original) else {
         return ApiError::NotFound.into_response();
     };
+    let ended = session_ended(state.db.clone(), session.raw_token, state.session_recheck);
     match ws {
-        Ok(ws) => websocket(state, target, ws, &original, req.headers()).await,
+        Ok(ws) => websocket(state, target, ws, &original, req.headers(), ended).await,
         // A malformed upgrade gets axum's rejection, not a REST forward.
         Err(rejection) if is_upgrade(req.headers()) => rejection.into_response(),
-        Err(_) => rest(state, target, req)
+        Err(_) => rest(state, target, req, ended)
             .await
             .unwrap_or_else(IntoResponse::into_response),
     }
 }
 
-async fn rest(state: AppState, target: String, req: Request) -> Result<Response, ApiError> {
+async fn rest(
+    state: AppState,
+    target: String,
+    req: Request,
+    ended: impl Future<Output = ()> + Send + 'static,
+) -> Result<Response, ApiError> {
     let (parts, body) = req.into_parts();
     let body = match Limited::new(body, MAX_BODY).collect().await {
         Ok(c) => c.to_bytes(),
@@ -176,7 +204,14 @@ async fn rest(state: AppState, target: String, req: Request) -> Result<Response,
     // Status, Content-Type and the body as a stream; every other upstream
     // header (hop-by-hop, Set-Cookie, …) is dropped.
     let (up, up_body) = upstream.into_parts();
-    let mut res = Response::new(Body::new(up_body));
+    // A body of unknown length (NDJSON /logs, /connections…) can stay open
+    // indefinitely; it ends once the session does. Sized bodies pass as is.
+    let body = if up_body.size_hint().exact().is_some() {
+        Body::new(up_body)
+    } else {
+        Body::from_stream(up_body.into_data_stream().take_until(ended))
+    };
+    let mut res = Response::new(body);
     *res.status_mut() = up.status;
     if let Some(ct) = up.headers.get(header::CONTENT_TYPE) {
         res.headers_mut().insert(header::CONTENT_TYPE, ct.clone());
@@ -190,6 +225,7 @@ async fn websocket(
     ws: WebSocketUpgrade,
     uri: &Uri,
     headers: &HeaderMap,
+    ended: impl Future<Output = ()> + Send + 'static,
 ) -> Response {
     // Cross-site WebSocket hijacking: SameSite=Strict already keeps the cookie
     // off cross-site handshakes; refuse a foreign Origin as well.
@@ -217,7 +253,7 @@ async fn websocket(
         Ok(u) => u,
         Err(reason) => return json_error(StatusCode::BAD_GATEWAY, reason),
     };
-    ws.on_upgrade(move |browser| relay(browser, upstream))
+    ws.on_upgrade(move |browser| relay(browser, upstream, ended))
 }
 
 type Upstream =
@@ -263,10 +299,11 @@ fn to_browser(m: tungstenite::Message) -> Option<ws::Message> {
     })
 }
 
-/// Relay frames both ways until either side closes or errors, then close the
-/// other side. Runs inside the upgrade task and spawns nothing, so both
+/// Relay frames both ways until either side closes or errors, or the session
+/// ends (the browser then gets close 1008 "session ended"), then close what is
+/// still open. Runs inside the upgrade task and spawns nothing, so both
 /// sockets are dropped when it returns.
-async fn relay(browser: WebSocket, upstream: Upstream) {
+async fn relay(browser: WebSocket, upstream: Upstream, ended: impl Future<Output = ()>) {
     let (mut b_tx, mut b_rx) = browser.split();
     let (mut u_tx, mut u_rx) = upstream.split();
 
@@ -287,9 +324,17 @@ async fn relay(browser: WebSocket, upstream: Upstream) {
             }
         }
     };
-    tokio::select! {
-        _ = browser_to_upstream => {}
-        _ = upstream_to_browser => {}
+    let session_gone = tokio::select! {
+        _ = browser_to_upstream => false,
+        _ = upstream_to_browser => false,
+        _ = ended => true,
+    };
+    if session_gone {
+        let frame = CloseFrame {
+            code: SESSION_ENDED_CODE,
+            reason: SESSION_ENDED.into(),
+        };
+        let _ = tokio::time::timeout(CLOSE_GRACE, b_tx.send(ws::Message::Close(Some(frame)))).await;
     }
     // Close whichever side is still open (a no-op error on the closed one).
     let _ = tokio::time::timeout(CLOSE_GRACE, async {

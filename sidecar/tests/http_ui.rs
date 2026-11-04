@@ -40,6 +40,7 @@ fn app(dir: &tempfile::TempDir) -> Router {
         supervisor: Supervisor::start(fake, vec![OsString::from("ready")]),
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
+        session_recheck: shoes_admin::http::SESSION_RECHECK,
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
 }

@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -20,6 +21,7 @@ use tower::ServiceExt;
 pub const PW: &str = "correct-horse-battery";
 pub const SECRET: &str = "s3cret-controller";
 pub const LOGIN: &str = "/abc123/api/v1/auth/login";
+pub const LOGOUT: &str = "/abc123/api/v1/auth/logout";
 
 pub struct Ctx {
     pub app: Router,
@@ -34,6 +36,11 @@ pub async fn ctx(tls: bool) -> Ctx {
 
 /// Like `ctx`, with the controller at `controller_addr`.
 pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
+    ctx_opts(tls, controller_addr, shoes_admin::http::SESSION_RECHECK).await
+}
+
+/// Like `ctx_with`, re-checking the session of open streams every `recheck`.
+pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
     let config = AdminConfig {
@@ -61,6 +68,7 @@ pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
         supervisor: supervisor.clone(),
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
+        session_recheck: recheck,
     };
     Ctx {
         app: router(state, Assets::Dir(dir.path().to_path_buf())),

@@ -11,10 +11,11 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Response, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
-use common::{Ctx, SECRET, ctx_with, login, peer, text};
+use common::{Ctx, LOGOUT, SECRET, ctx_opts, ctx_with, login, peer, post, text};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tower::ServiceExt;
 
 const BASE: &str = "/abc123/api/v1/hosts/local/controller";
@@ -535,4 +536,76 @@ async fn browser_close_ends_upstream() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Open streams re-check their session this often in the tests below.
+const RECHECK: Duration = Duration::from_millis(100);
+
+async fn setup_recheck() -> (Ctx, Log, String) {
+    let (addr, log) = fake_controller().await;
+    let c = ctx_opts(false, addr, RECHECK).await;
+    let t = login(&c).await;
+    (c, log, t)
+}
+
+async fn logout(c: &Ctx, token: &str) {
+    let r = post(LOGOUT, "{}").cookie(token).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn websocket_closes_1008_when_the_session_ends() {
+    let (c, log, t) = setup_recheck().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    next_text(&mut ws).await;
+    next_text(&mut ws).await;
+    // Still open across several re-checks while the session is live.
+    assert!(
+        tokio::time::timeout(RECHECK * 3, ws.next()).await.is_err(),
+        "relay ended with a live session"
+    );
+    logout(&c, &t).await;
+    match next_text(&mut ws).await {
+        Message::Close(Some(f)) => {
+            assert_eq!(f.code, CloseCode::Policy);
+            assert_eq!(f.reason.as_str(), "session ended");
+        }
+        other => panic!("expected close 1008, got {other:?}"),
+    }
+    // The upstream socket is closed too.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while log.lock().unwrap().last().map(|s| s.method.as_str()) != Some("CLOSED") {
+        assert!(std::time::Instant::now() < deadline, "upstream not closed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn ndjson_stream_ends_when_the_session_ends() {
+    use http_body_util::BodyExt;
+    let (c, _log, t) = setup_recheck().await;
+    let r = req("GET", &format!("{BASE}/logs?level=info"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let mut body = r.into_body();
+    let first = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        .await
+        .expect("first line in time");
+    assert!(first.is_some_and(|f| f.is_ok()));
+    assert!(
+        tokio::time::timeout(RECHECK * 3, body.frame())
+            .await
+            .is_err(),
+        "stream ended with a live session"
+    );
+    logout(&c, &t).await;
+    let end = tokio::time::timeout(Duration::from_secs(5), body.frame())
+        .await
+        .expect("stream ends after logout");
+    assert!(end.is_none(), "expected end of body, got {end:?}");
 }
