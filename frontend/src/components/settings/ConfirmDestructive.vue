@@ -60,8 +60,8 @@ const canConfirm = computed(() => input.value === props.confirmText)
         />
       </div>
       <div class="dialog-actions">
-        <button type="button" class="btn secondary" @click="onClose">Cancel</button>
-        <button type="submit" class="btn danger" :disabled="!canConfirm">
+        <button type="button" class="ui-btn" @click="onClose">Cancel</button>
+        <button type="submit" class="ui-btn ui-btn--destructive" :disabled="!canConfirm">
           {{ title }}
         </button>
       </div>
@@ -71,6 +71,10 @@ const canConfirm = computed(() => input.value === props.confirmText)
 
 <style scoped>
 .confirm-dialog {
+  --btn-bg: var(--bg-elevated);
+  /* The global margin reset removes the auto margin browsers centre a modal
+     dialog with; restore it. */
+  margin: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -142,43 +146,5 @@ const canConfirm = computed(() => input.value === props.confirmText)
   justify-content: flex-end;
   gap: 10px;
   margin-top: 4px;
-}
-
-.btn {
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-  border: 1px solid var(--border);
-  min-height: 40px;
-}
-
-.btn.secondary {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.btn.secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn.danger {
-  background: var(--danger-tint);
-  border-color: var(--danger-border);
-  color: var(--danger);
-}
-
-/* Hover strengthens the border, not the fill: a darker fill drops red text below 4.5:1. */
-.btn.danger:hover:not(:disabled) {
-  border-color: var(--danger);
-}
-
-.btn.danger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 </style>

@@ -47,7 +47,7 @@ describe('ProxiesView probe URLs', () => {
     expect(state.test).toHaveBeenLastCalledWith('shared', 'https://two.test/')
     await w.find('#proxy-one .test').trigger('click')
     expect(state.test).toHaveBeenLastCalledWith('shared', 'https://one.test/')
-    await w.find('#proxy-two .btn').trigger('click')
+    await w.find('#proxy-two .head .ui-btn').trigger('click')
     expect(state.testGroup).toHaveBeenLastCalledWith('two', 'https://two.test/')
     // The standalone exit card ignores the groups' URLs.
     await w.find('article.exit .test').trigger('click')

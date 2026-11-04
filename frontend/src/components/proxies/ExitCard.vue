@@ -41,7 +41,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
       <DelaySparkline v-if="testable" :history="proxy.history" />
       <span class="live">{{ load ? `${formatRate(load.rate, settings.byteUnits)} · ${load.count} open` : 'idle' }}</span>
     </div>
-    <button v-if="testable" type="button" class="test" :disabled="testing" :aria-label="`Test latency of ${proxy.name}`" @click="emit('test')">
+    <button v-if="testable" type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="`Test latency of ${proxy.name}`" @click="emit('test')">
       Test
     </button>
   </article>
@@ -49,6 +49,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 
 <style scoped>
 .exit {
+  --btn-bg: var(--bg-elevated);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -113,34 +114,19 @@ const testable = computed(() => props.proxy.type !== 'Reject')
   color: var(--text-muted);
 }
 
+/* Looks: .ui-btn--small; this rule only places it. */
 .test {
   position: absolute;
   top: 10px;
   right: 10px;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
-
-.test:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
 }
 
 .test:disabled {
-  opacity: 0.5;
   cursor: wait;
 }
 
 @media (max-width: 600px) {
   .test {
-    min-height: 44px;
     min-width: 52px;
     top: 6px;
     right: 6px;

@@ -53,14 +53,16 @@ function onSubmit() {
     </div>
     <ConnectionTest :url="url" :secret="token" :id-prefix="idPrefix ?? `server-${initial?.id ?? 'new'}`" />
     <div class="form-actions">
-      <button type="button" class="btn secondary" @click="emit('cancel')">Cancel</button>
-      <button type="submit" class="btn primary">{{ submitLabel || 'Save' }}</button>
+      <button type="button" class="ui-btn" @click="emit('cancel')">Cancel</button>
+      <button type="submit" class="ui-btn ui-btn--tinted">{{ submitLabel || 'Save' }}</button>
     </div>
   </form>
 </template>
 
 <style scoped>
 .server-form {
+  /* The form panel is already elevated; its buttons step back to surface. */
+  --btn-bg: var(--bg-surface);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -106,42 +108,8 @@ input:focus {
   margin-top: 4px;
 }
 
-.btn {
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
-  border: 1px solid var(--border);
-  min-height: 40px;
-}
-
-.btn.secondary {
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-}
-
-.btn.secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn.primary {
-  background: var(--accent-glow);
-  border-color: var(--border-accent);
-  color: var(--accent);
-}
-
-.btn.primary:hover {
-  background: var(--accent-glow-strong);
-  color: var(--text-primary);
-}
-
 @media (max-width: 768px), (pointer: coarse) {
-  input,
-  .btn {
+  input {
     min-height: 44px;
   }
 }

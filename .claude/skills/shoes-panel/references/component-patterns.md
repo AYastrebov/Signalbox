@@ -227,6 +227,31 @@ the view scrolls to the route hash once the data is in.
 - **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
   REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
 
+## Shared Buttons
+
+Buttons come from global classes in `assets/main.css`, not per-component CSS:
+
+| Class | Use |
+|---|---|
+| `.ui-btn` | Secondary (default): Cancel, Pause, Test connection, Show built-ins |
+| `.ui-btn--tinted` | The main action in a card or form: Save, Add, Change password |
+| `.ui-btn--solid` | Sign-in and onboarding submits only |
+| `.ui-btn--danger` | Opens a destructive confirmation: Close all… |
+| `.ui-btn--destructive` | Performs it: the confirm button, Close connection |
+| `.ui-btn--ghost` | Text-weight action beside other controls: Clear filters |
+| `.ui-btn--small` | Compact rows: latency Test, Copy (44 px on touch anyway) |
+
+`aria-pressed="true"` on a `.ui-btn` gives the on-state of a toggle. Height is
+40 px (32 small) on desktop and 44 px under `(max-width: 768px), (pointer:
+coarse)`. A component may keep a class on the button for **placement only**
+(MemberRow's `.test` grid area, ExitCard's absolute `.test`). Containers on a
+surface set `--btn-bg` (DataCard, GroupCard, ExitCard and ConfirmDestructive
+use `--bg-elevated`; ServerForm's elevated panel uses `--bg-surface`).
+
+Still local, by design: segmented toggles (`net-btn`, `metric-btn`), icon
+buttons (`icon-btn`, `action-btn`, `chip-x`), the sidebar's lock and theme
+buttons, the updates pill and selector `pick` rows.
+
 ## Creating a New Feature Component
 
 ### File location

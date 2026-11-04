@@ -156,7 +156,7 @@ const subtitle = computed(() => {
     <p v-else-if="shownList.length === 0" class="empty">No open connections.</p>
     <div v-else-if="filtered.length === 0" class="empty">
       No connections match these filters.
-      <button type="button" class="clear-btn" @click="clear">Clear filters</button>
+      <button type="button" class="ui-btn ui-btn--tinted" @click="clear">Clear filters</button>
     </div>
     <ConnectionCards
       v-else-if="mobile"
@@ -223,16 +223,5 @@ const subtitle = computed(() => {
   background: var(--bg-surface);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
-}
-
-.clear-btn {
-  min-height: 40px;
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-accent);
-  background: var(--accent-glow);
-  color: var(--accent);
-  font-family: var(--font-display);
-  cursor: pointer;
 }
 </style>

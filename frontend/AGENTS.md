@@ -100,7 +100,8 @@ Views are thin composition surfaces that wire composables to feature components.
   - The accent is chartreuse (`--accent`: dark `#b8f34a`, light `#4d7c0f`).
   - Background textures use `rgba(var(--texture-rgb), …)`.
 - **Scoped CSS:** every component uses `<style scoped>` with class selectors (not element selectors). Page-header classes (`.page-header`, `.page-title`, `.page-subtitle`, `.error-banner`) are global in `assets/main.css`; use them, don't redefine them.
-- **DataCard wrapper:** every content section uses `DataCard`, not raw card markup.
+- **DataCard wrapper:** every content section uses `DataCard`, not raw card markup. Its title is an `<h2>` under the page's `<h1>`.
+- **Shared buttons:** use `.ui-btn` with its modifiers from `main.css` (`--tinted`, `--solid`, `--danger`, `--destructive`, `--ghost`, `--small`); don't define a local button look. A container that sits on a surface sets `--btn-bg` so its buttons stay one tonal step up.
 - **Fonts:** `var(--font-mono)` (IBM Plex Mono) for numbers, addresses and listener labels; `var(--font-display)` (Outfit) for UI text.
 - **Byte units from settings:** use `formatBytes(n, settings.byteUnits)` / `formatRate(...)`, never a hardcoded base.
 - **Refcounted singletons:** composables that own shared resources (sockets, intervals) refcount their consumers via `onScopeDispose`. See `useStream` and `useNow`.

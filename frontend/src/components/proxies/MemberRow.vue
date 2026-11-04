@@ -60,7 +60,7 @@ const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.b
       <span class="bar" aria-hidden="true"><span class="fill" :style="{ width: `${Math.round(share * 100)}%` }" /></span>
       <span class="rate">{{ load ? `${rate} · ${load.count}` : '—' }}</span>
     </span>
-    <button type="button" class="test" :disabled="testing" :aria-label="`Test latency of ${name}`" @click="emit('test')">
+    <button type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="`Test latency of ${name}`" @click="emit('test')">
       Test
     </button>
   </li>
@@ -175,25 +175,8 @@ button.pick:disabled {
   text-overflow: ellipsis;
 }
 
-.test {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
-
-.test:hover:not(:disabled) {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
-
+/* Looks: .ui-btn--small. A running test waits rather than refusing. */
 .test:disabled {
-  opacity: 0.5;
   cursor: wait;
 }
 
@@ -213,7 +196,6 @@ button.pick:disabled {
   .test {
     grid-area: test;
     justify-self: end;
-    min-height: 44px;
     min-width: 56px;
   }
 

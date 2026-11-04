@@ -76,7 +76,7 @@ describe('ConnectionsView', () => {
     push(a, b)
     await flushPromises()
     await w.findAll('.cbody').find((r) => r.text().includes('alpha'))!.trigger('click')
-    await w.find('.drawer-foot .btn.danger').trigger('click')
+    await w.find('.drawer-foot .ui-btn--destructive').trigger('click')
     await flushPromises()
     expect(api.closeConnection).toHaveBeenCalledWith('a')
     expect(w.find('.cbody.closing').text()).toContain('alpha')
@@ -117,7 +117,7 @@ describe('ConnectionsView', () => {
       await flushPromises()
       expect(hosts(w)).toEqual(['alpha.example:443'])
       await input.setValue('alph') // typed, debounce pending…
-      await w.findAll('.btn.link').find((x) => x.text() === 'Clear filters')!.trigger('click')
+      await w.findAll('.ui-btn--ghost').find((x) => x.text() === 'Clear filters')!.trigger('click')
       await vi.advanceTimersByTimeAsync(200)
       await flushPromises()
       expect((input.element as HTMLInputElement).value).toBe('')
@@ -131,7 +131,7 @@ describe('ConnectionsView', () => {
     const w = await setup()
     push(a)
     await flushPromises()
-    const pauseBtn = w.findAll('.toolbar .btn').find((x) => x.text().includes('Pause'))!
+    const pauseBtn = w.findAll('.toolbar .ui-btn').find((x) => x.text().includes('Pause'))!
     await pauseBtn.trigger('click')
     push(a, b)
     await flushPromises()
@@ -147,8 +147,8 @@ describe('ConnectionsView', () => {
     const w = await setup()
     push(a, b)
     await flushPromises()
-    await w.findAll('.toolbar .btn').find((x) => x.text().includes('Close all'))!.trigger('click')
-    const submit = w.find('.confirm-dialog .btn.danger')
+    await w.findAll('.toolbar .ui-btn').find((x) => x.text().includes('Close all'))!.trigger('click')
+    const submit = w.find('.confirm-dialog .ui-btn--destructive')
     expect(submit.attributes('disabled')).toBeDefined()
     await w.find('.confirm-dialog input').setValue('close all')
     await w.find('.confirm-dialog form').trigger('submit')

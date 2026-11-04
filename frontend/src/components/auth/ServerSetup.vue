@@ -42,7 +42,7 @@ function onSubmit() {
 
     <ConnectionTest :url="url" :secret="token" id-prefix="server-setup" />
 
-    <button type="submit" class="submit-btn" :disabled="!canSubmit">
+    <button type="submit" class="ui-btn ui-btn--solid" :disabled="!canSubmit">
       Add server
     </button>
   </form>
@@ -82,28 +82,5 @@ function onSubmit() {
 .field input:focus {
   outline: none;
   border-color: var(--accent);
-}
-
-.submit-btn {
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: opacity 0.2s;
-  min-height: 44px;
-}
-
-.submit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.submit-btn:hover:not(:disabled) {
-  opacity: 0.9;
 }
 </style>
