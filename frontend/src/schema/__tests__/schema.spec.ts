@@ -3,7 +3,9 @@
 // shipped with the pinned shoes release. Schema errors are hints in the
 // editor; `shoes check` stays authoritative, so the schema must never flag a
 // config that shoes accepts.
-import { readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import Ajv2020 from 'ajv/dist/2020'
@@ -84,7 +86,7 @@ describe('shoes config schema', () => {
     ['a server without protocol', [{ address: '0.0.0.0:1080' }], { instancePath: '/0', keyword: 'required', params: { missingProperty: 'protocol' } }],
     ['an unknown protocol type', [{ address: '0.0.0.0:1080', protocol: { type: 'hysteria3', password: 'x' } }], { instancePath: '/0/protocol/type', keyword: 'enum' }],
     ['an unknown key in a closed protocol', [{ address: '0.0.0.0:1080', protocol: { type: 'ss', cipher: 'aes-128-gcm', password: 'x', extra: 1 } }], extra('/0/protocol', 'extra')],
-    ['a rule action other than allow or block', [{ ...socks, rules: [{ masks: '0.0.0.0/0', action: 'drop' }] }], { instancePath: '/0/rules/0/action', keyword: 'enum', params: { allowedValues: ['allow', 'block'] } }],
+    ['a rule action other than allow or block', [{ ...socks, rules: [{ masks: '0.0.0.0/0', action: 'drop' }] }], { instancePath: '/0/rules/0/action', keyword: 'enum', params: { allowedValues: ['allow', 'block', null] } }],
     ['the removed rule_set entry', [{ rule_set: 'x', rules: [] }], { instancePath: '/0', keyword: 'not' }],
     ['an entry with no known key', [{ global_settings: { max_connections: 10 } }], extra('/0', 'global_settings')],
     ['client_chains on a client_group', [{ client_group: 'g', client_chains: ['direct'] }], extra('/0', 'client_chains')],
@@ -101,5 +103,47 @@ describe('shoes config schema', () => {
   it('accepts an unknown key where shoes ignores it', () => {
     validate([{ address: '0.0.0.0:1080', protocol: { type: 'socks', bogus: 1 } }])
     expect(validate.errors ?? null).toBeNull()
+  })
+
+  // serde reads `key: null` as None for every Option<_> field, so shoes accepts
+  // these and the schema must not flag them.
+  const socksWith = (extraKeys: Record<string, unknown>) => [{ address: '0.0.0.0:1080', protocol: { type: 'socks' }, ...extraKeys }]
+  it.each<[string, unknown]>([
+    ['fake_ip: null in a server dns', socksWith({ dns: { fake_ip: null, servers: 'd' } })],
+    ['dns: null on a server', socksWith({ dns: null })],
+    ['name: null on a server', socksWith({ name: null })],
+    ['tcp_settings and quic_settings: null on a server', socksWith({ tcp_settings: null, quic_settings: null })],
+    ['fake_ip: null in a dns_group', [{ dns_group: 'd', fake_ip: null, dns_servers: 'system' }]],
+    ['optional DNS server fields as null', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', server_name: null, bootstrap_url: null }] }]],
+    ['username and password: null on a socks protocol', socksWith({ protocol: { type: 'socks', username: null, password: null } })],
+    ['optional TUN fields as null', [{ device_name: 'tun0', name: null, address: null, netmask: null, destination: null, dns: null, device_fd: null }]],
+    ['optional client fields as null', [{ client_group: 'g', client_proxies: [{ name: null, tcp_settings: null, quic_settings: null, protocol: { type: 'direct' } }] }]],
+    ['url-test group options as null', [{ client_group: 'g', client_proxies: ['direct'], default: null, url: null, interval: null, lazy: null }]],
+    ['optional vless server fields as null', socksWith({ protocol: { type: 'vless', user_id: 'u', encryption_limits: null, fallback: null } })],
+  ])('accepts %s', (_label, config) => {
+    validate(config)
+    expect(validate.errors ?? null).toBeNull()
+  })
+
+  // Fields shoes parses with a custom deserializer that rejects null stay strict.
+  it.each<[string, unknown, string]>([
+    ['transport: null on a server', socksWith({ transport: null }), '/0/transport'],
+    ['native_cache_secs: null on a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'system', native_cache_secs: null }] }], '/0/dns_servers/0/native_cache_secs'],
+    ['health_check: null on a group', [{ client_group: 'g', type: 'fallback', client_proxies: ['direct'], health_check: null }], '/0/health_check'],
+  ])('still rejects %s', (_label, config, path) => {
+    expect(validate(config)).toBe(false)
+    expect(validate.errors).toContainEqual(expect.objectContaining({ instancePath: path }))
+  })
+
+  it('is what tools/gen-shoes-schema.mjs generates', () => {
+    // Regenerate with `node tools/gen-shoes-schema.mjs` after changing the generator.
+    const dir = mkdtempSync(join(tmpdir(), 'shoes-schema-'))
+    try {
+      const out = join(dir, 'schema.json')
+      execFileSync(process.execPath, [join(root, 'tools/gen-shoes-schema.mjs'), out])
+      expect(readFileSync(schemaFile, 'utf8') === readFileSync(out, 'utf8')).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
