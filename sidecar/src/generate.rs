@@ -444,7 +444,6 @@ fn parse_vless_encryption(out: &str) -> Result<Generated, GenerateError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     const LEAK: &str = "LEAKEDPRIVATEKEYLEAKEDPRIVATEKEYLEAKED0123456789";
@@ -453,15 +452,12 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh")
     }
 
-    /// A script that runs the fake in `mode`, whatever shoes subcommand it gets.
+    /// A symlink to the fake named `shoes-<mode>`, which the fake reads as its
+    /// mode. Nothing is written, so no open write descriptor can leak into a
+    /// concurrent fork and make the exec fail with ETXTBSY.
     fn fake_in_mode(dir: &std::path::Path, mode: &str) -> PathBuf {
         let p = dir.join(format!("shoes-{mode}"));
-        let body = format!(
-            "#!/bin/sh\nFAKE_SHOES_MODE={mode} exec {} \"$@\"\n",
-            fake().display()
-        );
-        std::fs::write(&p, body).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(fake(), &p).unwrap();
         p
     }
 
