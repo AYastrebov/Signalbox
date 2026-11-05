@@ -331,6 +331,45 @@ describe('ListenersView', () => {
     expect(input()).toBe('mine')
   })
 
+  it('holds the form read-only until the operator chooses what to do with a conflicting draft', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    useEntryDraft('1', 'admin').save({ base: { live: 0, entry: socks('old', 1) }, entry: socks('mine', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    // The warning names the listener the draft was written for, beside the current one.
+    expect($(w, 'form-draft-conflict').text()).toContain('old')
+    expect($(w, 'form-draft-conflict').text()).toContain('edge')
+    const body = w.get('[data-test="form-body"]')
+    expect(body.attributes('inert')).toBeDefined()
+    expect(body.attributes('aria-describedby')).toBe('form-draft-conflict')
+    expect($(w, 'form-save').attributes('disabled')).toBeDefined()
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-dialog .review').exists()).toBe(false)
+    expect(useEntryDraft('1', 'admin').load()).not.toBeNull()
+    await $(w, 'use-draft').trigger('click')
+    await settle()
+    expect(w.get('[data-test="form-body"]').attributes('inert')).toBeUndefined()
+    expect($(w, 'form-save').attributes('disabled')).toBeUndefined()
+  })
+
+  it('returns focus only when the review dialog closes, after an unconfirmed save', async () => {
+    await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: '# mock: silent\n' }) })
+    const w = await mountView()
+    ;($(w, 'add-listener').element as HTMLElement).focus()
+    await addFromPreset(w, 'http')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    // 202: the dialog stays open on its outcome; focus mustn't go behind the modal.
+    expect(w.find('[data-test="outcome-unconfirmed"]').exists()).toBe(true)
+    expect(document.activeElement).not.toBe($(w, 'add-listener').element)
+    await w.get('.review-dialog [data-test="close"]').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe($(w, 'add-listener').element)
+  })
+
   it('drops a conflicting draft on request', async () => {
     await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
     useEntryDraft('1', 'admin').save({ base: { live: 0, entry: socks('old', 1) }, entry: socks('mine', 1001) })
@@ -340,6 +379,17 @@ describe('ListenersView', () => {
     await $(w, 'drop-draft').trigger('click')
     await settle()
     expect(useEntryDraft('1', 'admin').load()).toBeNull()
+  })
+
+  it('drops drafts older than 24 hours when the list loads', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-01T00:00:00Z'))
+    useEntryDraft('1', 'admin').save({ base: { live: 1, entry: socks('edge', 1001) }, entry: socks('stale', 1001) })
+    vi.setSystemTime(new Date('2026-11-02T00:00:01Z'))
+    await mountView()
+    vi.useRealTimers()
+    expect(localStorage.length).toBe(0)
   })
 
   it("drops drafts whose row is gone when the list loads, and never shows another user's", async () => {

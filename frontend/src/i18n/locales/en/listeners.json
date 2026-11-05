@@ -44,9 +44,10 @@
       "reload": "Reload the list",
       "refused": "The hub refused the save:",
       "staleRow": "This listener was changed too; saving will replace that change.",
-      "draftConflict": "You have an unsaved draft of this listener, but it has changed since you made it.",
+      "draftConflict": "You have an unsaved draft of this listener, written for {draft}; it is now {current} and has changed since.",
       "useDraft": "Use my draft",
-      "dropDraft": "Discard it"
+      "dropDraft": "Discard it",
+      "draftChoose": "Choose what to do with the draft before editing."
     },
     "review": {
       "add": "Add {name}",

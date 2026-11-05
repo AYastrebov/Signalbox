@@ -1,6 +1,5 @@
 import router from '../router'
 import { useSessionStore } from '../stores/session'
-import { clearEntryDrafts } from '../composables/useEntryDraft'
 
 /**
  * Hub mode: re-check the session after a 401 or a dropped socket. Returns true
@@ -16,8 +15,7 @@ export async function confirmSignedOut(): Promise<boolean> {
     return false
   }
   if (signedIn) return false
-  // Entry drafts hold secrets in plain text; whoever signs in next starts without them.
-  clearEntryDrafts()
+  // Entry drafts stay: they are per user, so whoever signs in gets only their own back.
   const current = router.currentRoute.value
   if (current.name !== 'login') {
     router.push({ name: 'login', query: { redirect: current.fullPath } })

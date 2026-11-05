@@ -116,7 +116,8 @@ describe('HistoryPanel', () => {
     api.revision.mockImplementation(async (id: number): Promise<Revision> => ({
       ...summary(id),
       custom_yaml: `rev: ${id}\n`,
-      rendered_yaml: id === 30 ? '- clash_api_address: x\n# managed: 1\n- name: edge\n# managed: 2\n- address: 0.0.0.0:2\n' : '',
+      // What the hub renders: panel.shoes.yaml only (main.yaml's entries come first in the controller's numbering).
+      rendered_yaml: id === 30 ? '# managed: 1\n- name: edge\n# managed: 2\n- address: 0.0.0.0:2\n' : '',
       managed: managed[id] ?? [],
     }))
     const w = await mountPanel()
@@ -127,8 +128,9 @@ describe('HistoryPanel', () => {
     expect(api.revision).toHaveBeenCalledWith(29)
     const changes = first.find('[data-test="history-entries"]')
     expect(changes.text()).toContain('Added: edge')
-    // Unnamed and rendered: its default controller name, from its position in the rendered file.
-    expect(changes.text()).toContain('Changed: inbound-3')
+    // Unnamed: `#id`. A past revision can't know main.yaml as it was, so no inbound-N.
+    expect(changes.text()).toContain('Changed: #2')
+    expect(changes.text()).not.toContain('inbound-')
     expect(changes.text()).toContain('Removed: gone')
     expect(changes.text()).not.toContain('same')
 

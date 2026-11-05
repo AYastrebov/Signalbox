@@ -110,16 +110,10 @@ interface EntryChanges {
 const entryChanges = shallowRef<EntryChanges | 'unavailable' | null>(null)
 
 /**
- * How the Listeners page names a row: its `name`; else, while it is rendered, the controller's
- * default (`inbound-N`, `tun-N`, N its 1-based position among the rendered items); else `#id`.
+ * A row's `name`, else `#id`. Not the controller's `inbound-N`: that counts main.yaml's entries
+ * first, and a past revision doesn't know main.yaml as it was then.
  */
-function entryLabel(rev: Revision, r: ManagedEntry): string {
-  if (typeof r.entry.name === 'string' && r.entry.name) return r.entry.name
-  const at = r.enabled ? (rev.rendered_yaml ?? '').indexOf(`# managed: ${r.id}\n`) : -1
-  if (at < 0) return `#${r.id}`
-  const before = (rev.rendered_yaml.slice(0, at).match(/^-(\s|$)/gm) ?? []).length
-  return `${'device_name' in r.entry || 'device_fd' in r.entry ? 'tun' : 'inbound'}-${before + 1}`
-}
+const entryLabel = (r: ManagedEntry) => (typeof r.entry.name === 'string' && r.entry.name ? r.entry.name : `#${r.id}`)
 
 function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | null {
   const before = prev?.managed ?? []
@@ -127,14 +121,14 @@ function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | nu
   const old = new Map(before.map((r) => [r.id, r]))
   const now = new Set(after.map((r) => r.id))
   const out: EntryChanges = {
-    added: after.filter((r) => !old.has(r.id)).map((r) => entryLabel(rev, r)),
+    added: after.filter((r) => !old.has(r.id)).map(entryLabel),
     changed: after
       .filter((r) => {
         const o = old.get(r.id)
         return o && (o.enabled !== r.enabled || o.note !== r.note || JSON.stringify(o.entry) !== JSON.stringify(r.entry))
       })
-      .map((r) => entryLabel(rev, r)),
-    removed: before.filter((r) => !now.has(r.id)).map((r) => entryLabel(prev!, r)),
+      .map(entryLabel),
+    removed: before.filter((r) => !now.has(r.id)).map(entryLabel),
   }
   return out.added.length || out.changed.length || out.removed.length ? out : null
 }
