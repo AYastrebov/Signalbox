@@ -19,7 +19,6 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
 const RING_CAPACITY: usize = 200;
-const TERM_GRACE: Duration = Duration::from_secs(10);
 const EVENT_CAPACITY: usize = 64;
 
 /// What a shoes output line means. Milestone 2's reload pipeline consumes this.
@@ -107,6 +106,8 @@ pub struct SupervisorTiming {
     pub unit: Duration,
     /// Uptime after which the consecutive-failure count resets.
     pub reset_after: Duration,
+    /// How long a SIGTERMed child gets before SIGKILL.
+    pub term_grace: Duration,
 }
 
 impl SupervisorTiming {
@@ -114,14 +115,17 @@ impl SupervisorTiming {
         Self {
             unit: Duration::from_secs(1),
             reset_after: Duration::from_secs(60),
+            term_grace: Duration::from_secs(10),
         }
     }
 
-    /// One backoff second lasts `unit`; the reset window stays 60 units.
+    /// One backoff second lasts `unit`; the reset window stays 60 units and
+    /// the TERM grace 10.
     pub fn scaled(unit: Duration) -> Self {
         Self {
             unit,
             reset_after: unit * 60,
+            term_grace: unit * 10,
         }
     }
 
@@ -175,6 +179,7 @@ impl Shared {
 #[derive(Clone)]
 pub struct Supervisor {
     shared: Arc<Shared>,
+    timing: SupervisorTiming,
 }
 
 impl Supervisor {
@@ -189,7 +194,7 @@ impl Supervisor {
     ) -> Supervisor {
         let shared = Arc::new(Shared::new());
         tokio::spawn(run_loop(shared.clone(), bin, args, timing));
-        Supervisor { shared }
+        Supervisor { shared, timing }
     }
 
     pub fn status(&self) -> ShoesStatus {
@@ -216,9 +221,10 @@ impl Supervisor {
             .map_err(|err| anyhow::anyhow!("signalling shoes: {err}"))
     }
 
-    /// Restarts shoes at once: SIGTERMs a running child, or cuts a pending
-    /// backoff short. The respawn skips backoff and doesn't count as a failed
-    /// run. Does nothing once shutdown started.
+    /// Restarts shoes at once: SIGTERMs a running child (SIGKILL after the
+    /// TERM grace, should it ignore that), or cuts a pending backoff short.
+    /// The respawn skips backoff and doesn't count as a failed run. Does
+    /// nothing once shutdown started. Returns without waiting for the child.
     pub fn restart_now(&self) {
         if *self.shared.stop.borrow() {
             return;
@@ -232,12 +238,18 @@ impl Supervisor {
             self.shared.skip_backoff.store(true, Ordering::SeqCst);
             if let Some(pid) = status.pid {
                 let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+                tokio::spawn(kill_after_grace(
+                    self.shared.clone(),
+                    pid,
+                    self.timing.term_grace,
+                ));
             }
         }
         self.shared.kick.notify_waiters();
     }
 
-    /// Stops the restart loop and the child (SIGTERM, then SIGKILL after 10 s).
+    /// Stops the restart loop and the child (SIGTERM, then SIGKILL after the
+    /// TERM grace, 10 s in production).
     pub fn shutdown(&self) -> impl Future<Output = ()> + use<> {
         let shared = self.shared.clone();
         async move {
@@ -245,6 +257,19 @@ impl Supervisor {
             let mut done = shared.done.subscribe();
             let _ = done.wait_for(|d| *d).await;
         }
+    }
+}
+
+/// SIGKILLs `pid` after `grace` if it still is the supervised child.
+async fn kill_after_grace(shared: Arc<Shared>, pid: u32, grace: Duration) {
+    tokio::time::sleep(grace).await;
+    // Under the status lock, against the run loop recording a new child. A
+    // pid still recorded is that child, or one reaped moments ago whose
+    // pipes are still draining (its pid is not reused that fast in practice).
+    // Its replacement, if any, has a new pid.
+    let status = shared.status.lock().unwrap();
+    if status.pid == Some(pid) {
+        let _ = kill(Pid::from_raw(pid as i32), Signal::SIGKILL);
     }
 }
 
@@ -469,7 +494,7 @@ async fn run_once(
     while !(exited && out_done && err_done) {
         tokio::select! {
             _ = stopped(stop) => {
-                let code = terminate(&mut child).await;
+                let code = terminate(&mut child, timing.term_grace).await;
                 // Pick up anything the child printed on its way out.
                 drain(shared, &mut out, &mut err).await;
                 return Ok(code);
@@ -512,10 +537,10 @@ async fn drain(
 }
 
 /// Stops the child and returns its exit code (`None` when a signal ended it).
-async fn terminate(child: &mut tokio::process::Child) -> Option<i32> {
+async fn terminate(child: &mut tokio::process::Child, grace: Duration) -> Option<i32> {
     if let Some(pid) = child.id() {
         let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
-        if let Ok(status) = tokio::time::timeout(TERM_GRACE, child.wait()).await {
+        if let Ok(status) = tokio::time::timeout(grace, child.wait()).await {
             return status.ok().and_then(|s| s.code());
         }
     }

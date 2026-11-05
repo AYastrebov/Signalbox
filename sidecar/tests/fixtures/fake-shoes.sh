@@ -16,6 +16,15 @@ case "$mode" in
     # `exec` keeps one process, so SIGTERM reaches the sleeper directly.
     exec sleep 100000
     ;;
+  ignore-term)
+    # Ready, and deaf to SIGTERM: only SIGKILL stops it. The sleepers'
+    # output goes nowhere, so a killed shell leaves no pipe held open.
+    trap '' TERM
+    echo "Servers ready"
+    while :; do
+      sleep 1 >/dev/null 2>&1
+    done
+    ;;
   readyinfo)
     # shoes 0.3.6 logs everything, INFO included, to stderr.
     echo "INFO shoes: starting servers" >&2

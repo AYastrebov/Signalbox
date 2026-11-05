@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use shoes_admin::db::Db;
 use shoes_admin::panel_config::pipeline::{
-    ApplyRequest, Pipeline, PipelineDeps, PipelineTiming, Urgency,
+    ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
 use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
 use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
@@ -67,6 +67,7 @@ async fn config_pipeline_with_real_shoes() {
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.yaml");
     let panel = dir.path().join("panel.shoes.yaml");
+    let panel_path = panel.clone();
     std::fs::write(
         &main,
         format!(
@@ -154,6 +155,26 @@ async fn config_pipeline_with_real_shoes() {
     let r = apply(&pipeline, yaml_a, "restore", Some(rev_b), Some(rev_a)).await;
     assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
     assert!(socks_answers(port_a), "restored listener does not answer");
+    // A restore is a new revision that points back at the one restored.
+    let restored = r.revision.unwrap();
+    assert_eq!(restored.restored_from, Some(rev_a));
+    assert_eq!(pipeline.status().live_revision, Some(restored.id));
+
+    // 5. A hand edit adds a listener; Import checks it and reloads shoes.
+    let port_c = free_port();
+    let mut edited = std::fs::read_to_string(&panel_path).unwrap();
+    edited.push_str(&socks(port_c));
+    std::fs::write(&panel_path, edited).unwrap();
+    assert!(pipeline.status().drift);
+    assert!(!socks_answers(port_c), "shoes runs with --no-reload");
+    let r = pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    assert!(!pipeline.status().drift);
+    assert!(socks_answers(port_c), "imported listener does not answer");
+    assert!(socks_answers(port_a));
 
     sup.shutdown().await;
 }

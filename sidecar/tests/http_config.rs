@@ -197,6 +197,35 @@ async fn drift_is_423() {
     assert_eq!(text(r).await, r#"{"message":"No drift"}"#);
 }
 
+/// R27: Import checks and applies the hand edit, so an invalid one is 422
+/// and leaves the drift for Overwrite.
+#[tokio::test]
+async fn drift_import_applies_or_is_422() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let path = c._dir.path().join("panel.shoes.yaml");
+    std::fs::write(&path, "address: 127.0.0.1:1080\n").unwrap();
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let v = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    assert_eq!(v["drift"], true);
+    std::fs::write(&path, socks(1081)).unwrap();
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let v = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    assert_eq!(v["drift"], false);
+    assert_eq!(v["custom_yaml"], socks(1081));
+}
+
 #[tokio::test]
 async fn cross_origin_put_refused() {
     let c = ctx(false).await;
@@ -383,6 +412,22 @@ async fn shoes_messages_never_carry_the_controller_secret() {
     let body = text(r).await;
     assert!(!body.contains(common::SECRET), "{body}");
     assert!(body.contains("••••••"), "{body}");
+    // R28: the live revision's message in GET /config, too.
+    let (s, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let live = v["revision"]["id"].as_i64().unwrap();
+    let note = format!("shoes said {} once", common::SECRET);
+    shoes_admin::panel_config::store::set_outcome(
+        &c.db,
+        live,
+        shoes_admin::panel_config::Outcome::Unconfirmed,
+        Some(note),
+    )
+    .await
+    .unwrap();
+    let v = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    let msg = v["live"]["shoes_message"].as_str().unwrap();
+    assert_eq!(msg, "shoes said •••••• once", "{v}");
 }
 
 #[tokio::test]

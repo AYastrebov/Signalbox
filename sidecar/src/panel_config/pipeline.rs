@@ -19,7 +19,8 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use super::render::{
-    CustomInfo, map_shoes_error, redact_main_yaml, render, rendered_hash, validate_custom,
+    CustomInfo, HEADER, MARKER, map_shoes_error, redact_main_yaml, render, rendered_hash,
+    validate_custom,
 };
 use super::store::{self, NewRevision};
 use super::{
@@ -131,7 +132,8 @@ fn dup(r: &Reply) -> Reply {
 /// How to settle a hand-edited `panel.shoes.yaml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriftResolution {
-    /// Keep the file: record it as a new revision.
+    /// Keep the file: apply its entries (without the panel's header and
+    /// marker) as a new revision, through `shoes check` and a reload.
     Import,
     /// Discard the edit: apply the live revision again.
     Overwrite,
@@ -299,8 +301,53 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
     }
 }
 
+/// The custom entries of a hand-edited file: the text without the panel's
+/// header line, its marker line, and the `[]` body of an empty render.
+fn strip_rendered(disk: &str) -> String {
+    let mut rest = disk;
+    for line in [HEADER, MARKER] {
+        if let Some(after) = rest.strip_prefix(line) {
+            match after.strip_prefix('\n') {
+                Some(after) => rest = after,
+                None if after.is_empty() => rest = after,
+                None => {}
+            }
+        }
+    }
+    if rest.trim() == "[]" {
+        String::new()
+    } else {
+        rest.to_owned()
+    }
+}
+
+/// How a run treats the file on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunMode {
+    /// A hand edit on disk refuses the run.
+    Normal,
+    /// Resolving drift: runs over the hand edit, and leaves the drift standing
+    /// when the run doesn't replace the file.
+    OverDrift,
+    /// As `OverDrift`, and applies even when the text renders to what is on
+    /// disk: shoes runs with `--no-reload`, so the file isn't what it runs.
+    Import,
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Creates (or truncates) `path` readable by the owner only: the panel file
+/// can hold credentials.
+async fn private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .await
 }
 
 async fn read_or_empty(path: &Path) -> anyhow::Result<String> {
@@ -445,7 +492,7 @@ impl Inner {
 
     async fn handle(&self, work: Work) -> Reply {
         match work {
-            Work::Apply(req) => self.run(req, false).await,
+            Work::Apply(req) => self.run(req, RunMode::Normal).await,
             Work::Resolve { how, actor } => self.resolve(how, &actor).await,
         }
     }
@@ -458,19 +505,16 @@ impl Inner {
         }
         match how {
             DriftResolution::Import => {
-                let id = store::insert_revision(
-                    db,
-                    imported(&disk, actor, "Imported from disk after a hand edit"),
-                )
-                .await?;
-                self.finish().await?;
-                let revision = store::get_revision(db, id).await?.map(|r| r.summary);
-                Ok(ApplyResult {
-                    outcome: ApplyOutcome::Applied,
-                    revision,
-                    problems: Vec::new(),
-                    shoes_message: None,
-                })
+                let live = store::live_revision(db).await?;
+                let req = ApplyRequest {
+                    custom_yaml: strip_rendered(&disk),
+                    message: "Imported from disk after a hand edit".to_owned(),
+                    actor: actor.to_owned(),
+                    expected_live: live.map(|r| r.summary.id),
+                    urgency: Urgency::Now,
+                    restored_from: None,
+                };
+                self.run(req, RunMode::Import).await
             }
             DriftResolution::Overwrite => {
                 let live = store::live_revision(db).await?;
@@ -485,7 +529,7 @@ impl Inner {
                     urgency: Urgency::Now,
                     restored_from: None,
                 };
-                self.run(req, true).await
+                self.run(req, RunMode::OverDrift).await
             }
         }
     }
@@ -523,10 +567,17 @@ impl Inner {
             None => read_or_empty(&self.path(PANEL_FILE)).await?,
         };
         let main = read_or_empty(&self.path(MAIN_FILE)).await?;
+        let mut impact = super::impact::impact(&old, &rendered, &main);
+        // An apply restarts shoes that isn't running and ready.
+        if impact.kind != ImpactKind::None
+            && self.deps.supervisor.status().state != ShoesState::Ready
+        {
+            impact.kind = ImpactKind::Restart;
+        }
         Ok(CheckResult {
             ok: true,
             problems: Vec::new(),
-            impact: Some(super::impact::impact(&old, &rendered, &main)),
+            impact: Some(impact),
         })
     }
 
@@ -541,7 +592,7 @@ impl Inner {
         let suffix = hex::encode(crate::accounts::random_bytes(4));
         let candidate = Candidate(self.path(&format!("{CANDIDATE_PREFIX}{suffix}")));
         {
-            let mut f = tokio::fs::File::create(&candidate.0)
+            let mut f = private_file(&candidate.0)
                 .await
                 .with_context(|| format!("writing {}", candidate.0.display()))?;
             f.write_all(rendered.as_bytes()).await?;
@@ -609,11 +660,13 @@ impl Inner {
 
     /// One apply run. Every check that can refuse the request happens here,
     /// in the worker, so it sees the state left by the previous run.
-    async fn run(&self, req: ApplyRequest, ignore_drift: bool) -> Reply {
+    async fn run(&self, req: ApplyRequest, mode: RunMode) -> Reply {
         let db = &self.deps.db;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
-        if !ignore_drift && store::disk_hash(db).await?.is_some_and(|h| h != disk_hash) {
+        let stored_hash = store::disk_hash(db).await?;
+        let drifted = stored_hash.as_ref().is_some_and(|h| *h != disk_hash);
+        if mode == RunMode::Normal && drifted {
             return Err(ApplyError::Drift);
         }
         let live = store::live_revision(db).await?;
@@ -624,8 +677,8 @@ impl Inner {
         let info = validate_custom(&req.custom_yaml).map_err(ApplyError::Invalid)?;
         let rendered = render("", &req.custom_yaml);
         let hash = rendered_hash(&rendered);
-        if hash == disk_hash {
-            if ignore_drift {
+        if hash == disk_hash && mode != RunMode::Import {
+            if mode == RunMode::OverDrift {
                 // The file already is what the live revision renders.
                 self.finish().await?;
             }
@@ -636,6 +689,11 @@ impl Inner {
                 shoes_message: None,
             });
         }
+        // What shoes runs: the live revision, not a hand edit it never read.
+        let running = match (&live, drifted) {
+            (Some(r), true) => r.rendered_yaml.clone(),
+            _ => disk.clone(),
+        };
         let id = store::insert_revision(
             db,
             NewRevision {
@@ -650,7 +708,7 @@ impl Inner {
             },
         )
         .await?;
-        let attempted = self.attempt(&disk, &rendered, &info).await;
+        let attempted = self.attempt(&disk, &running, &rendered, &info).await;
         let recorded = match &attempted {
             Ok((outcome, _, message)) => {
                 store::set_outcome(db, id, *outcome, message.clone()).await
@@ -662,7 +720,16 @@ impl Inner {
         };
         // Whatever failed above, the stored disk hash must match the file,
         // or every later apply would be refused as drift.
-        let finished = self.finish().await;
+        let mut finished = self.finish().await;
+        // Unless the hand edit being resolved is still there after a run
+        // that didn't take: the drift stays for the operator to settle.
+        let took = matches!(attempted, Ok((Outcome::Applied | Outcome::Unconfirmed, ..)));
+        if let (true, false, Ok(()), Some(stored)) = (drifted, took, &finished, &stored_hash) {
+            let now = read_or_empty(&self.path(PANEL_FILE)).await;
+            if now.is_ok_and(|now| rendered_hash(&now) == disk_hash) {
+                finished = self.keep_drift(stored).await;
+            }
+        }
         let (outcome, problems, shoes_message) = attempted?;
         recorded?;
         finished?;
@@ -673,6 +740,13 @@ impl Inner {
             problems,
             shoes_message,
         })
+    }
+
+    /// Puts back the stored hash of the file as the panel last wrote it, so a
+    /// hand edit still on disk keeps showing as drift.
+    async fn keep_drift(&self, stored: &str) -> anyhow::Result<()> {
+        store::set_disk_hash(&self.deps.db, stored).await?;
+        self.refresh_cache().await
     }
 
     /// Records the hash of whatever file is on disk now, prunes old
@@ -692,11 +766,13 @@ impl Inner {
         Ok(())
     }
 
-    /// Check, swap, trigger, confirm, roll back. Returns the outcome, the
-    /// problems (for `check_failed`) and shoes' message.
+    /// Check, swap, trigger, confirm, roll back. `old` is the file on disk,
+    /// `running` what shoes runs (they differ over a hand edit). Returns the
+    /// outcome, the problems (for `check_failed`) and shoes' message.
     async fn attempt(
         &self,
         old: &str,
+        running: &str,
         rendered: &str,
         info: &CustomInfo,
     ) -> anyhow::Result<(Outcome, Vec<Problem>, Option<String>)> {
@@ -709,7 +785,7 @@ impl Inner {
         };
         let main = read_or_empty(&self.path(MAIN_FILE)).await?;
         let sup = &self.deps.supervisor;
-        let restart = super::impact::impact(old, rendered, &main).kind == ImpactKind::Restart
+        let restart = super::impact::impact(running, rendered, &main).kind == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
         let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
@@ -795,13 +871,23 @@ impl Inner {
         } else {
             let empty = render("", "");
             self.expect_disk(&rendered_hash(&empty)).await?;
-            tokio::fs::write(&panel, empty)
-                .await
-                .context("restoring an empty panel.shoes.yaml")
+            let write = async {
+                let mut f = private_file(&panel).await?;
+                f.write_all(empty.as_bytes()).await?;
+                f.sync_all().await
+            };
+            write.await.context("restoring an empty panel.shoes.yaml")
         }
     }
 
     /// Waits for shoes' answer to a SIGHUP.
+    ///
+    /// shoes' answer carries no id, so a late `Servers ready` from an earlier
+    /// reload that went unconfirmed (it took longer than the confirm timeout)
+    /// can be taken as this reload's confirmation. That is accepted: the
+    /// earlier run was already recorded as unconfirmed, shoes reloads from
+    /// the file and so reaches this file in the end, and a reload slower than
+    /// the 30 s timeout is not something shoes does in practice.
     async fn await_reload(
         &self,
         rx: &mut broadcast::Receiver<SupervisorEvent>,
@@ -891,5 +977,24 @@ async fn next_event(
                 return Err(anyhow!("the supervisor's event stream closed"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_rendered_leaves_the_entries() {
+        let custom = "- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n";
+        assert_eq!(strip_rendered(&render("", custom)), custom);
+        assert_eq!(strip_rendered(&render("", "")), "");
+        assert_eq!(strip_rendered(&format!("{HEADER}\n{MARKER}")), "");
+        // Hand-written text without the panel's lines stays as it is.
+        let text = format!("# mine\n{custom}");
+        assert_eq!(strip_rendered(&text), text);
+        // A marker that doesn't follow the header is the operator's text.
+        let text = format!("{custom}{MARKER}\n");
+        assert_eq!(strip_rendered(&text), text);
     }
 }

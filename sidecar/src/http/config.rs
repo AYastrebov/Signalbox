@@ -119,7 +119,10 @@ fn if_match(headers: &HeaderMap) -> Result<Option<i64>, ApiError> {
 }
 
 async fn get_config(_s: Session, State(state): State<AppState>) -> Result<Response, ApiError> {
-    let view = state.pipeline.view().await?;
+    let mut view = state.pipeline.view().await?;
+    if let Some(live) = &mut view.live {
+        scrub_summary(live, &state.config.controller_secret);
+    }
     let etag = format!("\"{}\"", view.live.as_ref().map_or(0, |l| l.id));
     let mut res = Json(view).into_response();
     if let Ok(v) = HeaderValue::from_str(&etag) {

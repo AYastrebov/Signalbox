@@ -286,6 +286,31 @@ async fn restart_now_restarts_running_child() {
 }
 
 #[tokio::test]
+async fn restart_now_kills_a_child_that_ignores_term() {
+    // TERM grace is 10 units: 500 ms.
+    let sup = start("ignore-term", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let old_pid = sup.status().pid.expect("pid");
+    let mut rx = sup.subscribe();
+    let called = Instant::now();
+    sup.restart_now();
+    assert!(
+        called.elapsed() < Duration::from_millis(100),
+        "restart_now blocked for {:?}",
+        called.elapsed()
+    );
+    let new_pid = until_spawned(&mut rx).await;
+    assert_ne!(new_pid, old_pid);
+    assert!(
+        called.elapsed() >= Duration::from_millis(500),
+        "killed before the grace ran out: {:?}",
+        called.elapsed()
+    );
+    assert!(kill(Pid::from_raw(old_pid as i32), None).is_err());
+    sup.shutdown().await;
+}
+
+#[tokio::test]
 async fn missing_binary_emits_spawn_failed() {
     let dir = tempfile::tempdir().unwrap();
     let sup = Supervisor::start_with_timing(

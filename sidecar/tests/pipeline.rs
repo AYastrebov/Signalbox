@@ -473,6 +473,18 @@ async fn check_reports_impact() {
     assert_eq!(h.revision_count().await, 0);
 }
 
+/// An apply restarts shoes that isn't ready, so the check says so.
+#[tokio::test]
+async fn check_reports_restart_when_shoes_is_not_ready() {
+    let h = Harness::with_panel(&with_marker(1080, "start-crash")).await;
+    h.wait_for("a crash", |h| h.sup.status().restarts >= 1)
+        .await;
+    assert_ne!(h.sup.status().state, ShoesState::Ready);
+    let res = h.pipeline.check(&socks(1081)).await.unwrap();
+    assert!(res.ok, "{res:?}");
+    assert_eq!(res.impact.unwrap().kind, ImpactKind::Restart);
+}
+
 #[tokio::test]
 async fn check_failure_has_no_impact() {
     let h = Harness::new().await;
@@ -714,29 +726,33 @@ async fn edit_on_disk_is_drift_and_blocks_apply() {
     assert_eq!(h.revision_count().await, 1);
 }
 
+/// R27: Import applies the file's entries through `shoes check` and a
+/// reload, as shoes (run with `--no-reload`) never read the hand edit.
 #[tokio::test]
 async fn resolve_drift_import() {
     let h = Harness::new().await;
     h.applied(&socks(1080)).await;
     let mut edited = h.disk();
-    edited.push_str("# hand edit\n");
+    edited.push_str(&socks(1081));
     std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
     let res = h
         .pipeline
         .resolve_drift(DriftResolution::Import, "admin")
         .await
         .unwrap();
-    assert_eq!(res.outcome, ApplyOutcome::Applied);
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
     let rev = store::get_revision(&h.db, rev_id(&res))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(rev.custom_yaml, edited);
-    assert_eq!(rev.rendered_yaml, edited);
+    let custom = format!("{}{}", socks(1080), socks(1081));
+    assert_eq!(rev.custom_yaml, custom, "no header or marker");
+    assert_eq!(rev.summary.message, "Imported from disk after a hand edit");
+    assert_eq!(rev.summary.actor, "admin");
+    assert_eq!(h.disk(), render("", &custom));
     assert_eq!(h.live_id().await, Some(rev_id(&res)));
     assert!(!h.pipeline.status().drift);
-    assert_eq!(h.disk(), edited);
-    assert_eq!(h.hups(), "1");
+    assert_eq!(h.hups(), "2", "the import reloaded shoes");
     // No drift left to resolve.
     assert!(matches!(
         h.pipeline
@@ -744,6 +760,136 @@ async fn resolve_drift_import() {
             .await,
         Err(ApplyError::NoDrift)
     ));
+}
+
+/// A hand edit that keeps the panel's own format renders to the file as it
+/// is; the import still reloads, since shoes isn't running it.
+#[tokio::test]
+async fn resolve_drift_import_of_rendered_text_reloads() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let custom = socks(1081);
+    std::fs::write(h.path("panel.shoes.yaml"), render("", &custom)).unwrap();
+    assert!(h.pipeline.status().drift);
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.hups(), "2");
+    assert_eq!(h.disk(), render("", &custom));
+    assert!(!h.pipeline.status().drift);
+    let rev = store::live_revision(&h.db).await.unwrap().unwrap();
+    assert_eq!(rev.custom_yaml, custom);
+}
+
+#[tokio::test]
+async fn resolve_drift_import_check_failed_keeps_drift() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    let mut edited = h.disk();
+    edited.push_str(
+        "# fake: check-fail bad key
+",
+    );
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::CheckFailed, "{res:?}");
+    assert!(res.problems[0].message.contains("bad key"), "{res:?}");
+    assert_eq!(h.disk(), edited);
+    assert_eq!(h.hups(), "1");
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+    assert!(
+        h.pipeline.status().drift,
+        "the hand edit is still unresolved"
+    );
+    assert!(h.pipeline.view().await.unwrap().drift);
+    // Overwrite still settles it.
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Overwrite, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert!(!h.pipeline.status().drift);
+}
+
+#[tokio::test]
+async fn resolve_drift_import_rejected_keeps_drift() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let mut edited = h.disk();
+    edited.push_str(
+        "# fake: hup-retained
+",
+    );
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.disk(), edited, ".prev put the hand edit back");
+    assert!(h.pipeline.status().drift);
+}
+
+#[tokio::test]
+async fn resolve_drift_import_invalid_is_invalid() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    std::fs::write(
+        h.path("panel.shoes.yaml"),
+        "address: 127.0.0.1:1080
+",
+    )
+    .unwrap();
+    match h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+    {
+        Err(ApplyError::Invalid(problems)) => assert!(!problems.is_empty()),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert_eq!(h.revision_count().await, 1);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+    assert_eq!(h.hups(), "1");
+    assert!(h.pipeline.status().drift);
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// The panel file can hold credentials: an apply never widens it.
+#[tokio::test]
+async fn applies_keep_the_file_private() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    assert_eq!(mode_of(&h.path("panel.shoes.yaml")), 0o600);
+}
+
+#[tokio::test]
+async fn restore_without_prev_keeps_the_file_private() {
+    let h = Harness::new().await;
+    // No file: the swap has nothing to move to `.prev`.
+    std::fs::remove_file(h.path("panel.shoes.yaml")).unwrap();
+    store::set_disk_hash(&h.db, &shoes_admin::panel_config::render::rendered_hash(""))
+        .await
+        .unwrap();
+    let res = h.apply(&with_marker(1080, "hup-retained")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.disk(), render("", ""));
+    assert!(!h.path("panel.shoes.yaml.prev").exists());
+    assert_eq!(mode_of(&h.path("panel.shoes.yaml")), 0o600);
 }
 
 #[tokio::test]
