@@ -166,7 +166,11 @@ watch(
   (v) => {
     if (!v) return
     const ids = new Set(v.rows.filter((r) => r.source === 'panel').map((r) => String(r.id)))
-    for (const key of entryDraftKeys(owner.value)) if (key !== 'new' && !ids.has(key)) draftFor(key).clear()
+    for (const key of entryDraftKeys(owner.value)) {
+      if (key !== 'new' && !ids.has(key)) draftFor(key).clear()
+      // Reading drops a draft past its 24 hours.
+      else draftFor(key).load()
+    }
   },
 )
 
@@ -248,7 +252,15 @@ function dropConflictDraft() {
   if (e) draftFor(draftKeyOf(e)).clear()
 }
 
+/** Set while a modal is still open over the page: focus goes back once it closes. */
+let focusAfterDialog = false
+
 async function returnFocus() {
+  if (review.open.value) {
+    // An unconfirmed save keeps the dialog open on its outcome; the opener sits behind it.
+    focusAfterDialog = true
+    return
+  }
   await nextTick()
   const back = opener
   opener = null
@@ -278,6 +290,15 @@ function discard() {
   closeForm()
 }
 
+/** Who a conflicting draft was written for, and who the row is now. */
+const conflictNames = computed(() => {
+  const d = conflict.value
+  const e = editing.value
+  if (!d || !e) return null
+  const was = d.base?.entry?.name
+  return { draft: typeof was === 'string' && was ? was : `#${e.id}`, current: labelOf(e.key) }
+})
+
 const existingNames = computed(() => namesInUse(rows.value, editing.value?.key))
 const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 /** For a new listener: every port and range in use, the controller's included. */
@@ -299,6 +320,15 @@ interface Pending {
   done?(): void | Promise<void>
 }
 const review = useReviewDialog()
+watch(
+  () => review.open.value,
+  (open) => {
+    if (!open && focusAfterDialog) {
+      focusAfterDialog = false
+      void returnFocus()
+    }
+  },
+)
 const pending = shallowRef<Pending | null>(null)
 const impact = shallowRef<Impact | null>(null)
 const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null }>({ first: false, rename: null })
@@ -345,7 +375,8 @@ const sorted = (entry: Obj) => (schema.value ? (sortKeys(entry, { $ref: '#/$defs
 
 async function save() {
   const e = editing.value
-  if (!e || !form.value || starting.value) return
+  // A conflicting draft waits for the operator's choice first.
+  if (!e || !form.value || starting.value || conflict.value) return
   // Gate on every problem the form knows, not only the ones on screen.
   if (form.value.submit().length) return
   const entry = sorted(formValue.value)
@@ -522,7 +553,7 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           <div class="form-actions">
             <button type="button" class="ui-btn" data-test="form-close" @click="closeForm">{{ t('listeners.form.close') }}</button>
             <button type="button" class="ui-btn ui-btn--danger" data-test="form-discard" @click="discard">{{ t('listeners.form.discard') }}</button>
-            <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="form-save" @click="save">{{ t('listeners.form.save') }}</button>
+            <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save" @click="save">{{ t('listeners.form.save') }}</button>
           </div>
         </div>
 
@@ -537,14 +568,20 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           </ul>
         </div>
         <p v-if="draftRestored" class="form-banner" data-test="form-draft">{{ t('listeners.form.draftRestored') }}</p>
-        <div v-if="conflict" class="form-banner form-banner--warn" role="alert" data-test="form-draft-conflict">
-          <span>{{ t('listeners.form.draftConflict') }}</span>
+        <div v-if="conflict" id="form-draft-conflict" class="form-banner form-banner--warn" role="alert" data-test="form-draft-conflict">
+          <span>{{ t('listeners.form.draftConflict', conflictNames ?? { draft: '', current: '' }) }} {{ t('listeners.form.draftChoose') }}</span>
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="use-draft" @click="useConflictDraft">{{ t('listeners.form.useDraft') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" data-test="drop-draft" @click="dropConflictDraft">{{ t('listeners.form.dropDraft') }}</button>
         </div>
         <p v-if="editing.certificate" class="form-banner" data-test="form-certificate">{{ t('listeners.form.certificate') }}</p>
         <p v-if="editing.noteKey" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
 
+        <div
+          data-test="form-body"
+          :inert="conflict ? true : undefined"
+          :aria-describedby="conflict ? 'form-draft-conflict' : undefined"
+          :class="{ 'form-body--held': conflict }"
+        >
         <EntryForm
           :key="formKey"
           ref="form"
@@ -555,6 +592,7 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           :used-ports="usedPorts"
           :fresh="editing.fresh"
         />
+        </div>
       </section>
     </div>
 
@@ -712,6 +750,10 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
   background: var(--danger-tint);
   border-color: var(--danger-border);
   color: var(--danger);
+}
+
+.form-body--held {
+  opacity: 0.6;
 }
 
 .form-refused {

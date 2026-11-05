@@ -15,11 +15,11 @@ beforeEach(() => {
 })
 
 describe('confirmSignedOut', () => {
-  it('clears the entry drafts once the hub confirms the session is gone', async () => {
+  it('keeps the entry drafts across an expiry: a long form typed past it survives signing back in', async () => {
     useEntryDraft('new', 'admin').save({ entry: { password: 'secret' } })
     session.refresh.mockResolvedValue(false)
     expect(await confirmSignedOut()).toBe(true)
-    expect(useEntryDraft('new', 'admin').load()).toBeNull()
+    expect(useEntryDraft('new', 'admin').load()).toEqual({ entry: { password: 'secret' } })
     expect(router.push).toHaveBeenCalledWith({ name: 'login', query: { redirect: '/listeners' } })
   })
 
