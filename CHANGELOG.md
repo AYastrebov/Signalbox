@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The Config editor's schema autocomplete offered nothing for the first key of an entry or a nested block, and nothing for values such as a protocol's `type` or `transport` (#66). The panel now resolves completions against the schema itself: keys for half-typed lines, enum and boolean values, and a protocol's own keys once its `type` is set. Accepting a key with suggested values opens them.
+- Enter after a bare `key:` in the Config editor now indents the next line under the key (it stayed level with the key).
+
 ## [0.3.1] — 2026-11-05
 
 ### Fixed
