@@ -11,7 +11,7 @@ import MainYamlPanel from '../components/config/MainYamlPanel.vue'
 import { hubConfigKey } from '../composables/config-context'
 import { useHubConfig, type ApplyResponse } from '../composables/useHubConfig'
 import { useMediaQuery } from '../composables/useMediaQuery'
-import { useReviewDialog } from '../composables/useReviewDialog'
+import { CheckInterruptedError, useReviewDialog } from '../composables/useReviewDialog'
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
 import type { CheckResult, Impact, Problem } from '../types/hub'
 
@@ -229,10 +229,12 @@ const RECHECK_TRIES = 3
 /**
  * The confirm-time check. A newer check superseding it (AbortError) just means "ask again":
  * up to three tries. Only another check from this view can supersede it, so when the tries
- * run out, the dialog keeps checking and waits for that newest check before asking once
- * more. With nothing newer in flight, the check was interrupted for some other reason.
+ * run out, the dialog keeps checking and waits for that newest check before asking again,
+ * up to three such waits. With nothing newer in flight, or the waits spent, the check was
+ * interrupted. Null: the view unmounted meanwhile.
  */
-async function recheck(candidateText: string): Promise<CheckResult> {
+async function recheck(candidateText: string): Promise<CheckResult | null> {
+  let waits = 0
   for (let tries = 1; ; tries++) {
     try {
       return await check(candidateText)
@@ -240,9 +242,10 @@ async function recheck(candidateText: string): Promise<CheckResult> {
       if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
       if (tries < RECHECK_TRIES) continue
       const newer = inFlight
-      if (!newer) throw new Error(t('config.review.checkInterrupted'))
+      if (!newer || waits >= RECHECK_TRIES) throw new CheckInterruptedError()
+      waits++
       await newer.catch(() => {})
-      if (gone) throw e
+      if (gone) return null
       tries = 0
     }
   }
@@ -254,7 +257,7 @@ async function confirmApply(message: string) {
   const res = await dialog.submit(async () => {
     // The text is checked once more on the way: a stale or superseded check can't slip through.
     const again = await recheck(mine)
-    if (gone) return null
+    if (gone || !again) return null
     if (again.impact) impact.value = again.impact
     if (!again.ok || again.problems.length) return { status: 422, problems: again.problems } as ApplyResponse
     dialog.phase.value = 'reloading'
@@ -570,6 +573,7 @@ onBeforeUnmount(() => {
         :phase="dialog.phase.value"
         :outcome="dialog.outcome.value"
         :error="dialog.error.value"
+        :error-kind="dialog.errorKind.value"
         @confirm="confirmApply"
         @close="dialog.close()"
         @load-live="onApplyLoadLive"
