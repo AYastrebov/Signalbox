@@ -17,7 +17,7 @@
 - Every mutating entries route takes `If-Match: "<live revision id>"` and answers like M2's `PUT config`: 200 (`applied`/`unchanged`), 202 (`unconfirmed`), 409 (`check_failed`/`rejected`/`failed_restored`), 412 (stale), 422 (invalid), 423 (drift).
 - Nothing but the pipeline worker writes `panel.shoes.yaml`; new callers go through `Pipeline::apply`.
 - Never log or return the controller secret; generated private keys are never logged, audited or put in revision messages.
-- rustls/`ring` only; new crates: `x25519-dalek` (with `static_secrets`, `default-features = false`) and serde_json's `preserve_order` feature. Nothing else.
+- rustls/`ring` only; new crates: `x25519-dalek` (with `static_secrets`, `default-features = false`) and serde_json's `preserve_order` feature. Nothing else, except `saphyr-parser` (already in the tree through saphyr, same version), which became a direct dependency in Task 4 so entries can load with scalars unresolved.
 - The forms load lazily: `npm run check:bundle` must pass with the `/listeners` route's code outside the entry's static closure.
 - Every form is usable at 375 px; English and Russian for every string (the i18n lint fails otherwise); the accessibility floor in `frontend/AGENTS.md`.
 - Feature flags in `/status`: `forms-listeners` and `forms-adopt`.
