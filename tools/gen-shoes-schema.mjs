@@ -1096,7 +1096,9 @@ defs.entry = {
 // Fields whose Option has a custom deserializer that rejects null are left
 // out on purpose: ClientConfig.transport (explicit_transport),
 // RawClientGroup.health_check (health_check_if_present) and
-// DnsServerSpec.native_cache_secs (deserialize_native_cache_secs). Leaving a field out
+// DnsServerSpec.native_cache_secs (deserialize_native_cache_secs). Also not
+// optional: cache_file_path, a plain PathBuf in CacheFileConfig (the Option in
+// ControlConfig is internal). Leaving a field out
 // only costs a missed hint; listing one wrongly would flag a valid config.
 
 // Wraps a property schema so it also accepts null, keeping its description.
@@ -1171,7 +1173,6 @@ const optionalFields = {
   client: ['name', 'tcp_settings', 'quic_settings'],
   // Top-level entries.
   clashApiEntry: ['clash_api_address', 'clash_api_path'],
-  cacheFileEntry: ['cache_file_path'],
   globalLimitsEntry: ['global_limits', 'max_connections', 'max_connections_per_ip', 'max_streams', 'max_streams_per_connection', 'max_udp_destinations', 'quic_memory_bytes'],
   certificateSourceEntry: ['terms_of_service', 'ca_cert'],
   clientGroupEntry: ['default', 'url', 'interval', 'timeout', 'tolerance', 'lazy'],
