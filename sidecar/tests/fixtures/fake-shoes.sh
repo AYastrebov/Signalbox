@@ -6,6 +6,12 @@ if [ "$1" = "--version" ]; then
 fi
 # Tests that run in parallel pass the mode as $1 instead of the environment.
 mode="${FAKE_SHOES_MODE:-$1}"
+# Run through a symlink named shoes-<mode> (tests make these instead of writing
+# wrapper scripts, which races with other threads' forks: ETXTBSY), the mode is
+# the link's name.
+case "${0##*/}" in
+  shoes-generate-*) mode="${0##*/}"; mode="${mode#shoes-}" ;;
+esac
 case "$mode" in
   crash)
     echo "shoes: bind 127.0.0.1:19090: address in use" >&2
