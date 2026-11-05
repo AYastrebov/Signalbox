@@ -286,3 +286,40 @@ async fn check_error_indexes_count_the_managed_items() {
     assert_eq!(res.problems[0].entry, Some(0));
     assert_eq!(res.problems[0].line, None, "{res:?}");
 }
+
+#[tokio::test]
+async fn apply_refuses_duplicate_name() {
+    let c = ctx(false).await;
+    let named = |id: u32, port: u16| ManagedEntry {
+        id,
+        enabled: true,
+        note: String::new(),
+        entry: json!({ "name": "edge", "address": format!("127.0.0.1:{port}"), "protocol": { "type": "socks" } }),
+    };
+    let before = revision_count(&c).await;
+    let err = c
+        .pipeline
+        .apply(ApplyRequest {
+            custom_yaml: "- name: edge\n  address: 127.0.0.1:2\n  protocol:\n    type: socks\n"
+                .to_string(),
+            message: "test".to_string(),
+            actor: "admin".to_string(),
+            expected_live: None,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed: Some(vec![named(1, 1)]),
+        })
+        .await
+        .expect_err("a duplicate name is refused");
+    match err {
+        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+            assert!(
+                p[0].message
+                    .contains("name `edge` is already defined by panel entry 1")
+            );
+            assert_eq!(p[0].line, Some(1));
+        }
+        other => panic!("expected Invalid, got {other}"),
+    }
+    assert_eq!(revision_count(&c).await, before);
+}
