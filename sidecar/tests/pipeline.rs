@@ -490,7 +490,8 @@ async fn batched_stale_request_is_refused_alone() {
 #[tokio::test]
 async fn batch_window_is_capped() {
     let h = Harness::new().await;
-    // 300 ms window, so the cap is 1.2 s; requests come every 100 ms for 3 s.
+    // 300 ms window, so the cap is 1.2 s; requests come every 100 ms for 5 s.
+    // Under a plain debounce the first would wait for the whole stream.
     let started = Instant::now();
     let first = {
         let pipeline = h.pipeline.clone();
@@ -502,7 +503,7 @@ async fn batch_window_is_capped() {
         })
     };
     let mut rest = Vec::new();
-    for i in 1..30u16 {
+    for i in 1..50u16 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let pipeline = h.pipeline.clone();
         rest.push(tokio::spawn(async move {
@@ -516,12 +517,105 @@ async fn batch_window_is_capped() {
     let (res, took) = first.await.unwrap();
     assert_eq!(res.unwrap().outcome, ApplyOutcome::Applied);
     assert!(
-        took < Duration::from_millis(2500),
+        took < Duration::from_secs(4),
         "the first run waited {took:?}"
     );
     for t in rest {
         let _ = t.await.unwrap();
     }
+}
+
+/// The cap counts from when a request was queued, not from when the worker
+/// got to it: requests queued behind a long run don't wait a fresh cap.
+#[tokio::test]
+async fn batch_cap_counts_from_arrival() {
+    let timing = PipelineTiming {
+        batch_window: Duration::from_millis(500),
+        ..timing()
+    };
+    let h = Harness::build_with("[]\n", fake_bin(), Vec::new(), timing).await;
+    h.wait_for("shoes ready", |h| h.sup.status().state == ShoesState::Ready)
+        .await;
+    let started = Instant::now();
+    // Keeps the worker busy for the 2 s confirm timeout.
+    let busy = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move {
+            pipeline
+                .apply(request(
+                    &with_marker(1080, "hup-silent"),
+                    None,
+                    Urgency::Now,
+                ))
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let first = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move {
+            // Based on no revision: stale once the busy run lands, which is
+            // fine; only when it's answered matters.
+            let _ = pipeline
+                .apply(request(&socks(3000), None, Urgency::Batched))
+                .await;
+            started.elapsed()
+        })
+    };
+    // A steady stream until 5 s in. With the cap from arrival (0.1 s + 2 s)
+    // the first is answered right after the busy run; counted from pickup
+    // (about 2 s + 2 s) it would wait until about 4 s.
+    let mut rest = Vec::new();
+    for i in 1..48u16 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let pipeline = h.pipeline.clone();
+        rest.push(tokio::spawn(async move {
+            pipeline
+                .apply(request(&socks(3000 + i), None, Urgency::Batched))
+                .await
+        }));
+    }
+    let took = first.await.unwrap();
+    assert!(
+        took < Duration::from_millis(3300),
+        "answered after {took:?}"
+    );
+    let _ = busy.await.unwrap();
+    for t in rest {
+        let _ = t.await.unwrap();
+    }
+}
+
+/// The latest request of a batch is stale: it's refused, and the latest
+/// valid request's text runs.
+#[tokio::test]
+async fn batched_latest_stale_request_is_refused() {
+    let h = Harness::new().await;
+    let first = h.applied(&socks(1080)).await;
+    let live = Some(rev_id(&first));
+    let mut tasks = Vec::new();
+    for (i, expected) in [live, live, None].into_iter().enumerate() {
+        let pipeline = h.pipeline.clone();
+        tasks.push(tokio::spawn(async move {
+            pipeline
+                .apply(request(&socks(2000 + i as u16), expected, Urgency::Batched))
+                .await
+        }));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut results = Vec::new();
+    for t in tasks {
+        results.push(t.await.unwrap());
+    }
+    match &results[2] {
+        Err(ApplyError::Stale { live: l }) => assert_eq!(*l, live),
+        other => panic!("expected Stale, got {other:?}"),
+    }
+    let a = results[0].as_ref().unwrap();
+    let b = results[1].as_ref().unwrap();
+    assert_eq!(b.outcome, ApplyOutcome::Applied, "{b:?}");
+    assert_eq!(rev_id(a), rev_id(b));
+    assert_eq!(h.disk(), render("", &socks(2001)));
 }
 
 fn fake_ip(range: &str) -> String {
@@ -1258,67 +1352,241 @@ async fn status_reads_no_file_and_drift_shows_within_a_poll() {
     h.wait_for("no drift", |h| !h.pipeline.status().drift).await;
 }
 
+/// Timing for the late-answer tests: a grace window (3 s) wider than the
+/// confirm timeout (2 s), so "waited for the grace" and "didn't" are seconds
+/// apart even on a loaded runner.
+fn late_timing() -> PipelineTiming {
+    PipelineTiming {
+        late_confirm_grace: Duration::from_secs(3),
+        ..timing()
+    }
+}
+
+async fn late_harness() -> Harness {
+    let h = Harness::build_with("[]\n", fake_bin(), Vec::new(), late_timing()).await;
+    h.wait_for("shoes ready", |h| h.sup.status().state == ShoesState::Ready)
+        .await;
+    h
+}
+
+async fn audit_rows(h: &Harness) -> Vec<(String, String, String)> {
+    h.db.call(|c| {
+        let mut st = c.prepare("SELECT actor, action, detail FROM audit_log ORDER BY id")?;
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect()
+    })
+    .await
+    .unwrap()
+}
+
+async fn outcome_of(h: &Harness, id: i64) -> Outcome {
+    store::get_revision(&h.db, id)
+        .await
+        .unwrap()
+        .unwrap()
+        .summary
+        .outcome
+}
+
 /// An unconfirmed reload whose `Servers ready` comes late, during the next
-/// apply: it confirms the earlier revision, and the next apply waits for its
-/// own answer (here none, so it's unconfirmed too).
+/// apply: it confirms the earlier revision (audited as the system's), and the
+/// next apply waits for its own answer (here none, so it's unconfirmed too).
 #[tokio::test]
 async fn late_ready_confirms_the_earlier_revision_not_the_next() {
-    let h = Harness::new().await;
+    let h = late_harness().await;
     // Answers 2.5 s after the HUP; the confirm timeout is 2 s.
     let slow = h.apply(&with_marker(1080, "hup-late 2.5")).await.unwrap();
     assert_eq!(slow.outcome, ApplyOutcome::Unconfirmed, "{slow:?}");
     let next = h.apply(&with_marker(1081, "hup-silent")).await.unwrap();
     assert_eq!(next.outcome, ApplyOutcome::Unconfirmed, "{next:?}");
-    let slow = store::get_revision(&h.db, rev_id(&slow))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(slow.summary.outcome, Outcome::Applied, "{:?}", slow.summary);
+    assert_eq!(outcome_of(&h, rev_id(&slow)).await, Outcome::Applied);
     assert_eq!(h.live_id().await, Some(rev_id(&next)));
     assert_eq!(h.disk(), render("", &with_marker(1081, "hup-silent")));
+    let detail = format!("rev={} confirmed late", rev_id(&slow));
+    assert!(
+        audit_rows(&h)
+            .await
+            .contains(&("system".into(), "config_applied".into(), detail)),
+        "{:?}",
+        audit_rows(&h).await
+    );
 }
 
 /// The late answer arrived between runs: it's still the earlier revision's,
 /// and the next apply, finding it already there, doesn't wait for one.
 #[tokio::test]
 async fn late_ready_between_runs_confirms_the_earlier_revision() {
-    let h = Harness::new().await;
+    let h = late_harness().await;
     let slow = h.apply(&with_marker(1080, "hup-late 2.2")).await.unwrap();
     assert_eq!(slow.outcome, ApplyOutcome::Unconfirmed, "{slow:?}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
     let started = Instant::now();
     let next = h.applied(&socks(1081)).await;
+    // Well under the 3 s grace it would otherwise have waited.
     assert!(
-        started.elapsed() < Duration::from_millis(900),
+        started.elapsed() < Duration::from_millis(2500),
         "{:?}",
         started.elapsed()
     );
-    let slow = store::get_revision(&h.db, rev_id(&slow))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(slow.summary.outcome, Outcome::Applied);
+    assert_eq!(outcome_of(&h, rev_id(&slow)).await, Outcome::Applied);
     assert_eq!(h.live_id().await, Some(rev_id(&next)));
 }
 
-/// A late answer that never comes costs the next apply at most the grace
-/// window: its own fast `Servers ready` still confirms it.
+/// A late answer that never comes costs the next apply the grace window, no
+/// more: its own fast `Servers ready` still confirms it.
 #[tokio::test]
 async fn missing_late_ready_does_not_block_the_next_confirmation() {
-    let h = Harness::new().await;
+    let h = late_harness().await;
     let silent = h.apply(&with_marker(1080, "hup-silent")).await.unwrap();
     assert_eq!(silent.outcome, ApplyOutcome::Unconfirmed);
     let started = Instant::now();
     h.applied(&socks(1081)).await;
-    // Grace (1 s) plus the reply, well under the 2 s confirm timeout.
+    // The 3 s grace plus its reply; not the grace plus a 2 s confirm timeout.
     assert!(
-        started.elapsed() < Duration::from_millis(1800),
+        started.elapsed() < Duration::from_millis(4500),
         "{:?}",
         started.elapsed()
     );
-    let silent = store::get_revision(&h.db, rev_id(&silent))
+    assert_eq!(outcome_of(&h, rev_id(&silent)).await, Outcome::Unconfirmed);
+}
+
+/// B goes unconfirmed, then shoes rejects it late. The next run settles that
+/// first: B is `rejected` (audited), A is live again and its text is back on
+/// disk, so an edit based on B is stale and a rejected apply restores A.
+#[tokio::test]
+async fn late_rejection_puts_the_live_revision_back() {
+    let h = late_harness().await;
+    let a = h.applied(&socks(1080)).await;
+    let a_text = h.disk();
+    let b = h
+        .apply(&with_marker(1081, "hup-late-rejected 2.5"))
         .await
-        .unwrap()
         .unwrap();
-    assert_eq!(silent.summary.outcome, Outcome::Unconfirmed);
+    assert_eq!(b.outcome, ApplyOutcome::Unconfirmed, "{b:?}");
+    // Based on B, as the editor would be.
+    let c = with_marker(1082, "hup-retained");
+    match h
+        .pipeline
+        .apply(request(&c, Some(rev_id(&b)), Urgency::Now))
+        .await
+    {
+        Err(ApplyError::Stale { live }) => assert_eq!(live, Some(rev_id(&a))),
+        other => panic!("expected Stale, got {other:?}"),
+    }
+    assert_eq!(outcome_of(&h, rev_id(&b)).await, Outcome::Rejected);
+    assert_eq!(h.live_id().await, Some(rev_id(&a)));
+    assert_eq!(h.disk(), a_text, "shoes runs A, so A is on disk");
+    assert_eq!(mode_of(&h.path("panel.shoes.yaml")), 0o600);
+    assert!(!h.pipeline.status().drift);
+    let detail = format!("rev={} confirmed late", rev_id(&b));
+    assert!(
+        audit_rows(&h)
+            .await
+            .contains(&("system".into(), "config_rejected".into(), detail)),
+        "{:?}",
+        audit_rows(&h).await
+    );
+    // Now based on A: shoes rejects it, and the rollback restores A, not B.
+    let res = h
+        .pipeline
+        .apply(request(&c, Some(rev_id(&a)), Urgency::Now))
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.disk(), a_text);
+    assert_eq!(h.live_id().await, Some(rev_id(&a)));
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+}
+
+/// After a late rejection the run compares against what shoes runs (A), so
+/// a restart-only change from A restarts shoes rather than reloading it.
+#[tokio::test]
+async fn late_rejection_then_restart_only_change_restarts() {
+    let h = late_harness().await;
+    let a = h.applied(&fake_ip("198.18.0.0/16")).await;
+    // B keeps A's fake_ip range, so A to B is a reload.
+    let b_text = format!(
+        "{}{}",
+        fake_ip("198.18.0.0/16"),
+        with_marker(1081, "hup-late-rejected 2.5")
+    );
+    let b = h.apply(&b_text).await.unwrap();
+    assert_eq!(b.outcome, ApplyOutcome::Unconfirmed, "{b:?}");
+    let pid = h.sup.status().pid;
+    let res = h
+        .pipeline
+        .apply(request(
+            &fake_ip("198.19.0.0/16"),
+            Some(rev_id(&a)),
+            Urgency::Now,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_ne!(h.sup.status().pid, pid, "restarted, not reloaded");
+    assert_eq!(outcome_of(&h, rev_id(&b)).await, Outcome::Rejected);
+    assert_eq!(h.disk(), render("", &fake_ip("198.19.0.0/16")));
+}
+
+/// Re-applying B's text once shoes rejected it late isn't `unchanged`: the
+/// rejection is settled first, and the request based on B is stale.
+#[tokio::test]
+async fn reapplying_a_late_rejected_text_is_not_unchanged() {
+    let h = late_harness().await;
+    let a = h.applied(&socks(1080)).await;
+    let b_text = with_marker(1081, "hup-late-rejected 2.5");
+    let b = h.apply(&b_text).await.unwrap();
+    assert_eq!(b.outcome, ApplyOutcome::Unconfirmed, "{b:?}");
+    match h.apply(&b_text).await {
+        Err(ApplyError::Stale { live }) => assert_eq!(live, Some(rev_id(&a))),
+        other => panic!("expected Stale, got {other:?}"),
+    }
+    assert_eq!(outcome_of(&h, rev_id(&b)).await, Outcome::Rejected);
+    assert_eq!(h.disk(), render("", &socks(1080)));
+}
+
+/// A database error while writing the rollback file doesn't cut the
+/// rollback short: shoes is still restarted, and the error is returned.
+#[tokio::test]
+async fn died_rollback_finishes_despite_a_database_error() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let live_text = h.disk();
+    // Without the panel's header, so the import renders to other text and
+    // the swap is visible.
+    let edited = format!("# mine\n{}# fake: hup-slow-fatal\n", socks(1080));
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    h.wait_for_drift().await;
+    let pid = h.sup.status().pid;
+    let run = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move {
+            pipeline
+                .resolve_drift(DriftResolution::Import, "admin")
+                .await
+        })
+    };
+    // Break the state table once the import's swap is in: the rollback's
+    // hash write then fails.
+    let imported = render("", &edited);
+    h.wait_for("the swap", |h| h.disk_is(&imported)).await;
+    h.db.call(|c| c.execute_batch("ALTER TABLE config_state RENAME TO hidden_state"))
+        .await
+        .unwrap();
+    match run.await.unwrap() {
+        Err(ApplyError::Internal(_)) => {}
+        other => panic!("expected Internal, got {other:?}"),
+    }
+    h.db.call(|c| c.execute_batch("ALTER TABLE hidden_state RENAME TO config_state"))
+        .await
+        .unwrap();
+    assert_eq!(h.disk(), live_text);
+    assert!(!h.path("panel.shoes.yaml.prev").exists());
+    h.wait_for("a new shoes", |h| {
+        let s = h.sup.status();
+        s.state == ShoesState::Ready && s.pid != pid
+    })
+    .await;
+    assert!(!h.pipeline.status().drift);
 }
