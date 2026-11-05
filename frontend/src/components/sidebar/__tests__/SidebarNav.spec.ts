@@ -4,12 +4,13 @@ import { createPinia, setActivePinia } from 'pinia'
 beforeEach(() => vi.stubEnv('VITE_MOCK', 'false'))
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.doUnmock('../../../lib/runtime-config')
   vi.doUnmock('../../../composables/useStream')
 })
 
 describe('config nav item', () => {
-  async function mountNav(mode: 'hub' | 'direct', features: string[]) {
+  async function mountNav(mode: 'hub' | 'direct', features: string[], at = '/dashboard') {
     vi.resetModules()
     vi.doMock('../../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode }), getRuntimeApiUrl: () => '' }))
     vi.doMock('../../../composables/useStream', () => ({ useStreamHealth: () => ({ health: { value: 'idle' }, error: { value: null } }) }))
@@ -28,7 +29,8 @@ describe('config nav item', () => {
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
     })
     const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
-    return mount(SidebarNav, { global: { plugins: [router, i18n] } })
+    await router.push(at)
+    return mount(SidebarNav, { attachTo: document.body, global: { plugins: [router, i18n] } })
   }
 
   it('shows Config in hub mode with the feature', async () => {
@@ -57,5 +59,61 @@ describe('config nav item', () => {
     expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
     const without = await mountNav('hub', ['config-apply'])
     expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Listeners')
+  })
+
+  describe('on a phone (the top bar)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
+    })
+    const visible = (el: { attributes(): Record<string, string> }) => !(el.attributes().style ?? '').includes('display: none')
+
+    it('folds Configure into one item that opens its pages, and keeps the bar to seven items', async () => {
+      const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
+      const bar = w.findAll('.sidebar-nav > .nav-section a').map((a) => a.attributes('aria-label'))
+      expect(bar).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs'])
+      const button = w.get('[data-test="nav-menu-configure"]')
+      expect(button.attributes('aria-expanded')).toBe('false')
+      const panel = w.get(`#${button.attributes('aria-controls')}`)
+      expect(visible(panel)).toBe(false)
+      // The panel is the labelled group, with its two links.
+      expect(panel.attributes('role')).toBe('group')
+      expect(w.get(`#${panel.attributes('aria-labelledby')}`).text()).toBe('Configure')
+      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Config'])
+
+      await button.trigger('click')
+      expect(button.attributes('aria-expanded')).toBe('true')
+      expect(visible(panel)).toBe(true)
+      // Escape closes it and puts focus back on its button.
+      await panel.get('a').trigger('keydown', { key: 'Escape' })
+      expect(button.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(button.element)
+    })
+
+    it('marks the folded item that holds the current page', async () => {
+      const w = await mountNav('hub', ['config-apply', 'forms-listeners'], '/listeners')
+      const button = w.get('[data-test="nav-menu-configure"]')
+      expect(button.classes()).toContain('active')
+      expect(button.attributes('aria-label')).toBe('Configure: Listeners is open')
+      expect(w.get('[data-test="nav-menu-more"]').classes()).not.toContain('active')
+    })
+
+    it('puts Settings, the theme and sign-out in More, one menu open at a time', async () => {
+      const w = await mountNav('hub', ['config-apply', 'forms-listeners'], '/settings')
+      const more = w.get('[data-test="nav-menu-more"]')
+      expect(more.classes()).toContain('active')
+      const panel = w.get(`#${more.attributes('aria-controls')}`)
+      expect(panel.get('a').text()).toBe('Settings')
+      expect(panel.text()).toContain('Sign out')
+      await w.get('[data-test="nav-menu-configure"]').trigger('click')
+      await more.trigger('click')
+      expect(more.attributes('aria-expanded')).toBe('true')
+      expect(w.get('[data-test="nav-menu-configure"]').attributes('aria-expanded')).toBe('false')
+    })
+
+    it('has no Configure item in direct mode, and More still holds Settings', async () => {
+      const w = await mountNav('direct', ['config-apply'])
+      expect(w.find('[data-test="nav-menu-configure"]').exists()).toBe(false)
+      expect(w.get('#nav-menu-more').get('a').text()).toBe('Settings')
+    })
   })
 })
