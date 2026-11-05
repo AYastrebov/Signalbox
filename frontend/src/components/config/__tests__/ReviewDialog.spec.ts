@@ -23,6 +23,7 @@ const copy = vi.hoisted(() => ({ copyText: vi.fn() }))
 vi.mock('../../../lib/clipboard', () => copy)
 
 import ReviewDialog from '../ReviewDialog.vue'
+import { setLocale } from '../../../i18n'
 
 enableAutoUnmount(afterEach)
 beforeEach(() => copy.copyText.mockReset().mockResolvedValue(true))
@@ -193,5 +194,20 @@ describe('ReviewDialog', () => {
     await w.setProps({ phase: 'idle' })
     await w.find('dialog').trigger('cancel')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('translates an interrupted check at render time and follows a locale switch', async () => {
+    const w = await mountDialog({ error: 'interrupted', errorKind: 'interrupted' })
+    expect(w.find('[data-test="request-error"]').text()).toBe('The check was interrupted. Try again.')
+    await setLocale('ru')
+    await flushPromises()
+    const ru = w.find('[data-test="request-error"]').text()
+    expect(ru).toBe('Проверка была прервана. Повторите попытку.')
+    expect(ru).not.toContain('Запрос не удался')
+  })
+
+  it('does not treat a server error with the same text as an interruption', async () => {
+    const w = await mountDialog({ error: 'The check was interrupted. Try again.' })
+    expect(w.find('[data-test="request-error"]').text()).toBe('The request failed: The check was interrupted. Try again.')
   })
 })

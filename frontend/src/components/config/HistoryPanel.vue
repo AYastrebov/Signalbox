@@ -276,6 +276,7 @@ defineExpose({ refresh: loadFirst })
       :phase="review.phase.value"
       :outcome="review.outcome.value"
       :error="review.error.value"
+      :error-kind="review.errorKind.value"
       :revision-id="target?.id ?? null"
       @confirm="confirmRestore"
       @close="review.close()"

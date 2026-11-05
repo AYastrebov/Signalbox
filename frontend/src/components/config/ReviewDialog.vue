@@ -19,9 +19,11 @@ const props = withDefaults(
     outcome?: ApplyResponse | null
     /** A request error (not an outcome): shown above the buttons. */
     error?: string | null
+    /** `interrupted`: `error` is an interrupted confirm-time check, translated here. */
+    errorKind?: 'interrupted' | null
     revisionId?: number | null
   }>(),
-  { phase: 'idle', outcome: null, error: null, revisionId: null },
+  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null },
 )
 
 const emit = defineEmits<{
@@ -239,7 +241,7 @@ function confirm() {
         </label>
 
         <p v-if="error" class="review-note review-note--error" role="alert" data-test="request-error">
-          {{ error === t('config.review.checkInterrupted') ? error : t('config.review.requestError', { message: error }) }}
+          {{ errorKind === 'interrupted' ? t('config.review.checkInterrupted') : t('config.review.requestError', { message: error }) }}
         </p>
 
         <div class="review-actions">
