@@ -79,7 +79,7 @@ The pipeline is one worker task in the hub that owns `panel.shoes.yaml`; applies
 
 6. **Record** the revision: actor, time, message, custom text, rendered text and hash, outcome, and shoes' message. Write an `audit_log` row (`config_applied`, `config_rejected`, …).
 
-shoes' answers carry no id, so an `unconfirmed` run's answer may still come and must not pass for the next run's. The hub keeps listening: before the next reload's SIGHUP it takes what arrived since, or waits up to 2 s for it. A late `Servers ready` upgrades the earlier revision to `applied`, a late rejection marks it `rejected` (its file is left, as the new run replaces it), and only then does the new reload signal shoes and wait for its own answer.
+shoes' answers carry no id, so an `unconfirmed` run's answer may still come and must not pass for the next run's. The hub keeps listening: before the next run reads any state it takes what arrived since, or waits up to 2 s for it. A late `Servers ready` upgrades the earlier revision to `applied`, and a late rejection marks it `rejected` and writes the revision now live back to disk (unless the file was edited by hand), since that is what shoes runs. Both are audited as `system`. Only then does the new run go on, so it compares against, rolls back to and signals over what shoes actually runs. An answer later still than the grace window can be taken by the next reload; that's accepted because shoes reloads from the file, so it does reach that file in the end, and a reload slower than 30 s plus the grace isn't something shoes does in practice.
 
 Revisions that never went live (`check_failed`, `rejected`, `failed_restored`) are kept too, so the history explains what happened. The live revision is the latest `applied` or `unconfirmed` one.
 

@@ -72,12 +72,19 @@ case "$mode" in
       hups=$((hups + 1))
       echo "$hups" > "$panel.hups"
       delay=$(sed -n 's/^# fake: hup-late //p' "$panel" | head -n 1)
+      refuse=$(sed -n 's/^# fake: hup-late-rejected //p' "$panel" | head -n 1)
       if [ -n "$delay" ]; then
         # Answers after <delay> seconds, from the background, so this shell
         # keeps handling signals meanwhile.
         (
           sleep "$delay" >/dev/null 2>&1
           echo "Servers ready"
+        ) &
+        late=$!
+      elif [ -n "$refuse" ]; then
+        (
+          sleep "$refuse" >/dev/null 2>&1
+          echo "Reload rejected; current servers retained: fake late"
         ) &
         late=$!
       elif has hup-retained; then
@@ -88,6 +95,10 @@ case "$mode" in
         echo "Reload rejected; current servers retained: fake"
       elif has hup-restored; then
         echo "Reload rejected; previous servers restored: fake"
+      elif has hup-slow-fatal; then
+        sleep 0.5
+        echo "shoes: Reload activation failed: fake; rollback failed: fake; shutdown: ()" >&2
+        exit 1
       elif has hup-fatal; then
         echo "shoes: Reload activation failed: fake; rollback failed: fake; shutdown: ()" >&2
         exit 1

@@ -26,6 +26,7 @@ use super::{
     ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, ImpactKind, Outcome, Problem,
     SCHEMA_VERSION,
 };
+use crate::accounts;
 use crate::db::Db;
 use crate::supervisor::{ShoesState, Supervisor, SupervisorEvent};
 
@@ -48,8 +49,8 @@ pub struct PipelineTiming {
     /// How often the file on disk is looked at for hand edits, so `status()`
     /// can answer from memory.
     pub disk_poll: Duration,
-    /// After a run ended `unconfirmed`, how long the next reload first waits
-    /// for that earlier reload's late answer before sending its own SIGHUP.
+    /// After a run ended `unconfirmed`, how long the next run first waits
+    /// for that earlier run's late answer before it reads any state.
     pub late_confirm_grace: Duration,
 }
 
@@ -173,6 +174,8 @@ impl Work {
 struct Job {
     work: Work,
     reply: oneshot::Sender<Reply>,
+    /// When `submit` queued it; a batch's cap counts from its first job's.
+    arrived: Instant,
 }
 
 /// The event stream of a run that ended silent, whose answer may still come.
@@ -267,7 +270,11 @@ impl Pipeline {
     async fn submit(&self, work: Work) -> Reply {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(Job { work, reply })
+            .send(Job {
+                work,
+                reply,
+                arrived: Instant::now(),
+            })
             .map_err(|_| anyhow!("the apply worker stopped"))?;
         rx.await
             .map_err(|_| anyhow!("the apply worker stopped mid-run"))?
@@ -398,7 +405,7 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
         // request ends the window early and runs after the batch, in arrival
         // order.
         let window = inner.timing.batch_window;
-        let cap = Instant::now() + window * BATCH_CAP_WINDOWS;
+        let cap = job.arrived + window * BATCH_CAP_WINDOWS;
         let mut batch = vec![job];
         loop {
             let wait = window.min(cap.saturating_duration_since(Instant::now()));
@@ -463,19 +470,64 @@ impl Inner {
 
     async fn handle(&self, work: Work) -> Reply {
         self.disk.set_in_run(true);
-        self.disk.persist(&self.deps.db).await;
-        let reply = match work {
-            Work::Apply(req) => self.run(req, RunMode::Normal).await,
-            Work::Resolve { how, actor } => self.resolve(how, &actor).await,
-        };
+        let reply = self.handle_in_run(work).await;
         self.disk.set_in_run(false);
         reply
+    }
+
+    async fn handle_in_run(&self, work: Work) -> Reply {
+        self.disk.persist(&self.deps.db).await;
+        // Before anything reads the live revision or the file, so this run
+        // sees what shoes actually runs.
+        self.settle_late().await?;
+        match work {
+            Work::Apply(req) => self.run(req, RunMode::Normal).await,
+            Work::Resolve { how, actor } => self.resolve(how, &actor).await,
+        }
+    }
+
+    /// Settles an earlier silent run's late answer (see `settle_outstanding`).
+    /// After a late rejection, shoes runs the revision now live, not the
+    /// rejected file on disk: that revision's text (the empty file when none
+    /// is live) is written back, so every later step compares against, and
+    /// rolls back to, what shoes runs. Over a hand edit the disk is left
+    /// alone, as the edit lives only there.
+    async fn settle_late(&self) -> anyhow::Result<()> {
+        if self.settle_outstanding().await != Some(Outcome::Rejected) {
+            return Ok(());
+        }
+        let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
+        let disk_hash = rendered_hash(&disk);
+        self.disk.saw(&disk_hash);
+        if self.disk.expected().is_some_and(|h| h != disk_hash) {
+            return Ok(());
+        }
+        let text = store::live_revision(&self.deps.db)
+            .await?
+            .map(|r| r.rendered_yaml)
+            .unwrap_or_else(|| render("", ""));
+        if rendered_hash(&text) != disk_hash {
+            self.write_panel(&text).await?;
+        }
+        Ok(())
     }
 
     /// Runs a batch once, with its latest request. Each request's own
     /// `expected_live` is checked first: a stale one gets `Stale`, and the
     /// rest get the run's result.
     async fn run_batch(&self, batch: Vec<Job>) {
+        // A late answer first, so the stale check sees the live revision the
+        // run will see.
+        self.disk.set_in_run(true);
+        let settled = self.settle_late().await;
+        self.disk.set_in_run(false);
+        if let Err(e) = settled {
+            let err: Reply = Err(ApplyError::Internal(e));
+            for job in batch {
+                let _ = job.reply.send(dup(&err));
+            }
+            return;
+        }
         let live = match store::live_revision(&self.deps.db).await {
             Ok(live) => live.map(|r| r.summary.id),
             Err(e) => {
@@ -759,9 +811,6 @@ impl Inner {
         let restart = super::impact::impact(&running.text, rendered, &main).kind
             == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
-        // An earlier run's late answer goes to that run, not this one. A
-        // restart can't be confused by it, so only a reload waits for it.
-        self.settle_outstanding(!restart).await;
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
         let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
 
@@ -801,19 +850,26 @@ impl Inner {
                 // as this run's revision text.
                 // `.prev` (the edit) goes once the file is written: the edit
                 // is in History, and a `.prev` of it would only mislead.
+                // A database error while writing the file back doesn't stop
+                // the rollback: it's kept and returned once shoes restarted.
                 let over_drift = old != running.text;
-                if over_drift {
-                    self.write_panel(&running.text).await?;
-                    match tokio::fs::remove_file(self.path(PREV_FILE)).await {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                            eprintln!("removing panel.shoes.yaml.prev: {e}");
+                let written = if over_drift {
+                    let written = self.write_panel(&running.text).await;
+                    if self.disk_is(&running.text).await {
+                        match tokio::fs::remove_file(self.path(PREV_FILE)).await {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                eprintln!("removing panel.shoes.yaml.prev: {e}");
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
+                    written
                 } else {
-                    self.restore(had_prev, &old_hash).await?;
-                }
-                let after = match self.restart(None).await? {
+                    self.restore(had_prev, &old_hash).await
+                };
+                let restarted = self.restart(None).await;
+                written?;
+                let after = match restarted? {
                     Confirm::Ready => "Servers ready".to_string(),
                     Confirm::Silent => format!(
                         "no Servers ready within {}",
@@ -832,6 +888,13 @@ impl Inner {
                 (Outcome::FailedRestored, Vec::new(), Some(msg))
             }
         })
+    }
+
+    /// Whether the file on disk holds `text`.
+    async fn disk_is(&self, text: &str) -> bool {
+        read_or_empty(&self.path(PANEL_FILE))
+            .await
+            .is_ok_and(|t| t == text)
     }
 
     /// Restarts shoes and waits for the new child's answer. `revision` is
@@ -861,29 +924,34 @@ impl Inner {
     }
 
     /// Takes the answer an earlier silent run may still get: what arrived
-    /// since, or (with `wait`) what arrives within `late_confirm_grace`. A
-    /// `Servers ready` confirms that run's revision (`applied`), a rejection
-    /// marks it `rejected`; its file is left alone, as this run replaces it.
-    /// Anything else (a restart, an exit, nothing) leaves it `unconfirmed`.
-    async fn settle_outstanding(&self, wait: bool) {
-        let Some(mut late) = lock(&self.outstanding).take() else {
-            return;
-        };
-        let grace = if wait {
-            self.timing.late_confirm_grace
-        } else {
-            Duration::ZERO
-        };
-        let deadline = Instant::now() + grace;
+    /// since, or what arrives within `late_confirm_grace`. A `Servers ready`
+    /// confirms that run's revision (`applied`), a rejection marks it
+    /// `rejected`; either is audited as the system's. Anything else (a
+    /// restart, an exit, nothing) leaves it `unconfirmed`. Returns the
+    /// outcome recorded, if any.
+    async fn settle_outstanding(&self) -> Option<Outcome> {
+        let mut late = lock(&self.outstanding).take()?;
+        let deadline = Instant::now() + self.timing.late_confirm_grace;
         let verdict = late_answer(&mut late.rx, deadline).await;
-        if let (Some(id), Some((outcome, message))) = (late.revision, verdict) {
-            if let Err(e) = store::set_outcome(&self.deps.db, id, outcome, Some(message)).await {
-                eprintln!("recording the late answer for revision {id} failed: {e:#}");
-            }
-            if let Err(e) = self.refresh_live().await {
-                eprintln!("refreshing the live revision failed: {e:#}");
-            }
+        let (Some(id), Some((outcome, message))) = (late.revision, verdict) else {
+            return None;
+        };
+        let db = &self.deps.db;
+        if let Err(e) = store::set_outcome(db, id, outcome, Some(message)).await {
+            eprintln!("recording the late answer for revision {id} failed: {e:#}");
         }
+        let action = match outcome {
+            Outcome::Applied => "config_applied",
+            _ => "config_rejected",
+        };
+        let detail = format!("rev={id} confirmed late");
+        if let Err(e) = accounts::audit(db, "system", action, &detail, accounts::now_secs()).await {
+            eprintln!("audit write failed for {action}: {e:#}");
+        }
+        if let Err(e) = self.refresh_live().await {
+            eprintln!("refreshing the live revision failed: {e:#}");
+        }
+        Some(outcome)
     }
 
     /// Moves the live file to `.prev` and the candidate into place. Returns
