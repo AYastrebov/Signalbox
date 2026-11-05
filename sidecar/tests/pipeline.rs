@@ -204,6 +204,7 @@ fn timing() -> PipelineTiming {
         confirm_timeout: Duration::from_secs(2),
         batch_window: Duration::from_millis(300),
         disk_poll: Duration::from_millis(100),
+        late_confirm_grace: Duration::from_secs(1),
     }
 }
 
@@ -1255,4 +1256,69 @@ async fn status_reads_no_file_and_drift_shows_within_a_poll() {
     // And an undo clears it again.
     std::fs::write(h.path("panel.shoes.yaml"), "[]\n").unwrap();
     h.wait_for("no drift", |h| !h.pipeline.status().drift).await;
+}
+
+/// An unconfirmed reload whose `Servers ready` comes late, during the next
+/// apply: it confirms the earlier revision, and the next apply waits for its
+/// own answer (here none, so it's unconfirmed too).
+#[tokio::test]
+async fn late_ready_confirms_the_earlier_revision_not_the_next() {
+    let h = Harness::new().await;
+    // Answers 2.5 s after the HUP; the confirm timeout is 2 s.
+    let slow = h.apply(&with_marker(1080, "hup-late 2.5")).await.unwrap();
+    assert_eq!(slow.outcome, ApplyOutcome::Unconfirmed, "{slow:?}");
+    let next = h.apply(&with_marker(1081, "hup-silent")).await.unwrap();
+    assert_eq!(next.outcome, ApplyOutcome::Unconfirmed, "{next:?}");
+    let slow = store::get_revision(&h.db, rev_id(&slow))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(slow.summary.outcome, Outcome::Applied, "{:?}", slow.summary);
+    assert_eq!(h.live_id().await, Some(rev_id(&next)));
+    assert_eq!(h.disk(), render("", &with_marker(1081, "hup-silent")));
+}
+
+/// The late answer arrived between runs: it's still the earlier revision's,
+/// and the next apply, finding it already there, doesn't wait for one.
+#[tokio::test]
+async fn late_ready_between_runs_confirms_the_earlier_revision() {
+    let h = Harness::new().await;
+    let slow = h.apply(&with_marker(1080, "hup-late 2.2")).await.unwrap();
+    assert_eq!(slow.outcome, ApplyOutcome::Unconfirmed, "{slow:?}");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let started = Instant::now();
+    let next = h.applied(&socks(1081)).await;
+    assert!(
+        started.elapsed() < Duration::from_millis(900),
+        "{:?}",
+        started.elapsed()
+    );
+    let slow = store::get_revision(&h.db, rev_id(&slow))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(slow.summary.outcome, Outcome::Applied);
+    assert_eq!(h.live_id().await, Some(rev_id(&next)));
+}
+
+/// A late answer that never comes costs the next apply at most the grace
+/// window: its own fast `Servers ready` still confirms it.
+#[tokio::test]
+async fn missing_late_ready_does_not_block_the_next_confirmation() {
+    let h = Harness::new().await;
+    let silent = h.apply(&with_marker(1080, "hup-silent")).await.unwrap();
+    assert_eq!(silent.outcome, ApplyOutcome::Unconfirmed);
+    let started = Instant::now();
+    h.applied(&socks(1081)).await;
+    // Grace (1 s) plus the reply, well under the 2 s confirm timeout.
+    assert!(
+        started.elapsed() < Duration::from_millis(1800),
+        "{:?}",
+        started.elapsed()
+    );
+    let silent = store::get_revision(&h.db, rev_id(&silent))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(silent.summary.outcome, Outcome::Unconfirmed);
 }

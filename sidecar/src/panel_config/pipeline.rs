@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use super::check::{Candidate, Checker, human, remove_stale_candidates};
-use super::confirm::{Confirm, await_reload, await_restart, exit_message};
+use super::confirm::{Confirm, await_reload, await_restart, exit_message, next_event};
 use super::files::{private_file, read_or_empty};
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
@@ -27,7 +27,7 @@ use super::{
     SCHEMA_VERSION,
 };
 use crate::db::Db;
-use crate::supervisor::{ShoesState, Supervisor};
+use crate::supervisor::{OutputEvent, ShoesState, Supervisor, SupervisorEvent};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
 const PREV_FILE: &str = "panel.shoes.yaml.prev";
@@ -48,6 +48,9 @@ pub struct PipelineTiming {
     /// How often the file on disk is looked at for hand edits, so `status()`
     /// can answer from memory.
     pub disk_poll: Duration,
+    /// After a run ended `unconfirmed`, how long the next reload first waits
+    /// for that earlier reload's late answer before sending its own SIGHUP.
+    pub late_confirm_grace: Duration,
 }
 
 impl PipelineTiming {
@@ -57,6 +60,7 @@ impl PipelineTiming {
             confirm_timeout: Duration::from_secs(30),
             batch_window,
             disk_poll: Duration::from_secs(2),
+            late_confirm_grace: Duration::from_secs(2),
         }
     }
 }
@@ -188,8 +192,17 @@ struct Cached {
     live: Option<(i64, Outcome)>,
 }
 
+/// The event stream of a run that ended silent, whose answer may still come.
+struct Outstanding {
+    /// The revision that answer would settle; `None` after a rollback
+    /// restart, whose late answer only needs to be kept from the next run.
+    revision: Option<i64>,
+    rx: broadcast::Receiver<SupervisorEvent>,
+}
+
 struct Inner {
     deps: PipelineDeps,
+    outstanding: Mutex<Option<Outstanding>>,
     timing: PipelineTiming,
     cached: Mutex<Cached>,
     /// Set while the worker runs a job: it then owns `seen`, and the
@@ -212,6 +225,7 @@ impl Pipeline {
             deps,
             timing,
             cached: Mutex::new(Cached::default()),
+            outstanding: Mutex::new(None),
             in_run: AtomicBool::new(false),
             check_permit: Semaphore::new(1),
             check_current: Mutex::new(None),
@@ -769,7 +783,7 @@ impl Inner {
         // the new file on disk and shoes possibly running it, unconfirmed.
         // It is recorded as interrupted rather than guessed at; `finish`
         // then records whatever file is on disk, so nothing reads as drift.
-        let attempted = self.attempt(&disk, &running, &rendered, &info).await;
+        let attempted = self.attempt(id, &disk, &running, &rendered, &info).await;
         let recorded = match &attempted {
             Ok((outcome, _, message)) => {
                 store::set_outcome(db, id, *outcome, message.clone()).await
@@ -835,6 +849,7 @@ impl Inner {
     /// outcome, the problems (for `check_failed`) and shoes' message.
     async fn attempt(
         &self,
+        id: i64,
         old: &str,
         running: &Running,
         rendered: &str,
@@ -852,6 +867,9 @@ impl Inner {
         let restart = super::impact::impact(&running.text, rendered, &main).kind
             == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
+        // An earlier run's late answer goes to that run, not this one. A
+        // restart can't be confused by it, so only a reload waits for it.
+        self.settle_outstanding(!restart).await;
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
         let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
 
@@ -859,9 +877,11 @@ impl Inner {
         let mut rx = sup.subscribe();
         let confirm = if !restart && sup.reload().is_ok() {
             let exit = |code| exit_message(sup, code);
-            await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?
+            let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
+            self.leave_outstanding(&confirm, Some(id), rx);
+            confirm
         } else {
-            self.restart().await?
+            self.restart(Some(id)).await?
         };
         Ok(match confirm {
             Confirm::Ready => (Outcome::Applied, Vec::new(), None),
@@ -901,7 +921,7 @@ impl Inner {
                 } else {
                     self.restore(had_prev, &old_hash).await?;
                 }
-                let after = match self.restart().await? {
+                let after = match self.restart(None).await? {
                     Confirm::Ready => "Servers ready".to_string(),
                     Confirm::Silent => format!(
                         "no Servers ready within {}",
@@ -922,14 +942,87 @@ impl Inner {
         })
     }
 
-    /// Restarts shoes and waits for the new child's answer.
-    async fn restart(&self) -> anyhow::Result<Confirm> {
+    /// Restarts shoes and waits for the new child's answer. `revision` is
+    /// the one a late `Servers ready` would confirm, if any.
+    async fn restart(&self, revision: Option<i64>) -> anyhow::Result<Confirm> {
         let sup = &self.deps.supervisor;
         // Subscribe first, so no answer is missed.
         let mut rx = sup.subscribe();
         let killed = sup.restart_now();
         let exit = |code| exit_message(sup, code);
-        await_restart(&mut rx, self.timing.confirm_timeout, killed, &exit).await
+        let confirm = await_restart(&mut rx, self.timing.confirm_timeout, killed, &exit).await?;
+        self.leave_outstanding(&confirm, revision, rx);
+        Ok(confirm)
+    }
+
+    /// After a silent run, keeps its event stream: shoes may still answer,
+    /// and that answer is this run's, not the next one's.
+    fn leave_outstanding(
+        &self,
+        confirm: &Confirm,
+        revision: Option<i64>,
+        rx: broadcast::Receiver<SupervisorEvent>,
+    ) {
+        if matches!(confirm, Confirm::Silent) {
+            *lock(&self.outstanding) = Some(Outstanding { revision, rx });
+        }
+    }
+
+    /// Takes the answer an earlier silent run may still get: what arrived
+    /// since, or (with `wait`) what arrives within `late_confirm_grace`. A
+    /// `Servers ready` confirms that run's revision (`applied`), a rejection
+    /// marks it `rejected`; its file is left alone, as this run replaces it.
+    /// Anything else (a restart, an exit, nothing) leaves it `unconfirmed`.
+    async fn settle_outstanding(&self, wait: bool) {
+        let Some(mut late) = lock(&self.outstanding).take() else {
+            return;
+        };
+        let grace = if wait {
+            self.timing.late_confirm_grace
+        } else {
+            Duration::ZERO
+        };
+        let deadline = Instant::now() + grace;
+        let verdict = loop {
+            // A past deadline still yields what's already buffered.
+            let Ok(Some(event)) = next_event(&mut late.rx, deadline).await else {
+                break None;
+            };
+            match event {
+                SupervisorEvent::Output(OutputEvent::Ready) => {
+                    break Some((
+                        Outcome::Applied,
+                        "shoes confirmed this change after the confirm timeout".to_owned(),
+                    ));
+                }
+                SupervisorEvent::Output(OutputEvent::RejectedRetained(m)) => {
+                    break Some((
+                        Outcome::Rejected,
+                        format!(
+                            "Reload rejected after the confirm timeout; current servers retained: {m}"
+                        ),
+                    ));
+                }
+                SupervisorEvent::Output(OutputEvent::RejectedRestored(m)) => {
+                    break Some((
+                        Outcome::Rejected,
+                        format!(
+                            "Reload rejected after the confirm timeout; previous servers restored: {m}"
+                        ),
+                    ));
+                }
+                SupervisorEvent::Output(OutputEvent::Other) => {}
+                _ => break None,
+            }
+        };
+        if let (Some(id), Some((outcome, message))) = (late.revision, verdict) {
+            if let Err(e) = store::set_outcome(&self.deps.db, id, outcome, Some(message)).await {
+                eprintln!("recording the late answer for revision {id} failed: {e:#}");
+            }
+            if let Err(e) = self.refresh_live().await {
+                eprintln!("refreshing the live revision failed: {e:#}");
+            }
+        }
     }
 
     /// Moves the live file to `.prev` and the candidate into place. Returns
