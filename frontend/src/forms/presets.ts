@@ -9,11 +9,14 @@ type Obj = Record<string, unknown>
 
 export const FIRST_FREE_PORT = 20000
 
-/** The first port from 20000 up that no other listener uses. */
-export function freePort(used: number[]): number {
-  const taken = new Set(used)
+/** A port, or an inclusive range such as a listener's `20000-20010`. */
+export type PortUse = number | [number, number]
+
+/** The first port from 20000 up that nothing in `used` covers. */
+export function freePort(used: PortUse[]): number {
+  const ranges = used.map((u): [number, number] => (typeof u === 'number' ? [u, u] : u)).sort((a, b) => a[0] - b[0])
   let port = FIRST_FREE_PORT
-  while (taken.has(port)) port++
+  for (const [from, to] of ranges) if (from <= port && port <= to) port = to + 1
   return port
 }
 
@@ -47,6 +50,8 @@ export const PRESETS: Preset[] = [
   {
     id: 'vless-reality-vision',
     titleKey: 'listeners.preset.vlessRealityVision',
+    // www.google.com works out of the box; the form asks the operator to pick their own `dest`.
+    noteKey: 'listeners.preset.realityNote',
     async build(gen, ctx) {
       const [keys, sid, id] = await Promise.all([gen.generate('reality-keypair'), gen.generate('short-id'), uuid(gen)])
       return listener('vless-reality', ctx, {

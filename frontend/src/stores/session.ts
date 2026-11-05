@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { fetchHubStatus, hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
+import { clearEntryDrafts } from '../composables/useEntryDraft'
 
 /** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
 async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -64,6 +65,9 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function logout(): Promise<void> {
+    // Unsaved entry forms hold passwords and keys in plain text: they go even if the hub
+    // doesn't answer, since the operator is leaving this browser.
+    clearEntryDrafts()
     await authFetch('/auth/logout', { method: 'POST' })
     username.value = null
     features.value = []

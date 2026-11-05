@@ -20,4 +20,12 @@ describe('direct mode feature gate', () => {
     await router.push('/config')
     expect(router.currentRoute.value.name).not.toBe('config')
   })
+
+  it('/listeners (a hub feature) redirects home', async () => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    const router = (await import('../index')).default
+    await router.push('/listeners')
+    expect(router.currentRoute.value.name).not.toBe('listeners')
+  })
 })

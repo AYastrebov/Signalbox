@@ -15,6 +15,7 @@ import settings from './settings.json'
 import config from './config.json'
 import errors from './errors.json'
 import forms from './forms.json'
+import listeners from './listeners.json'
 
 export default {
   ...common,
@@ -30,4 +31,5 @@ export default {
   ...config,
   ...errors,
   ...forms,
+  ...listeners,
 }

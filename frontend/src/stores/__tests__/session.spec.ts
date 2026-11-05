@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 vi.mock('../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode: 'hub' }) }))
 
 import { useSessionStore } from '../session'
+import { useEntryDraft } from '../../composables/useEntryDraft'
 
 function json(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status })
@@ -103,5 +104,24 @@ describe('session store', () => {
     await s.logout()
     expect(fetchMock.mock.calls[1][0]).toContain('/auth/logout')
     expect(s.username).toBeNull()
+  })
+
+  it('sign-out clears every entry draft (they hold secrets in plain text), even when the hub fails', async () => {
+    const s = useSessionStore()
+    s.username = 'admin'
+    useEntryDraft('new').save({ protocol: { type: 'trojan', password: 'secret' } })
+    useEntryDraft('3:7').save({ name: 'edge' })
+    localStorage.setItem('unrelated', 'keep')
+    fetchMock.mockResolvedValueOnce(json(204))
+    await s.logout()
+    expect(useEntryDraft('new').load()).toBeNull()
+    expect(useEntryDraft('3:7').load()).toBeNull()
+    expect(localStorage.getItem('unrelated')).toBe('keep')
+
+    useEntryDraft('new').save({ name: 'again' })
+    fetchMock.mockResolvedValueOnce(json(500, { message: 'down' }))
+    await expect(s.logout()).rejects.toThrow('down')
+    expect(useEntryDraft('new').load()).toBeNull()
+    localStorage.removeItem('unrelated')
   })
 })

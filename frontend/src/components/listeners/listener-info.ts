@@ -1,0 +1,178 @@
+// What the Listeners page derives from `GET entries` rows: render order, the controller's
+// default names, protocol layers, addresses and ports, names in use and rule groups.
+import { entryToYaml } from '../../forms/entry-yaml'
+import type { EntryRow, ManagedEntry } from '../../types/hub'
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** A stable key for a row across reloads: panel rows by id, the others by source and index. */
+export const rowKey = (r: EntryRow) => (r.source === 'panel' ? `panel:${r.id}` : `${r.source}:${r.index}`)
+
+/**
+ * Rows in the order shoes reads them: `main.yaml`, then the enabled panel rows (disabled ones
+ * aren't rendered, so they sit with the panel rows but take no position), then the YAML editor's.
+ */
+export function renderOrder(rows: EntryRow[]): EntryRow[] {
+  const by = (s: EntryRow['source']) => rows.filter((r) => r.source === s)
+  return [...by('main'), ...by('panel'), ...by('custom')]
+}
+
+/**
+ * The controller's name for every server and TUN row: its `name`, else `inbound-N` or `tun-N`,
+ * where N is its 1-based position among every rendered entry (shoes `control/catalog.rs:234-238`).
+ */
+export function controlNames(rows: EntryRow[]): Map<string, string> {
+  const out = new Map<string, string>()
+  let position = 0
+  for (const r of renderOrder(rows)) {
+    if (r.source === 'panel' && r.enabled === false) {
+      if (r.name) out.set(rowKey(r), r.name)
+      continue
+    }
+    position++
+    const name = typeof r.entry?.name === 'string' && r.entry.name ? r.entry.name : null
+    if (r.kind === 'server') out.set(rowKey(r), name ?? `inbound-${position}`)
+    else if (r.kind === 'tun') out.set(rowKey(r), name ?? `tun-${position}`)
+  }
+  return out
+}
+
+/** How many entries shoes reads before the YAML editor's: an adopted entry's new position is this plus one. */
+export const renderedBeforeCustom = (rows: EntryRow[]) => rows.filter((r) => r.source === 'main' || (r.source === 'panel' && r.enabled !== false)).length
+
+const LAYER_NAMES: Record<string, string> = {
+  vless: 'VLESS',
+  vmess: 'VMess',
+  tls: 'TLS',
+  hysteria2: 'Hysteria2',
+  tuic: 'TUIC',
+  tuicv5: 'TUIC',
+  trojan: 'Trojan',
+  shadowsocks: 'Shadowsocks',
+  ss: 'Shadowsocks',
+  anytls: 'AnyTLS',
+  socks: 'SOCKS5',
+  socks5: 'SOCKS5',
+  http: 'HTTP',
+  mixed: 'Mixed',
+  websocket: 'WebSocket',
+  ws: 'WebSocket',
+  wireguard: 'WireGuard',
+}
+
+const firstValue = (v: unknown): Obj | null => {
+  if (!isObj(v)) return null
+  const first = Object.values(v)[0]
+  return isObj(first) ? first : null
+}
+
+/** The protocol layers, innermost first, then the modifiers: `VLESS · Reality · Vision`. */
+export function layers(entry: Obj | null): string {
+  if (!entry) return ''
+  const outer: string[] = []
+  let vision = false
+  let p: unknown = entry.protocol
+  for (let depth = 0; isObj(p) && depth < 8; depth++) {
+    const type = typeof p.type === 'string' ? p.type : ''
+    if (type === 'tls') {
+      const reality = firstValue(p.reality_targets)
+      const target = reality ?? firstValue(p.tls_targets) ?? firstValue(p.sni_targets) ?? firstValue(p.targets) ?? (isObj(p.default_tls_target) ? p.default_tls_target : isObj(p.default_target) ? p.default_target : null)
+      outer.push(reality ? 'Reality' : 'TLS')
+      if (target?.vision === true) vision = true
+      p = target?.protocol
+      continue
+    }
+    outer.push(LAYER_NAMES[type] ?? type)
+    if (p.vision === true) vision = true
+    p = p.protocol
+  }
+  const names = outer.reverse()
+  if (vision) names.push('Vision')
+  return names.join(' · ')
+}
+
+/** Where a server listens, as written: one address, a list, or a Unix path. */
+export function addressText(entry: Obj | null): string {
+  if (!entry) return ''
+  const a = entry.address ?? entry.addresses
+  if (Array.isArray(a)) return a.map(String).join(', ')
+  if (typeof a === 'string') return a
+  return typeof entry.path === 'string' ? entry.path : ''
+}
+
+/** The port ranges an address list covers: `host:443`, `[::]:443`, `host:20000-20010`. */
+function addressRanges(value: unknown): Array<[number, number]> {
+  const list = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]
+  const out: Array<[number, number]> = []
+  for (const addr of list) {
+    const m = /:(\d{1,5})(?:-(\d{1,5}))?$/.exec(String(addr).trim())
+    if (!m) continue
+    const from = Number(m[1])
+    const to = m[2] ? Number(m[2]) : from
+    if (from <= to) out.push([from, to])
+  }
+  return out
+}
+
+/** The port ranges a row holds: a server's addresses, or the controller's `clash_api_address`. */
+export function entryRanges(r: EntryRow): Array<[number, number]> {
+  const e = r.entry
+  if (!e) return []
+  if (r.kind === 'server') return addressRanges(e.address ?? e.addresses)
+  if (r.kind === 'clash_api') return addressRanges(e.clash_api_address)
+  return []
+}
+
+/** Port ranges other listeners and the controller hold, in any source. */
+export const rangesInUse = (rows: EntryRow[], except?: string) => rows.filter((r) => !except || rowKey(r) !== except).flatMap(entryRanges)
+
+/** Control names other entries define (servers' and TUNs' `name`, `client_group`), for the form's name check. */
+export function namesInUse(rows: EntryRow[], except?: string): string[] {
+  const out = new Set<string>()
+  for (const r of rows) {
+    if (except && rowKey(r) === except) continue
+    const e = r.entry
+    if (!e) continue
+    if ((r.kind === 'server' || r.kind === 'tun') && typeof e.name === 'string') out.add(e.name)
+    if (typeof e.client_group === 'string') out.add(e.client_group)
+  }
+  return [...out]
+}
+
+/** Ports other listeners and the controller use, ranges expanded, for the form's port warning. */
+export function portsInUse(rows: EntryRow[], except?: string): number[] {
+  const out = new Set<number>()
+  for (const [from, to] of rangesInUse(rows, except)) for (let port = from; port <= to; port++) out.add(port)
+  return [...out]
+}
+
+/**
+ * Rule groups a listener's `rules` can name: policy groups only. A group of rule-set files is
+ * referenced through a mask, never by name (shoes-config-model.md §5).
+ */
+export function policyGroups(rows: EntryRow[]): string[] {
+  const out: string[] = []
+  for (const r of rows) {
+    const e = r.entry
+    if (r.kind !== 'rule_group' || !e || typeof e.rule_group !== 'string') continue
+    const raw = e.rules ?? e.rule
+    const items = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]
+    if (items.length && items.every((i) => isObj(i) && !('path' in i))) out.push(e.rule_group)
+  }
+  return out
+}
+
+/** A preview of the managed part of `panel.shoes.yaml` (the hub renders the real one). */
+export function renderManaged(rows: ManagedEntry[]): string {
+  return rows
+    .filter((r) => r.enabled)
+    .map((r) => `# managed: ${r.id}\n${entryToYaml([r.entry])}`)
+    .join('')
+}
+
+/** `custom` with `entry` appended as one more item, as Edit as YAML does. */
+export function appendItem(custom: string, entry: Obj): string {
+  const head = custom === '' || custom.endsWith('\n') ? custom : `${custom}\n`
+  return head + entryToYaml([entry])
+}

@@ -150,7 +150,14 @@
         "rejected": "Rejected",
         "failedRestored": "Failed, restored",
         "interrupted": "Interrupted"
-      }
+      },
+      "entries": "Panel entries in this revision",
+      "entry": {
+        "added": "Added: {list}",
+        "changed": "Changed: {list}",
+        "removed": "Removed: {list}"
+      },
+      "entriesUnavailable": "Can't compare with the previous revision, so the panel entries it changed aren't listed."
     }
   }
 }

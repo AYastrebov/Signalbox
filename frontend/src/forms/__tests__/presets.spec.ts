@@ -76,6 +76,10 @@ describe('PRESETS', () => {
     })
   }
 
+  it('vless-reality-vision asks the operator to choose their own dest', () => {
+    expect(presetById('vless-reality-vision')!.noteKey).toBe('listeners.preset.realityNote')
+  })
+
   it('vless-reality-vision puts vision on the Reality target, with plain VLESS inside', async () => {
     const entry = await build('vless-reality-vision')
     expect(entry.protocol.type).toBe('tls')
@@ -108,6 +112,9 @@ describe('PRESETS', () => {
   it('takes the first free port from 20000 up and a name no other entry uses', async () => {
     expect(FIRST_FREE_PORT).toBe(20000)
     expect(freePort([20000, 20001, 20003])).toBe(20002)
+    // A range counts as a whole, however wide.
+    expect(freePort([[10000, 30000]])).toBe(30001)
+    expect(freePort([[20005, 20010], 20000, [19990, 20003]])).toBe(20004)
     expect(freeName('http', ['http', 'http-2'])).toBe('http-3')
     const entry = await build('http', { usedPorts: [20000, 20001], existingNames: ['http'] })
     expect(entry.address).toBe('0.0.0.0:20002')

@@ -107,6 +107,52 @@ describe('HistoryPanel', () => {
     expect(row.find('[data-test="history-text"]').exists()).toBe(false)
   })
 
+  it("lists the panel entries a revision added, changed and removed against the previous one's", async () => {
+    const row = (id: number, entry: Record<string, unknown>, enabled = true) => ({ id, enabled, note: '', entry })
+    const managed: Record<number, Revision['managed']> = {
+      29: [row(2, { address: '0.0.0.0:1', protocol: { type: 'socks' } }), row(3, { name: 'gone', protocol: { type: 'http' } }), row(4, { name: 'same' })],
+      30: [row(1, { name: 'edge', protocol: { type: 'http' } }), row(2, { address: '0.0.0.0:2', protocol: { type: 'socks' } }), row(4, { name: 'same' })],
+    }
+    api.revision.mockImplementation(async (id: number): Promise<Revision> => ({
+      ...summary(id),
+      custom_yaml: `rev: ${id}\n`,
+      rendered_yaml: id === 30 ? '- clash_api_address: x\n# managed: 1\n- name: edge\n# managed: 2\n- address: 0.0.0.0:2\n' : '',
+      managed: managed[id] ?? [],
+    }))
+    const w = await mountPanel()
+    const first = w.findAll('[data-test="history-row"]')[0]
+    await first.find('[data-test="history-view"]').trigger('click')
+    await flushPromises()
+    expect(api.revision).toHaveBeenCalledWith(30)
+    expect(api.revision).toHaveBeenCalledWith(29)
+    const changes = first.find('[data-test="history-entries"]')
+    expect(changes.text()).toContain('Added: edge')
+    // Unnamed and rendered: its default controller name, from its position in the rendered file.
+    expect(changes.text()).toContain('Changed: inbound-3')
+    expect(changes.text()).toContain('Removed: gone')
+    expect(changes.text()).not.toContain('same')
+
+    // No managed changes: no list.
+    api.revision.mockImplementation(async (id: number): Promise<Revision> => ({ ...summary(id), custom_yaml: '', rendered_yaml: '', managed: [] }))
+    const second = w.findAll('[data-test="history-row"]')[1]
+    await second.find('[data-test="history-view"]').trigger('click')
+    await flushPromises()
+    expect(second.find('[data-test="history-entries"]').exists()).toBe(false)
+  })
+
+  it('says the comparison is unavailable when the previous revision fails to load', async () => {
+    const w = await mountPanel()
+    api.revision.mockImplementation(async (id: number): Promise<Revision> => {
+      if (id === 29) throw new Error('gone')
+      return { ...summary(id), custom_yaml: '', rendered_yaml: '', managed: [{ id: 1, enabled: true, note: '', entry: { name: 'edge' } }] }
+    })
+    const first = w.findAll('[data-test="history-row"]')[0]
+    await first.find('[data-test="history-view"]').trigger('click')
+    await flushPromises()
+    expect(first.find('[data-test="history-entries-unavailable"]').exists()).toBe(true)
+    expect(first.find('[data-test="history-entries"]').exists()).toBe(false)
+  })
+
   it('diffs a revision against live in the dialog', async () => {
     const w = await mountPanel()
     await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')

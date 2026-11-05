@@ -1,4 +1,5 @@
-import { LineCounter, isMap, isSeq, parseDocument, stringify } from 'yaml'
+import { stringify } from 'yaml'
+import { customItems } from '../forms/custom-items'
 import type {
   ApplyResult,
   CheckResult,
@@ -414,50 +415,6 @@ function entryKind(entry: Record<string, unknown>): string {
 
 const definedNames = (entry: unknown): string[] =>
   isObject(entry) ? NAME_KEYS.flatMap((k) => (typeof entry[k] === 'string' ? [entry[k] as string] : [])) : []
-
-interface CustomItem {
-  /** `null` when JSON can't hold the item. */
-  entry: Record<string, unknown> | null
-  /** The line of the item's `-`. */
-  line: number
-  /** Offsets of the lines the hub removes when adopting: the comment block above, the item itself. */
-  from: number
-  to: number
-}
-
-/** The items of the custom text, as the hub's span-keeping parser sees them. */
-function customItems(text: string): CustomItem[] {
-  const lineCounter = new LineCounter()
-  const doc = parseDocument(text, { lineCounter })
-  if (doc.errors.length || !isSeq(doc.contents)) return []
-  const items: CustomItem[] = []
-  for (const node of doc.contents.items) {
-    const range = (node as { range?: [number, number, number] | null }).range ?? [0, 0, 0]
-    const json = (node as { toJSON(): unknown }).toJSON()
-    // The item's `-` line: a dash-only item starts its value on a later line.
-    let dash = text.lastIndexOf('\n', range[0] - 1) + 1
-    while (dash > 0 && !/^-(\s|$)/.test(text.slice(dash, dash + 2))) {
-      dash = text.lastIndexOf('\n', dash - 2) + 1
-    }
-    const nl = text.indexOf('\n', Math.max(range[1] - 1, range[0]))
-    const to = nl < 0 ? text.length : nl + 1
-    // Back over the comment and blank lines directly above, down to the previous item's last line.
-    const floor = items.length ? items[items.length - 1].to : 0
-    let from = dash
-    while (from > floor) {
-      const prev = text.lastIndexOf('\n', from - 2) + 1
-      if (prev < floor || !/^\s*(#.*)?$/.test(text.slice(prev, from - 1))) break
-      from = prev
-    }
-    items.push({
-      entry: isMap(node) && isObject(json) ? json : null,
-      line: lineCounter.linePos(dash).line,
-      from,
-      to,
-    })
-  }
-  return items
-}
 
 /** The namespace a defining key belongs to (shoes 0.3.6): `name` and `client_group` share the control names; the rest are their own. */
 const NAMESPACES: Record<string, [string, string]> = {

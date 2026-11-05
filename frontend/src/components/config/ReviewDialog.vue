@@ -22,8 +22,10 @@ const props = withDefaults(
     /** `interrupted`: `error` is an interrupted confirm-time check, translated here. */
     errorKind?: 'interrupted' | null
     revisionId?: number | null
+    /** Overrides the mode's title (the Listeners page names the change: "Delete listener edge"). */
+    title?: string | null
   }>(),
-  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null },
+  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null },
 )
 
 const emit = defineEmits<{
@@ -55,6 +57,7 @@ const result = computed(() => props.outcome?.result ?? null)
 const same = computed(() => props.base === props.next)
 
 const title = computed(() =>
+  props.title ??
   t(`config.review.title${{ apply: 'Apply', restore: 'Restore', diff: 'Diff' }[props.mode]}`, { id: props.revisionId ?? '' }),
 )
 
@@ -218,6 +221,7 @@ function confirm() {
 
       <template v-else>
         <p v-if="mode === 'restore'" class="review-note">{{ t('config.review.restoreNote', { id: revisionId ?? '' }) }}</p>
+        <slot name="notes" />
 
         <section class="review-diff" :aria-label="t('config.review.diffLabel')">
           <h3 class="review-sub">{{ t('config.review.diffLabel') }}</h3>
