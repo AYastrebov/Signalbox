@@ -1,0 +1,261 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { mockHubFetch, resetMockHub } from '../hub'
+
+async function call(path: string, init?: RequestInit) {
+  const res = await mockHubFetch(path, init)
+  const text = await res.text()
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null }
+}
+
+const send = (method: string, path: string, body: unknown, ifMatch: string | null) =>
+  call(path, {
+    method,
+    headers: ifMatch === null ? {} : { 'If-Match': ifMatch },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+const live = async () => (await call('/entries')).headers.get('ETag')!
+const rows = async () => (await call('/entries')).body.rows as Array<Record<string, any>>
+const server = (name: string, port = 8000) => ({
+  address: `0.0.0.0:${port}`,
+  protocol: { type: 'socks', username: 'u', password: 'p' },
+  name,
+})
+const add = async (entry: object, extra: object = {}) => send('POST', '/entries', { entry, ...extra }, await live())
+
+beforeEach(async () => {
+  resetMockHub()
+  await call('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+})
+
+describe('mock hub entries: listing', () => {
+  it('lists custom and main rows with an ETag, panel rows first', async () => {
+    const res = await call('/entries')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('ETag')).toBe('"0"')
+    expect(res.body.live).toBeNull()
+    const list = res.body.rows
+    expect(list.map((r: any) => r.source)).toEqual(['custom', 'main'])
+    expect(list[0]).toMatchObject({ index: 0, kind: 'server', type: 'shadowsocks' })
+    expect(list[1]).toMatchObject({ source: 'main', kind: 'clash_api' })
+    expect(list[1].entry.secret).not.toContain('example')
+  })
+
+  it('needs a session', async () => {
+    resetMockHub()
+    expect((await call('/entries')).status).toBe(401)
+    expect((await call('/generate/uuid', { method: 'POST' })).status).toBe(401)
+  })
+
+  it('lists an item JSON cannot hold as unknown with a null entry', async () => {
+    const cfg = await call('/config')
+    const res = await send('PUT', '/config', { custom_yaml: '- just a string\n' }, cfg.headers.get('ETag'))
+    expect(res.status).toBe(200)
+    const custom = (await rows()).find((r) => r.source === 'custom')!
+    expect(custom).toMatchObject({ kind: 'unknown', entry: null })
+    expect((await send('POST', '/entries/adopt', { index: 0 }, await live())).status).toBe(422)
+  })
+})
+
+describe('mock hub entries: mutations', () => {
+  it('adds a row, applies it, and shows it in History and the config view', async () => {
+    const res = await add(server('edge'), { note: 'first' })
+    expect(res.status).toBe(200)
+    expect(res.body.outcome).toBe('applied')
+    expect(res.body.revision.message).toBe('Add listener edge')
+    const panel = (await rows()).filter((r) => r.source === 'panel')
+    expect(panel).toEqual([
+      expect.objectContaining({ id: 1, index: 0, kind: 'server', type: 'socks', name: 'edge', enabled: true, note: 'first' }),
+    ])
+    const cfg = await call('/config')
+    expect(cfg.body.managed).toHaveLength(1)
+    expect(cfg.body.rendered_yaml).toContain('# managed: 1')
+    expect(cfg.body.rendered_yaml).toContain('name: edge')
+    const revs = await call('/config/revisions')
+    expect(revs.body[0].message).toBe('Add listener edge')
+    expect(((await call(`/config/revisions/${revs.body[0].id}`)).body.managed as unknown[]).length).toBe(1)
+  })
+
+  it('gives new rows the largest id plus one and honours position', async () => {
+    await add(server('a', 1))
+    await add(server('b', 2))
+    await add(server('c', 3), { position: 0 })
+    expect((await rows()).filter((r) => r.source === 'panel').map((r) => [r.id, r.name])).toEqual([[3, 'c'], [1, 'a'], [2, 'b']])
+    expect((await add(server('d', 4), { position: 9 })).status).toBe(422)
+  })
+
+  it('answers a stale If-Match with 412 before looking anything up', async () => {
+    await add(server('edge'))
+    const res = await send('PUT', '/entries/999', { entry: server('x') }, '"0"')
+    expect(res.status).toBe(412)
+    expect(res.body.live).toBe(1)
+    expect((await send('POST', '/entries', { entry: server('x') }, '"0"')).status).toBe(412)
+    expect((await send('POST', '/entries', { entry: server('x') }, null)).status).toBe(428)
+  })
+
+  it('refuses a duplicate name with the hub wording, and a clash from the editor', async () => {
+    await add(server('edge'))
+    const dup = await add(server('edge', 2))
+    expect(dup.status).toBe(422)
+    expect(dup.body.problems[0].message).toBe('name `edge` is already defined by panel entry 1')
+    const cfg = await call('/config')
+    const clash = await send('PUT', '/config', { custom_yaml: '- address: 0.0.0.0:1\n  protocol: {type: socks}\n  name: edge\n' }, cfg.headers.get('ETag'))
+    expect(clash.status).toBe(422)
+    expect(clash.body.problems[0].message).toContain('panel entry 1')
+  })
+
+  it('refuses a non-server kind', async () => {
+    const res = await add({ client_group: 'g', client_proxies: [] })
+    expect(res.status).toBe(422)
+    expect(res.body.message).toBe('Forms for client_group entries come in a later stage')
+    expect((await send('POST', '/entries/check', { entry: { rule_group: 'r' } }, null)).status).toBe(422)
+  })
+
+  it('replaces, disables and reports 404 for an unknown id', async () => {
+    await add(server('edge'))
+    const res = await send('PUT', '/entries/1', { entry: server('edge', 9), enabled: false }, await live())
+    expect(res.status).toBe(200)
+    expect(res.body.revision.message).toBe('Disable listener edge')
+    expect((await call('/config')).body.rendered_yaml).not.toContain('# managed: 1')
+    expect((await send('PUT', '/entries/7', { entry: server('x') }, await live())).status).toBe(404)
+  })
+
+  it('treats an unchanged replace as unchanged', async () => {
+    await add(server('edge'))
+    const res = await send('PUT', '/entries/1', { entry: server('edge') }, await live())
+    expect(res.status).toBe(200)
+    expect(res.body.outcome).toBe('unchanged')
+  })
+
+  it('moves and deletes', async () => {
+    await add(server('a', 1))
+    await add(server('b', 2))
+    expect((await send('POST', '/entries/2/move', { position: 0 }, await live())).status).toBe(200)
+    expect((await rows()).filter((r) => r.source === 'panel').map((r) => r.id)).toEqual([2, 1])
+    expect((await send('POST', '/entries/2/move', { position: 2 }, await live())).status).toBe(422)
+    const del = await send('DELETE', '/entries/2', { message: 'bye' }, await live())
+    expect(del.status).toBe(200)
+    expect(del.body.revision.message).toBe('bye')
+    expect((await send('DELETE', '/entries/2', undefined, await live())).status).toBe(404)
+    expect((await send('DELETE', '/entries/1', undefined, await live())).body.revision.message).toBe('Delete listener a')
+  })
+
+  it('checks an entry with a name clash or an unknown protocol', async () => {
+    await add(server('edge'))
+    const ok = await send('POST', '/entries/check', { entry: server('fresh', 3) }, null)
+    expect(ok.body).toMatchObject({ ok: true, problems: [] })
+    const clash = await send('POST', '/entries/check', { entry: server('edge', 3) }, null)
+    expect(clash.body.ok).toBe(false)
+    expect(clash.body.problems[0].message).toContain('panel entry 1')
+    // Editing the row itself is not a clash.
+    expect((await send('POST', '/entries/check', { entry: server('edge'), id: 1 }, null)).body.ok).toBe(true)
+    const bad = await send('POST', '/entries/check', { entry: { address: 'x:1', protocol: { type: 'sock' } } }, null)
+    expect(bad.body.ok).toBe(false)
+  })
+})
+
+describe('mock hub entries: shared revisions', () => {
+  it('keeps the rows when the editor applies, and restores them with a revision', async () => {
+    await add(server('edge'))
+    const cfg = await call('/config')
+    const put = await send('PUT', '/config', { custom_yaml: '- address: 0.0.0.0:5\n  protocol: {type: socks}\n  name: other\n' }, cfg.headers.get('ETag'))
+    expect(put.status).toBe(200)
+    expect((await call('/config')).body.managed).toHaveLength(1)
+    const first = (await call('/config/revisions')).body.find((r: any) => r.message === 'Add listener edge')
+    await send('DELETE', '/entries/1', undefined, await live())
+    expect((await call('/config')).body.managed).toHaveLength(0)
+    const restored = await send('POST', `/config/revisions/${first.id}/restore`, undefined, await live())
+    expect(restored.status).toBe(200)
+    expect((await call('/config')).body.managed).toHaveLength(1)
+  })
+})
+
+describe('mock hub entries: adopt and to-yaml', () => {
+  const two = '# first\n- address: 0.0.0.0:1\n  protocol:\n    type: socks\n  name: one\n# second\n- address: 0.0.0.0:2\n  protocol:\n    type: socks\n  name: two\n'
+
+  async function seed() {
+    const cfg = await call('/config')
+    await send('PUT', '/config', { custom_yaml: two }, cfg.headers.get('ETag'))
+  }
+
+  it('adopt removes the item text and keeps the other item', async () => {
+    await seed()
+    const res = await send('POST', '/entries/adopt', { index: 0 }, await live())
+    expect(res.status).toBe(200)
+    expect(res.body.revision.message).toBe('Adopt listener one')
+    const cfg = (await call('/config')).body
+    expect(cfg.custom_yaml).not.toContain('name: one')
+    expect(cfg.custom_yaml).toContain('# second\n- address: 0.0.0.0:2')
+    expect(cfg.managed).toEqual([expect.objectContaining({ id: 1, enabled: true, entry: expect.objectContaining({ name: 'one' }) })])
+  })
+
+  it('adopt refuses an unknown index with 422', async () => {
+    await seed()
+    expect((await send('POST', '/entries/adopt', { index: 5 }, await live())).status).toBe(422)
+  })
+
+  it('to-yaml appends the entry to the custom text', async () => {
+    await add(server('edge'))
+    const res = await send('POST', '/entries/1/to-yaml', { message: 'to text' }, await live())
+    expect(res.status).toBe(200)
+    expect(res.body.revision.message).toBe('to text')
+    const cfg = (await call('/config')).body
+    expect(cfg.managed).toHaveLength(0)
+    expect(cfg.custom_yaml).toMatch(/- address: 0\.0\.0\.0:8000[\s\S]*name: edge\n$/)
+  })
+
+  it('to-yaml refuses a disabled row', async () => {
+    await add(server('edge'))
+    await send('PUT', '/entries/1', { entry: server('edge'), enabled: false }, await live())
+    const res = await send('POST', '/entries/1/to-yaml', undefined, await live())
+    expect(res.status).toBe(422)
+    expect(res.body.message).toContain('disabled')
+  })
+})
+
+describe('mock hub generators', () => {
+  const gen = (kind: string, body?: unknown) =>
+    call(`/generate/${kind}`, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  const b64url = (n: number) => new RegExp(`^[A-Za-z0-9_-]{${Math.ceil((n * 4) / 3)}}$`)
+
+  it('makes well-formed keypairs, ids and passwords', async () => {
+    const reality = (await gen('reality-keypair')).body
+    expect(reality.private_key).toMatch(b64url(32))
+    expect(reality.public_key).toMatch(b64url(32))
+    expect(reality.private_key).toHaveLength(43)
+    const ml = (await gen('reality-mldsa65-keypair')).body
+    expect(ml.private_key).toMatch(b64url(32))
+    expect(ml.public_key).toMatch(b64url(1952))
+    const wg = (await gen('wireguard-keypair')).body
+    expect(atob(wg.private_key)).toHaveLength(32)
+    expect(atob(wg.public_key)).toHaveLength(32)
+    expect((await gen('uuid')).body.uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect((await gen('short-id')).body.short_id).toMatch(/^[0-9a-f]{16}$/)
+    const enc = (await gen('vless-encryption')).body
+    expect(enc.encryption).toMatch(/^mlkem768x25519plus\./)
+    expect(enc.decryption).toMatch(/^mlkem768x25519plus\./)
+  })
+
+  it('sizes the ss2022 password for its cipher and refuses others', async () => {
+    const small = await gen('ss2022-password', { cipher: '2022-blake3-aes-128-gcm' })
+    expect(atob(small.body.password)).toHaveLength(16)
+    const big = await gen('ss2022-password', { cipher: '2022-blake3-chacha20-poly1305' })
+    expect(atob(big.body.password)).toHaveLength(32)
+    expect((await gen('ss2022-password', { cipher: 'aes-256-gcm' })).status).toBe(422)
+    expect((await gen('ss2022-password')).status).toBe(422)
+  })
+
+  it('validates vless-encryption options', async () => {
+    expect((await gen('vless-encryption', { mode: 'native', rtt: '0rtt', lifetime: '600s' })).status).toBe(200)
+    expect((await gen('vless-encryption', { mode: 'weird' })).status).toBe(422)
+    expect((await gen('vless-encryption', { rtt: '2rtt' })).status).toBe(422)
+    expect((await gen('vless-encryption', { auth: ['rsa'] })).status).toBe(422)
+    expect((await gen('vless-encryption', { rtt: '1rtt', lifetime: '600s' })).status).toBe(422)
+    expect((await gen('vless-encryption', { rtt: '1rtt', lifetime: '0s' })).status).toBe(200)
+  })
+
+  it('answers 404 for an unknown kind and sets no-store', async () => {
+    expect((await gen('nope')).status).toBe(404)
+    expect((await gen('uuid')).headers.get('Cache-Control')).toBe('no-store')
+  })
+})
