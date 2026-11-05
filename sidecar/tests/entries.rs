@@ -623,3 +623,63 @@ async fn routes_need_session_and_same_origin() {
     assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(revision_count(&c).await, 0);
 }
+
+/// The live revision changes after the handler's own `If-Match` check: an
+/// apply is running when the request arrives and lands first. The worker's
+/// `expected_live` check refuses the request, and nothing of it is written.
+#[tokio::test]
+async fn stale_in_the_worker_is_412() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while c.supervisor.status().state != shoes_admin::supervisor::ShoesState::Ready {
+        assert!(std::time::Instant::now() < deadline, "shoes never ready");
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let rev0 = seed(&c, &socks(1080), vec![]).await;
+
+    // An apply whose reload answers half a second late.
+    let pipeline = c.pipeline.clone();
+    let slow = tokio::spawn(async move {
+        pipeline
+            .apply(ApplyRequest {
+                custom_yaml: format!("{}# fake: hup-late 0.5\n", socks(1081)),
+                message: "slow".to_string(),
+                actor: "admin".to_string(),
+                expected_live: Some(rev0),
+                urgency: Urgency::Now,
+                restored_from: None,
+                managed: None,
+            })
+            .await
+    });
+    // Wait until it is recorded, still pending: rev0 is the live one.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let list = store::list_revisions(&c.db, None, 10).await.unwrap();
+        if list.iter().any(|r| r.outcome == Outcome::Pending) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "never pending");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(live(&c, &t).await, rev0);
+
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": server("late", 1099) }),
+        rev0,
+        StatusCode::PRECONDITION_FAILED,
+    )
+    .await;
+    let slow = slow.await.unwrap().unwrap();
+    assert_eq!(slow.outcome, ApplyOutcome::Applied, "{slow:?}");
+    let rev1 = slow.revision.unwrap().id;
+    assert_eq!(v["live"], rev1, "{v}");
+    assert_eq!(revision_count(&c).await, 2);
+    assert!(!disk(&c).contains("1099"));
+    assert!(list(&c, &t).await["rows"][0]["source"] != "panel");
+}
