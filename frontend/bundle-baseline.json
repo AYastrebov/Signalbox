@@ -1,0 +1,6 @@
+{
+  "entryGzipBytes": 24042,
+  "initialGzipBytes": 81812,
+  "measuredAt": "7809c55",
+  "command": "npx vite build --manifest (frontend/, .env.production), before the CodeMirror dependencies"
+}

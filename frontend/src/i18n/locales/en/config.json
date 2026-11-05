@@ -1,9 +1,66 @@
 {
   "config": {
     "title": "Config",
+    "subtitle": "Your own entries, written after the ones the panel manages. Each change is checked as you type.",
     "loading": "Loading the configuration…",
     "loadError": "Couldn't load the configuration: {message}",
-    "liveRevision": "Live revision",
-    "noRevision": "None yet"
+    "phoneReadOnly": "Use a larger screen to edit. On a phone the config is read-only.",
+    "editor": {
+      "title": "Custom entries",
+      "label": "Custom entries, YAML",
+      "loading": "Loading the editor…",
+      "loadError": "Couldn't load the editor. Reload the page to try again.",
+      "nameDetail": "name"
+    },
+    "tabs": {
+      "label": "Config details",
+      "problems": "Problems",
+      "problemsCount": "Problems ({n})",
+      "main": "main.yaml",
+      "history": "History"
+    },
+    "problems": {
+      "checking": "Checking…",
+      "none": "No problems found.",
+      "wholeFile": "Whole file",
+      "line": "Line {n}",
+      "jump": "Go to line {n}: {message}",
+      "source": {
+        "yaml": "YAML",
+        "rules": "Panel rule",
+        "shoes": "shoes check"
+      }
+    },
+    "main": {
+      "note": "What the panel writes before your entries. Read-only; the controller secret is hidden.",
+      "label": "main.yaml, read-only",
+      "redacted": "Secret hidden"
+    },
+    "strip": {
+      "none": "Nothing applied from the panel yet",
+      "applied": {
+        "relative": "Revision {id} · applied {when} ago by {actor}",
+        "absolute": "Revision {id} · applied {when} by {actor}"
+      },
+      "unconfirmed": {
+        "relative": "Revision {id} · unconfirmed, {when} ago by {actor}",
+        "absolute": "Revision {id} · unconfirmed, {when} by {actor}"
+      },
+      "checking": "Checking",
+      "ok": "No problems",
+      "problems": "1 problem | {n} problems",
+      "checkError": "Check failed",
+      "draft": "Draft",
+      "draftHint": "Not applied. Your text is kept in this browser until you apply or discard it."
+    },
+    "draft": {
+      "region": "Saved draft",
+      "found": "You have a draft from earlier that wasn't applied.",
+      "restore": "Restore draft",
+      "discard": "Discard",
+      "confirm": "Discard the draft? It can't be recovered.",
+      "confirmDiscard": "Discard draft",
+      "keep": "Keep it"
+    }
   }
 }
