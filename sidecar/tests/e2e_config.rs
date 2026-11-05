@@ -52,6 +52,7 @@ async fn apply(
             expected_live,
             urgency: Urgency::Now,
             restored_from,
+            managed: None,
         })
         .await
         .unwrap_or_else(|e| panic!("apply failed: {e}"))

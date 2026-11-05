@@ -216,6 +216,7 @@ fn request(custom: &str, expected_live: Option<i64>, urgency: Urgency) -> ApplyR
         expected_live,
         urgency,
         restored_from: None,
+        managed: None,
     }
 }
 
@@ -643,7 +644,7 @@ async fn restart_only_change_restarts() {
 async fn check_reports_impact() {
     let h = Harness::new().await;
     let custom = "- name: hy\n  address: 0.0.0.0:4433\n  protocol:\n    type: hysteria2\n";
-    let res = h.pipeline.check(custom).await.unwrap();
+    let res = h.pipeline.check(custom, None).await.unwrap();
     assert!(res.ok, "{res:?}");
     assert!(res.problems.is_empty());
     let impact = res.impact.unwrap();
@@ -663,7 +664,7 @@ async fn check_reports_restart_when_shoes_is_not_ready() {
     h.wait_for("a crash", |h| h.sup.status().restarts >= 1)
         .await;
     assert_ne!(h.sup.status().state, ShoesState::Ready);
-    let res = h.pipeline.check(&socks(1081)).await.unwrap();
+    let res = h.pipeline.check(&socks(1081), None).await.unwrap();
     assert!(res.ok, "{res:?}");
     assert_eq!(res.impact.unwrap().kind, ImpactKind::Restart);
 }
@@ -673,7 +674,7 @@ async fn check_failure_has_no_impact() {
     let h = Harness::new().await;
     let res = h
         .pipeline
-        .check(&with_marker(1080, "check-fail bad key"))
+        .check(&with_marker(1080, "check-fail bad key"), None)
         .await
         .unwrap();
     assert!(!res.ok);
@@ -687,11 +688,11 @@ async fn newer_check_cancels_older() {
     let h = Harness::new().await;
     let older = {
         let pipeline = h.pipeline.clone();
-        tokio::spawn(async move { pipeline.check(&with_marker(1080, "check-hang")).await })
+        tokio::spawn(async move { pipeline.check(&with_marker(1080, "check-hang"), None).await })
     };
     let pids = h.path("main.yaml.check-pids");
     h.wait_for("the hanging check", |_| pids.exists()).await;
-    let newer = h.pipeline.check(&socks(1081)).await.unwrap();
+    let newer = h.pipeline.check(&socks(1081), None).await.unwrap();
     assert!(newer.ok, "{newer:?}");
     assert!(
         older.await.unwrap().is_err(),
@@ -860,6 +861,7 @@ fn seeded(custom: &str, outcome: Outcome) -> store::NewRevision {
         outcome,
         shoes_message: None,
         restored_from: None,
+        managed: Vec::new(),
     }
 }
 

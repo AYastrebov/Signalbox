@@ -13,6 +13,8 @@ pub mod store;
 
 use serde::{Deserialize, Serialize};
 
+use managed::ManagedEntry;
+
 /// What happened to a revision after it was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,6 +132,8 @@ pub struct Revision {
     pub summary: RevisionSummary,
     pub custom_yaml: String,
     pub rendered_yaml: String,
+    /// The form-managed rows, rendered ahead of the custom text.
+    pub managed: Vec<ManagedEntry>,
 }
 
 /// The shoes version the embedded schema was written against.
@@ -139,6 +143,8 @@ pub const SCHEMA_VERSION: &str = "0.3.6";
 pub struct ConfigView {
     pub live: Option<RevisionSummary>,
     pub custom_yaml: String,
+    /// The live revision's managed rows; empty without one.
+    pub managed: Vec<ManagedEntry>,
     pub rendered_yaml: String,
     pub main_yaml: String,
     pub drift: bool,
