@@ -50,7 +50,7 @@ Rendering writes a header comment and the managed entries, then a `# --- custom 
 
 **Import and drift.** The hub stores the hash of the file it last wrote.
 - **First start on M2:** if `panel.shoes.yaml` holds anything other than `[]`, its text becomes revision 1 ("Imported from disk") as the custom part. Installs where someone edited the file by hand lose nothing.
-- **Later edits on disk:** if the file's hash stops matching, the hub reports **drift** (in `/status` and `GET /config`) and refuses to apply until the operator resolves it. Resolving is either "Import the file on disk" (a new revision with that text) or "Overwrite with revision N".
+- **Later edits on disk:** if the file's hash stops matching, the hub reports **drift** (in `/status` and `GET /config`) and refuses to apply until the operator resolves it. Resolving is either "Check and apply the file on disk" or "Overwrite with revision N". shoes runs with `--no-reload`, so a hand edit isn't what it runs: Import strips the panel's header and marker lines, then puts the entries through the normal apply (validate, `shoes check`, swap, reload or restart, confirm) as a new revision, and its outcome is whatever shoes reports. Text the panel's rules refuse is a 422; any run that doesn't take leaves the drift standing, so Overwrite stays available. Overwrite applies the live revision again the same way.
 
 ## Apply pipeline
 

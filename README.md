@@ -132,7 +132,7 @@ The outcome is one of:
 - **Rejected** or **Failed, restored:** shoes could not start the new config (a port already in use, for example). The previous file is back and shoes runs it again.
 - **Unconfirmed:** shoes did not answer within 30 seconds. It may be running the new config, so look at Logs.
 
-If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and Apply stays locked until you either import the file as a new revision or overwrite it with the live revision. If the file already held entries when you first upgraded, it is imported as revision 1.
+If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and Apply stays locked until you choose **Check and apply the file on disk** or **Overwrite with revision N**. shoes doesn't watch the file, so a hand edit only takes effect through the panel: the first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes; if shoes refuses them, nothing changes and the banner stays. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
 
 Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. History lets you view a revision, diff it against the live one and restore it through the same review. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.
 
