@@ -37,7 +37,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 `panel.shoes.yaml` keeps M2's two parts. M3 fills the first.
 
-1. **Managed entries:** one row per entry, in the operator's order, kept in each revision's `managed_json` beside the custom text. The live revision is the desired state. Each row holds the entry **exactly as shoes reads it** (the same object the YAML would parse to, stored as JSON), plus panel metadata: a stable id, an optional note, `enabled`, and who made it.
+1. **Managed entries:** one row per entry, in the operator's order, kept in each revision's `managed_json` beside the custom text. The live revision is the desired state. Each row holds the entry **exactly as shoes reads it** (the same object the YAML would parse to, stored as JSON), plus panel metadata: a stable id, an optional note and `enabled`. Each revision records who made the change.
 2. **Custom entries:** the editor's text, verbatim, as in M2.
 
 **Rendering.** The hub renders each enabled managed row as one YAML sequence item, in order, each preceded by a comment line naming its id (`# managed: 7`), then the M2 marker and the custom text. Rendering is deterministic: keys keep the stored JSON order, and the panel sorts them in schema order before it sends a row. So an unchanged row renders byte-identically and an unchanged desired state hashes the same (M2's no-op rule).
