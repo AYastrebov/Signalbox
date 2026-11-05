@@ -134,14 +134,41 @@ fn walk_fake_ip(node: &MarkedYamlOwned, path: &str, out: &mut BTreeMap<String, S
     }
 }
 
+/// An entry's identity, for keying its startup-only fields: a TUN entry by
+/// its device, any other by its `name`, `address` or `dns_group`. `None`
+/// when it has none, and the entry is keyed by its index.
+fn identity(entry: &MarkedYamlOwned) -> Option<String> {
+    let field = |key: &str| get(entry, key).and_then(scalar).map(|v| format!("{key}={v}"));
+    if is_tun(entry) {
+        field("device_name").or_else(|| field("device_fd"))
+    } else {
+        field("name")
+            .or_else(|| field("address"))
+            .or_else(|| field("dns_group"))
+    }
+}
+
+/// The startup-only values of every entry, keyed by the entry's identity so
+/// inserting or moving another entry doesn't count as changing them. An
+/// identity two entries share falls back to the index for both.
 fn restart_values(text: &str) -> BTreeMap<String, String> {
+    let entries = entries(text);
+    let ids: Vec<Option<String>> = entries.iter().map(identity).collect();
+    let mut seen = BTreeMap::new();
+    for id in ids.iter().flatten() {
+        *seen.entry(id.clone()).or_insert(0) += 1;
+    }
     let mut out = BTreeMap::new();
-    for (i, entry) in entries(text).iter().enumerate() {
-        walk_fake_ip(entry, &format!("[{i}]"), &mut out);
+    for (i, entry) in entries.iter().enumerate() {
+        let key = match &ids[i] {
+            Some(id) if seen[id] == 1 => format!("[{id}]"),
+            _ => format!("[{i}]"),
+        };
+        walk_fake_ip(entry, &key, &mut out);
         if is_tun(entry) {
-            for key in TUN_RESTART_KEYS {
-                if let Some(v) = get(entry, key) {
-                    out.insert(format!("[{i}].{key}"), canon(v));
+            for name in TUN_RESTART_KEYS {
+                if let Some(v) = get(entry, name) {
+                    out.insert(format!("{key}.{name}"), canon(v));
                 }
             }
         }
@@ -363,5 +390,59 @@ mod tests {
             let e = |v: &str| format!("- device_name: tun0\n  {key}: [{v}]\n");
             assert_eq!(run(&e("one"), &e("two")).kind, ImpactKind::Restart, "{key}");
         }
+    }
+
+    const TUN: &str = "- device_name: tun0\n  route_address: [10.0.0.0/8]\n";
+
+    #[test]
+    fn inserting_above_a_tun_entry_is_reload() {
+        assert_eq!(run(TUN, &format!("{A}{TUN}")).kind, ImpactKind::Reload);
+        assert_eq!(run(&format!("{A}{TUN}"), TUN).kind, ImpactKind::Reload);
+        let fd = "- device_fd: 3\n  route_address: [10.0.0.0/8]\n";
+        assert_eq!(run(fd, &format!("{A}{fd}")).kind, ImpactKind::Reload);
+    }
+
+    #[test]
+    fn tun_route_change_after_an_insert_is_restart() {
+        let changed = "- device_name: tun0\n  route_address: [10.1.0.0/16]\n";
+        assert_eq!(run(TUN, &format!("{A}{changed}")).kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn renaming_a_tun_is_restart() {
+        let renamed = "- device_name: tun1\n  route_address: [10.0.0.0/8]\n";
+        assert_eq!(run(TUN, renamed).kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn inserting_above_a_fake_ip_entry_is_reload() {
+        let f = fake_ip("198.18.0.0/16", "a");
+        assert_eq!(run(&f, &format!("{B}{f}")).kind, ImpactKind::Reload);
+        let named = |r: &str| {
+            format!("- dns_group: g\n  fake_ip:\n    ipv4_range: {r}\n  dns_servers: [system]\n")
+        };
+        let g = named("198.18.0.0/16");
+        assert_eq!(run(&g, &format!("{B}{g}")).kind, ImpactKind::Reload);
+        assert_eq!(
+            run(&g, &format!("{B}{}", named("198.19.0.0/16"))).kind,
+            ImpactKind::Restart
+        );
+    }
+
+    #[test]
+    fn renaming_a_fake_ip_owner_is_restart() {
+        let f = fake_ip("198.18.0.0/16", "a");
+        let moved = f.replace("0.0.0.0:1080", "0.0.0.0:1090");
+        assert_eq!(run(&f, &moved).kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn duplicate_identities_fall_back_to_the_index() {
+        // Two entries with one name: each keeps its own key, so a change in
+        // either still counts.
+        let e = |r: &str| format!("- name: x\n  dns:\n    fake_ip:\n      ipv4_range: {r}\n");
+        let old = format!("{}{}", e("198.18.0.0/16"), e("198.19.0.0/16"));
+        let new = format!("{}{}", e("198.18.0.0/16"), e("198.20.0.0/16"));
+        assert_eq!(run(&old, &new).kind, ImpactKind::Restart);
     }
 }
