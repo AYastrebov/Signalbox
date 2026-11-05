@@ -133,7 +133,7 @@ $ shoes generate-shadowsocks-2022-password 2022-blake3-aes-256-gcm
 Cipher: 2022-blake3-aes-256-gcm
 Password: <base64>
 --------------------------------------------------------------------------------
-(ciphers: 2022-blake3-aes-128-gcm | 2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305; unknown => stderr "Unknown cipher: X" + list)
+(v0.3.6 ciphers: 2022-blake3-aes-128-gcm | 2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305, plus the alias 2022-blake3-chacha20-ietf-poly1305; a name without the `2022-blake3-` prefix => stderr "Password generation is only necessary for shadowsocks 2022 ciphers.", exit 1; unknown => stderr "Unknown cipher: X" + list, exit 1)
 
 $ shoes generate-vless-user-id
 --------------------------------------------------------------------------------
@@ -143,7 +143,7 @@ VLESS/VMESS User ID: <uuid v4>
 $ shoes generate-vless-encryption ...
 encryption: <client string>
 decryption: <server string>
-(err: stderr "VLESS encryption generation failed: {error}")
+(err: stderr "VLESS encryption generation failed: {error}", exit 1. Options need a value each; defaults mode native, rtt 0rtt, lifetime 600s, auth mlkem768; --mode/--rtt/--lifetime may not repeat; lifetime is N, Ns or N-Ms (each at most 65535, N <= M); `--rtt 0rtt` needs a lifetime above 0 and `--rtt 1rtt` needs `0s`. src/vless/encryption/generator.rs)
 
 $ shoes generate-tendns-txt ...
 td1.<...>            (only line; err: "Tendns TXT generation failed: {error:#}")

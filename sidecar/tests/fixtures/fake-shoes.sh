@@ -129,6 +129,65 @@ case "$mode" in
       wait "$sleeper"
     done
     ;;
+  generate-reality-keypair)
+    # The generators are modes named after the shoes subcommand, so the fake
+    # answers them when the hub runs `<bin> generate-...` directly. The
+    # sample values are shaped like shoes' (base64url, no padding).
+    echo "--------------------------------------------------------------------------------"
+    echo "REALITY private key: cFJpdmF0ZUtleUZvclRlc3RzT25seTEyMzQ1Njc4OTA"
+    echo "REALITY public key: cFB1YmxpY0tleUZvclRlc3RzT25seTEyMzQ1Njc4OTA"
+    echo "--------------------------------------------------------------------------------"
+    exit 0
+    ;;
+  generate-reality-mldsa65-keypair)
+    echo "mldsa65_seed: c2VlZEZvclRlc3RzT25seTEyMzQ1Njc4OTAxMjM0NTY"
+    echo "mldsa65_verify: dmVyaWZ5Rm9yVGVzdHNPbmx5MTIzNDU2Nzg5MDEyMzQ1Ng"
+    exit 0
+    ;;
+  generate-shadowsocks-2022-password)
+    # generate-shadowsocks-2022-password <cipher>
+    case "$2" in
+      2022-blake3-aes-128-gcm | 2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305 | 2022-blake3-chacha20-ietf-poly1305)
+        echo "--------------------------------------------------------------------------------"
+        echo "Cipher: $2"
+        echo "Password: UGFzc3dvcmRGb3JUZXN0c09ubHkxMjM0NTY3ODkwMTI="
+        echo "--------------------------------------------------------------------------------"
+        exit 0
+        ;;
+      *)
+        echo "Unknown cipher: $2" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  generate-vless-user-id)
+    echo "--------------------------------------------------------------------------------"
+    echo "VLESS/VMESS User ID: 6f1c2d3e-4a5b-4c7d-8e9f-0a1b2c3d4e5f"
+    echo "--------------------------------------------------------------------------------"
+    exit 0
+    ;;
+  generate-vless-encryption)
+    # Echoes its options into the strings so tests can see what was passed.
+    shift
+    opts="$*"
+    opts=$(echo "$opts" | tr ' ' '_')
+    echo "encryption: mlkem768x25519plus.native.0rtt.PUBLICKEY$opts"
+    echo "decryption: mlkem768x25519plus.native.600s.PRIVATEKEY$opts"
+    exit 0
+    ;;
+  generate-hang)
+    # Never answers; `exec` keeps one process so a timeout kill ends it.
+    exec sleep 100000
+    ;;
+  generate-garbage)
+    # Exit 0 with output no parser accepts, quoting a key-like value.
+    echo "oops: LEAKEDPRIVATEKEYLEAKEDPRIVATEKEYLEAKED0123456789"
+    exit 0
+    ;;
+  generate-fail)
+    echo "VLESS encryption generation failed: fake LEAKEDPRIVATEKEYLEAKEDPRIVATEKEYLEAKED0123456789" >&2
+    exit 1
+    ;;
   *)
     echo "fake-shoes: unknown FAKE_SHOES_MODE '$mode'" >&2
     exit 2

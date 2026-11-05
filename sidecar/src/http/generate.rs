@@ -1,0 +1,71 @@
+//! `POST /api/v1/generate/{kind}`: keys and IDs for the forms.
+//!
+//! Needs a session and passes the router-wide same-origin guard. Nothing it
+//! returns is logged or audited, and responses are `no-store`.
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::apply_response::{BODY_LIMIT, no_store, optional_json_body};
+use super::{AppState, Session};
+use crate::error::ApiError;
+use crate::generate::{GenerateError, GenerateRequest, generate_with};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/generate/{kind}", post(run))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+/// Every option any kind takes; each kind reads what it needs.
+#[derive(Debug, Default, Deserialize)]
+struct Options {
+    cipher: Option<String>,
+    auth: Option<Vec<String>>,
+    mode: Option<String>,
+    rtt: Option<String>,
+    lifetime: Option<String>,
+}
+
+async fn run(
+    _s: Session,
+    State(state): State<AppState>,
+    kind: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let Path(kind) = kind.map_err(|_| ApiError::ApiNotFound)?;
+    let opts: Options = optional_json_body(body)?;
+    let req = match kind.as_str() {
+        "reality-keypair" => GenerateRequest::RealityKeypair,
+        "reality-mldsa65-keypair" => GenerateRequest::MlDsa65Keypair,
+        "ss2022-password" => GenerateRequest::Ss2022Password {
+            cipher: opts.cipher.unwrap_or_default(),
+        },
+        "uuid" => GenerateRequest::Uuid,
+        "vless-encryption" => GenerateRequest::VlessEncryption {
+            // shoes' own defaults when left out.
+            auth: opts.auth.unwrap_or_default(),
+            mode: opts.mode.unwrap_or_else(|| "native".into()),
+            rtt: opts.rtt.unwrap_or_else(|| "0rtt".into()),
+            lifetime: opts.lifetime.unwrap_or_else(|| "600s".into()),
+        },
+        "wireguard-keypair" => GenerateRequest::WireguardKeypair,
+        "short-id" => GenerateRequest::ShortId,
+        _ => return Err(ApiError::ApiNotFound),
+    };
+    match generate_with(&state.config.shoes_bin, req, state.generate_timeout).await {
+        Ok(generated) => Ok(no_store(Json(generated).into_response())),
+        Err(GenerateError::Invalid(m)) => Err(ApiError::Unprocessable(json!({ "message": m }))),
+        Err(GenerateError::Shoes(m)) => Err(ApiError::Upstream(m)),
+        Err(GenerateError::Timeout) => Err(ApiError::Upstream(
+            "shoes did not answer in time".to_string(),
+        )),
+    }
+}

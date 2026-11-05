@@ -43,6 +43,18 @@ pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
 
 /// Like `ctx_with`, re-checking the session of open streams every `recheck`.
 pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration) -> Ctx {
+    ctx_gen(tls, controller_addr, recheck, None, Duration::from_secs(5)).await
+}
+
+/// Like `ctx_opts`, with the generators run from `generate_bin` (default: the
+/// fake) under `generate_timeout`. The supervisor and pipeline keep the fake.
+pub async fn ctx_gen(
+    tls: bool,
+    controller_addr: SocketAddr,
+    recheck: Duration,
+    generate_bin: Option<PathBuf>,
+    generate_timeout: Duration,
+) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
     let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
@@ -57,7 +69,7 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
     let config = AdminConfig {
         data_dir: dir.path().into(),
         config_dir: dir.path().into(),
-        shoes_bin: fake.clone(),
+        shoes_bin: generate_bin.unwrap_or_else(|| fake.clone()),
         listen: if tls { "0.0.0.0:8443" } else { "127.0.0.1:0" }
             .parse()
             .unwrap(),
@@ -105,6 +117,7 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
         session_recheck: recheck,
+        generate_timeout,
     };
     Ctx {
         app: router(state, Assets::Dir(dir.path().to_path_buf())),
