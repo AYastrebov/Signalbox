@@ -4,6 +4,7 @@ mod apply_response;
 mod auth;
 mod config;
 mod entries;
+mod generate;
 mod proxy;
 mod status;
 mod ui;
@@ -42,6 +43,8 @@ pub struct AppState {
     /// How often an open stream (WebSocket relay, streamed REST body)
     /// re-checks its session; it ends once the session is gone.
     pub session_recheck: Duration,
+    /// The cap on one run of a shoes generator.
+    pub generate_timeout: Duration,
 }
 
 /// Default for [`AppState::session_recheck`].
@@ -83,6 +86,7 @@ fn panel_router() -> Router<AppState> {
                 .route("/status", get(status::status))
                 .merge(config::routes())
                 .merge(entries::routes())
+                .merge(generate::routes())
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))
