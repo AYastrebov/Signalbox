@@ -10,6 +10,7 @@ use rusqlite::Connection;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("../migrations/0001_init.sql")),
     (2, include_str!("../migrations/0002_config.sql")),
+    (3, include_str!("../migrations/0003_managed.sql")),
 ];
 
 #[derive(Clone)]
@@ -85,7 +86,7 @@ mod tests {
     #[tokio::test]
     async fn fresh_db_is_at_latest_version() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 2);
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
     }
 
     #[tokio::test]
@@ -94,7 +95,7 @@ mod tests {
         let path = dir.path().join("admin.db");
         drop(Db::open(&path).unwrap());
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 2);
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
     }
 
     #[tokio::test]

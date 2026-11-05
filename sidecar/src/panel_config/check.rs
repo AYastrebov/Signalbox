@@ -83,6 +83,9 @@ pub(super) struct Checker<'a> {
     pub config_dir: &'a Path,
     pub main_file: &'a Path,
     pub timeout: Duration,
+    /// Items rendered ahead of the custom text, so shoes' `config[n]`
+    /// indexes map back to custom lines.
+    pub managed_items: u32,
 }
 
 impl Checker<'_> {
@@ -160,6 +163,6 @@ impl Checker<'_> {
             text = format!("shoes check failed ({status})");
         }
         let path = candidate.0.to_string_lossy();
-        Ok(Err(map_shoes_error(&text, &path, 0, info)))
+        Ok(Err(map_shoes_error(&text, &path, self.managed_items, info)))
     }
 }

@@ -146,7 +146,7 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 | `POST entries/adopt` `{ index }` · `POST entries/{id}/to-yaml` | As above. |
 | `POST generate/{kind}` | Generators. |
 
-`GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422).
+`GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422). `GET config` also returns the live revision's `managed` rows, and `GET config/revisions/{id}` returns that revision's. `PUT config` changes only the custom text and keeps the live rows; a restore brings back the restored revision's rows with its text; a drift import moves everything in the file, managed items included, into the custom text.
 
 `/status` gains a feature flag per stage (`forms-listeners`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-adopt`), so a newer panel against an older hub hides what the hub can't do.
 

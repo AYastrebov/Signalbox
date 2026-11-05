@@ -28,6 +28,7 @@ pub struct Ctx {
     pub app: Router,
     pub db: Db,
     pub supervisor: Supervisor,
+    pub pipeline: Pipeline,
     pub _dir: tempfile::TempDir,
 }
 
@@ -100,7 +101,7 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
         config: Arc::new(config),
         db: db.clone(),
         supervisor: supervisor.clone(),
-        pipeline,
+        pipeline: pipeline.clone(),
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
         session_recheck: recheck,
@@ -109,6 +110,7 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
         app: router(state, Assets::Dir(dir.path().to_path_buf())),
         db,
         supervisor,
+        pipeline,
         _dir: dir,
     }
 }

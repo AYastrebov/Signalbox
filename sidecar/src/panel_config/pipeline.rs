@@ -18,6 +18,7 @@ use super::check::{Candidate, Checker, human, remove_stale_candidates};
 use super::confirm::{Confirm, await_reload, await_restart, exit_message, late_answer};
 use super::disk::DiskState;
 use super::files::{private_file, read_or_empty};
+use super::managed::{ManagedEntry, render_managed};
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
 };
@@ -93,6 +94,9 @@ pub struct ApplyRequest {
     pub expected_live: Option<i64>,
     pub urgency: Urgency,
     pub restored_from: Option<i64>,
+    /// The form-managed rows to apply; `None` keeps the live revision's
+    /// (none without a live revision).
+    pub managed: Option<Vec<ManagedEntry>>,
 }
 
 #[derive(Debug)]
@@ -225,7 +229,12 @@ impl Pipeline {
 
     /// Validates and `shoes check`s a candidate without applying it. One check
     /// runs at a time: a newer call cancels the older, which then errs.
-    pub async fn check(&self, custom_yaml: &str) -> anyhow::Result<CheckResult> {
+    /// `managed: None` checks with the live revision's rows.
+    pub async fn check(
+        &self,
+        custom_yaml: &str,
+        managed: Option<Vec<ManagedEntry>>,
+    ) -> anyhow::Result<CheckResult> {
         let inner = self.inner.clone();
         let custom = custom_yaml.to_owned();
         // Spawned and registered under one lock, so two calls can't both
@@ -234,7 +243,7 @@ impl Pipeline {
             let mut current = lock(&self.inner.check_current);
             let task = tokio::spawn(async move {
                 let _permit = inner.check_permit.acquire().await?;
-                inner.check_only(&custom).await
+                inner.check_only(&custom, managed).await
             });
             if let Some(older) = current.replace(task.abort_handle()) {
                 older.abort();
@@ -289,13 +298,14 @@ impl Pipeline {
         inner.disk.offer(generation, Some(disk_hash.clone()));
         let drift = inner.disk.expected().is_some_and(|h| h != disk_hash);
         let main_yaml = redact_main_yaml(&read_or_empty(&inner.path(MAIN_FILE)).await?);
-        let (live, custom_yaml, rendered_yaml) = match live {
-            Some(r) => (Some(r.summary), r.custom_yaml, r.rendered_yaml),
-            None => (None, String::new(), disk),
+        let (live, custom_yaml, managed, rendered_yaml) = match live {
+            Some(r) => (Some(r.summary), r.custom_yaml, r.managed, r.rendered_yaml),
+            None => (None, String::new(), Vec::new(), disk),
         };
         Ok(ConfigView {
             live,
             custom_yaml,
+            managed,
             rendered_yaml,
             main_yaml,
             drift,
@@ -328,7 +338,13 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
         outcome: Outcome::Applied,
         shoes_message: None,
         restored_from: None,
+        managed: Vec::new(),
     }
+}
+
+/// How many items the enabled rows render: one each.
+fn managed_items(rows: &[ManagedEntry]) -> u32 {
+    rows.iter().filter(|r| r.enabled).count() as u32
 }
 
 /// The custom entries of a hand-edited file: the text without the panel's
@@ -598,6 +614,8 @@ impl Inner {
                     expected_live: live.map(|r| r.summary.id),
                     urgency: Urgency::Now,
                     restored_from: None,
+                    // The file's managed items come back as custom text.
+                    managed: Some(Vec::new()),
                 };
                 self.run(req, RunMode::Import).await
             }
@@ -610,6 +628,7 @@ impl Inner {
                         .unwrap_or_default(),
                     message: "Overwrote a hand edit".to_owned(),
                     actor: actor.to_owned(),
+                    managed: Some(live.as_ref().map(|r| r.managed.clone()).unwrap_or_default()),
                     expected_live: live.map(|r| r.summary.id),
                     urgency: Urgency::Now,
                     restored_from: None,
@@ -627,7 +646,11 @@ impl Inner {
         Ok(())
     }
 
-    async fn check_only(&self, custom: &str) -> anyhow::Result<CheckResult> {
+    async fn check_only(
+        &self,
+        custom: &str,
+        managed: Option<Vec<ManagedEntry>>,
+    ) -> anyhow::Result<CheckResult> {
         let info = match validate_custom(custom) {
             Ok(info) => info,
             Err(problems) => {
@@ -638,15 +661,23 @@ impl Inner {
                 });
             }
         };
-        let rendered = render("", custom);
-        if let Err(problem) = self.shoes_check(&rendered, &info).await? {
+        let live = store::live_revision(&self.deps.db).await?;
+        let rows = match managed {
+            Some(rows) => rows,
+            None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
+        };
+        let rendered = render(&render_managed(&rows), custom);
+        if let Err(problem) = self
+            .shoes_check(&rendered, &info, managed_items(&rows))
+            .await?
+        {
             return Ok(CheckResult {
                 ok: false,
                 problems: vec![problem],
                 impact: None,
             });
         }
-        let old = match store::live_revision(&self.deps.db).await? {
+        let old = match live {
             Some(r) => r.rendered_yaml,
             None => read_or_empty(&self.path(PANEL_FILE)).await?,
         };
@@ -672,12 +703,14 @@ impl Inner {
         &self,
         rendered: &str,
         info: &CustomInfo,
+        managed_items: u32,
     ) -> anyhow::Result<Result<Candidate, Problem>> {
         Checker {
             shoes_bin: &self.deps.shoes_bin,
             config_dir: &self.deps.config_dir,
             main_file: &self.path(MAIN_FILE),
             timeout: self.timing.check_timeout,
+            managed_items,
         }
         .run(rendered, info)
         .await
@@ -701,7 +734,12 @@ impl Inner {
             return Err(ApplyError::Stale { live: live_id });
         }
         let info = validate_custom(&req.custom_yaml).map_err(ApplyError::Invalid)?;
-        let rendered = render("", &req.custom_yaml);
+        let rows = match req.managed {
+            Some(rows) => rows,
+            None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
+        };
+        let rendered = render(&render_managed(&rows), &req.custom_yaml);
+        let items = managed_items(&rows);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash && mode != RunMode::Import {
             if mode == RunMode::OverDrift {
@@ -743,6 +781,7 @@ impl Inner {
                 outcome: Outcome::Pending,
                 shoes_message: None,
                 restored_from: req.restored_from,
+                managed: rows,
             },
         )
         .await?;
@@ -750,7 +789,9 @@ impl Inner {
         // the new file on disk and shoes possibly running it, unconfirmed.
         // It is recorded as interrupted rather than guessed at; `finish`
         // then records whatever file is on disk, so nothing reads as drift.
-        let attempted = self.attempt(id, &disk, &running, &rendered, &info).await;
+        let attempted = self
+            .attempt(id, &disk, &running, &rendered, &info, items)
+            .await;
         let recorded = match &attempted {
             Ok((outcome, _, message)) => {
                 store::set_outcome(db, id, *outcome, message.clone()).await
@@ -821,8 +862,9 @@ impl Inner {
         running: &Running,
         rendered: &str,
         info: &CustomInfo,
+        managed_items: u32,
     ) -> anyhow::Result<(Outcome, Vec<Problem>, Option<String>)> {
-        let candidate = match self.shoes_check(rendered, info).await? {
+        let candidate = match self.shoes_check(rendered, info, managed_items).await? {
             Ok(candidate) => candidate,
             Err(problem) => {
                 let message = problem.message.clone();
@@ -1049,6 +1091,16 @@ mod tests {
         // A marker that doesn't follow the header is the operator's text.
         let text = format!("{custom}{MARKER}\n");
         assert_eq!(strip_rendered(&text), text);
+    }
+
+    #[test]
+    fn strip_rendered_of_a_hand_edit_without_managed_items() {
+        let custom = "# mine\n- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n";
+        let file = format!("{HEADER}\n{MARKER}\n{custom}");
+        assert_eq!(strip_rendered(&file), custom);
+        // A second marker line is the operator's text.
+        let file = format!("{HEADER}\n{MARKER}\n{custom}{MARKER}\n");
+        assert_eq!(strip_rendered(&file), format!("{custom}{MARKER}\n"));
     }
 
     #[test]

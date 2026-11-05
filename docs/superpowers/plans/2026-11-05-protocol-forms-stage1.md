@@ -70,7 +70,7 @@ Rulings to record in the spec (replacing the `managed_entries` table): managed r
 
 - [ ] **Step 2: Run** `cd sidecar && cargo test managed` — expected: compile failure (module missing).
 
-- [ ] **Step 3: Implement `managed.rs`.** Block style throughout, two-space indent, sequences of mappings as `- key: …` with following keys aligned. Scalars: numbers, booleans and null as-is; a string plain only if it matches `^[A-Za-z0-9_./+@-][A-Za-z0-9_./+@:-]*$`, contains no `: `, isn't a YAML 1.1/1.2 boolean or null word (case-insensitive `y|n|yes|no|on|off|true|false|null|~`) and doesn't look numeric; otherwise JSON-quoted (`serde_json::to_string`, which is valid YAML double-quoted). Enable `preserve_order` on serde_json.
+- [ ] **Step 3: Implement `managed.rs`.** Block style throughout, two-space indent, sequences of mappings as `- key: …` with following keys aligned. Scalars: numbers, booleans and null as-is; a string plain only if it matches `^[A-Za-z0-9_./+-][A-Za-z0-9_./+@:-]*$` (no leading `@`: YAML reserves it), contains no `: `, isn't a YAML 1.1/1.2 boolean or null word (case-insensitive `y|n|yes|no|on|off|true|false|null|~`) and doesn't look numeric; otherwise JSON-quoted (`serde_json::to_string`, which is valid YAML double-quoted). Enable `preserve_order` on serde_json.
 
 - [ ] **Step 4: Run** `cargo test managed render` — PASS.
 
