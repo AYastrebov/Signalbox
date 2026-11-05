@@ -26,7 +26,7 @@ Hub mode only exists in production builds served by `shoes-admin`, which writes 
 
 ## Two modes
 
-`lib/app-mode.ts` → `getAppMode()` returns `'hub'` or `'direct'`; mock builds are always direct.
+`lib/app-mode.ts` → `getAppMode()` returns `'hub'` or `'direct'`; mock builds are direct unless `VITE_MOCK_HUB=true` (`VITE_MOCK_HUB=true npm run dev`), which fakes the hub's `/auth`, `/status` and `/config` routes in `mock/hub.ts` (sign in as admin/admin). Controller calls still use the controller mock.
 
 | | Direct | Hub |
 |---|---|---|

@@ -36,6 +36,33 @@ describe('session store', () => {
     expect(s.username).toBeNull()
   })
 
+  it('loads features from /status after refresh and login, and clears them on logout', async () => {
+    const s = useSessionStore()
+    const status = { admin_version: '1', mode: 'hub', shoes: {}, features: ['config-apply'] }
+    fetchMock.mockResolvedValueOnce(json(200, { username: 'admin' }))
+    fetchMock.mockResolvedValueOnce(json(200, status))
+    await s.refresh()
+    expect(s.features).toEqual(['config-apply'])
+    expect(fetchMock.mock.calls[1][0]).toBe('http://localhost:3000/api/v1/status')
+
+    fetchMock.mockResolvedValueOnce(json(204))
+    await s.logout()
+    expect(s.features).toEqual([])
+
+    fetchMock.mockResolvedValueOnce(json(200, { username: 'admin' }))
+    fetchMock.mockResolvedValueOnce(json(200, status))
+    await s.login('admin', 'pw')
+    expect(s.features).toEqual(['config-apply'])
+  })
+
+  it('an unreadable /status leaves features empty without failing the sign-in', async () => {
+    const s = useSessionStore()
+    fetchMock.mockResolvedValueOnce(json(200, { username: 'admin' }))
+    fetchMock.mockResolvedValueOnce(json(500, { message: 'no' }))
+    expect(await s.refresh()).toBe(true)
+    expect(s.features).toEqual([])
+  })
+
   it('refresh rejects on network failure and keeps state', async () => {
     const s = useSessionStore()
     s.username = 'admin'

@@ -1,0 +1,9 @@
+{
+  "config": {
+    "title": "Config",
+    "loading": "Loading the configuration…",
+    "loadError": "Couldn't load the configuration: {message}",
+    "liveRevision": "Live revision",
+    "noRevision": "None yet"
+  }
+}

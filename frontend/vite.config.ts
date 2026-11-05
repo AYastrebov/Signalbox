@@ -21,6 +21,10 @@ try {
 export default defineConfig({
   plugins: [vue()],
   base: './',
+  server: {
+    // The mock hub imports the shoes config schema from the repo root.
+    fs: { allow: [resolve(__dirname, '..', 'schema'), resolve(__dirname)] },
+  },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __GIT_SHA__: JSON.stringify(gitSha),

@@ -5,6 +5,7 @@
     "proxies": "Proxies",
     "rules": "Rules",
     "logs": "Logs",
+    "config": "Config",
     "settings": "Settings",
     "signOut": "Sign out",
     "lock": "Lock",
