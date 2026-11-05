@@ -30,6 +30,7 @@ export function detectLocale(languages: readonly string[] = typeof navigator ===
   return DEFAULT_LOCALE
 }
 
-export function resolveLocale(setting: LocaleSetting, languages?: readonly string[]): LocaleCode {
-  return setting === 'auto' ? detectLocale(languages) : setting
+/** `auto` resolves to `browser` (the detected locale), a choice to itself. */
+export function resolveLocale(setting: LocaleSetting, browser: LocaleCode = detectLocale()): LocaleCode {
+  return setting === 'auto' ? browser : setting
 }
