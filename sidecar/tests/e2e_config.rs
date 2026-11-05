@@ -108,6 +108,7 @@ async fn config_pipeline_with_real_shoes() {
             check_timeout: Duration::from_secs(15),
             confirm_timeout: Duration::from_secs(30),
             batch_window: Duration::ZERO,
+            ..PipelineTiming::production(Duration::ZERO)
         },
     )
     .await
