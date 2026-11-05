@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-04T21:45:27+00:00",
+  "generatedAt": "2026-11-05T22:00:26+00:00",
   "title": "Design System: shoes panel",
   "extensions": {
     "colorMeta": {
@@ -450,6 +450,14 @@
       "description": "Sidebar items: grey at rest, accent tint and a 3px edge indicator when active.",
       "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" href=\"#\">Dashboard</a><a class=\"ds-nav-item ds-nav-active\" href=\"#\" aria-current=\"page\">Connections<span class=\"ds-nav-ind\"></span></a></nav>",
       "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; width: 236px; padding: 12px; background: var(--bg-primary); } .ds-nav-item { position: relative; display: flex; align-items: center; padding: 10px 12px; border-radius: var(--radius-sm); color: var(--text-secondary); font-family: var(--font-display); font-size: 0.87rem; font-weight: 450; text-decoration: none; transition: all 0.2s; } .ds-nav-item:hover { background: var(--bg-hover); color: var(--text-primary); } .ds-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-nav-active, .ds-nav-active:hover { background: var(--accent-glow); color: var(--accent); } .ds-nav-ind { position: absolute; right: -12px; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; border-radius: 3px 0 0 3px; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow-strong); }"
+    },
+    {
+      "name": "Phone Menu",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "The top bar at 768 px and below: 44 px icon items; a folded group (Configure) or More opens a panel of labelled items below the bar. The item holding the current page is active.",
+      "html": "<div class=\"ds-bar\"><a class=\"ds-bar-item\" href=\"#\" aria-label=\"Dashboard\">D</a><button class=\"ds-bar-item ds-bar-active\" type=\"button\" aria-expanded=\"true\" aria-controls=\"ds-menu\" aria-label=\"Configure: Listeners is open\">C</button><button class=\"ds-bar-item\" type=\"button\" aria-expanded=\"false\" aria-label=\"More\">⋯</button><div class=\"ds-menu\" id=\"ds-menu\" role=\"group\" aria-labelledby=\"ds-menu-h\"><p class=\"ds-menu-h\" id=\"ds-menu-h\">Configure</p><a class=\"ds-menu-item ds-bar-active\" href=\"#\" aria-current=\"page\">Listeners</a><a class=\"ds-menu-item\" href=\"#\">Config</a></div></div>",
+      "css": ".ds-bar { position: relative; display: flex; gap: 0; padding: 8px; width: 343px; background: var(--bg-primary); border-bottom: 1px solid var(--border); } .ds-bar-item { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: none; background: none; border-radius: var(--radius-sm); color: var(--text-secondary); font-family: var(--font-display); text-decoration: none; cursor: pointer; } .ds-bar-item:hover { background: var(--bg-hover); color: var(--text-primary); } .ds-bar-active, .ds-bar-active:hover { background: var(--accent-glow); color: var(--accent); } .ds-menu { position: absolute; top: 100%; right: 8px; width: 17rem; margin-top: 4px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); } .ds-menu-h { margin: 4px 12px 2px; font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; } .ds-menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-secondary); font-family: var(--font-display); font-size: 0.87rem; text-decoration: none; } .ds-menu-item:hover { background: var(--bg-hover); color: var(--text-primary); }"
     },
     {
       "name": "Segmented Toggle",

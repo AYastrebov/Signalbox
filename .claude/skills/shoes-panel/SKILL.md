@@ -226,6 +226,13 @@ In `SidebarNav.vue`, add to the `navItems` array with an inline SVG icon and a
 `match` list of route names that should highlight it (include detail routes,
 e.g. `['outbounds', 'outbound-detail']`).
 
+A hub page that configures shoes takes `group: 'configure'` (and the hub
+`feature` that gates it). On phones the top bar folds that group into one
+Configure item that opens a menu of its pages; Settings (`more: true`), the
+theme toggle and sign-out or lock sit in a More menu. The bar holds the mark
+plus seven 44 px items at 360 px (five views, Configure, More), so a new
+top-level item needs a fold too, never a wider bar.
+
 ### 3. Create the view
 
 Views fetch data, wire composables and streams, and delegate rendering:
@@ -347,7 +354,7 @@ design system. Key rules:
 | Default | — | 16 px root, 1200 px max content. |
 | Downscale | `max-width: 1024px` | Tablet portrait — main content padding tightens. |
 | Downscale | `max-width: 900px` | Dashboard 2-col grid (Instance + Listeners) collapses. |
-| Downscale | `max-width: 768px` | Sidebar collapses to a horizontal top bar. |
+| Downscale | `max-width: 768px` | Sidebar becomes an icon-only top bar: five views, a Configure menu (hub), a More menu (Settings, theme, sign-out or lock, status). |
 | Downscale | `max-width: 600px` | Tables switch to stacked card lists. |
 | Downscale | `max-width: 540px` | Label/value rows stack vertically. |
 | Downscale | `max-width: 480px` | Phones: 12 px side padding; brand text drops to just the BrandMark. |
