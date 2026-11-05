@@ -31,21 +31,51 @@ export function useHubEntries(): {
   const loading = shallowRef(false)
   const error = shallowRef<ApiRequestError | null>(null)
 
+  // Only the newest load may write the refs, so a slow older answer never
+  // overwrites a newer one, and `loading` lasts until the newest ends.
+  let loadSeq = 0
   async function load(): Promise<void> {
+    const mine = ++loadSeq
     loading.value = true
     try {
-      view.value = await expectJson<EntriesView>(await hubFetch('/entries'))
-      error.value = null
+      const next = await expectJson<EntriesView>(await hubFetch('/entries'))
+      if (mine === loadSeq) {
+        view.value = next
+        error.value = null
+      }
     } catch (e) {
-      error.value = e instanceof ApiRequestError ? e : new ApiRequestError(e instanceof Error ? e.message : String(e), 0)
+      if (mine === loadSeq) {
+        error.value = e instanceof ApiRequestError ? e : new ApiRequestError(e instanceof Error ? e.message : String(e), 0)
+      }
     } finally {
-      loading.value = false
+      if (mine === loadSeq) loading.value = false
     }
   }
 
   const ifMatch = () => ({ 'If-Match': `"${view.value?.live ?? 0}"` })
-  const write = async (method: string, path: string, body?: unknown): Promise<ApplyResponse> =>
-    settle(await hubFetch(path, body === undefined ? { method, headers: ifMatch() } : jsonInit(method, body, ifMatch())), load)
+
+  // Writes run one at a time, each including its reload, so the next one reads
+  // the fresh `view.live` for its If-Match.
+  let queue: Promise<unknown> = Promise.resolve()
+  function write(method: string, path: string, body?: unknown): Promise<ApplyResponse> {
+    const run = queue.then(async () => {
+      const res = await hubFetch(path, body === undefined ? { method, headers: ifMatch() } : jsonInit(method, body, ifMatch()))
+      let out: ApplyResponse
+      try {
+        // settle reloads when the response carries a result.
+        out = await settle(res, load)
+      } catch (e) {
+        await load()
+        throw e
+      }
+      // The hub answered, so the view must reflect it: a 412 or 423 means the
+      // live revision moved, and a 422 can follow a lost race.
+      if (!out.result) await load()
+      return out
+    })
+    queue = run.catch(() => undefined)
+    return run
+  }
 
   async function check(entry: object, id?: number): Promise<CheckResult> {
     return expectJson(await hubFetch('/entries/check', jsonInit('POST', { entry, id })))

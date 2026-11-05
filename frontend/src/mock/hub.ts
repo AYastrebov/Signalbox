@@ -18,7 +18,7 @@ import type {
 // here; they keep using the controller mock (mock/server.ts).
 //
 // Magic lines in the custom YAML trigger the hub's failure modes:
-//   duplicate `name:` value   409 check_failed, on the repeated line
+//   duplicate `name:` value   422, the hub's name check (no revision)
 //   `type: sock`              409 check_failed (unknown protocol type)
 //   `# mock: reject`          409 rejected
 //   `# mock: failed-restored` 409 failed_restored
@@ -128,16 +128,10 @@ function problem(source: Problem['source'], line: number | null, message: string
   return { source, line, entry: null, message }
 }
 
-/** Problems the real `shoes check` would report for the mock's three mistakes. */
+/** Problems the real `shoes check` would report for the mock's mistake (`type: sock`). */
 function shoesProblems(yaml: string): Problem[] {
   const out: Problem[] = []
-  const seen = new Set<string>()
   yaml.split('\n').forEach((text, i) => {
-    const name = /^\s*(?:-\s+)?name:\s*(.+?)\s*$/.exec(text)?.[1]
-    if (name) {
-      if (seen.has(name)) out.push(problem('shoes', i + 1, `duplicate name '${name}'`))
-      seen.add(name)
-    }
     const type = /^\s*(?:-\s+)?type:\s*(\S+)/.exec(text)?.[1]
     if (type === 'sock') out.push(problem('shoes', i + 1, `unknown protocol type '${type}'`))
   })
@@ -321,7 +315,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const yaml = body<{ custom_yaml?: string }>(init).custom_yaml ?? ''
     const invalid = yamlProblems(yaml)
     if (invalid.length) return json(422, { message: 'Invalid configuration', problems: invalid })
-    const problems = shoesProblems(yaml)
+    const problems = [...nameClashes(liveManaged(), yaml), ...shoesProblems(yaml)]
     return json(200, {
       ok: problems.length === 0,
       problems,
@@ -424,8 +418,9 @@ const definedNames = (entry: unknown): string[] =>
 interface CustomItem {
   /** `null` when JSON can't hold the item. */
   entry: Record<string, unknown> | null
+  /** The line of the item's `-`. */
   line: number
-  /** Offsets of the item's whole lines in the text. */
+  /** Offsets of the lines the hub removes when adopting: the comment block above, the item itself. */
   from: number
   to: number
 }
@@ -433,36 +428,58 @@ interface CustomItem {
 /** The items of the custom text, as the hub's span-keeping parser sees them. */
 function customItems(text: string): CustomItem[] {
   const lineCounter = new LineCounter()
-  const doc = parseDocument(text, { lineCounter, keepSourceTokens: false })
+  const doc = parseDocument(text, { lineCounter })
   if (doc.errors.length || !isSeq(doc.contents)) return []
-  return doc.contents.items.map((node) => {
+  const items: CustomItem[] = []
+  for (const node of doc.contents.items) {
     const range = (node as { range?: [number, number, number] | null }).range ?? [0, 0, 0]
     const json = (node as { toJSON(): unknown }).toJSON()
-    const from = text.lastIndexOf('\n', range[0] - 1) + 1
-    const nl = text.indexOf('\n', Math.max(range[1] - 1, range[0]))
-    return {
-      entry: isMap(node) && isObject(json) ? json : null,
-      line: lineCounter.linePos(range[0]).line,
-      from,
-      to: nl < 0 ? text.length : nl + 1,
+    // The item's `-` line: a dash-only item starts its value on a later line.
+    let dash = text.lastIndexOf('\n', range[0] - 1) + 1
+    while (dash > 0 && !/^-(\s|$)/.test(text.slice(dash, dash + 2))) {
+      dash = text.lastIndexOf('\n', dash - 2) + 1
     }
-  })
+    const nl = text.indexOf('\n', Math.max(range[1] - 1, range[0]))
+    const to = nl < 0 ? text.length : nl + 1
+    // Back over the comment and blank lines directly above, down to the previous item's last line.
+    const floor = items.length ? items[items.length - 1].to : 0
+    let from = dash
+    while (from > floor) {
+      const prev = text.lastIndexOf('\n', from - 2) + 1
+      if (prev < floor || !/^\s*(#.*)?$/.test(text.slice(prev, from - 1))) break
+      from = prev
+    }
+    items.push({
+      entry: isMap(node) && isObject(json) ? json : null,
+      line: lineCounter.linePos(dash).line,
+      from,
+      to,
+    })
+  }
+  return items
 }
 
-/** Name clashes that involve a managed row, worded as the hub's. */
+/** Every name two entries both define, worded as the hub's (names.rs `name_clashes`); main-against-main is skipped. */
 function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
-  const first = new Map<string, { place: string; managed: boolean }>()
-  const out: Problem[] = []
-  const defs = [
-    ...managed.map((r) => ({ place: `panel entry ${r.id}`, managed: true, names: definedNames(r.entry), line: null as number | null })),
-    ...customItems(custom).map((i) => ({ place: `the custom entry at line ${i.line}`, managed: false, names: definedNames(i.entry), line: i.line })),
+  type Place = { text: string; kind: 'managed' | 'custom' | 'main'; line: number | null }
+  const defs: Array<{ place: Place; names: string[] }> = [
+    ...managed.map((r) => ({ place: { text: `panel entry ${r.id}`, kind: 'managed' as const, line: null }, names: definedNames(r.entry) })),
+    ...customItems(custom).map((i) => ({ place: { text: `the custom entry at line ${i.line}`, kind: 'custom' as const, line: i.line }, names: definedNames(i.entry) })),
+    ...customItems(MAIN_YAML).map((i) => ({ place: { text: `main.yaml line ${i.line}`, kind: 'main' as const, line: null }, names: definedNames(i.entry) })),
   ]
+  const first = new Map<string, Place>()
+  const out: Problem[] = []
   for (const def of defs) {
     for (const name of new Set(def.names)) {
       const other = first.get(name)
-      if (!other) first.set(name, def)
-      else if (other.managed || def.managed) {
-        out.push({ source: 'rules', line: def.line, entry: null, message: `name \`${name}\` is already defined by ${other.place}` })
+      if (!other) first.set(name, def.place)
+      else if (!(other.kind === 'main' && def.place.kind === 'main')) {
+        out.push({
+          source: 'rules',
+          line: def.place.kind === 'custom' ? def.place.line : other.kind === 'custom' ? other.line : null,
+          entry: null,
+          message: `name \`${name}\` is already defined by ${other.text}`,
+        })
       }
     }
   }
@@ -498,6 +515,9 @@ function entriesView(): EntriesView {
   customItems(MAIN_YAML).forEach((item, i) => rows.push(entryRow('main', i, item.entry)))
   return { live: state.liveId, rows }
 }
+
+const refuse = (message: string, line: number | null = null, entry: number | null = null) =>
+  json(422, { message: 'Invalid configuration', problems: [{ source: 'rules', line, entry, message }] })
 
 const unprocessable = (message: string) => json(422, { message })
 
@@ -601,9 +621,13 @@ function moveEntry({ b, rows, custom }: EntryCtx, id: number) {
 
 function adoptEntry({ b, rows, custom }: EntryCtx) {
   const index = b.index
+  const invalidYaml = yamlProblems(custom)
+  if (invalidYaml.length) return json(422, { message: 'Invalid configuration', problems: invalidYaml })
   const item = Number.isInteger(index) ? customItems(custom)[index] : undefined
-  if (!item) return unprocessable(`There is no custom entry ${index}`)
-  if (!item.entry) return unprocessable(`Custom entry ${index} can't be adopted: it is not a mapping JSON can hold`)
+  if (!item) return refuse(`There is no custom entry ${index}`)
+  if (!item.entry) {
+    return refuse(`Custom entry ${index} can't be adopted: it is not a mapping JSON can hold`, item.line, index)
+  }
   const refused = requireServer(item.entry)
   if (refused) return refused
   rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: item.entry })
