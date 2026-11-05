@@ -1,0 +1,9 @@
+{
+  "name": "socks5",
+  "address": "0.0.0.0:20000",
+  "protocol": {
+    "type": "socks",
+    "username": "user",
+    "password": "00000000-0000-4000-8000-000000000001"
+  }
+}

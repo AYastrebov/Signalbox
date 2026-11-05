@@ -51,9 +51,20 @@ export interface Generators {
   generate(kind: GenerateKind, body?: object): Promise<Record<string, string>>
 }
 
+/** What a preset must avoid: ports and control names other entries already use, in any source. */
+export interface PresetContext {
+  usedPorts: number[]
+  existingNames: string[]
+}
+
 /** A named starting point that fills several layers of an entry at once. */
 export interface Preset {
   id: string
   titleKey: string
-  build(gen: Generators): Promise<Record<string, unknown>>
+  /**
+   * Needs a TLS certificate the panel can't make: the entry comes without an identity
+   * (`cert` and `key`, or `certificate_source`), and the form opens with that field flagged.
+   */
+  certificate?: boolean
+  build(gen: Generators, ctx: PresetContext): Promise<Record<string, unknown>>
 }
