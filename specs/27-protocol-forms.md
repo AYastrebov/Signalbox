@@ -46,7 +46,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 **Unique names.** A name must be defined once within its kind, across managed rows (enabled or not), custom entries and `main.yaml`, exactly as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace (`validate.rs`, `certificates/mod.rs:572-581`), and client groups and the explicit `name` of servers and TUNs share the controller's control names (`claim`, `control/catalog.rs:210-260`). A `rule_group: x` and a `client_group: x` don't clash. The hub refuses a duplicate with a 422 naming the other entry before running `shoes check`, so the message is the panel's, not a line number in a file the operator never saw. A duplicate inside `main.yaml` alone is left to `shoes check`.
 
-**Revisions.** A revision now snapshots the whole desired state: the managed rows (as JSON) and the custom text. Restore brings back both. History shows which entries a revision added, changed or removed, by name, beside the existing rendered diff.
+**Revisions.** A revision now snapshots the whole desired state: the managed rows (as JSON) and the custom text. Restore brings back both. History shows which entries a revision added, changed or removed, by name (`#<id>` for an unnamed one: a past revision can't know main.yaml as it was, so it can't give the controller's `inbound-N`), beside the existing rendered diff.
 
 **Drift import** is unchanged: an edited file on disk comes back as custom text. Managed rows aren't guessed from it.
 
@@ -79,7 +79,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 **Saving** opens M2's review dialog: the rendered diff, the reload impact (which QUIC, WireGuard and TUN listeners drop), an optional message, Apply. One click applies one change; the batch window from M2 isn't used for form saves.
 
-**Drafts.** An unsaved form survives a reload in the browser (per-viewer storage, as the editor's draft does), so a long form isn't lost on a flaky link. A row's draft is keyed by the row id and records the row it was made from; if the row has changed since, the form offers the draft instead of applying it. Drafts hold secrets in plain text, so they are scoped to the signed-in user, dropped when their row is gone, and cleared on sign-out and on a confirmed session expiry.
+**Drafts.** An unsaved form survives a reload in the browser (per-viewer storage, as the editor's draft does), so a long form isn't lost on a flaky link. Drafts live in the browser's `localStorage`, per hub path and signed-in user, and hold passwords and keys in plain text there. A row's draft is keyed by the row id and records the row it was made from; if the row has changed since, the form stays read-only until the operator uses the draft or discards it. Drafts survive a session expiry (a long form typed past it survives signing back in). A save or a discard clears its draft, explicit sign-out clears them all, the Listeners page drops drafts whose row is gone, and any draft older than 24 hours is dropped when drafts are read or the list loads.
 
 ## Pages
 
