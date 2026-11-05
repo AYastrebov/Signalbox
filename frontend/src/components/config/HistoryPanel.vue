@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ReviewDialog from './ReviewDialog.vue'
-import type { ApplyResponse, useHubConfig } from '../../composables/useHubConfig'
+import { injectHubConfig } from '../../composables/config-context'
+import type { ApplyResponse } from '../../composables/useHubConfig'
 import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
 import { useSettingsStore } from '../../stores/settings'
@@ -11,9 +12,8 @@ import type { Impact, Revision, RevisionSummary } from '../../types/hub'
 
 const PAGE_SIZE = 25
 
+const api = injectHubConfig()
 const props = defineProps<{
-  /** The calls this panel makes, from the view's own useHubConfig (restore needs its ETag). */
-  api: Pick<ReturnType<typeof useHubConfig>, 'revisions' | 'revision' | 'restore' | 'check'>
   liveId: number | null
   /** The live custom text, the base of every diff and restore. */
   liveCustom: string
@@ -44,7 +44,7 @@ async function loadFirst() {
   const mine = ++generation
   loading.value = true
   try {
-    const page = await props.api.revisions()
+    const page = await api.revisions()
     if (gone || mine !== generation) return
     rows.value = page
     hasMore.value = page.length >= PAGE_SIZE
@@ -63,7 +63,7 @@ async function loadOlder() {
   const mine = generation
   loadingOlder.value = true
   try {
-    const page = await props.api.revisions(last.id)
+    const page = await api.revisions(last.id)
     if (gone || mine !== generation) return
     rows.value = [...rows.value, ...page]
     hasMore.value = page.length >= PAGE_SIZE
@@ -91,7 +91,7 @@ async function fetchRevision(id: number): Promise<Revision | null> {
   actionError.value = null
   viewingLoading.value = id
   try {
-    return await props.api.revision(id)
+    return await api.revision(id)
   } catch (e) {
     actionError.value = e instanceof Error ? e.message : String(e)
     return null
@@ -132,7 +132,7 @@ async function checkRestore(rev: Revision) {
   const mine = ++checkGeneration
   review.phase.value = 'checking'
   try {
-    const result = await props.api.check(rev.custom_yaml)
+    const result = await api.check(rev.custom_yaml)
     if (gone || mine !== checkGeneration || target.value !== rev) return
     restoreImpact.value = result.impact
   } catch {
@@ -146,7 +146,7 @@ async function confirmRestore() {
   const rev = target.value
   if (!rev) return
   checkGeneration++
-  const res = await review.submit(() => props.api.restore(rev.id), 'reloading')
+  const res = await review.submit(() => api.restore(rev.id), 'reloading')
   if (gone || !res) return
   if (res.status === 200 || res.status === 423) review.close()
   emit('settled', res)

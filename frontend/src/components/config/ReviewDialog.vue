@@ -239,7 +239,7 @@ function confirm() {
         </label>
 
         <p v-if="error" class="review-note review-note--error" role="alert" data-test="request-error">
-          {{ t('config.review.requestError', { message: error }) }}
+          {{ error === t('config.review.checkInterrupted') ? error : t('config.review.requestError', { message: error }) }}
         </p>
 
         <div class="review-actions">

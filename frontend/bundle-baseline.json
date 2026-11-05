@@ -1,6 +1,6 @@
 {
   "entryGzipBytes": 24042,
-  "initialGzipBytes": 81812,
-  "measuredAt": "7809c55",
-  "command": "npx vite build --manifest (frontend/, .env.production), before the CodeMirror dependencies"
+  "initialGzipBytes": 85611,
+  "measuredAt": "7809c55 (entryGzipBytes), 2ea8756 (initialGzipBytes)",
+  "command": "npx vite build --manifest (frontend/, .env.production); entry before the CodeMirror dependencies, initial JS = entry plus its static import closure on master after spec 26"
 }

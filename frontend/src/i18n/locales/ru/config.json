@@ -87,6 +87,7 @@
       "cancel": "Отмена",
       "close": "Закрыть",
       "requestError": "Запрос не удался: {message}",
+      "checkInterrupted": "Проверка была прервана. Повторите попытку.",
       "phase": {
         "checking": "Проверка…",
         "reloading": "Перезагрузка shoes…",

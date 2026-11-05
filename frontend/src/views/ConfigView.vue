@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ConfigStatusStrip, { type CheckState } from '../components/config/ConfigStatusStrip.vue'
@@ -8,6 +8,7 @@ import HistoryPanel from '../components/config/HistoryPanel.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import ProblemsPanel from '../components/config/ProblemsPanel.vue'
 import MainYamlPanel from '../components/config/MainYamlPanel.vue'
+import { hubConfigKey } from '../composables/config-context'
 import { useHubConfig, type ApplyResponse } from '../composables/useHubConfig'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useReviewDialog } from '../composables/useReviewDialog'
@@ -21,7 +22,7 @@ const NOTICE_MS = 6000
 const { t } = useI18n()
 const hub = useHubConfig()
 const { view, loading, error, load, check, apply, resolveDrift, schema: fetchSchema } = hub
-const historyApi = { revisions: hub.revisions, revision: hub.revision, restore: hub.restore, check: hub.check }
+provide(hubConfigKey, hub)
 
 // CodeMirror is big: it loads with the editor, only on this route.
 const editorFailed = shallowRef(false)
@@ -60,13 +61,21 @@ async function refreshNames(current: string) {
 }
 
 const checkError = shallowRef('')
+/** The newest check this view started (the editor's), until it settles. */
+let inFlight: Promise<unknown> | null = null
 
 async function runCheck(): Promise<CheckResult | null> {
   const current = text.value
   refreshNames(current).catch(() => {})
   checkState.value = 'checking'
+  const run = check(current)
+  inFlight = run
+  const settled = () => {
+    if (inFlight === run) inFlight = null
+  }
+  run.then(settled, settled)
   try {
-    const result = await check(current)
+    const result = await run
     if (gone) return null
     problems.value = result.problems
     checkState.value = result.problems.length || !result.ok ? 'problems' : 'ok'
@@ -219,14 +228,22 @@ const RECHECK_TRIES = 3
 
 /**
  * The confirm-time check. A newer check superseding it (AbortError) just means "ask again":
- * up to three tries, and only then is the error surfaced.
+ * up to three tries. Only another check from this view can supersede it, so when the tries
+ * run out, the dialog keeps checking and waits for that newest check before asking once
+ * more. With nothing newer in flight, the check was interrupted for some other reason.
  */
 async function recheck(candidateText: string): Promise<CheckResult> {
   for (let tries = 1; ; tries++) {
     try {
       return await check(candidateText)
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError') || tries >= RECHECK_TRIES) throw e
+      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
+      if (tries < RECHECK_TRIES) continue
+      const newer = inFlight
+      if (!newer) throw new Error(t('config.review.checkInterrupted'))
+      await newer.catch(() => {})
+      if (gone) throw e
+      tries = 0
     }
   }
 }
@@ -534,7 +551,6 @@ onBeforeUnmount(() => {
             <HistoryPanel
               v-else-if="id === 'history'"
               :ref="(el) => (historyPanel = el as HistoryHandle | null)"
-              :api="historyApi"
               :live-id="liveId"
               :live-custom="view.custom_yaml"
               :blocked="view.drift"

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { hubConfigKey } from '../../../composables/config-context'
 import type { ApplyResponse } from '../../../composables/useHubConfig'
 import type { CheckResult, Outcome, Revision, RevisionSummary } from '../../../types/hub'
 
@@ -29,8 +30,8 @@ const api = vi.hoisted(() => ({ revisions: vi.fn(), revision: vi.fn(), restore: 
 
 async function mountPanel(props: Record<string, unknown> = {}) {
   const w = mount(HistoryPanel, {
-    props: { api, liveId: 30, liveCustom: 'live: 1\n', blocked: false, ...props },
-    global: { stubs: { RouterLink: true } },
+    props: { liveId: 30, liveCustom: 'live: 1\n', blocked: false, ...props },
+    global: { stubs: { RouterLink: true }, provide: { [hubConfigKey as symbol]: api } },
   })
   await flushPromises()
   return w
@@ -49,6 +50,13 @@ beforeEach(() => {
 })
 
 describe('HistoryPanel', () => {
+  it('throws a clear error when no ancestor provides the hub config', () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(() => mount(HistoryPanel, { props: { liveId: 30, liveCustom: '', blocked: false } })).toThrow(/useHubConfig was not provided/)
+    quiet.mockRestore()
+  })
+
+
   it('loads 25 and pages older ones with before', async () => {
     const w = await mountPanel()
     expect(api.revisions).toHaveBeenCalledWith()
