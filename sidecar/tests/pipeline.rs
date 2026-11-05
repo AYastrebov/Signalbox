@@ -63,6 +63,15 @@ impl Harness {
     }
 
     async fn build(panel_body: &str, sup_bin: PathBuf, seed: Vec<store::NewRevision>) -> Self {
+        Self::build_with(panel_body, sup_bin, seed, timing()).await
+    }
+
+    async fn build_with(
+        panel_body: &str,
+        sup_bin: PathBuf,
+        seed: Vec<store::NewRevision>,
+        timing: PipelineTiming,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.yaml");
         let panel = dir.path().join("panel.shoes.yaml");
@@ -88,11 +97,7 @@ impl Harness {
                 shoes_bin: fake_bin(),
                 config_dir: dir.path().to_path_buf(),
             },
-            PipelineTiming {
-                check_timeout: Duration::from_secs(2),
-                confirm_timeout: Duration::from_secs(2),
-                batch_window: Duration::from_millis(300),
-            },
+            timing,
         )
         .await
         .unwrap();
@@ -114,11 +119,7 @@ impl Harness {
                 shoes_bin: fake_bin(),
                 config_dir: self.dir.path().to_path_buf(),
             },
-            PipelineTiming {
-                check_timeout: Duration::from_secs(2),
-                confirm_timeout: Duration::from_secs(2),
-                batch_window: Duration::from_millis(300),
-            },
+            timing(),
         )
         .await
         .unwrap();
@@ -179,6 +180,11 @@ impl Harness {
         res
     }
 
+    /// A hand edit shows once the pipeline next looks at the disk.
+    async fn wait_for_drift(&self) {
+        self.wait_for("drift", |h| h.pipeline.status().drift).await;
+    }
+
     async fn wait_for(&self, what: &str, f: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !f(self) {
@@ -189,6 +195,15 @@ impl Harness {
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+    }
+}
+
+fn timing() -> PipelineTiming {
+    PipelineTiming {
+        check_timeout: Duration::from_secs(2),
+        confirm_timeout: Duration::from_secs(2),
+        batch_window: Duration::from_millis(300),
+        disk_poll: Duration::from_millis(100),
     }
 }
 
@@ -525,7 +540,7 @@ async fn drift_blocks_apply() {
     let mut text = h.disk();
     text.push_str("# hand edit\n");
     std::fs::write(h.path("panel.shoes.yaml"), &text).unwrap();
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     let live = h.live_id().await;
     match h
         .pipeline
@@ -716,7 +731,7 @@ async fn edit_on_disk_is_drift_and_blocks_apply() {
     let mut edited = h.disk();
     edited.push_str("# hand edit\n");
     std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     assert!(h.pipeline.view().await.unwrap().drift);
     assert!(matches!(
         h.apply(&socks(1081)).await,
@@ -770,7 +785,7 @@ async fn resolve_drift_import_of_rendered_text_reloads() {
     h.applied(&socks(1080)).await;
     let custom = socks(1081);
     std::fs::write(h.path("panel.shoes.yaml"), render("", &custom)).unwrap();
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     let res = h
         .pipeline
         .resolve_drift(DriftResolution::Import, "admin")
@@ -898,7 +913,7 @@ async fn first_import_that_dies(edit: &str) {
     let h = Harness::new().await;
     assert_eq!(h.live_id().await, None);
     std::fs::write(h.path("panel.shoes.yaml"), edit).unwrap();
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     let pid = h.sup.status().pid;
     let res = h
         .pipeline
@@ -982,12 +997,14 @@ async fn applies_keep_the_file_private() {
 
 #[tokio::test]
 async fn restore_without_prev_keeps_the_file_private() {
-    let h = Harness::new().await;
+    let mut h = Harness::new().await;
     // No file: the swap has nothing to move to `.prev`.
     std::fs::remove_file(h.path("panel.shoes.yaml")).unwrap();
     store::set_disk_hash(&h.db, &shoes_admin::panel_config::render::rendered_hash(""))
         .await
         .unwrap();
+    // As after a hub restart, so the pipeline takes the stored hash.
+    h.restart_pipeline().await;
     let res = h.apply(&with_marker(1080, "hup-retained")).await.unwrap();
     assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
     assert_eq!(h.disk(), render("", ""));
@@ -1001,7 +1018,7 @@ async fn resolve_drift_overwrite() {
     let custom = socks(1080);
     h.applied(&custom).await;
     std::fs::write(h.path("panel.shoes.yaml"), "# something else\n[]\n").unwrap();
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     let res = h
         .pipeline
         .resolve_drift(DriftResolution::Overwrite, "admin")
@@ -1025,7 +1042,7 @@ async fn resolve_drift_overwrite_without_live_applies_empty() {
     let h = Harness::new().await;
     std::fs::write(h.path("panel.shoes.yaml"), "[]\n# edited\n").unwrap();
     // No revision existed at start, so the stored hash is of the old `[]`.
-    assert!(h.pipeline.status().drift);
+    h.wait_for_drift().await;
     let res = h
         .pipeline
         .resolve_drift(DriftResolution::Overwrite, "admin")
@@ -1108,9 +1125,16 @@ async fn rollback_happens_despite_a_database_error() {
         other => panic!("expected Internal, got {other:?}"),
     }
     assert_eq!(h.disk(), previous);
+    // The hub's own rollback is not drift, though the database missed it.
+    assert!(!h.pipeline.status().drift);
     h.db.call(|c| c.execute_batch("ALTER TABLE hidden_state RENAME TO config_state"))
         .await
         .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+    let res = h.apply(&socks(1082)).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
 }
 
 #[tokio::test]
@@ -1127,4 +1151,35 @@ async fn edit_while_down_is_drift() {
         Err(ApplyError::Drift)
     ));
     assert_eq!(h.disk(), edited);
+}
+
+/// `status()` answers from memory; the disk is looked at in the background
+/// (and by `view()`), so a hand edit shows within a poll.
+#[tokio::test]
+async fn status_reads_no_file_and_drift_shows_within_a_poll() {
+    let slow = PipelineTiming {
+        disk_poll: Duration::from_secs(60),
+        ..timing()
+    };
+    let h = Harness::build_with("[]\n", fake_bin(), Vec::new(), slow).await;
+    std::fs::write(h.path("panel.shoes.yaml"), "[]\n# edited\n").unwrap();
+    assert!(!h.pipeline.status().drift, "status() read the file");
+    assert!(h.pipeline.view().await.unwrap().drift);
+    assert!(
+        h.pipeline.status().drift,
+        "view() refreshes what status() sees"
+    );
+
+    let h = Harness::new().await;
+    std::fs::write(h.path("panel.shoes.yaml"), "[]\n# edited\n").unwrap();
+    let edited = Instant::now();
+    h.wait_for_drift().await;
+    assert!(
+        edited.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        edited.elapsed()
+    );
+    // And an undo clears it again.
+    std::fs::write(h.path("panel.shoes.yaml"), "[]\n").unwrap();
+    h.wait_for("no drift", |h| !h.pipeline.status().drift).await;
 }
