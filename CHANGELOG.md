@@ -18,6 +18,7 @@ Milestone 3, stage 1 (spec 27): listeners from forms instead of YAML.
 - Hub: entries routes under `/api/v1/entries` and key generators under `/api/v1/generate` (Reality and ML-DSA-65 key pairs, the Reality public key for a stored private key, Shadowsocks 2022 passwords, UUIDs, VLESS encryption strings, WireGuard key pairs, Reality short ids). The `/status` feature flags `forms-listeners` and `forms-adopt` gate the page. Mock: `VITE_MOCK_HUB=true` covers all of it.
 
 ### Changed
+- On phones (768 px and narrower) the top bar no longer runs off the screen. The Configure pages (Listeners and Config, hub mode) fold into one Configure item that opens a menu, and Settings, the theme toggle and sign-out or lock move into a More menu, which also shows the connection status. Direct mode has no Configure item; its More menu holds the same controls.
 - Names must be unique within their kind, as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace, and servers, TUNs and client groups share the controller's names. The hub refuses a duplicate across panel entries, the YAML editor and `main.yaml` with a message naming the other entry, before `shoes check` runs.
 
 ### Fixed
