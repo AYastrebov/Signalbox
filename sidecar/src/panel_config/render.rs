@@ -125,7 +125,8 @@ fn indent_of(line: &str) -> usize {
 /// The last line holding a value of `node`'s subtree. saphyr ends a block
 /// scalar (and sometimes an empty value) where the next token starts, so a
 /// leaf's end is walked back over blank lines, and over comment lines
-/// indented less than the leaf (a `#` line inside a block scalar is text).
+/// indented less than the leaf (a `#` line inside a block scalar is text),
+/// then forward again over the blank lines a keep-chomped scalar holds.
 fn last_value_line(node: &MarkedYamlOwned, lines: &[&str]) -> u32 {
     match &node.data {
         YamlDataOwned::Sequence(items) => items
@@ -152,6 +153,15 @@ fn last_value_line(node: &MarkedYamlOwned, lines: &[&str]) -> u32 {
                 })
             {
                 last -= 1;
+            }
+            // A keep-chomped block scalar (`|+`, `>+`) keeps its trailing
+            // blank lines as value: one per newline after the first. Only a
+            // block scalar ends at column 0 (a quoted one ends at its quote).
+            if end.col() == 0
+                && let YamlDataOwned::Value(saphyr::ScalarOwned::String(v)) = &node.data
+            {
+                let newlines = v.len() - v.trim_end_matches('\n').len();
+                last += newlines.saturating_sub(1) as u32;
             }
             last
         }
