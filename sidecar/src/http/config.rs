@@ -229,8 +229,9 @@ async fn put_config(
     headers: HeaderMap,
     body: Result<Json<PutBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
-    let expected_live = if_match(&headers)?;
+    // The body first, so an oversized body is a 413 whatever the headers.
     let body = json_body(body)?;
+    let expected_live = if_match(&headers)?;
     let result = state
         .pipeline
         .apply(ApplyRequest {
