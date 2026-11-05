@@ -15,6 +15,7 @@ import { tags } from '@lezer/highlight'
 import { handleRefresh, stateExtensions, updateSchema } from 'codemirror-json-schema'
 import { yamlCompletion, yamlSchemaHover, yamlSchemaLinter } from 'codemirror-json-schema/yaml'
 import { nameReferenceAt } from '../../lib/config-names'
+import { problemDiagnostics } from './problem-diagnostics'
 import type { Problem } from '../../types/hub'
 
 /** The JSON Schema type the library takes, without depending on its typings package. */
@@ -49,17 +50,6 @@ const problemsRefresh = (u: ViewUpdate) => u.transactions.some((tr) => tr.effect
 // The lint configs share one delay (the largest); keep it short so problems
 // show soon after a check answers.
 const LINT_DELAY_MS = 400
-
-/** Problems from `check` (YAML, panel rules, shoes) as errors on their lines. */
-function problemDiagnostics(v: EditorView): Diagnostic[] {
-  const doc = v.state.doc
-  return problems
-    .filter((p) => p.line !== null)
-    .map((p) => {
-      const line = doc.line(Math.min(Math.max(p.line!, 1), doc.lines))
-      return { from: line.from, to: line.to, severity: 'error', source: p.source, message: p.message }
-    })
-}
 
 // The schema is hints only (shoes check is authoritative), so its findings
 // are warnings, kept apart from the problems the check reports.
@@ -223,7 +213,7 @@ onMounted(() => {
         yamlLanguage.data.of({ autocomplete: nameCompletion }),
         hoverTooltip(yamlSchemaHover()),
         linter(schemaDiagnostics, { needsRefresh: handleRefresh, delay: LINT_DELAY_MS }),
-        linter(problemDiagnostics, { needsRefresh: problemsRefresh, delay: LINT_DELAY_MS }),
+        linter((v) => problemDiagnostics(problems, v.state.doc), { needsRefresh: problemsRefresh, delay: LINT_DELAY_MS }),
         lintGutter(),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) emit('update:modelValue', u.state.doc.toString())

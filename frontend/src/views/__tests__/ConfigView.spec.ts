@@ -145,6 +145,39 @@ describe('ConfigView', () => {
     expect(w.find('[data-test="draft-badge"]').exists()).toBe(false)
   })
 
+  it('saves a pending draft when the view unmounts before the save fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    await w.find('.editor-stub').setValue(`${LIVE_TEXT}# leaving`)
+    vi.advanceTimersByTime(300)
+    w.unmount()
+    expect(loadDraft(LIVE_ID)).toBe(`${LIVE_TEXT}# leaving`)
+  })
+
+  it('does not overwrite an offered draft when it unmounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    saveDraft(LIVE_ID, `${LIVE_TEXT}# from yesterday\n`)
+    const w = await mountView()
+    await w.find('.editor-stub').setValue(`${LIVE_TEXT}# typed`)
+    w.unmount()
+    expect(loadDraft(LIVE_ID)).toBe(`${LIVE_TEXT}# from yesterday\n`)
+  })
+
+  it('ignores a check that answers after it unmounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    let answer!: (r: CheckResult) => void
+    hub.check.mockImplementationOnce(() => new Promise<CheckResult>((resolve) => (answer = resolve)))
+    await w.find('.editor-stub').setValue(`${LIVE_TEXT}#late`)
+    vi.advanceTimersByTime(800)
+    const vm = w.vm as unknown as { problems: unknown[]; checkState: string }
+    w.unmount()
+    answer({ ok: false, problems: [{ source: 'shoes', line: 1, entry: 0, message: 'late' }], impact: null })
+    await flushPromises()
+    expect(vm.problems).toEqual([])
+    expect(vm.checkState).toBe('checking')
+  })
+
   it('offers a draft for the live revision on mount and restores it', async () => {
     saveDraft(LIVE_ID, `${LIVE_TEXT}# from yesterday\n`)
     const w = await mountView()

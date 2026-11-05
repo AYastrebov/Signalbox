@@ -146,6 +146,16 @@ async fn missing_asset_is_404_not_index() {
 }
 
 #[tokio::test]
+async fn vite_manifest_is_not_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir).await;
+    std::fs::create_dir_all(dir.path().join(".vite")).unwrap();
+    std::fs::write(dir.path().join(".vite/manifest.json"), "{}").unwrap();
+    let r = get(&app, "/abc123/.vite/manifest.json").await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn asset_path_traversal_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(&dir).await;

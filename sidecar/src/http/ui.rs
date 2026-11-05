@@ -18,6 +18,9 @@ use crate::error::ApiError;
 // Debug builds read from disk at runtime; `cargo build` must work before the
 // frontend has been built.
 #[allow_missing = true]
+// Vite's build manifest (dist/.vite/manifest.json, for the panel's bundle
+// check) is build metadata, not part of the UI.
+#[exclude = ".vite/*"]
 struct Embedded;
 
 /// Where the SPA files come from.
@@ -165,5 +168,11 @@ mod tests {
         assert!(!assets.has_index());
         std::fs::write(dir.path().join("index.html"), "<!doctype html>").unwrap();
         assert!(assets.has_index());
+    }
+
+    #[test]
+    fn embedded_ui_leaves_out_the_vite_manifest() {
+        assert!(Embedded::get(".vite/manifest.json").is_none());
+        assert!(Embedded::iter().all(|f| !f.starts_with(".vite/")));
     }
 }

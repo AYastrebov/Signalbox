@@ -42,10 +42,13 @@ const isDraft = computed(() => view.value !== null && text.value !== view.value.
 
 // ── Checks ──
 let checkTimer: ReturnType<typeof setTimeout> | null = null
+/** Set on unmount: a check or names parse still in flight then changes nothing. */
+let gone = false
 
 /** Names for the editor's completion. The YAML parser comes in lazily, like the editor. */
 async function refreshNames(current: string) {
   const { collectNames } = await import('../lib/config-names')
+  if (gone) return
   names.value = collectNames(current, view.value?.main_yaml ?? '')
 }
 
@@ -55,11 +58,12 @@ async function runCheck() {
   checkState.value = 'checking'
   try {
     const result = await check(current)
+    if (gone) return
     problems.value = result.problems
     checkState.value = result.problems.length ? 'problems' : 'ok'
   } catch (e) {
     // A newer check replaced this one; its answer is the one that counts.
-    if (e instanceof DOMException && e.name === 'AbortError') return
+    if (gone || (e instanceof DOMException && e.name === 'AbortError')) return
     checkState.value = 'error'
   }
 }
@@ -80,15 +84,18 @@ const confirmingDiscard = shallowRef(false)
 const keepButton = shallowRef<HTMLButtonElement | null>(null)
 const discardButton = shallowRef<HTMLButtonElement | null>(null)
 
+function saveDraftNow() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  // Until the offered draft is restored or discarded, keep it as it is.
+  if (draftOffer.value !== null || !view.value) return
+  if (isDraft.value) saveDraft(liveId.value, text.value)
+  else clearDraft(liveId.value)
+}
+
 function scheduleDraftSave() {
   if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(() => {
-    draftTimer = null
-    // Until the offered draft is restored or discarded, keep it as it is.
-    if (draftOffer.value !== null || !view.value) return
-    if (isDraft.value) saveDraft(liveId.value, text.value)
-    else clearDraft(liveId.value)
-  }, DRAFT_DELAY_MS)
+  draftTimer = setTimeout(saveDraftNow, DRAFT_DELAY_MS)
 }
 
 function onEdit(value: string) {
@@ -162,8 +169,10 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  gone = true
   if (checkTimer) clearTimeout(checkTimer)
-  if (draftTimer) clearTimeout(draftTimer)
+  // Leaving within a second of typing must not lose the edit.
+  if (draftTimer) saveDraftNow()
 })
 </script>
 
