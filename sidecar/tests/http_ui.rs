@@ -21,10 +21,11 @@ async fn app(dir: &tempfile::TempDir) -> Router {
     std::fs::write(dir.path().join("assets/app.js"), "console.log(1)").unwrap();
     std::fs::write(dir.path().join("favicon.svg"), "<svg/>").unwrap();
     std::fs::write(dir.path().join("robots.txt"), "User-agent: *").unwrap();
+    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
     let config = AdminConfig {
         data_dir: dir.path().into(),
         config_dir: dir.path().into(),
-        shoes_bin: "/nonexistent".into(),
+        shoes_bin: fake.clone(),
         listen: "127.0.0.1:0".parse().unwrap(),
         insecure_http: false,
         tls_cert: None,
@@ -35,7 +36,6 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         ui_dir: None,
         apply_batch_window_ms: 300,
     };
-    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
     let db = Db::open_in_memory().unwrap();
     let supervisor = Supervisor::start(fake.clone(), vec![OsString::from("ready")]);
     let pipeline = Pipeline::start(

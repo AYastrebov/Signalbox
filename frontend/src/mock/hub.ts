@@ -47,15 +47,38 @@ interface HubState {
   driftPending: boolean
 }
 
+// The sign-in survives a dev reload, as the hub's cookie does. Storage may be
+// missing or blocked; then it lasts as long as the page.
+const SIGNED_IN_KEY = 'shoes-panel.mock-hub.signed-in'
+
+function storedSignIn(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_IN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setSignedIn(on: boolean): void {
+  state.signedIn = on
+  try {
+    if (on) sessionStorage.setItem(SIGNED_IN_KEY, '1')
+    else sessionStorage.removeItem(SIGNED_IN_KEY)
+  } catch {
+    // No storage: the sign-in stays in memory only.
+  }
+}
+
 let state: HubState = fresh()
 
 function fresh(): HubState {
-  return { signedIn: false, revisions: [], liveId: null, customYaml: INITIAL_YAML, drift: false, driftPending: false }
+  return { signedIn: storedSignIn(), revisions: [], liveId: null, customYaml: INITIAL_YAML, drift: false, driftPending: false }
 }
 
-/** Back to the initial state. For tests. */
+/** Back to the initial state, signed out. For tests. */
 export function resetMockHub(): void {
   state = fresh()
+  setSignedIn(false)
 }
 
 function json(status: number, body?: unknown, headers: Record<string, string> = {}): Response {
@@ -233,13 +256,13 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/auth/login' && method === 'POST') {
     const b = body<{ username?: string; password?: string }>(init)
     if (b.username === 'admin' && b.password === 'admin') {
-      state.signedIn = true
+      setSignedIn(true)
       return json(200, { username: 'admin' })
     }
     return json(401, { message: 'Wrong username or password' })
   }
   if (route === '/auth/logout' && method === 'POST') {
-    state.signedIn = false
+    setSignedIn(false)
     return json(204)
   }
   if (route === '/auth/me') {

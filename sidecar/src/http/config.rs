@@ -159,6 +159,8 @@ struct PutBody {
 enum Audit {
     /// `config_<outcome>`.
     Outcome,
+    /// `config_restored` when applied, otherwise as `Outcome`.
+    Restore,
     Fixed(&'static str),
 }
 
@@ -194,12 +196,13 @@ async fn finish(
     let action = match (audit, res.outcome) {
         (_, ApplyOutcome::Unchanged) => None,
         (Audit::Fixed(a), _) => Some(a),
-        (Audit::Outcome, ApplyOutcome::Applied) => Some("config_applied"),
-        (Audit::Outcome, ApplyOutcome::Unconfirmed) => Some("config_unconfirmed"),
-        (Audit::Outcome, ApplyOutcome::Rejected) => Some("config_rejected"),
-        (Audit::Outcome, ApplyOutcome::CheckFailed) => Some("config_check_failed"),
-        (Audit::Outcome, ApplyOutcome::FailedRestored) => Some("config_failed_restored"),
-        (Audit::Outcome, _) => None,
+        (Audit::Restore, ApplyOutcome::Applied) => Some("config_restored"),
+        (_, ApplyOutcome::Applied) => Some("config_applied"),
+        (_, ApplyOutcome::Unconfirmed) => Some("config_unconfirmed"),
+        (_, ApplyOutcome::Rejected) => Some("config_rejected"),
+        (_, ApplyOutcome::CheckFailed) => Some("config_check_failed"),
+        (_, ApplyOutcome::FailedRestored) => Some("config_failed_restored"),
+        (_, _) => None,
     };
     if let Some(action) = action {
         let detail = match &res.revision {
@@ -298,13 +301,7 @@ async fn restore(
             restored_from: Some(id),
         })
         .await;
-    finish(
-        &state,
-        &session.username,
-        Audit::Fixed("config_restored"),
-        result,
-    )
-    .await
+    finish(&state, &session.username, Audit::Restore, result).await
 }
 
 async fn resolve(

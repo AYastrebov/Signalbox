@@ -9,11 +9,10 @@ use super::render::rendered_hash;
 use super::{Impact, ImpactKind};
 
 /// Keys under any `fake_ip` mapping that shoes reads only at startup.
-pub const FAKE_IP_RESTART_KEYS: &[&str] =
-    &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
+const FAKE_IP_RESTART_KEYS: &[&str] = &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
 /// Keys on TUN entries (`device_name` or `device_fd`) that shoes reads only at
 /// startup.
-pub const TUN_RESTART_KEYS: &[&str] = &[
+const TUN_RESTART_KEYS: &[&str] = &[
     "auto_route",
     "auto_redirect",
     "addresses",
@@ -239,6 +238,22 @@ mod tests {
         assert_eq!(run(A, s).dropped, vec!["tun0"]);
         let s = "- name: t\n  device_name: tun0\n";
         assert_eq!(run(A, s).dropped, vec!["t"]);
+    }
+
+    #[test]
+    fn device_fd_only_tun_is_detected() {
+        let t = |r: &str| format!("- device_fd: 3\n  route_address: [{r}]\n");
+        let i = run(&t("10.0.0.0/8"), &t("10.1.0.0/16"));
+        assert_eq!(i.kind, ImpactKind::Restart);
+        assert_eq!(i.dropped, vec!["config[0]"]);
+    }
+
+    #[test]
+    fn tun_labelled_by_addresses() {
+        let t = |r: &str| format!("- device_fd: 3\n  addresses: [{r}]\n");
+        let i = run(&t("10.0.0.1/24"), &t("10.0.0.2/24"));
+        assert_eq!(i.kind, ImpactKind::Restart);
+        assert_eq!(i.dropped, vec!["10.0.0.1/24", "10.0.0.2/24"]);
     }
 
     #[test]

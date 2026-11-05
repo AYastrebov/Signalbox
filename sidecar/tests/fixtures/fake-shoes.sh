@@ -72,6 +72,10 @@ case "$mode" in
       echo "$hups" > "$panel.hups"
       if has hup-retained; then
         echo "Reload rejected; current servers retained: fake"
+      elif has hup-slow-retained; then
+        # Time for a test to break something before the answer.
+        sleep 0.5
+        echo "Reload rejected; current servers retained: fake"
       elif has hup-restored; then
         echo "Reload rejected; previous servers restored: fake"
       elif has hup-fatal; then

@@ -83,11 +83,45 @@ fn first_content(text: &str) -> Option<(u32, usize, char)> {
     None
 }
 
+/// The line of a leading `---` document marker or `%` directive, if any:
+/// once managed entries precede the custom text, either would split the file
+/// into documents.
+fn leading_document_line(text: &str) -> Option<u32> {
+    for (i, line) in text.lines().enumerate() {
+        let trimmed = line.trim_end();
+        if trimmed == "---" || line.starts_with("--- ") || line.starts_with('%') {
+            return Some(i as u32 + 1);
+        }
+        let rest = line.trim_start();
+        if !(rest.is_empty() || rest.starts_with('#')) {
+            return None;
+        }
+    }
+    None
+}
+
+/// The line of the `-` that starts a top-level item. saphyr places an item
+/// written as `-` followed by its keys on the next lines at its first key.
+fn dash_line(lines: &[&str], node_line: u32) -> u32 {
+    let mut i = node_line as usize;
+    while i > 1 && !lines.get(i - 1).is_some_and(|l| l.starts_with('-')) {
+        i -= 1;
+    }
+    i as u32
+}
+
 /// Check the custom text against the panel's rules.
 ///
 /// Everything else (unknown keys, references) is left to `shoes check`.
 pub fn validate_custom(text: &str) -> Result<CustomInfo, Vec<Problem>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if let Some(line) = leading_document_line(text) {
+        return Err(problem(
+            ProblemSource::Rules,
+            Some(line),
+            "Remove the '---' / '%' line; the editor holds a single YAML list",
+        ));
+    }
     let docs = MarkedYamlOwned::load_from_str(text).map_err(|e| {
         problem(
             ProblemSource::Yaml,
@@ -140,14 +174,16 @@ pub fn validate_custom(text: &str) -> Result<CustomInfo, Vec<Problem>> {
         ));
     }
 
+    let lines: Vec<&str> = text.lines().collect();
     let mut problems = Vec::new();
     let mut item_lines = Vec::with_capacity(items.len());
     for (idx, item) in items.iter().enumerate() {
-        item_lines.push(line_of(item));
+        let item_line = dash_line(&lines, line_of(item));
+        item_lines.push(item_line);
         let YamlDataOwned::Mapping(map) = &item.data else {
             problems.push(Problem {
                 source: ProblemSource::Rules,
-                line: Some(line_of(item)),
+                line: Some(item_line),
                 entry: Some(idx as u32),
                 message: "Each entry must be a mapping".to_string(),
             });
@@ -375,6 +411,38 @@ mod tests {
     fn item_lines() {
         let info = validate_custom("- a: 1\n\n# c\n- b: 2\n").unwrap();
         assert_eq!(info.item_lines, vec![1, 4]);
+    }
+
+    #[test]
+    fn item_lines_point_at_the_dash() {
+        let info = validate_custom("-\n  a: 1\n-\n\n  b: 2\n- c: 3\n").unwrap();
+        assert_eq!(info.item_lines, vec![1, 3, 6]);
+    }
+
+    #[test]
+    fn leading_document_marker_refused() {
+        for (text, line) in [
+            ("---\n- a: 1\n", 1),
+            ("# c\n--- \n- a: 1\n", 2),
+            ("--- # doc\n- a: 1\n", 1),
+        ] {
+            let p = rules_err(text);
+            assert_eq!(
+                p[0].message,
+                "Remove the '---' / '%' line; the editor holds a single YAML list"
+            );
+            assert_eq!(p[0].line, Some(line), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn directive_refused() {
+        let p = rules_err("%YAML 1.2\n---\n- a: 1\n");
+        assert_eq!(
+            p[0].message,
+            "Remove the '---' / '%' line; the editor holds a single YAML list"
+        );
+        assert_eq!(p[0].line, Some(1));
     }
 
     #[test]

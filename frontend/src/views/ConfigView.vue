@@ -215,13 +215,19 @@ const appliedNotice = (res: ApplyResponse) =>
     ? t('config.outcome.unchanged')
     : t('config.outcome.applied', { id: res.result?.revision?.id ?? liveId.value ?? '' })
 
-/** The confirm-time check. A newer check superseding it (AbortError) just means "ask again", once. */
+const RECHECK_TRIES = 3
+
+/**
+ * The confirm-time check. A newer check superseding it (AbortError) just means "ask again":
+ * up to three tries, and only then is the error surfaced.
+ */
 async function recheck(candidateText: string): Promise<CheckResult> {
-  try {
-    return await check(candidateText)
-  } catch (e) {
-    if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
-    return check(candidateText)
+  for (let tries = 1; ; tries++) {
+    try {
+      return await check(candidateText)
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError') || tries >= RECHECK_TRIES) throw e
+    }
   }
 }
 

@@ -70,22 +70,31 @@ describe('shoes config schema', () => {
 
   // Each of these fails `shoes check` at v0.3.6, so the schema must flag it too.
   // This keeps the fixture test from passing against a schema that accepts anything.
+  // Each names the error that says why, so a schema rejecting it for another
+  // reason doesn't pass for the right one.
+  type Expected = { instancePath: string; keyword: string; params?: Record<string, unknown> }
   const socks = { address: '0.0.0.0:1080', protocol: { type: 'socks' } }
-  it.each([
-    ['an unknown server key', [{ ...socks, bogus: 1 }]],
-    ['a server without protocol', [{ address: '0.0.0.0:1080' }]],
-    ['an unknown protocol type', [{ address: '0.0.0.0:1080', protocol: { type: 'hysteria3', password: 'x' } }]],
-    ['an unknown key in a closed protocol', [{ address: '0.0.0.0:1080', protocol: { type: 'ss', cipher: 'aes-128-gcm', password: 'x', extra: 1 } }]],
-    ['a rule action other than allow or block', [{ ...socks, rules: [{ masks: '0.0.0.0/0', action: 'drop' }] }]],
-    ['the removed rule_set entry', [{ rule_set: 'x', rules: [] }]],
-    ['an entry with no known key', [{ global_settings: { max_connections: 10 } }]],
-    ['client_chains on a client_group', [{ client_group: 'g', client_chains: ['direct'] }]],
-    ['a pem with both path and data', [{ pem: 'p', path: 'a.pem', data: 'x' }]],
-    ['an unknown key in a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', bogus: 1 }] }]],
-    ['an unknown key in a certificate source', [{ certificate_source: 'c', type: 'files', cert: '/a.crt', key: '/a.key', bogus: 1 }]],
-    ['a string where a predicate needs a list', [{ ...socks, rules: [{ masks: { domain: 'example.com' } }] }]],
-  ])('rejects %s', (_label, config) => {
+  const extra = (instancePath: string, key: string): Expected => ({
+    instancePath,
+    keyword: 'additionalProperties',
+    params: { additionalProperty: key },
+  })
+  it.each<[string, unknown, Expected]>([
+    ['an unknown server key', [{ ...socks, bogus: 1 }], extra('/0', 'bogus')],
+    ['a server without protocol', [{ address: '0.0.0.0:1080' }], { instancePath: '/0', keyword: 'required', params: { missingProperty: 'protocol' } }],
+    ['an unknown protocol type', [{ address: '0.0.0.0:1080', protocol: { type: 'hysteria3', password: 'x' } }], { instancePath: '/0/protocol/type', keyword: 'enum' }],
+    ['an unknown key in a closed protocol', [{ address: '0.0.0.0:1080', protocol: { type: 'ss', cipher: 'aes-128-gcm', password: 'x', extra: 1 } }], extra('/0/protocol', 'extra')],
+    ['a rule action other than allow or block', [{ ...socks, rules: [{ masks: '0.0.0.0/0', action: 'drop' }] }], { instancePath: '/0/rules/0/action', keyword: 'enum', params: { allowedValues: ['allow', 'block'] } }],
+    ['the removed rule_set entry', [{ rule_set: 'x', rules: [] }], { instancePath: '/0', keyword: 'not' }],
+    ['an entry with no known key', [{ global_settings: { max_connections: 10 } }], extra('/0', 'global_settings')],
+    ['client_chains on a client_group', [{ client_group: 'g', client_chains: ['direct'] }], extra('/0', 'client_chains')],
+    ['a pem with both path and data', [{ pem: 'p', path: 'a.pem', data: 'x' }], { instancePath: '/0', keyword: 'oneOf', params: { passingSchemas: [0, 1] } }],
+    ['an unknown key in a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', bogus: 1 }] }], extra('/0/dns_servers/0', 'bogus')],
+    ['an unknown key in a certificate source', [{ certificate_source: 'c', type: 'files', cert: '/a.crt', key: '/a.key', bogus: 1 }], extra('/0', 'bogus')],
+    ['a string where a predicate needs a list', [{ ...socks, rules: [{ masks: { domain: 'example.com' } }] }], { instancePath: '/0/rules/0/masks/domain', keyword: 'type', params: { type: 'array' } }],
+  ])('rejects %s', (_label, config, expected) => {
     expect(validate(config)).toBe(false)
+    expect(validate.errors).toContainEqual(expect.objectContaining({ ...expected, params: expect.objectContaining(expected.params ?? {}) }))
   })
 
   // shoes v0.3.6 ignores unknown keys in protocols without deny_unknown_fields.

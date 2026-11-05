@@ -974,6 +974,43 @@ async fn import_resets_stale_disk_hash() {
 }
 
 #[tokio::test]
+async fn reconcile_removes_leftover_candidates() {
+    let mut h = Harness::new().await;
+    std::fs::write(h.path(".panel.shoes.yaml.candidate-deadbeef"), "[]\n").unwrap();
+    assert_eq!(h.candidates().len(), 1);
+    h.restart_pipeline().await;
+    assert!(h.candidates().is_empty());
+}
+
+/// A database error while rolling back must not keep the refused file on disk.
+#[tokio::test]
+async fn rollback_happens_despite_a_database_error() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let previous = h.disk();
+    let custom = with_marker(1081, "hup-slow-retained");
+    let run = {
+        let pipeline = h.pipeline.clone();
+        let live = h.live_id().await;
+        let custom = custom.clone();
+        tokio::spawn(async move { pipeline.apply(request(&custom, live, Urgency::Now)).await })
+    };
+    let new = render("", &custom);
+    h.wait_for("the swap", |h| h.disk_is(&new)).await;
+    h.db.call(|c| c.execute_batch("ALTER TABLE config_state RENAME TO hidden_state"))
+        .await
+        .unwrap();
+    match run.await.unwrap() {
+        Err(ApplyError::Internal(_)) => {}
+        other => panic!("expected Internal, got {other:?}"),
+    }
+    assert_eq!(h.disk(), previous);
+    h.db.call(|c| c.execute_batch("ALTER TABLE hidden_state RENAME TO config_state"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn edit_while_down_is_drift() {
     let mut h = Harness::new().await;
     h.applied(&socks(1080)).await;

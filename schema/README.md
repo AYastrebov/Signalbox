@@ -28,6 +28,8 @@ The schema follows the serde types in shoes' `src/config/` at tag `v0.3.6`:
 - Objects are closed (`additionalProperties: false`) only where shoes rejects unknown keys: `deny_unknown_fields` structs, the server entry's key whitelist, and hand-written visitors that error on unknown fields. Everywhere else they stay open because shoes ignores extra keys. Serde aliases (`rule`, `mask`, `client_chain`, `alpn_protocol`, `sni_targets`, …) are listed as properties next to the canonical key.
 - Every property has a one-line `description` for hover. The contract test checks this.
 
+A stale comment upstream: shoes' `src/config/types/server/tests.rs` says (above `test_shadowsocks_with_udp_enabled`) that serde can no longer deny unknown fields in a Shadowsocks server config. That is out of date at v0.3.6: the config deserializes through `ShadowsocksServerTemp` in `types/server.rs`, which is `#[serde(deny_unknown_fields)]`, so `shoes check` rejects an unknown key there. The schema keeps the `ss` protocol closed on purpose (the contract test's "unknown key in a closed protocol" case); don't open it because of that comment.
+
 ## What's typed loosely
 
 These parts accept anything shoes might accept and leave the real check to `shoes check`:

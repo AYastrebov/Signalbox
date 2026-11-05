@@ -101,6 +101,45 @@ async fn shutdown_stops_child_and_restart_loop() {
 }
 
 #[tokio::test]
+async fn shutdown_sends_exited() {
+    let sup = start("ready", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = sup.subscribe();
+    sup.shutdown().await;
+    assert!(matches!(
+        recv(&mut rx).await,
+        SupervisorEvent::Exited { .. }
+    ));
+}
+
+#[tokio::test]
+async fn restart_now_during_shutdown_does_nothing() {
+    let sup = start("ready", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = sup.subscribe();
+    let shutdown = tokio::spawn(sup.shutdown());
+    // The shutdown future sets the stop flag on its first poll.
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    sup.restart_now();
+    shutdown.await.unwrap();
+    sup.restart_now();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SupervisorEvent::Spawned { .. })),
+        "{events:?}"
+    );
+    assert_eq!(sup.status().state, ShoesState::Exited);
+    assert_eq!(sup.status().pid, None);
+}
+
+#[tokio::test]
 async fn invalid_utf8_line_does_not_stop_reading() {
     let sup = start("badutf8", 50);
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
@@ -125,6 +164,10 @@ struct Reloadable {
 
 impl Reloadable {
     fn start(panel_body: &str) -> Self {
+        Self::start_with_unit(panel_body, Duration::from_millis(50))
+    }
+
+    fn start_with_unit(panel_body: &str, unit: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("shoes.yaml");
         let panel = dir.path().join("panel.shoes.yaml");
@@ -137,7 +180,7 @@ impl Reloadable {
                 main.into_os_string(),
                 panel.clone().into_os_string(),
             ],
-            SupervisorTiming::scaled(Duration::from_millis(50)),
+            SupervisorTiming::scaled(unit),
         );
         Self {
             _dir: dir,
@@ -228,8 +271,9 @@ async fn until_spawned(rx: &mut broadcast::Receiver<SupervisorEvent>) -> u32 {
 
 #[tokio::test]
 async fn restart_now_skips_backoff() {
-    let unit = Duration::from_millis(50);
-    let f = Reloadable::start("# panel\n# fake: start-crash\n");
+    // A wide unit, so the "well under one backoff unit" bound has margin on CI.
+    let unit = Duration::from_millis(200);
+    let f = Reloadable::start_with_unit("# panel\n# fake: start-crash\n", unit);
     // restarts = 4 means the loop now sleeps backoff_for(3) = 10 units.
     wait_for(&f.sup, "fourth crash", |s| s.status().restarts >= 4).await;
     let restarts = f.sup.status().restarts;

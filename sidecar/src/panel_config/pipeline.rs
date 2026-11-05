@@ -64,7 +64,14 @@ pub enum Urgency {
     /// Runs at once, or right after the current run (the editor's Apply).
     Now,
     /// Waits for `batch_window` without new batched requests, then runs once
-    /// with the latest one (automated changes).
+    /// with the latest one (automated changes, from M3).
+    ///
+    /// The window is a debounce: each new batched request restarts it, and
+    /// only the last request runs; the others get its result. So only the
+    /// last request's `expected_live` is checked. Batched callers apply a
+    /// desired state rather than an edit of one revision, so they don't
+    /// guard against stale edits: they pass the live revision as they read
+    /// it (`None` while there is none), not a revision a user edited.
     Batched,
 }
 
@@ -200,14 +207,19 @@ impl Pipeline {
     pub async fn check(&self, custom_yaml: &str) -> anyhow::Result<CheckResult> {
         let inner = self.inner.clone();
         let custom = custom_yaml.to_owned();
-        let task = tokio::spawn(async move {
-            let _permit = inner.check_permit.acquire().await?;
-            inner.check_only(&custom).await
-        });
-        let older = lock(&self.inner.check_current).replace(task.abort_handle());
-        if let Some(older) = older {
-            older.abort();
-        }
+        // Spawned and registered under one lock, so two calls can't both
+        // register and leave the older of them running uncancelled.
+        let task = {
+            let mut current = lock(&self.inner.check_current);
+            let task = tokio::spawn(async move {
+                let _permit = inner.check_permit.acquire().await?;
+                inner.check_only(&custom).await
+            });
+            if let Some(older) = current.replace(task.abort_handle()) {
+                older.abort();
+            }
+            task
+        };
         match task.await {
             Ok(res) => res,
             Err(e) if e.is_cancelled() => Err(anyhow!("cancelled by a newer check")),
@@ -456,6 +468,7 @@ impl Inner {
     /// worker takes requests.
     async fn reconcile(&self) -> anyhow::Result<()> {
         let db = &self.deps.db;
+        self.remove_stale_candidates().await?;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
         // A run cut short by a restart: the file it left decides what it was.
@@ -488,6 +501,24 @@ impl Inner {
             store::set_disk_hash(db, &disk_hash).await?;
         }
         self.refresh_cache().await
+    }
+
+    /// Removes candidates a run left behind when the hub stopped mid-check.
+    async fn remove_stale_candidates(&self) -> anyhow::Result<()> {
+        let dir = &self.deps.config_dir;
+        let mut entries = tokio::fs::read_dir(dir)
+            .await
+            .with_context(|| format!("reading {}", dir.display()))?;
+        while let Some(entry) = entries.next_entry().await? {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(CANDIDATE_PREFIX)
+            {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+        Ok(())
     }
 
     async fn handle(&self, work: Work) -> Reply {
@@ -708,6 +739,10 @@ impl Inner {
             },
         )
         .await?;
+        // An internal error after the swap (a database write, say) leaves
+        // the new file on disk and shoes possibly running it, unconfirmed.
+        // It is recorded as interrupted rather than guessed at; `finish`
+        // then records whatever file is on disk, so nothing reads as drift.
         let attempted = self.attempt(&disk, &running, &rendered, &info).await;
         let recorded = match &attempted {
             Ok((outcome, _, message)) => {
@@ -852,8 +887,9 @@ impl Inner {
         };
         if let Err(e) = tokio::fs::rename(candidate, &panel).await {
             if had_prev {
-                self.expect_disk(old_hash).await?;
+                // The file first: a database error must not keep it away.
                 let _ = tokio::fs::rename(&prev, &panel).await;
+                self.expect_disk(old_hash).await?;
             }
             return Err(e).context("moving the candidate into place");
         }
@@ -862,21 +898,26 @@ impl Inner {
 
     /// Puts `.prev` back (or an empty config when there was no file).
     async fn restore(&self, had_prev: bool, old_hash: &str) -> anyhow::Result<()> {
+        // The hash is recorded before the file moves, so `status()` doesn't
+        // see our own rollback as drift. Should recording it fail, the
+        // rollback happens all the same: the new file must not stay.
         let panel = self.path(PANEL_FILE);
         if had_prev {
-            self.expect_disk(old_hash).await?;
+            let expected = self.expect_disk(old_hash).await;
             tokio::fs::rename(self.path(PREV_FILE), &panel)
                 .await
-                .context("restoring panel.shoes.yaml.prev")
+                .context("restoring panel.shoes.yaml.prev")?;
+            expected
         } else {
             let empty = render("", "");
-            self.expect_disk(&rendered_hash(&empty)).await?;
+            let expected = self.expect_disk(&rendered_hash(&empty)).await;
             let write = async {
                 let mut f = private_file(&panel).await?;
                 f.write_all(empty.as_bytes()).await?;
                 f.sync_all().await
             };
-            write.await.context("restoring an empty panel.shoes.yaml")
+            write.await.context("restoring an empty panel.shoes.yaml")?;
+            expected
         }
     }
 

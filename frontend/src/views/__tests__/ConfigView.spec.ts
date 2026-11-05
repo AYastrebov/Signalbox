@@ -464,6 +464,32 @@ describe('ConfigView review and apply', () => {
     expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
   })
 
+  it('re-runs a superseded confirm-time check up to three times', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    const superseded = () => new DOMException('Superseded', 'AbortError')
+    hub.check
+      .mockRejectedValueOnce(superseded())
+      .mockRejectedValueOnce(superseded())
+      .mockResolvedValueOnce({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } })
+    hub.apply.mockResolvedValue(result(409, 'rejected', 'no.'))
+    await confirm(w)
+    expect(hub.apply).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
+  })
+
+  it('surfaces the error when the confirm-time check is superseded three times', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.check.mockReset().mockRejectedValue(new DOMException('Superseded by a newer check', 'AbortError'))
+    await confirm(w)
+    expect(hub.check).toHaveBeenCalledTimes(3)
+    expect(hub.apply).not.toHaveBeenCalled()
+    expect(w.find('[data-test="request-error"]').text()).toContain('Superseded by a newer check')
+  })
+
   it('shows the new impact when the confirm-time check changed it', async () => {
     const w = await mountView()
     await edit(w)

@@ -43,6 +43,7 @@ Rendering writes a header comment and the managed entries, then a `# --- custom 
 
 **Custom text rules** (each violation is a 422 with a message naming the line):
 - It must parse as YAML, and its top level must be a block sequence of mappings (or empty). A flow sequence (`[ … ]`) or a bare mapping is refused, because it can't be concatenated after the managed entries.
+- It holds one YAML document: a second document, a leading `---` marker or a `%` directive is refused, because each would split the file into documents once managed entries precede it.
 - It may not define `clash_api_address`. The controller lives in `main.yaml`, and a second controller would bypass the hub's proxy.
 - Everything else is shoes' call, made by `shoes check`: unknown keys, name clashes across files, references between entries.
 

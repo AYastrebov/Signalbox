@@ -451,6 +451,54 @@ async fn bad_path_and_query_are_json_400() {
     assert!(json_of(r).await["message"].is_string());
 }
 
+/// A restore is audited by its outcome: `config_restored` only when it took.
+#[tokio::test]
+async fn restore_audit_names_the_outcome() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (s, _) = put_cfg(
+        &c,
+        &t,
+        &format!("{}# fake: check-fail no\n", socks(1080)),
+        "\"0\"",
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (_, v) = put_cfg(&c, &t, &socks(1081), "\"0\"").await;
+    let live = v["revision"]["id"].as_i64().unwrap();
+    let (_, v) = put_cfg(&c, &t, &socks(1082), &format!("\"{live}\"")).await;
+    let live2 = v["revision"]["id"].as_i64().unwrap();
+    let restore = |id: i64, if_match: i64| {
+        let uri: &'static str =
+            Box::leak(format!("{CONFIG}/revisions/{id}/restore").into_boxed_str());
+        post(uri, "")
+            .cookie(&t)
+            .header("if-match", &format!("\"{if_match}\""))
+    };
+    let r = restore(1, live2).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let r = restore(live, live2).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let rows: Vec<String> =
+        c.db.call(|conn| {
+            let mut st = conn
+                .prepare("SELECT action FROM audit_log WHERE action LIKE 'config_%' ORDER BY id")?;
+            st.query_map([], |r| r.get(0))?.collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "config_check_failed",
+            "config_applied",
+            "config_applied",
+            "config_check_failed",
+            "config_restored",
+        ]
+    );
+}
+
 #[tokio::test]
 async fn failed_audit_write_does_not_fail_the_apply() {
     let c = ctx(false).await;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockHubFetch, resetMockHub } from '../hub'
 
 async function call(path: string, init?: RequestInit) {
@@ -28,6 +28,26 @@ describe('mock hub auth and status', () => {
     expect((await call('/config')).status).toBe(401)
     const bad = await call('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'x' }) })
     expect(bad.status).toBe(401)
+  })
+
+  it('keeps the sign-in in sessionStorage across a reload', async () => {
+    expect(sessionStorage.getItem('shoes-panel.mock-hub.signed-in')).toBe('1')
+    vi.resetModules()
+    const reloaded = await import('../hub')
+    expect((await reloaded.mockHubFetch('/auth/me')).status).toBe(200)
+    await reloaded.mockHubFetch('/auth/logout', { method: 'POST' })
+    expect(sessionStorage.getItem('shoes-panel.mock-hub.signed-in')).toBeNull()
+  })
+
+  it('works without storage', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    resetMockHub()
+    const res = await call('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+    expect(res.status).toBe(200)
+    expect((await call('/auth/me')).status).toBe(200)
+    spy.mockRestore()
   })
 
   it('offers config-apply', async () => {

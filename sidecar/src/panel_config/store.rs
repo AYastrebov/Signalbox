@@ -75,20 +75,26 @@ pub async fn insert_revision(db: &Db, new: NewRevision) -> anyhow::Result<i64> {
     .await
 }
 
+/// Records a revision's outcome. Errs when there is no revision `id`, so a
+/// lost row never passes for a recorded outcome.
 pub async fn set_outcome(
     db: &Db,
     id: i64,
     outcome: Outcome,
     shoes_message: Option<String>,
 ) -> anyhow::Result<()> {
-    db.call(move |c| {
-        c.execute(
-            "UPDATE config_revisions SET outcome = ?1, shoes_message = ?2 WHERE id = ?3",
-            params![outcome.as_str(), shoes_message, id],
-        )?;
-        Ok(())
-    })
-    .await
+    let changed = db
+        .call(move |c| {
+            c.execute(
+                "UPDATE config_revisions SET outcome = ?1, shoes_message = ?2 WHERE id = ?3",
+                params![outcome.as_str(), shoes_message, id],
+            )
+        })
+        .await?;
+    if changed == 0 {
+        anyhow::bail!("no config revision {id} to record the outcome of");
+    }
+    Ok(())
 }
 
 /// The newest revision whose outcome is `applied` or `unconfirmed`.
@@ -175,6 +181,7 @@ pub async fn set_disk_hash(db: &Db, hash: &str) -> anyhow::Result<()> {
 }
 
 /// Delete the oldest revisions so at most `keep` remain, never the live one.
+/// The live row counts toward `keep`: the newest `keep - 1` others stay.
 pub async fn prune(db: &Db, keep: u32) -> anyhow::Result<()> {
     let others = keep.saturating_sub(1);
     db.call(move |c| {
@@ -291,6 +298,49 @@ mod tests {
         assert_eq!(count, 200);
         assert!(get_revision(&db, 1).await.unwrap().is_some());
         assert!(get_revision(&db, 205).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn set_outcome_of_a_missing_row_errs() {
+        let db = Db::open_in_memory().unwrap();
+        let err = set_outcome(&db, 42, Outcome::Applied, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no config revision 42"), "{err:#}");
+        let id = insert_revision(&db, new(Outcome::Pending)).await.unwrap();
+        set_outcome(&db, id, Outcome::Rejected, Some("no".into()))
+            .await
+            .unwrap();
+        let rev = get_revision(&db, id).await.unwrap().unwrap();
+        assert_eq!(rev.summary.outcome, Outcome::Rejected);
+        assert_eq!(rev.summary.shoes_message.as_deref(), Some("no"));
+    }
+
+    #[tokio::test]
+    async fn restored_from_and_shoes_message_roundtrip() {
+        let db = Db::open_in_memory().unwrap();
+        let first = insert_revision(&db, new(Outcome::Applied)).await.unwrap();
+        let id = insert_revision(
+            &db,
+            NewRevision {
+                shoes_message: Some("Servers ready, eventually".into()),
+                restored_from: Some(first),
+                ..new(Outcome::Unconfirmed)
+            },
+        )
+        .await
+        .unwrap();
+        let rev = get_revision(&db, id).await.unwrap().unwrap();
+        assert_eq!(rev.summary.restored_from, Some(first));
+        assert_eq!(
+            rev.summary.shoes_message.as_deref(),
+            Some("Servers ready, eventually")
+        );
+        let listed = &list_revisions(&db, None, 10).await.unwrap()[0];
+        assert_eq!(listed, &rev.summary);
+        let first = get_revision(&db, first).await.unwrap().unwrap();
+        assert_eq!(first.summary.restored_from, None);
+        assert_eq!(first.summary.shoes_message, None);
     }
 
     #[tokio::test]
