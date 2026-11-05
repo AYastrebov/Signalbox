@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// Bundle budget for the main entry (spec 26): run after `npm run build`.
+//
+// Fails when
+//   - the entry chunk's gzip size is more than 5120 B over bundle-baseline.json, or
+//   - the `codemirror` chunk is reachable from the entry through static imports
+//     (it may only load through a dynamic import, on /config).
+//
+// Raise the baseline only on purpose, in its own commit, with the reason.
+import { readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const BUDGET_BYTES = 5120
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const dist = join(root, 'dist')
+
+function fail(message) {
+  console.error(`check-bundle: ${message}`)
+  process.exit(1)
+}
+
+let manifest
+try {
+  manifest = JSON.parse(readFileSync(join(dist, '.vite', 'manifest.json'), 'utf8'))
+} catch (e) {
+  fail(`can't read dist/.vite/manifest.json (${e.message}). Run \`npm run build\` first.`)
+}
+const { entryGzipBytes: baseline, initialGzipBytes } = JSON.parse(readFileSync(join(root, 'bundle-baseline.json'), 'utf8'))
+if (!Number.isInteger(baseline)) fail('bundle-baseline.json has no integer entryGzipBytes.')
+
+const entries = Object.entries(manifest).filter(([, chunk]) => chunk.isEntry)
+if (entries.length !== 1) fail(`expected one entry chunk, found ${entries.length}.`)
+const [entryKey, entry] = entries[0]
+
+const gzipBytes = (file) => gzipSync(readFileSync(join(dist, file))).length
+const isCodemirror = (chunk) => chunk.name === 'codemirror'
+
+// Everything the entry loads before the first route: its static imports, transitively.
+const staticClosure = new Set()
+const walk = (key) => {
+  if (staticClosure.has(key)) return
+  staticClosure.add(key)
+  for (const dep of manifest[key].imports ?? []) walk(dep)
+}
+walk(entryKey)
+
+const codemirror = Object.entries(manifest).filter(([, chunk]) => isCodemirror(chunk))
+if (!codemirror.length) fail('no `codemirror` chunk in the manifest; check build.rolldownOptions in vite.config.ts.')
+const leaked = codemirror.filter(([key]) => staticClosure.has(key)).map(([, c]) => c.file)
+if (leaked.length) {
+  fail(`the entry imports the codemirror chunk statically (${leaked.join(', ')}). It must load only through a dynamic import (the Config view's editor).`)
+}
+const reachable = new Set()
+const walkAll = (key) => {
+  if (reachable.has(key)) return
+  reachable.add(key)
+  for (const dep of [...(manifest[key].imports ?? []), ...(manifest[key].dynamicImports ?? [])]) walkAll(dep)
+}
+walkAll(entryKey)
+if (!codemirror.some(([key]) => reachable.has(key))) fail('the codemirror chunk is not reachable from the entry at all.')
+
+const size = gzipBytes(entry.file)
+const delta = size - baseline
+const sign = delta >= 0 ? '+' : ''
+console.log(`check-bundle: entry ${entry.file} ${size} B gzip, baseline ${baseline} B, delta ${sign}${delta} B (budget +${BUDGET_BYTES} B)`)
+console.log(`check-bundle: codemirror chunk ${codemirror.map(([, c]) => `${c.file} ${gzipBytes(c.file)} B gzip`).join(', ')}, dynamic only`)
+// For information: the entry plus its static imports (vue-i18n, the English
+// messages, shared chunks), which is what a first visit downloads.
+const initial = [...staticClosure].reduce((sum, key) => sum + gzipBytes(manifest[key].file), 0)
+if (Number.isInteger(initialGzipBytes)) {
+  const d = initial - initialGzipBytes
+  console.log(`check-bundle: initial JS ${initial} B gzip, baseline ${initialGzipBytes} B, delta ${d >= 0 ? '+' : ''}${d} B (not enforced)`)
+}
+if (delta > BUDGET_BYTES) fail(`the entry grew by ${delta} B gzip, over the ${BUDGET_BYTES} B budget.`)

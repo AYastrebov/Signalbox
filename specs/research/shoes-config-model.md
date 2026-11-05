@@ -1,5 +1,7 @@
 # shoes config model inventory (upstream/master @ 79cfce6a)
 
+This describes upstream master. The pinned v0.3.6 differs in places; see [schema/README.md](../../schema/README.md).
+
 Paths are in the shoes repo at `upstream/master`. `groups.rs` = `src/config/types/groups.rs`, `validate.rs` = `src/config/validate.rs`, `certs/mod.rs` = `src/certificates/mod.rs`, `rule_set/mod.rs` = `src/rule_set/mod.rs`.
 
 Conventions used throughout:

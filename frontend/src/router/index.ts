@@ -36,6 +36,12 @@ const router = createRouter({
       component: () => import('../views/LogsView.vue'),
     },
     {
+      path: '/config',
+      name: 'config',
+      component: () => import('../views/ConfigView.vue'),
+      meta: { feature: 'config-apply' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('../views/LoginView.vue'),
@@ -82,8 +88,13 @@ router.beforeEach(async (to) => {
       return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
     }
     if (to.name === 'welcome' || to.name === 'unlock') return { path: '/' }
+    // Feature-gated routes: an older hub doesn't offer them.
+    if (typeof to.meta.feature === 'string' && !session.features.includes(to.meta.feature)) return { path: '/' }
     return
   }
+
+  // Feature-gated routes need the hub; direct mode has no features.
+  if (to.meta.feature) return { path: '/' }
 
   const auth = useAuthStore()
   const server = useServerStore()

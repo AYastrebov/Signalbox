@@ -7,10 +7,11 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use super::{AppState, Session};
+use crate::panel_config::ConfigStatus;
 use crate::supervisor::ShoesStatus;
 
-/// Capabilities the panel gates on. M1 ships only the controller proxy.
-const FEATURES: &[&str] = &["controller-proxy"];
+/// Capabilities the panel gates on.
+const FEATURES: &[&str] = &["controller-proxy", "config-apply"];
 
 #[derive(Serialize)]
 struct StatusBody {
@@ -18,6 +19,7 @@ struct StatusBody {
     mode: &'static str,
     shoes: ShoesStatus,
     features: &'static [&'static str],
+    config: ConfigStatus,
 }
 
 pub async fn status(_session: Session, State(state): State<AppState>) -> Response {
@@ -26,6 +28,7 @@ pub async fn status(_session: Session, State(state): State<AppState>) -> Respons
         mode: "hub",
         shoes: state.supervisor.status(),
         features: FEATURES,
+        config: state.pipeline.status(),
     };
     let mut res = Json(body).into_response();
     res.headers_mut()

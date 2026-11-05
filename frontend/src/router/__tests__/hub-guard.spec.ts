@@ -70,7 +70,31 @@ describe('hub guard', () => {
     const router = await load()
     await router.push('/settings')
     await router.push('/')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const meCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/me'))
+    expect(meCalls).toHaveLength(1)
+  })
+})
+
+describe('hub feature gate', () => {
+  const status = (features: string[]) => json(200, { admin_version: '1', mode: 'hub', shoes: {}, features })
+  function serve(features: string[]) {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith('/status') ? status(features) : meOk(),
+    )
+  }
+
+  it('/config opens when the hub offers config-apply', async () => {
+    serve(['controller-proxy', 'config-apply'])
+    const router = await load()
+    await router.push('/config')
+    expect(router.currentRoute.value.name).toBe('config')
+  })
+
+  it('/config redirects home without the feature', async () => {
+    serve(['controller-proxy'])
+    const router = await load()
+    await router.push('/config')
+    expect(router.currentRoute.value.name).toBe('dashboard')
   })
 })
 

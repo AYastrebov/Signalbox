@@ -118,10 +118,30 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             config.config_dir.join("panel.shoes.yaml").into_os_string(),
         ],
     );
+    let pipeline = match shoes_admin::panel_config::pipeline::Pipeline::start(
+        shoes_admin::panel_config::pipeline::PipelineDeps {
+            db: db.clone(),
+            supervisor: supervisor.clone(),
+            shoes_bin: config.shoes_bin.clone(),
+            config_dir: config.config_dir.clone(),
+        },
+        shoes_admin::panel_config::pipeline::PipelineTiming::production(
+            std::time::Duration::from_millis(config.apply_batch_window_ms),
+        ),
+    )
+    .await
+    {
+        Ok(p) => p,
+        Err(e) => {
+            supervisor.shutdown().await;
+            return Err(e);
+        }
+    };
     let state = AppState {
         config: std::sync::Arc::new(config),
         db,
         supervisor: supervisor.clone(),
+        pipeline,
         login_limiter: Default::default(),
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,

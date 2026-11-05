@@ -69,6 +69,7 @@ pub async fn run_init(opts: InitOptions) -> anyhow::Result<InitOutcome> {
         controller_addr: CONTROLLER_ADDR.parse().expect("valid controller address"),
         controller_secret: hex::encode(accounts::random_bytes(32)),
         ui_dir: None,
+        apply_batch_window_ms: 3000,
     };
 
     write_private(

@@ -12,6 +12,7 @@ import proxies from './proxies.json'
 import rules from './rules.json'
 import logs from './logs.json'
 import settings from './settings.json'
+import config from './config.json'
 import errors from './errors.json'
 
 export default {
@@ -25,5 +26,6 @@ export default {
   ...rules,
   ...logs,
   ...settings,
+  ...config,
   ...errors,
 }

@@ -8,6 +8,9 @@ COPY frontend/package*.json ./
 RUN npm ci
 
 COPY frontend/ .
+# The mock hub imports the editor schema from the repo root (../../../schema
+# from src/mock/), and vue-tsc type-checks it.
+COPY schema/ /schema/
 
 # Build-time placeholders for runtime-config substitution
 ENV VITE_MOCK=false

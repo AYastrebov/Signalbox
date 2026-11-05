@@ -1,0 +1,155 @@
+{
+  "config": {
+    "title": "Config",
+    "subtitle": "Your own entries, written after the ones the panel manages. Each change is checked as you type.",
+    "loading": "Loading the configuration…",
+    "loadError": "Couldn't load the configuration: {message}",
+    "phoneReadOnly": "Use a larger screen to edit. On a phone the config is read-only.",
+    "editor": {
+      "title": "Custom entries",
+      "label": "Custom entries, YAML",
+      "loading": "Loading the editor…",
+      "loadError": "Couldn't load the editor. Reload the page to try again.",
+      "nameDetail": "name"
+    },
+    "tabs": {
+      "label": "Config details",
+      "problems": "Problems",
+      "problemsCount": "Problems ({n})",
+      "main": "main.yaml",
+      "history": "History"
+    },
+    "problems": {
+      "checking": "Checking…",
+      "none": "No problems found.",
+      "wholeFile": "Whole file",
+      "line": "Line {n}",
+      "jump": "Go to line {n}: {message}",
+      "source": {
+        "yaml": "YAML",
+        "rules": "Panel rule",
+        "shoes": "shoes check"
+      }
+    },
+    "main": {
+      "note": "What the panel writes before your entries. Read-only; the controller secret is hidden.",
+      "label": "main.yaml, read-only",
+      "redacted": "Secret hidden"
+    },
+    "strip": {
+      "none": "Nothing applied from the panel yet",
+      "applied": {
+        "relative": "Revision {id} · applied {when} ago by {actor}",
+        "absolute": "Revision {id} · applied {when} by {actor}"
+      },
+      "unconfirmed": {
+        "relative": "Revision {id} · unconfirmed, {when} ago by {actor}",
+        "absolute": "Revision {id} · unconfirmed, {when} by {actor}"
+      },
+      "checking": "Checking",
+      "ok": "No problems",
+      "problems": "1 problem | {n} problems",
+      "checkError": "Check failed",
+      "draft": "Draft",
+      "draftHint": "Not applied. Your text is kept in this browser until you apply or discard it."
+    },
+    "draft": {
+      "region": "Saved draft",
+      "found": "You have a draft from earlier that wasn't applied.",
+      "restore": "Restore draft",
+      "discard": "Discard",
+      "confirm": "Discard the draft? It can't be recovered.",
+      "confirmDiscard": "Discard draft",
+      "keep": "Keep it"
+    },
+    "apply": {
+      "button": "Apply",
+      "checking": "Checking…",
+      "blockedDrift": "Resolve the changed file first.",
+      "blockedPhone": "Use a larger screen to apply.",
+      "blockedChecking": "Wait for the check to finish.",
+      "blockedUnchanged": "There are no changes to apply.",
+      "checkError": "Couldn't run the check: {message}"
+    },
+    "review": {
+      "titleApply": "Review and apply",
+      "titleRestore": "Restore revision {id}",
+      "titleDiff": "Revision {id} against live",
+      "diffLabel": "Custom entries",
+      "diffNone": "No differences in the custom entries.",
+      "diffLoading": "Loading the diff…",
+      "diffError": "Couldn't load the diff. Close this and try again.",
+      "restoreNote": "Restoring makes a new revision with the text of revision {id}.",
+      "messageLabel": "Message (optional)",
+      "messageHint": "Saved with the revision in History.",
+      "confirmApply": "Apply",
+      "confirmRestore": "Restore",
+      "cancel": "Cancel",
+      "close": "Close",
+      "requestError": "The request failed: {message}",
+      "phase": {
+        "checking": "Checking…",
+        "reloading": "Reloading shoes…",
+        "done": "Done"
+      },
+      "problemLine": "Line {n}: {message}"
+    },
+    "impact": {
+      "none": "This change doesn't alter what shoes runs.",
+      "reload": "Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.",
+      "restart": "This change needs a full restart of shoes; every connection drops.",
+      "dropped": "Sessions on these listeners drop: {list}"
+    },
+    "outcome": {
+      "applied": "Applied revision {id}. shoes confirmed it.",
+      "unchanged": "Nothing changed.",
+      "unconfirmed": "shoes didn't confirm within 30 s. It may be running the new config. Check Logs.",
+      "openLogs": "Open Logs",
+      "rejected": "shoes refused the reload: {message} The previous config is running again.",
+      "failedRestored": "shoes failed to activate the config and stopped: {message} The previous config was restored.",
+      "checkFailed": "shoes check found problems. Nothing was applied.",
+      "noDetails": "no details."
+    },
+    "stale": "Someone applied revision {id} while you were editing.",
+    "staleLoad": "Load it",
+    "staleCopy": "Copy my text",
+    "staleCopied": "Copied. Your text is on the clipboard.",
+    "staleCopyFailed": "Couldn't copy. Select the text in the editor and copy it by hand.",
+    "drift": "panel.shoes.yaml was changed outside the panel.",
+    "driftHint": "Applying is paused until you choose which version to keep.",
+    "driftImport": "Check and apply the file on disk",
+    "driftOverwrite": "Overwrite with revision {id}",
+    "driftConfirm": "Replace the file on disk with revision {id}? The changes made outside the panel are lost.",
+    "driftConfirmDo": "Overwrite the file",
+    "driftKeep": "Keep the file",
+    "driftNone": "The file is already in step with the panel.",
+    "driftError": "Couldn't resolve it: {message}",
+    "history": {
+      "loading": "Loading revisions…",
+      "empty": "No revisions yet. Apply a change to start the history.",
+      "loadError": "Couldn't load the history: {message}",
+      "older": "Load older",
+      "olderLoading": "Loading…",
+      "revision": "Revision {id}",
+      "live": "Live",
+      "by": "{actor}, {when} ago",
+      "byAbsolute": "{actor}, {when}",
+      "restoredFrom": "Restored from revision {id}",
+      "view": "View",
+      "diff": "Diff against live",
+      "restore": "Restore",
+      "viewing": "Revision {id}, read-only",
+      "actionsLabel": "Revision {id} actions",
+      "restoreBlocked": "Resolve the changed file first.",
+      "outcome": {
+        "pending": "Pending",
+        "applied": "Applied",
+        "unconfirmed": "Unconfirmed",
+        "checkFailed": "Check failed",
+        "rejected": "Rejected",
+        "failedRestored": "Failed, restored",
+        "interrupted": "Interrupted"
+      }
+    }
+  }
+}

@@ -29,6 +29,14 @@ describe('app mode', () => {
     expect(getAppMode()).toBe('direct')
   })
 
+  it('VITE_MOCK_HUB fakes the hub, but only together with VITE_MOCK', () => {
+    vi.stubEnv('VITE_MOCK', 'true')
+    vi.stubEnv('VITE_MOCK_HUB', 'true')
+    expect(getAppMode()).toBe('hub')
+    vi.stubEnv('VITE_MOCK', 'false')
+    expect(getAppMode()).toBe('direct')
+  })
+
   it('base path follows document.baseURI', () => {
     const base = document.createElement('base')
     base.href = '/abc123/'

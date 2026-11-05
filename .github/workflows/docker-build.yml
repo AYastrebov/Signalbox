@@ -38,6 +38,11 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # The main bundle's gzip budget and the lazy CodeMirror chunk (spec 26).
+      - name: Bundle size
+        working-directory: frontend
+        run: npm run check:bundle
+
   build:
     needs: [lint-and-typecheck]
     permissions:
