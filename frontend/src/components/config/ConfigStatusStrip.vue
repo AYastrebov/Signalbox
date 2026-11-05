@@ -14,6 +14,8 @@ const props = defineProps<{
   problemCount: number
   /** The text differs from the live revision and is kept as a draft. */
   draft: boolean
+  /** A short success note ("Applied revision 8"), announced politely and cleared by the view. */
+  notice?: string | null
 }>()
 
 const { t } = useI18n()
@@ -56,6 +58,7 @@ const checkText = computed(() => {
         {{ t('config.strip.draft') }}
       </span>
     </div>
+    <p class="strip-notice" role="status" aria-live="polite" data-test="notice">{{ notice }}</p>
     <div v-if="$slots.actions" class="strip-actions">
       <slot name="actions" />
     </div>
@@ -129,6 +132,13 @@ const checkText = computed(() => {
 
 .strip-draft {
   border-style: dashed;
+}
+
+.strip-notice {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 500;
 }
 
 .strip-actions {

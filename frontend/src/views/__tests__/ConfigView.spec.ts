@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { CheckResult, ConfigView as HubConfigView } from '../../types/hub'
 import { clearDraft, loadDraft, saveDraft } from '../../lib/config-draft'
 
@@ -9,13 +10,30 @@ const LIVE_ID = 7
 const LIVE_TEXT = '- address: 0.0.0.0:8388\n  protocol:\n    type: shadowsocks\n    name: main\n'
 const MAIN_YAML = '- address: 127.0.0.1:9090\n  type: controller\n  secret: ••••••\n'
 
-const hub = vi.hoisted(() => ({ load: vi.fn(), check: vi.fn(), schema: vi.fn() }))
+const hub = vi.hoisted(() => ({
+  load: vi.fn(),
+  check: vi.fn(),
+  schema: vi.fn(),
+  apply: vi.fn(),
+  resolveDrift: vi.fn(),
+  revisions: vi.fn(),
+  revision: vi.fn(),
+  restore: vi.fn(),
+}))
+const copy = vi.hoisted(() => ({ copyText: vi.fn() }))
+vi.mock('../../lib/clipboard', () => copy)
 const view = shallowRef<HubConfigView | null>(null)
 const loading = shallowRef(false)
 const error = shallowRef<string | null>(null)
 vi.mock('../../composables/useHubConfig', () => ({
-  useHubConfig: () => ({ view, etag: shallowRef('"7"'), loading, error, load: hub.load, check: hub.check, schema: hub.schema }),
+  useHubConfig: () => ({ view, etag: shallowRef('"7"'), loading, error, ...hub }),
 }))
+
+// CodeMirror's diff can't lay out in jsdom.
+vi.mock('../../components/config/DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
 
 // The real editor is CodeMirror, which jsdom can't lay out: a textarea stands in.
 vi.mock('../../components/config/YamlEditor.vue', async () => {
@@ -66,7 +84,7 @@ function stubWidth(width: number) {
 }
 
 async function mountView() {
-  const w = mount(ConfigView)
+  const w = mount(ConfigView, { global: { stubs: { RouterLink: true } } })
   await flushPromises()
   await flushPromises()
   return w
@@ -83,13 +101,23 @@ beforeEach(() => {
   })
   hub.check.mockReset().mockResolvedValue({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } } satisfies CheckResult)
   hub.schema.mockReset().mockResolvedValue({ type: 'array' })
+  hub.apply.mockReset()
+  hub.resolveDrift.mockReset()
+  hub.revisions.mockReset().mockResolvedValue([])
+  hub.revision.mockReset()
+  hub.restore.mockReset()
+  copy.copyText.mockReset().mockResolvedValue(true)
   clearDraft(LIVE_ID)
+  clearDraft(LIVE_ID + 1)
+  clearDraft(LIVE_ID + 2)
   stubWidth(1280)
 })
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   clearDraft(LIVE_ID)
+  clearDraft(LIVE_ID + 1)
+  clearDraft(LIVE_ID + 2)
 })
 
 describe('ConfigView', () => {
@@ -252,5 +280,306 @@ describe('ConfigView', () => {
     const w = await mountView()
     expect(w.find('[role="alert"]').text()).toContain('HTTP 502')
     expect(w.find('.editor-stub').exists()).toBe(false)
+  })
+})
+
+describe('ConfigView review and apply', () => {
+  const EDITED = `${LIVE_TEXT}# edited\n`
+  const applied = (id: number): ApplyResponse => ({
+    status: 200,
+    result: {
+      outcome: 'applied',
+      revision: { id, created_at: 1, actor: 'admin', message: '', outcome: 'applied', shoes_message: null, restored_from: null },
+      problems: [],
+      shoes_message: null,
+    },
+  })
+  const result = (status: 409 | 202, outcome: string, shoes_message: string | null = null, problems: never[] = []): ApplyResponse =>
+    ({ status, result: { outcome, revision: null, problems, shoes_message } }) as ApplyResponse
+
+  /** Move the live revision the way a successful write does. */
+  function advanceLive(id: number, custom: string) {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), live: { ...liveView().live!, id }, custom_yaml: custom }
+    })
+  }
+
+  async function edit(w: Awaited<ReturnType<typeof mountView>>, value = EDITED) {
+    await w.find('.editor-stub').setValue(value)
+  }
+  async function openDialog(w: Awaited<ReturnType<typeof mountView>>) {
+    await w.find('[data-test="apply"]').trigger('click')
+    await flushPromises()
+  }
+  async function confirm(w: Awaited<ReturnType<typeof mountView>>) {
+    await w.find('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+  }
+
+  it('disables Apply with a reason while the text equals the live custom text', async () => {
+    const w = await mountView()
+    const apply = w.find('[data-test="apply"]')
+    expect(apply.attributes('disabled')).toBeDefined()
+    expect(apply.element.parentElement!.getAttribute('title')).toBe('There are no changes to apply.')
+    await edit(w)
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('disables Apply while the editor is read-only', async () => {
+    stubWidth(375)
+    const w = await mountView()
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="apply"]').element.parentElement!.getAttribute('title')).toBe('Use a larger screen to apply.')
+  })
+
+  it('disables Apply while drift is unresolved, and shows the banner', async () => {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    const w = await mountView()
+    await edit(w)
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(true)
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="apply"]').element.parentElement!.getAttribute('title')).toBe('Resolve the changed file first.')
+  })
+
+  it('disables Apply while a check runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    await edit(w)
+    let answer!: (r: CheckResult) => void
+    hub.check.mockImplementationOnce(() => new Promise<CheckResult>((resolve) => (answer = resolve)))
+    vi.advanceTimersByTime(800)
+    await flushPromises()
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
+    answer({ ok: true, problems: [], impact: null })
+    await flushPromises()
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('stays in the editor with the problems when the check fails, and opens no dialog', async () => {
+    const w = await mountView()
+    await edit(w)
+    hub.check.mockResolvedValue({ ok: false, problems: [{ source: 'shoes', line: 2, entry: 0, message: 'bad' }], impact: null })
+    await openDialog(w)
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect(w.find('[data-test="problem-line"]').text()).toContain('bad')
+    expect(hub.apply).not.toHaveBeenCalled()
+  })
+
+  it('opens the dialog with the live and edited custom text and the impact', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    expect(w.find('dialog h2').text()).toBe('Review and apply')
+    expect(w.find('.diff-stub').text()).toBe(`${LIVE_TEXT.trimEnd()}\n=>${EDITED.trimEnd()}`)
+    expect(w.find('[data-test="impact"]').text()).toContain('Applying reloads shoes.')
+  })
+
+  it('applies, closes the dialog, announces it and clears the draft', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    await edit(w)
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(loadDraft(LIVE_ID)).toBe(EDITED)
+    await openDialog(w)
+    hub.apply.mockImplementation(async () => {
+      advanceLive(LIVE_ID + 1, EDITED)
+      await hub.load()
+      return applied(LIVE_ID + 1)
+    })
+    await w.find('[data-test="message"]').setValue('why')
+    await confirm(w)
+
+    expect(hub.apply).toHaveBeenCalledWith(EDITED, 'why')
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect(w.find('[data-test="notice"]').text()).toBe('Applied revision 8. shoes reloaded.')
+    expect(loadDraft(LIVE_ID)).toBeNull()
+    expect(w.find('[data-test="draft-badge"]').exists()).toBe(false)
+    // The notice goes away by itself.
+    vi.advanceTimersByTime(6000)
+    await flushPromises()
+    expect(w.find('[data-test="notice"]').text()).toBe('')
+  })
+
+  it('says "Nothing changed." for an unchanged apply', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue({ status: 200, result: { outcome: 'unchanged', revision: null, problems: [], shoes_message: null } })
+    await confirm(w)
+    expect(w.find('[data-test="notice"]').text()).toBe('Nothing changed.')
+  })
+
+  it('walks the phases from checking to reloading to done', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    let finishCheck!: (r: CheckResult) => void
+    let finishApply!: (r: ApplyResponse) => void
+    hub.check.mockImplementationOnce(() => new Promise<CheckResult>((resolve) => (finishCheck = resolve)))
+    hub.apply.mockImplementationOnce(() => new Promise<ApplyResponse>((resolve) => (finishApply = resolve)))
+    await w.find('[data-test="confirm"]').trigger('click')
+    expect(w.findAll('.live-region').at(-1)!.text()).toBe('Checking…')
+    finishCheck({ ok: true, problems: [], impact: null })
+    await flushPromises()
+    expect(w.findAll('.live-region').at(-1)!.text()).toBe('Reloading shoes…')
+    finishApply(result(409, 'rejected', 'no.'))
+    await flushPromises()
+    expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
+  })
+
+  it('shows unconfirmed with the Logs link and keeps the text', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue(result(202, 'unconfirmed'))
+    await confirm(w)
+    expect(w.find('[data-test="outcome-unconfirmed"]').text()).toContain("shoes didn't confirm within 30 s.")
+    expect(w.find('[data-test="open-logs"]').exists()).toBe(true)
+  })
+
+  it('keeps the text and the draft when shoes refused the reload', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    await edit(w)
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    await openDialog(w)
+    hub.apply.mockResolvedValue(result(409, 'rejected', 'port in use.'))
+    await confirm(w)
+    expect(w.find('[data-test="outcome-rejected"]').text()).toContain('port in use.')
+    await w.find('[data-test="close"]').trigger('click')
+    expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(EDITED)
+    expect(loadDraft(LIVE_ID)).toBe(EDITED)
+  })
+
+  it('returns to the editor with the problems when the check refused the apply', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    const problems = [{ source: 'shoes', line: 3, entry: 0, message: "duplicate name 'main'" }] as never[]
+    hub.apply.mockResolvedValue(result(409, 'check_failed', null, problems))
+    await confirm(w)
+    expect(w.find('[data-test="outcome-checkFailed"]').exists()).toBe(true)
+    await w.find('[data-test="close"]').trigger('click')
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(EDITED)
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toContain('Problems (1)')
+    expect(w.find('[data-test="problem-line"]').text()).toContain("duplicate name 'main'")
+  })
+
+  it('shows the problems of a 422 and closes the dialog', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue({ status: 422, problems: [{ source: 'yaml', line: 1, entry: null, message: 'bad indent' }] })
+    await confirm(w)
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect(w.find('[data-test="problem-line"]').text()).toContain('bad indent')
+  })
+
+  it('on 412 shows the stale copy; Load it keeps the user text as a draft on the new revision', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue({ status: 412, live: LIVE_ID + 2, message: 'stale' })
+    await confirm(w)
+    expect(w.find('[data-test="outcome-stale"]').text()).toBe('Someone applied revision 9 while you were editing.')
+
+    const theirs = `${LIVE_TEXT}# theirs\n`
+    advanceLive(LIVE_ID + 2, theirs)
+    await w.find('[data-test="load-live"]').trigger('click')
+    await flushPromises()
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(theirs)
+    expect(loadDraft(LIVE_ID + 2)).toBe(EDITED)
+    expect(w.find('[data-test="draft-banner"]').exists()).toBe(true)
+    // "Restore draft" brings the user's text back.
+    await w.find('[data-test="draft-banner"]').findAll('button')[0].trigger('click')
+    expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(EDITED)
+  })
+
+  it('on 412, Copy my text puts the editor text on the clipboard', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue({ status: 412, live: LIVE_ID + 1 })
+    await confirm(w)
+    await w.find('[data-test="copy-mine"]').trigger('click')
+    await flushPromises()
+    expect(copy.copyText).toHaveBeenCalledWith(EDITED)
+  })
+
+  it('on 423 closes the dialog and shows the drift banner', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue({ status: 423, message: 'drift' })
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    await confirm(w)
+    expect(w.find('dialog h2').exists()).toBe(false)
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(true)
+    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows a request error in the dialog and lets the user retry', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockRejectedValueOnce(new Error('HTTP 502'))
+    await confirm(w)
+    expect(w.find('[data-test="request-error"]').text()).toContain('HTTP 502')
+    hub.apply.mockResolvedValueOnce(applied(LIVE_ID + 1))
+    advanceLive(LIVE_ID + 1, EDITED)
+    await confirm(w)
+    expect(w.find('dialog h2').exists()).toBe(false)
+  })
+
+  it('resolves drift by importing, then follows the live text', async () => {
+    const disk = `${LIVE_TEXT}# from disk\n`
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    const w = await mountView()
+    hub.resolveDrift.mockImplementation(async () => {
+      view.value = { ...liveView(), custom_yaml: disk, live: { ...liveView().live!, id: LIVE_ID + 1 } }
+      return applied(LIVE_ID + 1)
+    })
+    await w.find('[data-test="drift-import"]').trigger('click')
+    await flushPromises()
+    expect(hub.resolveDrift).toHaveBeenCalledWith('import')
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(false)
+    expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(disk)
+  })
+
+  it('asks before overwriting the file', async () => {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    const w = await mountView()
+    hub.resolveDrift.mockImplementation(async () => {
+      view.value = liveView()
+      return applied(LIVE_ID)
+    })
+    await w.find('[data-test="drift-overwrite"]').trigger('click')
+    expect(hub.resolveDrift).not.toHaveBeenCalled()
+    await w.find('[data-test="drift-overwrite-do"]').trigger('click')
+    await flushPromises()
+    expect(hub.resolveDrift).toHaveBeenCalledWith('overwrite')
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(false)
+  })
+
+  it('shows the revision list under History', async () => {
+    hub.revisions.mockResolvedValue([
+      { id: 7, created_at: 1, actor: 'admin', message: 'first', outcome: 'applied', shoes_message: null, restored_from: null },
+    ])
+    const w = await mountView()
+    const row = w.find('[data-test="history-row"]')
+    expect(row.text()).toContain('Revision 7')
+    expect(row.text()).toContain('first')
   })
 })

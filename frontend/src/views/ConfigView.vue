@@ -3,18 +3,25 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ConfigStatusStrip, { type CheckState } from '../components/config/ConfigStatusStrip.vue'
+import DriftBanner from '../components/config/DriftBanner.vue'
+import HistoryPanel from '../components/config/HistoryPanel.vue'
+import ReviewDialog from '../components/config/ReviewDialog.vue'
 import ProblemsPanel from '../components/config/ProblemsPanel.vue'
 import MainYamlPanel from '../components/config/MainYamlPanel.vue'
-import { useHubConfig } from '../composables/useHubConfig'
+import { useHubConfig, type ApplyResponse } from '../composables/useHubConfig'
 import { useMediaQuery } from '../composables/useMediaQuery'
+import { useReviewDialog } from '../composables/useReviewDialog'
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
-import type { Problem } from '../types/hub'
+import type { CheckResult, Impact, Problem } from '../types/hub'
 
 const CHECK_DELAY_MS = 800
 const DRAFT_DELAY_MS = 1000
+const NOTICE_MS = 6000
 
 const { t } = useI18n()
-const { view, loading, error, load, check, schema: fetchSchema } = useHubConfig()
+const hub = useHubConfig()
+const { view, loading, error, load, check, apply, resolveDrift, schema: fetchSchema } = hub
+const historyApi = { revisions: hub.revisions, revision: hub.revision, restore: hub.restore }
 
 // CodeMirror is big: it loads with the editor, only on this route.
 const editorFailed = shallowRef(false)
@@ -52,19 +59,24 @@ async function refreshNames(current: string) {
   names.value = collectNames(current, view.value?.main_yaml ?? '')
 }
 
-async function runCheck() {
+const checkError = shallowRef('')
+
+async function runCheck(): Promise<CheckResult | null> {
   const current = text.value
   refreshNames(current).catch(() => {})
   checkState.value = 'checking'
   try {
     const result = await check(current)
-    if (gone) return
+    if (gone) return null
     problems.value = result.problems
-    checkState.value = result.problems.length ? 'problems' : 'ok'
+    checkState.value = result.problems.length || !result.ok ? 'problems' : 'ok'
+    return result
   } catch (e) {
     // A newer check replaced this one; its answer is the one that counts.
-    if (gone || (e instanceof DOMException && e.name === 'AbortError')) return
+    if (gone || (e instanceof DOMException && e.name === 'AbortError')) return null
+    checkError.value = e instanceof Error ? e.message : String(e)
     checkState.value = 'error'
+    return null
   }
 }
 
@@ -130,6 +142,194 @@ function discardDraft() {
   confirmingDiscard.value = false
 }
 
+// ── Notice ──
+// A short success note in the status strip (aria-live), not a toast system.
+const notice = shallowRef<string | null>(null)
+let noticeTimer: ReturnType<typeof setTimeout> | null = null
+
+function say(message: string) {
+  notice.value = message
+  if (noticeTimer) clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => (notice.value = null), NOTICE_MS)
+}
+
+/** The live custom text the editor was last in step with: lets a new live revision replace an untouched editor. */
+let syncedCustom = ''
+
+/** Follow the live revision when the editor holds no edits of its own. */
+function followLive() {
+  if (!view.value) return
+  if (text.value === syncedCustom) text.value = view.value.custom_yaml
+  syncedCustom = view.value.custom_yaml
+}
+
+// ── Review and apply ──
+const dialog = useReviewDialog()
+const candidate = shallowRef('')
+const impact = shallowRef<Impact | null>(null)
+const starting = shallowRef(false)
+type HistoryHandle = { refresh(): Promise<void> }
+let historyPanel = null as HistoryHandle | null
+
+const applyBlock = computed<'drift' | 'phone' | 'checking' | 'unchanged' | null>(() => {
+  if (view.value?.drift) return 'drift'
+  if (phone.value) return 'phone'
+  if (starting.value || checkState.value === 'checking') return 'checking'
+  if (view.value && text.value === view.value.custom_yaml) return 'unchanged'
+  return null
+})
+const applyReason = computed(() => (applyBlock.value ? t(`config.apply.blocked${applyBlock.value[0].toUpperCase()}${applyBlock.value.slice(1)}`) : undefined))
+
+function showProblems() {
+  tab.value = 'problems'
+}
+
+async function startApply() {
+  if (applyBlock.value) return
+  starting.value = true
+  if (checkTimer) {
+    clearTimeout(checkTimer)
+    checkTimer = null
+  }
+  try {
+    const result = await runCheck()
+    if (gone) return
+    if (!result) {
+      if (checkState.value === 'error') say(t('config.apply.checkError', { message: checkError.value }))
+      return
+    }
+    if (!result.ok || result.problems.length) {
+      showProblems()
+      return
+    }
+    candidate.value = text.value
+    impact.value = result.impact
+    dialog.show()
+  } finally {
+    starting.value = false
+  }
+}
+
+const appliedNotice = (res: ApplyResponse) =>
+  res.result?.outcome === 'unchanged'
+    ? t('config.outcome.unchanged')
+    : t('config.outcome.applied', { id: res.result?.revision?.id ?? liveId.value ?? '' })
+
+async function confirmApply(message: string) {
+  const mine = candidate.value
+  const oldId = liveId.value
+  const res = await dialog.submit(async () => {
+    // The text is checked once more on the way: a stale or superseded check can't slip through.
+    const again = await check(mine)
+    if (gone) return null
+    if (!again.ok || again.problems.length) return { status: 422, problems: again.problems } as ApplyResponse
+    dialog.phase.value = 'reloading'
+    return apply(mine, message || undefined)
+  })
+  if (gone || !res) return
+  void historyPanel?.refresh()
+  switch (res.status) {
+    case 200:
+    case 202:
+      // The text is live now (202: probably); its draft is spent.
+      clearDraft(oldId)
+      clearDraft(liveId.value)
+      draftOffer.value = null
+      confirmingDiscard.value = false
+      followLive()
+      void runCheck()
+      if (res.status === 200) {
+        dialog.close()
+        say(appliedNotice(res))
+      }
+      break
+    case 409:
+      if (res.result?.outcome === 'check_failed') {
+        problems.value = res.result.problems
+        checkState.value = 'problems'
+        showProblems()
+      }
+      break
+    case 422:
+      problems.value = res.problems ?? []
+      checkState.value = 'problems'
+      showProblems()
+      dialog.close()
+      break
+    case 423:
+      // The file drifted under us: the reloaded view shows the banner.
+      dialog.close()
+      await load()
+      break
+  }
+}
+
+/** The stale editor chose "Load it": keep the user's text as a draft against the new live revision. */
+async function loadLiveKeeping(keep: string | null) {
+  const oldId = liveId.value
+  await load()
+  if (gone || !view.value) return
+  const custom = view.value.custom_yaml
+  clearDraft(oldId)
+  text.value = custom
+  syncedCustom = custom
+  if (keep !== null && keep !== custom) {
+    saveDraft(liveId.value, keep)
+    draftOffer.value = keep
+  } else {
+    draftOffer.value = loadDraft(liveId.value)
+    if (draftOffer.value === custom) draftOffer.value = null
+  }
+  void runCheck()
+  void historyPanel?.refresh()
+}
+
+function onApplyLoadLive() {
+  const keep = candidate.value
+  dialog.close()
+  void loadLiveKeeping(keep)
+}
+
+/** A restore from History answered. The dialog shows anything but success. */
+function onRestored(res: ApplyResponse) {
+  if (res.status === 200 || res.status === 202) {
+    followLive()
+    void runCheck()
+    if (res.status === 200) say(appliedNotice(res))
+  } else if (res.status === 423) {
+    void load()
+  }
+}
+
+// ── Drift ──
+const driftBusy = shallowRef(false)
+const driftError = shallowRef<string | null>(null)
+
+async function resolveDriftWith(how: 'import' | 'overwrite') {
+  driftBusy.value = true
+  driftError.value = null
+  try {
+    const res = await resolveDrift(how)
+    if (gone) return
+    if (res.status === 409 && !res.result) {
+      // "No drift": the file is already in step. Pick up the cleared flag.
+      await load()
+      say(t('config.driftNone'))
+    } else if (res.result) {
+      followLive()
+      void runCheck()
+      void historyPanel?.refresh()
+      say(res.result.revision ? appliedNotice(res) : t('config.outcome.unchanged'))
+    } else {
+      driftError.value = res.message ?? `HTTP ${res.status}`
+    }
+  } catch (e) {
+    if (!gone) driftError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (!gone) driftBusy.value = false
+  }
+}
+
 // ── Tabs ──
 type Tab = 'problems' | 'main' | 'history'
 const TABS: Tab[] = ['problems', 'main', 'history']
@@ -163,6 +363,7 @@ onMounted(async () => {
   await load()
   if (!view.value) return
   text.value = view.value.custom_yaml
+  syncedCustom = view.value.custom_yaml
   const draft = loadDraft(liveId.value)
   if (draft !== null && draft !== view.value.custom_yaml) draftOffer.value = draft
   void runCheck()
@@ -171,6 +372,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   gone = true
   if (checkTimer) clearTimeout(checkTimer)
+  if (noticeTimer) clearTimeout(noticeTimer)
   // Leaving within a second of typing must not lose the edit.
   if (draftTimer) saveDraftNow()
 })
@@ -195,7 +397,24 @@ onBeforeUnmount(() => {
         :check="checkState"
         :problem-count="problems.length"
         :draft="isDraft"
-      />
+        :notice="notice"
+      >
+        <template #actions>
+          <span :title="applyReason">
+            <button
+              type="button"
+              class="ui-btn ui-btn--tinted"
+              :disabled="applyBlock !== null"
+              data-test="apply"
+              @click="startApply"
+            >
+              {{ starting ? t('config.apply.checking') : t('config.apply.button') }}
+            </button>
+          </span>
+        </template>
+      </ConfigStatusStrip>
+
+      <DriftBanner v-if="view.drift" :live-id="liveId" :busy="driftBusy" :error="driftError" @resolve="resolveDriftWith" />
 
       <p v-if="phone" class="config-note" data-test="phone-note">{{ t('config.phoneReadOnly') }}</p>
 
@@ -285,10 +504,33 @@ onBeforeUnmount(() => {
               @jump="jump"
             />
             <MainYamlPanel v-else-if="id === 'main'" :text="view.main_yaml" />
-            <!-- History: the revision list arrives with review and apply. -->
+            <HistoryPanel
+              v-else-if="id === 'history'"
+              :ref="(el) => (historyPanel = el as HistoryHandle | null)"
+              :api="historyApi"
+              :live-id="liveId"
+              :live-custom="view.custom_yaml"
+              :blocked="view.drift"
+              @settled="onRestored"
+              @load-live="loadLiveKeeping(isDraft ? text : null)"
+            />
           </div>
         </DataCard>
       </div>
+
+      <ReviewDialog
+        :open="dialog.open.value"
+        :base="view.custom_yaml"
+        :next="candidate"
+        :impact="impact"
+        mode="apply"
+        :phase="dialog.phase.value"
+        :outcome="dialog.outcome.value"
+        :error="dialog.error.value"
+        @confirm="confirmApply"
+        @close="dialog.close()"
+        @load-live="onApplyLoadLive"
+      />
     </template>
   </div>
 </template>

@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { ApplyResponse } from '../../../composables/useHubConfig'
+import type { Outcome, Revision, RevisionSummary } from '../../../types/hub'
+
+vi.mock('../DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
+
+import HistoryPanel from '../HistoryPanel.vue'
+
+enableAutoUnmount(afterEach)
+
+const summary = (id: number, outcome: Outcome = 'applied', extra: Partial<RevisionSummary> = {}): RevisionSummary => ({
+  id,
+  created_at: Math.floor(Date.now() / 1000) - 60 * id,
+  actor: 'admin',
+  message: '',
+  outcome,
+  shoes_message: null,
+  restored_from: null,
+  ...extra,
+})
+const page = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => summary(from - i))
+
+const api = vi.hoisted(() => ({ revisions: vi.fn(), revision: vi.fn(), restore: vi.fn() }))
+
+async function mountPanel(props: Record<string, unknown> = {}) {
+  const w = mount(HistoryPanel, {
+    props: { api, liveId: 30, liveCustom: 'live: 1\n', blocked: false, ...props },
+    global: { stubs: { RouterLink: true } },
+  })
+  await flushPromises()
+  return w
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  api.revisions.mockReset().mockResolvedValue(page(30, 6))
+  api.revision.mockReset().mockImplementation(async (id: number): Promise<Revision> => ({
+    ...summary(id),
+    custom_yaml: `rev: ${id}\n`,
+    rendered_yaml: `rev: ${id}\n`,
+  }))
+  api.restore.mockReset().mockResolvedValue({ status: 200, result: { outcome: 'applied', revision: summary(31), problems: [], shoes_message: null } } satisfies ApplyResponse)
+})
+
+describe('HistoryPanel', () => {
+  it('loads 25 and pages older ones with before', async () => {
+    const w = await mountPanel()
+    expect(api.revisions).toHaveBeenCalledWith()
+    expect(w.findAll('[data-test="history-row"]')).toHaveLength(25)
+
+    api.revisions.mockResolvedValue(page(5, 1))
+    await w.find('[data-test="history-older"]').trigger('click')
+    await flushPromises()
+    expect(api.revisions).toHaveBeenLastCalledWith(6)
+    expect(w.findAll('[data-test="history-row"]')).toHaveLength(30)
+    // A short page is the end.
+    expect(w.find('[data-test="history-older"]').exists()).toBe(false)
+  })
+
+  it('shows no Load older for a short first page, and the empty note for none', async () => {
+    api.revisions.mockResolvedValue(page(3, 1))
+    expect((await mountPanel()).find('[data-test="history-older"]').exists()).toBe(false)
+    api.revisions.mockResolvedValue([])
+    expect((await mountPanel()).find('[data-test="history-empty"]').exists()).toBe(true)
+  })
+
+  it('labels every outcome in text and with a shape', async () => {
+    const outcomes: Outcome[] = ['pending', 'applied', 'unconfirmed', 'check_failed', 'rejected', 'failed_restored', 'interrupted']
+    api.revisions.mockResolvedValue(outcomes.map((o, i) => summary(i + 1, o)))
+    const w = await mountPanel({ liveId: 99 })
+    const labels = w.findAll('[data-test="history-outcome"]').map((o) => o.text())
+    expect(labels).toEqual(['Pending', 'Applied', 'Unconfirmed', 'Check failed', 'Rejected', 'Failed, restored', 'Interrupted'])
+    for (const o of w.findAll('[data-test="history-outcome"]')) expect(o.find('.shape').exists()).toBe(true)
+  })
+
+  it('marks the live revision and cannot restore it', async () => {
+    const w = await mountPanel()
+    const rows = w.findAll('[data-test="history-row"]')
+    expect(rows[0].text()).toContain('Live')
+    expect(rows[0].find('[data-test="history-restore"]').attributes('disabled')).toBeDefined()
+    expect(rows[1].find('[data-test="history-restore"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows a revision read-only, and hides it again', async () => {
+    const w = await mountPanel()
+    const row = w.findAll('[data-test="history-row"]')[2]
+    await row.find('[data-test="history-view"]').trigger('click')
+    await flushPromises()
+    expect(api.revision).toHaveBeenCalledWith(28)
+    expect(row.find('[data-test="history-text"] pre').text()).toBe('rev: 28')
+    await row.find('[data-test="history-view"]').trigger('click')
+    expect(row.find('[data-test="history-text"]').exists()).toBe(false)
+  })
+
+  it('diffs a revision against live in the dialog', async () => {
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')
+    await flushPromises()
+    expect(w.find('h2').text()).toBe('Revision 29 against live')
+    expect(w.find('.diff-stub').text()).toBe('live: 1\n=>rev: 29')
+    expect(w.find('[data-test="confirm"]').exists()).toBe(false)
+  })
+
+  it('restores only after the dialog confirms, then tells the view', async () => {
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[3].find('[data-test="history-restore"]').trigger('click')
+    await flushPromises()
+    expect(w.find('h2').text()).toBe('Restore revision 27')
+    expect(api.restore).not.toHaveBeenCalled()
+
+    await w.find('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(api.restore).toHaveBeenCalledWith(27)
+    expect(w.emitted('settled')).toHaveLength(1)
+    expect((w.emitted('settled')![0][0] as ApplyResponse).status).toBe(200)
+    // Success closes the dialog.
+    expect(w.find('h2').exists()).toBe(false)
+  })
+
+  it('keeps the dialog on a restore that shoes refused', async () => {
+    api.restore.mockResolvedValue({ status: 409, result: { outcome: 'rejected', revision: null, problems: [], shoes_message: 'nope.' } })
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-restore"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="outcome-rejected"]').text()).toContain('nope.')
+  })
+
+  it('disables Restore with a reason while the file has drifted', async () => {
+    const w = await mountPanel({ blocked: true })
+    const restore = w.findAll('[data-test="history-restore"]')[1]
+    expect(restore.attributes('disabled')).toBeDefined()
+    expect(restore.element.parentElement!.getAttribute('title')).toBe('Resolve the changed file first.')
+  })
+
+  it('shows a load error', async () => {
+    api.revisions.mockRejectedValue(new Error('HTTP 500'))
+    const w = await mountPanel()
+    expect(w.find('[role="alert"]').text()).toContain('HTTP 500')
+  })
+
+  it('reloads the first page when the live revision changes', async () => {
+    const w = await mountPanel()
+    api.revisions.mockClear()
+    await w.setProps({ liveId: 31 })
+    await flushPromises()
+    expect(api.revisions).toHaveBeenCalledTimes(1)
+  })
+})
