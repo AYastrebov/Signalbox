@@ -1,0 +1,21 @@
+{
+  "name": "vless-reality",
+  "address": "0.0.0.0:20000",
+  "protocol": {
+    "type": "tls",
+    "reality_targets": {
+      "www.google.com": {
+        "private_key": "SMFZpWMQNbIuNgT2q2sGkGRyt0WuG8DZ2i-AsVJpRWk",
+        "short_ids": [
+          "0123456789abcdef"
+        ],
+        "dest": "www.google.com:443",
+        "vision": true,
+        "protocol": {
+          "type": "vless",
+          "user_id": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    }
+  }
+}
