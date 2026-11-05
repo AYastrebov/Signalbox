@@ -19,7 +19,10 @@ if (start === -1) {
 }
 
 const nextHeader = content.indexOf('## [', start + header.length)
-const end = nextHeader === -1 ? content.length : nextHeader
+// The last section runs into the link definitions ([0.1.0]: https://…); stop there.
+const linkDefs = content.slice(start).search(/^\[[^\]]+\]: \S+/m)
+const ends = [nextHeader, linkDefs === -1 ? -1 : start + linkDefs].filter((i) => i > start)
+const end = ends.length ? Math.min(...ends) : content.length
 
 const section = content.slice(start + header.length, end).trim()
 // Drop the date line if present
