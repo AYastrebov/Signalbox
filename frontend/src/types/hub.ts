@@ -43,11 +43,15 @@ export interface RevisionSummary {
 export interface Revision extends RevisionSummary {
   custom_yaml: string
   rendered_yaml: string
+  /** The form-managed rows as they were at this revision. */
+  managed: ManagedEntry[]
 }
 
 export interface ConfigView {
   live: RevisionSummary | null
   custom_yaml: string
+  /** The live revision's managed rows; empty without one. */
+  managed: ManagedEntry[]
   rendered_yaml: string
   /** The controller secret shows as `••••••`. */
   main_yaml: string
@@ -73,3 +77,43 @@ export interface ConfigStatus {
   outcome: Outcome | null
   drift: boolean
 }
+
+/** A form-managed row (sidecar/src/panel_config/managed.rs). */
+export interface ManagedEntry {
+  id: number
+  enabled: boolean
+  note: string
+  entry: Record<string, unknown>
+}
+
+export type EntrySource = 'panel' | 'custom' | 'main'
+
+/** One row of `GET entries` (sidecar/src/http/entries.rs), in render order. */
+export interface EntryRow {
+  /** Only panel rows have an id. */
+  id?: number
+  source: EntrySource
+  index: number
+  /** `server`, `client_group`, `unknown` (an item JSON can't hold), ... */
+  kind: string
+  type?: string
+  name?: string
+  enabled?: boolean
+  note?: string
+  /** `null` for an item JSON can't hold; it can't be adopted. */
+  entry: Record<string, unknown> | null
+}
+
+export interface EntriesView {
+  live: number | null
+  rows: EntryRow[]
+}
+
+export type GenerateKind =
+  | 'reality-keypair'
+  | 'reality-mldsa65-keypair'
+  | 'ss2022-password'
+  | 'uuid'
+  | 'vless-encryption'
+  | 'wireguard-keypair'
+  | 'short-id'

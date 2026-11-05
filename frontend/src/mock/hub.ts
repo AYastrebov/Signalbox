@@ -1,14 +1,20 @@
+import { LineCounter, isMap, isSeq, parseDocument, stringify } from 'yaml'
 import type {
   ApplyResult,
+  CheckResult,
   ConfigView,
+  EntriesView,
+  EntryRow,
+  ManagedEntry,
   Problem,
   Revision,
   RevisionSummary,
 } from '../types/hub'
 
-// An in-memory stand-in for the hub's own API (/auth, /status, /config), for
+// An in-memory stand-in for the hub's own API (/auth, /status, /config,
+// /entries, /generate), for
 // `VITE_MOCK=true VITE_MOCK_HUB=true npm run dev` and tests. Statuses and
-// bodies mirror sidecar/src/http/config.rs. Controller calls are not served
+// bodies mirror sidecar/src/http/config.rs, entries.rs and generate.rs. Controller calls are not served
 // here; they keep using the controller mock (mock/server.ts).
 //
 // Magic lines in the custom YAML trigger the hub's failure modes:
@@ -23,6 +29,11 @@ import type {
 //                             `# mock: <marker>`, so Import fails that way
 //                             (`drift-reject`, `drift-invalid`, ...)
 //   `# mock: invalid`         422 with a YAML problem
+//
+// Entries share the revisions with /config: a form save is a revision that
+// carries the managed rows, and the editor's apply keeps the live rows. A
+// name that two entries define, or `type: sock` in a managed entry, fail as
+// the hub's name check and `shoes check` do.
 
 const SECRET_MASK = '••••••'
 const MAIN_YAML = `- clash_api_address: "127.0.0.1:19090"
@@ -98,6 +109,18 @@ const summary = (r: Revision): RevisionSummary => ({
   restored_from: r.restored_from,
 })
 
+/** The rows the live revision holds. */
+const liveManaged = (): ManagedEntry[] => live()?.managed ?? []
+
+/** The rendered config: the main file, the enabled managed rows, the custom text. */
+function rendered(managed: ManagedEntry[], customYaml: string): string {
+  const rows = managed
+    .filter((r) => r.enabled)
+    .map((r) => `# managed: ${r.id}\n${stringify([r.entry])}`)
+    .join('')
+  return `${MAIN_YAML}${rows}${customYaml}`
+}
+
 const live = (): Revision | null => state.revisions.find((r) => r.id === state.liveId) ?? null
 const etag = () => `"${state.liveId ?? 0}"`
 
@@ -155,6 +178,7 @@ function record(
   message: string,
   shoesMessage: string | null,
   restoredFrom: number | null,
+  managed: ManagedEntry[],
 ): Revision {
   const rev: Revision = {
     id: nextId(),
@@ -165,7 +189,8 @@ function record(
     shoes_message: shoesMessage,
     restored_from: restoredFrom,
     custom_yaml: customYaml,
-    rendered_yaml: `${MAIN_YAML}${customYaml}`,
+    rendered_yaml: rendered(managed, customYaml),
+    managed,
   }
   state.revisions.push(rev)
   return rev
@@ -182,6 +207,7 @@ function apply(
   restoredFrom: number | null,
   expected: number | null,
   overDrift = false,
+  managed: ManagedEntry[] = liveManaged(),
 ): Response {
   // The real pipeline's order: drift, then a stale If-Match, then validation.
   if (state.drift && !overDrift) return json(423, { message: 'panel.shoes.yaml was changed outside the panel' })
@@ -189,30 +215,38 @@ function apply(
   const invalid = yamlProblems(customYaml)
   if (invalid.length) return json(422, { message: 'Invalid configuration', problems: invalid })
 
+  const clashes = nameClashes(managed, customYaml)
+  if (clashes.length) return json(422, { message: 'Invalid configuration', problems: clashes })
+
   const current = live()
-  if (!overDrift && current && current.custom_yaml === customYaml) {
+  if (
+    !overDrift &&
+    current &&
+    current.custom_yaml === customYaml &&
+    JSON.stringify(current.managed) === JSON.stringify(managed)
+  ) {
     const result: ApplyResult = { outcome: 'unchanged', revision: summary(current), problems: [], shoes_message: null }
     return json(200, result)
   }
 
-  const bad = shoesProblems(customYaml)
+  const bad = [...shoesProblems(customYaml), ...managedShoesProblems(managed)]
   if (bad.length) {
-    const rev = record(customYaml, 'check_failed', message, bad[0].message, restoredFrom)
+    const rev = record(customYaml, 'check_failed', message, bad[0].message, restoredFrom, managed)
     return json(409, { outcome: 'check_failed', revision: summary(rev), problems: bad, shoes_message: bad[0].message } satisfies ApplyResult)
   }
   if (hasMarker(customYaml, 'reject')) {
     const msg = 'Reload rejected; current servers retained: mock'
-    const rev = record(customYaml, 'rejected', message, msg, restoredFrom)
+    const rev = record(customYaml, 'rejected', message, msg, restoredFrom, managed)
     return json(409, { outcome: 'rejected', revision: summary(rev), problems: [], shoes_message: msg } satisfies ApplyResult)
   }
   if (hasMarker(customYaml, 'failed-restored')) {
     const msg = 'Reload activation failed: mock; restarted on the previous file: Servers ready'
-    const rev = record(customYaml, 'failed_restored', message, msg, restoredFrom)
+    const rev = record(customYaml, 'failed_restored', message, msg, restoredFrom, managed)
     return json(409, { outcome: 'failed_restored', revision: summary(rev), problems: [], shoes_message: msg } satisfies ApplyResult)
   }
 
   const silent = hasMarker(customYaml, 'silent')
-  const rev = record(customYaml, silent ? 'unconfirmed' : 'applied', message, null, restoredFrom)
+  const rev = record(customYaml, silent ? 'unconfirmed' : 'applied', message, null, restoredFrom, managed)
   state.liveId = rev.id
   state.customYaml = customYaml
   state.drift = false
@@ -230,7 +264,8 @@ function view(): ConfigView {
   return {
     live: current ? summary(current) : null,
     custom_yaml: state.customYaml,
-    rendered_yaml: `${MAIN_YAML}${state.customYaml}`,
+    managed: liveManaged(),
+    rendered_yaml: rendered(liveManaged(), state.customYaml),
     main_yaml: MAIN_YAML,
     drift: state.drift,
     schema_version: '0.3.6',
@@ -243,7 +278,7 @@ function status() {
     admin_version: 'mock',
     mode: 'hub',
     shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.6', last_error: null },
-    features: ['controller-proxy', 'config-apply'],
+    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt'],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
   }
 }
@@ -312,7 +347,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
       if (!m.ok) return m.res
       const found = state.revisions.find((r) => r.id === id)
       if (!found) return json(404, { message: 'Not found' })
-      return apply(found.custom_yaml, `Restored revision ${found.id}`, found.id, m.id)
+      return apply(found.custom_yaml, `Restored revision ${found.id}`, found.id, m.id, false, found.managed ?? [])
     }
     if (!rev[2] && method === 'GET') {
       const found = state.revisions.find((r) => r.id === id)
@@ -325,6 +360,10 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const schema = (await import('../../../schema/shoes-config.v0.3.6.json')).default
     return json(200, schema)
   }
+  const entries = /^\/entries(?:\/(check|adopt|\d+)(?:\/(move|to-yaml))?)?$/.exec(route)
+  if (entries) return entriesRoute(entries[1], entries[2], method, init)
+  const gen = /^\/generate\/([^/]+)$/.exec(route)
+  if (gen && method === 'POST') return generateRoute(gen[1], init)
   return json(404, { message: 'Not found' })
 }
 
@@ -355,4 +394,351 @@ function resolveDrift(how: 'import' | 'overwrite'): Response {
   // outcome is whatever "shoes" says.
   if (how === 'import') return apply(diskText(), 'Imported from disk after a hand edit', null, state.liveId, true)
   return apply(live()?.custom_yaml ?? '', 'Overwrote a hand edit', null, state.liveId, true)
+}
+
+// ---- Entries ---------------------------------------------------------------
+
+/** Keys whose string values name an entry (sidecar/src/panel_config/names.rs). */
+const NAME_KEYS = ['name', 'client_group', 'rule_group', 'pem', 'dns_group', 'certificate_source']
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The kind shoes gives an entry, by key presence in shoes' order. */
+function entryKind(entry: Record<string, unknown>): string {
+  const has = (...keys: string[]) => keys.some((k) => k in entry)
+  if (has('clash_api_address', 'clash_api_path')) return 'clash_api'
+  if (has('cache_file_path')) return 'cache_file'
+  if (has('global_limits')) return 'global_limits'
+  if (has('certificate_source')) return 'certificate_source'
+  if (has('pem')) return 'pem'
+  if (has('client_group')) return 'client_group'
+  if (has('rule_group')) return 'rule_group'
+  if (has('dns_group')) return 'dns_group'
+  if (has('device_name', 'device_fd')) return 'tun'
+  return 'server'
+}
+
+const definedNames = (entry: unknown): string[] =>
+  isObject(entry) ? NAME_KEYS.flatMap((k) => (typeof entry[k] === 'string' ? [entry[k] as string] : [])) : []
+
+interface CustomItem {
+  /** `null` when JSON can't hold the item. */
+  entry: Record<string, unknown> | null
+  line: number
+  /** Offsets of the item's whole lines in the text. */
+  from: number
+  to: number
+}
+
+/** The items of the custom text, as the hub's span-keeping parser sees them. */
+function customItems(text: string): CustomItem[] {
+  const lineCounter = new LineCounter()
+  const doc = parseDocument(text, { lineCounter, keepSourceTokens: false })
+  if (doc.errors.length || !isSeq(doc.contents)) return []
+  return doc.contents.items.map((node) => {
+    const range = (node as { range?: [number, number, number] | null }).range ?? [0, 0, 0]
+    const json = (node as { toJSON(): unknown }).toJSON()
+    const from = text.lastIndexOf('\n', range[0] - 1) + 1
+    const nl = text.indexOf('\n', Math.max(range[1] - 1, range[0]))
+    return {
+      entry: isMap(node) && isObject(json) ? json : null,
+      line: lineCounter.linePos(range[0]).line,
+      from,
+      to: nl < 0 ? text.length : nl + 1,
+    }
+  })
+}
+
+/** Name clashes that involve a managed row, worded as the hub's. */
+function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
+  const first = new Map<string, { place: string; managed: boolean }>()
+  const out: Problem[] = []
+  const defs = [
+    ...managed.map((r) => ({ place: `panel entry ${r.id}`, managed: true, names: definedNames(r.entry), line: null as number | null })),
+    ...customItems(custom).map((i) => ({ place: `the custom entry at line ${i.line}`, managed: false, names: definedNames(i.entry), line: i.line })),
+  ]
+  for (const def of defs) {
+    for (const name of new Set(def.names)) {
+      const other = first.get(name)
+      if (!other) first.set(name, def)
+      else if (other.managed || def.managed) {
+        out.push({ source: 'rules', line: def.line, entry: null, message: `name \`${name}\` is already defined by ${other.place}` })
+      }
+    }
+  }
+  return out
+}
+
+function managedShoesProblems(managed: ManagedEntry[]): Problem[] {
+  return managed
+    .filter((r) => r.enabled && isObject(r.entry.protocol) && r.entry.protocol.type === 'sock')
+    .map((r) => ({ source: 'shoes' as const, line: null, entry: r.id, message: "unknown protocol type 'sock'" }))
+}
+
+function entryRow(source: EntryRow['source'], index: number, entry: Record<string, unknown> | null): EntryRow {
+  const type = isObject(entry?.protocol) ? entry.protocol.type : undefined
+  return {
+    source,
+    index,
+    kind: entry ? entryKind(entry) : 'unknown',
+    ...(typeof type === 'string' ? { type } : {}),
+    ...(definedNames(entry)[0] !== undefined ? { name: definedNames(entry)[0] } : {}),
+    entry,
+  }
+}
+
+function entriesView(): EntriesView {
+  const rows: EntryRow[] = liveManaged().map((r, i) => ({
+    ...entryRow('panel', i, r.entry),
+    id: r.id,
+    enabled: r.enabled,
+    note: r.note,
+  }))
+  customItems(state.customYaml).forEach((item, i) => rows.push(entryRow('custom', i, item.entry)))
+  customItems(MAIN_YAML).forEach((item, i) => rows.push(entryRow('main', i, item.entry)))
+  return { live: state.liveId, rows }
+}
+
+const unprocessable = (message: string) => json(422, { message })
+
+/** Stage 1 has forms for server entries only. */
+function requireServer(entry: unknown): Response | null {
+  if (!isObject(entry)) return unprocessable('The entry must be a JSON object')
+  const kind = entryKind(entry)
+  return kind === 'server' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
+}
+
+const label = (entry: unknown, fallback: string) => {
+  const name = isObject(entry) && typeof entry.name === 'string' ? entry.name : null
+  return name === null ? fallback : `listener ${name}`
+}
+
+const messageOr = (given: unknown, fallback: string) => (typeof given === 'string' && given.trim() ? given : fallback)
+
+const nextRowId = (rows: ManagedEntry[]) => rows.reduce((m, r) => Math.max(m, r.id), 0) + 1
+
+function entriesRoute(seg: string | undefined, action: string | undefined, method: string, init: RequestInit): Response {
+  if (seg === undefined) {
+    if (method === 'GET') return json(200, entriesView(), { ETag: etag() })
+    if (method === 'POST') return mutateEntries(init, addEntry)
+    return json(404, { message: 'Not found' })
+  }
+  if (seg === 'check') return method === 'POST' ? checkEntry(init) : json(404, { message: 'Not found' })
+  if (seg === 'adopt') return method === 'POST' ? mutateEntries(init, adoptEntry) : json(404, { message: 'Not found' })
+  const id = Number(seg)
+  if (action === undefined && method === 'PUT') return mutateEntries(init, (ctx) => replaceEntry(ctx, id))
+  if (action === undefined && method === 'DELETE') return mutateEntries(init, (ctx) => removeEntry(ctx, id))
+  if (action === 'move' && method === 'POST') return mutateEntries(init, (ctx) => moveEntry(ctx, id))
+  if (action === 'to-yaml' && method === 'POST') return mutateEntries(init, (ctx) => entryToYaml(ctx, id))
+  return json(404, { message: 'Not found' })
+}
+
+interface EntryCtx {
+  b: Record<string, any>
+  rows: ManagedEntry[]
+  custom: string
+  expected: number | null
+}
+
+type EntryMutation = (ctx: EntryCtx) => { rows: ManagedEntry[]; custom: string; message: string } | Response
+
+/** Reads the live state a mutation is based on (412 before any lookup), runs it and applies the result. */
+function mutateEntries(init: RequestInit, run: EntryMutation): Response {
+  const m = ifMatch(init)
+  if (!m.ok) return m.res
+  if (m.id !== state.liveId) return stale()
+  const next = run({ b: body(init), rows: [...liveManaged()], custom: state.customYaml, expected: m.id })
+  if (next instanceof Response) return next
+  return apply(next.custom, next.message, null, m.id, false, next.rows)
+}
+
+function addEntry({ b, rows, custom }: EntryCtx) {
+  const refused = requireServer(b.entry)
+  if (refused) return refused
+  const position = b.position ?? rows.length
+  if (!Number.isInteger(position) || position < 0 || position > rows.length) {
+    return unprocessable(`Position ${position} is out of range (0 to ${rows.length})`)
+  }
+  const message = messageOr(b.message, `Add ${label(b.entry, 'listener')}`)
+  rows.splice(position, 0, { id: nextRowId(rows), enabled: true, note: b.note ?? '', entry: b.entry })
+  return { rows, custom, message }
+}
+
+function replaceEntry({ b, rows, custom }: EntryCtx, id: number) {
+  const refused = requireServer(b.entry)
+  if (refused) return refused
+  const row = rows.find((r) => r.id === id)
+  if (!row) return json(404, { message: 'Not found' })
+  const verb = b.enabled === false && row.enabled ? 'Disable' : b.enabled === true && !row.enabled ? 'Enable' : 'Edit'
+  const message = messageOr(b.message, `${verb} ${label(b.entry, `entry ${id}`)}`)
+  rows[rows.indexOf(row)] = {
+    ...row,
+    entry: b.entry,
+    note: typeof b.note === 'string' ? b.note : row.note,
+    enabled: typeof b.enabled === 'boolean' ? b.enabled : row.enabled,
+  }
+  return { rows, custom, message }
+}
+
+function removeEntry({ b, rows, custom }: EntryCtx, id: number) {
+  const at = rows.findIndex((r) => r.id === id)
+  if (at < 0) return json(404, { message: 'Not found' })
+  const [row] = rows.splice(at, 1)
+  return { rows, custom, message: messageOr(b.message, `Delete ${label(row.entry, `entry ${id}`)}`) }
+}
+
+function moveEntry({ b, rows, custom }: EntryCtx, id: number) {
+  const at = rows.findIndex((r) => r.id === id)
+  if (at < 0) return json(404, { message: 'Not found' })
+  const position = b.position
+  if (!Number.isInteger(position) || position < 0 || position >= rows.length) {
+    return unprocessable(`Position ${position} is out of range (0 to ${rows.length - 1})`)
+  }
+  const [row] = rows.splice(at, 1)
+  rows.splice(position, 0, row)
+  return { rows, custom, message: messageOr(b.message, `Move ${label(row.entry, `entry ${id}`)}`) }
+}
+
+function adoptEntry({ b, rows, custom }: EntryCtx) {
+  const index = b.index
+  const item = Number.isInteger(index) ? customItems(custom)[index] : undefined
+  if (!item) return unprocessable(`There is no custom entry ${index}`)
+  if (!item.entry) return unprocessable(`Custom entry ${index} can't be adopted: it is not a mapping JSON can hold`)
+  const refused = requireServer(item.entry)
+  if (refused) return refused
+  rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: item.entry })
+  return {
+    rows,
+    custom: custom.slice(0, item.from) + custom.slice(item.to),
+    message: messageOr(b.message, `Adopt ${label(item.entry, `entry ${index}`)}`),
+  }
+}
+
+function entryToYaml({ b, rows, custom }: EntryCtx, id: number) {
+  const at = rows.findIndex((r) => r.id === id)
+  if (at < 0) return json(404, { message: 'Not found' })
+  if (!rows[at].enabled) return unprocessable(`Entry ${id} is disabled; enable it before moving it to YAML`)
+  const [row] = rows.splice(at, 1)
+  const head = custom === '' || custom.endsWith('\n') ? custom : `${custom}\n`
+  return {
+    rows,
+    custom: head + stringify([row.entry]),
+    message: messageOr(b.message, `Move ${label(row.entry, `entry ${id}`)} to YAML`),
+  }
+}
+
+function checkEntry(init: RequestInit): Response {
+  const b = body<{ entry?: unknown; id?: number }>(init)
+  const refused = requireServer(b.entry)
+  if (refused) return refused
+  const rows = [...liveManaged()]
+  if (b.id !== undefined) {
+    const at = rows.findIndex((r) => r.id === b.id)
+    if (at < 0) return json(404, { message: 'Not found' })
+    // Checked as it would run, even while the row is disabled.
+    rows[at] = { ...rows[at], entry: b.entry as Record<string, unknown>, enabled: true }
+  } else {
+    rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: b.entry as Record<string, unknown> })
+  }
+  const problems = [...nameClashes(rows, state.customYaml), ...managedShoesProblems(rows)]
+  const result: CheckResult = {
+    ok: problems.length === 0,
+    problems,
+    impact: problems.length ? null : { kind: 'reload', dropped: [] },
+  }
+  return json(200, result)
+}
+
+// ---- Generators ------------------------------------------------------------
+
+const SS2022_CIPHERS = [
+  '2022-blake3-aes-128-gcm',
+  '2022-blake3-aes-256-gcm',
+  '2022-blake3-chacha20-poly1305',
+  '2022-blake3-chacha20-ietf-poly1305',
+]
+
+function randomBytes(n: number): Uint8Array {
+  const out = new Uint8Array(n)
+  if (globalThis.crypto?.getRandomValues) {
+    // getRandomValues caps one call at 64 KiB.
+    globalThis.crypto.getRandomValues(out)
+  } else {
+    for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256)
+  }
+  return out
+}
+
+const b64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))
+const b64url = (bytes: Uint8Array) => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+
+function uuid(): string {
+  const h = hex(randomBytes(16)).split('')
+  h[12] = '4'
+  h[16] = '89ab'[Math.floor(Math.random() * 4)]
+  const s = h.join('')
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`
+}
+
+/** The largest lifetime in `600s`, `600` or `300-600s`; null if malformed (generate.rs `lifetime_max`). */
+function lifetimeMax(raw: string): number | null {
+  const s = raw.endsWith('s') ? raw.slice(0, -1) : raw
+  const num = (n: string) => (/^\d{1,5}$/.test(n) && Number(n) <= 65535 ? Number(n) : null)
+  const dash = s.indexOf('-')
+  if (dash < 0) return num(s)
+  const a = num(s.slice(0, dash))
+  const b = num(s.slice(dash + 1))
+  return a === null || b === null || a > b ? null : b
+}
+
+/** shoes' rules for `generate-vless-encryption` at v0.3.6, as generate.rs mirrors them. */
+function vlessEncryptionError(auth: unknown, mode: string, rtt: string, lifetime: string): string | null {
+  const list = Array.isArray(auth) ? auth : []
+  if (list.length > 8) return 'at most 8 auth methods'
+  if (list.some((a) => a !== 'x25519' && a !== 'mlkem768')) return 'auth must be x25519 or mlkem768'
+  if (!['native', 'xorpub', 'random'].includes(mode)) return 'mode must be native, xorpub or random'
+  if (!['0rtt', '1rtt'].includes(rtt)) return 'rtt must be 0rtt or 1rtt'
+  const max = lifetimeMax(lifetime)
+  if (max === null) return 'lifetime must be seconds (600s) or a range (300-600s), at most 65535'
+  if ((rtt === '0rtt') !== (max !== 0)) return 'use 1rtt with a lifetime of 0s, or 0rtt with a positive lifetime'
+  return null
+}
+
+/** Well-formed fake values: nothing here is a real keypair (the public half is not derived from the private). */
+function generateRoute(kind: string, init: RequestInit): Response {
+  const noStore = { 'Cache-Control': 'no-store' }
+  const reply = (status: number, b: unknown) => json(status, b, noStore)
+  const o = body<Record<string, any>>(init)
+  switch (kind) {
+    case 'reality-keypair':
+      return reply(200, { private_key: b64url(randomBytes(32)), public_key: b64url(randomBytes(32)) })
+    case 'reality-mldsa65-keypair':
+      return reply(200, { private_key: b64url(randomBytes(32)), public_key: b64url(randomBytes(1952)) })
+    case 'wireguard-keypair':
+      return reply(200, { private_key: b64(randomBytes(32)), public_key: b64(randomBytes(32)) })
+    case 'ss2022-password': {
+      const cipher = typeof o.cipher === 'string' ? o.cipher : ''
+      if (!SS2022_CIPHERS.includes(cipher)) return reply(422, { message: `cipher must be one of ${SS2022_CIPHERS.join(', ')}` })
+      return reply(200, { password: b64(randomBytes(cipher.includes('aes-128') ? 16 : 32)) })
+    }
+    case 'uuid':
+      return reply(200, { uuid: uuid() })
+    case 'short-id':
+      return reply(200, { short_id: hex(randomBytes(8)) })
+    case 'vless-encryption': {
+      const mode = o.mode ?? 'native'
+      const rtt = o.rtt ?? '0rtt'
+      const lifetime = o.lifetime ?? '600s'
+      const bad = vlessEncryptionError(o.auth, String(mode), String(rtt), String(lifetime))
+      if (bad) return reply(422, { message: bad })
+      const prefix = 'mlkem768x25519plus'
+      return reply(200, {
+        decryption: `${prefix}.${mode}.${lifetime}.${b64url(randomBytes(32))}`,
+        encryption: `${prefix}.${mode}.${rtt}.${b64url(randomBytes(32))}`,
+      })
+    }
+    default:
+      return reply(404, { message: 'Not found' })
+  }
 }

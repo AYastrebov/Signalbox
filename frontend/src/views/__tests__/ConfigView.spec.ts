@@ -64,6 +64,7 @@ function liveView(): HubConfigView {
   return {
     live: { id: LIVE_ID, created_at: Math.floor(Date.now() / 1000) - 180, actor: 'admin', message: '', outcome: 'applied', shoes_message: null, restored_from: null },
     custom_yaml: LIVE_TEXT,
+    managed: [],
     rendered_yaml: MAIN_YAML + LIVE_TEXT,
     main_yaml: MAIN_YAML,
     drift: false,
