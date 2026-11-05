@@ -155,7 +155,7 @@ The panel ships in English and Russian through vue-i18n 11 (Composition API, `le
 ## Adding a view
 
 1. Add a lazy-loaded route to `src/router/index.ts` (`props: true` if it takes params). The global guard already requires sign-in (hub) or an unlocked vault (direct) for every route. `meta: { blank: true }` is only for shell-less auth pages such as `/login`.
-2. Add a nav item to `navItems` in `SidebarNav.vue`, with an inline SVG icon and the route names it should `match`.
+2. Add a nav item to `navItems` in `SidebarNav.vue`, with an inline SVG icon and the route names it should `match`. A hub page that configures shoes takes `group: 'configure'`: the desk sidebar lists it under the Configure heading, and on phones (≤ 768 px) the group folds into one top-bar item that opens a menu of its pages. The bar holds the mark plus seven 44 px items at 360 px (five views, Configure, More), so a new top-level item needs a fold too, never a wider bar. Settings, the theme and sign-out sit in the More menu there (`more: true`).
 3. Create the view in `src/views/`. Keep it thin and delegate to feature components in `src/components/<feature>/`.
 4. Add TypeScript interfaces to `src/types/api.ts`, matching shoes' field names and casing.
 5. Add mock data to `src/mock/data.ts` and the route to `src/mock/server.ts`.

@@ -8,6 +8,8 @@
     "config": "Конфигурация",
     "listeners": "Входы",
     "configure": "Управление",
+    "more": "Ещё",
+    "current": "{label}: открыт раздел «{page}»",
     "settings": "Настройки",
     "signOut": "Выйти",
     "lock": "Заблокировать",
