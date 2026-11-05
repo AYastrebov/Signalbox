@@ -4,7 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { loadRuntimeConfig } from './lib/runtime-config'
 import { useSettingsStore } from './stores/settings'
-import { i18n, setLocale } from './i18n'
+import { browserLocale, i18n, setLocale } from './i18n'
 import { resolveLocale } from './i18n/registry'
 // Fonts are bundled, not fetched from Google: a self-hosted admin panel
 // shouldn't call a third party on every open, or lose its type when that's
@@ -44,13 +44,18 @@ async function bootstrap() {
 
   // The language is settled before mount, so the first paint is already in
   // it. `auto` follows the browser, including a change while the tab is open.
+  // A locale whose files fail to download leaves the current one in place
+  // (English is bundled), so the panel never fails to start over a chunk.
   app.use(i18n)
-  const applyLocale = () => setLocale(resolveLocale(settings.locale))
+  const applyLocale = async () => {
+    try {
+      await setLocale(resolveLocale(settings.locale, browserLocale.value))
+    } catch (e) {
+      console.warn('Could not load the selected language; staying in', i18n.global.locale.value, e)
+    }
+  }
   await applyLocale()
-  watch(() => settings.locale, applyLocale)
-  window.addEventListener('languagechange', () => {
-    if (settings.locale === 'auto') void applyLocale()
-  })
+  watch([() => settings.locale, browserLocale], () => void applyLocale())
 
   app.use(router)
   app.mount('#app')

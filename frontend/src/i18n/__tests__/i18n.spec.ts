@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n, setLocale } from '..'
 import { LOCALES, detectLocale, resolveLocale } from '../registry'
 import { formatBytes, formatDuration, formatMs, formatRate } from '../../utils/format'
@@ -66,8 +66,8 @@ describe('locale detection', () => {
   })
 
   it('auto follows the browser, a choice wins', () => {
-    expect(resolveLocale('auto', ['ru-RU'])).toBe('ru')
-    expect(resolveLocale('en', ['ru-RU'])).toBe('en')
+    expect(resolveLocale('auto', 'ru')).toBe('ru')
+    expect(resolveLocale('en', 'ru')).toBe('en')
   })
 })
 
@@ -102,5 +102,43 @@ describe('switching locale', () => {
     expect(formatRate(1234567, 'decimal')).toBe('1,2 МБ/с')
     expect(formatDuration(3725)).toBe('1 ч 2 мин')
     expect(formatMs(1234)).toMatch(/^1\s234 мс$/)
+  })
+})
+
+describe('formatting edge cases', () => {
+  it('formats rates below 1 B/s instead of throwing', () => {
+    // A quiet connection's average: one byte over two seconds.
+    expect(formatRate(0.5)).toBe('1 B/s')
+    expect(formatBytes(0.01)).toBe('0 B')
+  })
+})
+
+describe('locale loading', () => {
+  afterEach(() => {
+    vi.doUnmock('../locales/ru/nav.json')
+    vi.resetModules()
+  })
+
+  it('the newest choice wins when an older locale finishes loading later', async () => {
+    vi.resetModules()
+    const fresh = await import('..')
+    // Russian isn't loaded in this fresh module, so its chunk is still in flight
+    // when English (bundled) is chosen right after.
+    const ru = fresh.setLocale('ru')
+    const en = fresh.setLocale('en')
+    expect(await en).toBe(true)
+    expect(await ru).toBe(false)
+    expect(fresh.i18n.global.locale.value).toBe('en')
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('a locale whose files fail to load rejects and leaves the current one', async () => {
+    vi.resetModules()
+    vi.doMock('../locales/ru/nav.json', () => {
+      throw new Error('chunk failed')
+    })
+    const fresh = await import('..')
+    await expect(fresh.setLocale('ru')).rejects.toThrow()
+    expect(fresh.i18n.global.locale.value).toBe('en')
   })
 })

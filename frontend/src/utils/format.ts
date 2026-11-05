@@ -25,7 +25,9 @@ export function formatBytes(bytes: number, units: 'binary' | 'decimal' = 'binary
   const labels = units === 'decimal' ? DECIMAL : BINARY
   if (!Number.isFinite(bytes) || bytes <= 0) return t('units.size', { value: formatNumber(0), unit: t(labels[0]) })
   const base = units === 'decimal' ? 1000 : 1024
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(base)), labels.length - 1)
+  // Clamped at both ends: a rate below 1 B/s (a quiet connection's average)
+  // has a negative log, and there's no unit above the last.
+  const i = Math.max(0, Math.min(Math.floor(Math.log(bytes) / Math.log(base)), labels.length - 1))
   const value = bytes / Math.pow(base, i)
   return t('units.size', { value: formatNumber(value, i === 0 ? 0 : 1), unit: t(labels[i]) })
 }
