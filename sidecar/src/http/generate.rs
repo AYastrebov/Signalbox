@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
 /// Every option any kind takes; each kind reads what it needs.
 #[derive(Debug, Default, Deserialize)]
 struct Options {
+    private_key: Option<String>,
     cipher: Option<String>,
     auth: Option<Vec<String>>,
     mode: Option<String>,
@@ -54,6 +55,9 @@ async fn run(
     let opts: Options = optional_json_body(body)?;
     let req = match kind.as_str() {
         "reality-keypair" => GenerateRequest::RealityKeypair,
+        "reality-public-key" => GenerateRequest::RealityPublicKey {
+            private_key: opts.private_key.unwrap_or_default(),
+        },
         "reality-mldsa65-keypair" => GenerateRequest::MlDsa65Keypair,
         "ss2022-password" => GenerateRequest::Ss2022Password {
             cipher: opts.cipher.unwrap_or_default(),

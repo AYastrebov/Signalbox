@@ -236,6 +236,19 @@ describe('mock hub generators', () => {
     expect(enc.decryption).toMatch(/^mlkem768x25519plus\./)
   })
 
+  it('derives a Reality public key and refuses malformed private keys', async () => {
+    const ok = await gen('reality-public-key', { private_key: 'A'.repeat(43) })
+    expect(ok.status).toBe(200)
+    expect(ok.body.public_key).toMatch(b64url(32))
+    expect(ok.body.public_key).toHaveLength(43)
+    for (const private_key of ['not base64!', 'AAAA', 'A'.repeat(44), '']) {
+      const bad = await gen('reality-public-key', { private_key })
+      expect(bad.status).toBe(422)
+      expect(JSON.stringify(bad.body)).not.toContain('not base64')
+    }
+    expect((await gen('reality-public-key', {})).status).toBe(422)
+  })
+
   it('sizes the ss2022 password for its cipher and refuses others', async () => {
     const small = await gen('ss2022-password', { cipher: '2022-blake3-aes-128-gcm' })
     expect(atob(small.body.password)).toHaveLength(16)

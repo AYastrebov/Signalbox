@@ -39,6 +39,10 @@ pub enum Generated {
         private_key: String,
         public_key: String,
     },
+    /// Only the public half: the private key is never echoed back.
+    RealityPublicKey {
+        public_key: String,
+    },
     /// `private_key` is shoes' `mldsa65_seed`, `public_key` its `mldsa65_verify`.
     MlDsa65Keypair {
         private_key: String,
@@ -66,6 +70,10 @@ pub enum Generated {
 #[derive(Debug, Clone, PartialEq)]
 pub enum GenerateRequest {
     RealityKeypair,
+    /// The public key of a Reality private key, derived in-process.
+    RealityPublicKey {
+        private_key: String,
+    },
     MlDsa65Keypair,
     Ss2022Password {
         cipher: String,
@@ -111,6 +119,7 @@ pub async fn generate_with(
             let out = run(shoes_bin, &["generate-reality-keypair"], timeout).await?;
             parse_reality(&out)
         }
+        GenerateRequest::RealityPublicKey { private_key } => reality_public_key(&private_key),
         GenerateRequest::MlDsa65Keypair => {
             let out = run(shoes_bin, &["generate-reality-mldsa65-keypair"], timeout).await?;
             parse_mldsa65(&out)
@@ -158,6 +167,27 @@ pub async fn generate_with(
             parse_vless_encryption(&out)
         }
     }
+}
+
+/// X25519 base-point multiplication, as `shoes generate-reality-keypair` does
+/// (`compute_public_key`, src/reality/reality_config.rs:113-131 at v0.3.6);
+/// both keys are base64url without padding. The error never echoes the input.
+fn reality_public_key(private_key: &str) -> Result<Generated, GenerateError> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let raw = URL_SAFE_NO_PAD
+        .decode(private_key)
+        .ok()
+        .and_then(|v| <[u8; 32]>::try_from(v).ok())
+        .ok_or_else(|| {
+            GenerateError::Invalid(
+                "private_key must be 32 bytes as base64url without padding (43 characters)".into(),
+            )
+        })?;
+    let secret = x25519_dalek::StaticSecret::from(raw);
+    let public = x25519_dalek::PublicKey::from(&secret);
+    Ok(Generated::RealityPublicKey {
+        public_key: URL_SAFE_NO_PAD.encode(public.as_bytes()),
+    })
 }
 
 fn wireguard_keypair() -> Generated {
@@ -785,5 +815,62 @@ mod tests {
         )
         .await;
         assert!(matches!(r, Err(GenerateError::Shoes(_))), "{r:?}");
+    }
+
+    fn b64url_of(raw: &[u8]) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
+    }
+
+    async fn reality_public(private_key: &str) -> Result<Generated, GenerateError> {
+        generate(
+            &fake(),
+            GenerateRequest::RealityPublicKey {
+                private_key: private_key.into(),
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn reality_public_key_matches_rfc7748_vector() {
+        // RFC 7748 §6.1, Alice, as base64url without padding.
+        let private =
+            hex::decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+                .unwrap();
+        let public =
+            hex::decode("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+                .unwrap();
+        assert_eq!(
+            reality_public(&b64url_of(&private)).await.unwrap(),
+            Generated::RealityPublicKey {
+                public_key: b64url_of(&public)
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn reality_public_key_round_trips_a_pair() {
+        let secret =
+            x25519_dalek::StaticSecret::from(<[u8; 32]>::try_from(random_bytes(32)).unwrap());
+        let public = x25519_dalek::PublicKey::from(&secret);
+        let Ok(Generated::RealityPublicKey { public_key }) =
+            reality_public(&b64url_of(&secret.to_bytes())).await
+        else {
+            panic!()
+        };
+        assert_eq!(public_key, b64url_of(public.as_bytes()));
+        assert_eq!(public_key.len(), 43);
+    }
+
+    #[tokio::test]
+    async fn reality_public_key_refuses_bad_keys_without_echoing_them() {
+        let wrong_len = b64url_of(&[7u8; 31]);
+        for bad in ["not base64 !!", "", wrong_len.as_str(), "AAAA=", "+/+/"] {
+            let Err(GenerateError::Invalid(m)) = reality_public(bad).await else {
+                panic!("{bad:?}")
+            };
+            assert!(bad.is_empty() || !m.contains(bad), "{m}");
+        }
     }
 }
