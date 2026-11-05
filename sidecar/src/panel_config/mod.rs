@@ -3,6 +3,7 @@
 
 pub mod impact;
 pub mod render;
+pub mod store;
 
 use serde::{Deserialize, Serialize};
 

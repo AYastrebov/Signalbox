@@ -128,7 +128,9 @@ All routes sit under `/<p>/api/v1/`. They need a session, and mutating routes pa
 Migration `0002`:
 
 - `config_revisions(id, created_at, actor, message, custom_yaml, rendered_yaml, rendered_hash, outcome, shoes_message, restored_from)`
-- `config_state(id = 1, live_revision_id, disk_hash)`
+- `config_state(id = 1, disk_hash)`
+
+The live revision is the newest `applied` or `unconfirmed` row, derived by query.
 
 Keep the latest 200 revisions and never delete the live one.
 

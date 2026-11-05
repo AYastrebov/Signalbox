@@ -7,7 +7,10 @@ use anyhow::{Context, anyhow};
 use rusqlite::Connection;
 
 /// Ordered migrations; the version is the `PRAGMA user_version` after applying.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../migrations/0001_init.sql")),
+    (2, include_str!("../migrations/0002_config.sql")),
+];
 
 #[derive(Clone)]
 pub struct Db {
@@ -82,7 +85,7 @@ mod tests {
     #[tokio::test]
     async fn fresh_db_is_at_latest_version() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 1);
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 2);
     }
 
     #[tokio::test]
@@ -91,7 +94,7 @@ mod tests {
         let path = dir.path().join("admin.db");
         drop(Db::open(&path).unwrap());
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 1);
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 2);
     }
 
     #[tokio::test]
