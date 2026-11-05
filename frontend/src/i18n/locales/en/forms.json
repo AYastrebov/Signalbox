@@ -148,7 +148,83 @@
         "anyOfTypes": "Expected one of: {types}.",
         "anyOf": "The value does not match any accepted form."
       },
-      "transportRequiredQuic": "{protocol} listeners need the quic transport set explicitly."
+      "transportRequiredQuic": "{protocol} listeners need the quic transport set explicitly.",
+      "yamlSyntax": "The YAML doesn't parse: {message}",
+      "nameTaken": "Another entry is already named {name}."
+    },
+    "more": "More options",
+    "docs": "Docs",
+    "docsFor": "{protocol} documentation",
+    "protocolInner": "Protocol inside",
+    "protocolPick": "Pick a protocol",
+    "protocolUnsupported": "This stage has no form for {type}. Its fields stay in the YAML block below.",
+    "viewYaml": "View YAML",
+    "otherProblems": "Other problems",
+    "control": {
+      "clear": "Not set",
+      "show": "Show",
+      "hide": "Hide",
+      "showLabelled": "Show {field}",
+      "hideLabelled": "Hide {field}",
+      "on": "On",
+      "off": "Off",
+      "default": "default",
+      "notSet": "Not set",
+      "notSetDefault": "Not set (default {value})",
+      "item": "{field}, item {n}",
+      "removeItem": "Remove {field}, item {n}",
+      "remove": "Remove",
+      "add": "Add"
+    },
+    "generate": {
+      "action": "Generate",
+      "busy": "Generating…",
+      "labelled": "Generate {field}",
+      "failed": "The hub couldn't generate a value.",
+      "companion": "Give clients this half:"
+    },
+    "publicKey": {
+      "label": "Public key",
+      "copy": "Copy the public key",
+      "copyShort": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Select the key and copy it by hand.",
+      "pending": "Deriving the public key…",
+      "failed": "The hub couldn't derive the public key.",
+      "help": "Clients need this key. The entry stores only the private key; this one is derived from it."
+    },
+    "certificate": {
+      "mode": "How the certificate is given",
+      "ref": "Name or path",
+      "pem": "Inline PEM",
+      "pemPlaceholder": "-----BEGIN CERTIFICATE-----"
+    },
+    "address": {
+      "mode": "Kind of address",
+      "single": "Address",
+      "list": "Several",
+      "path": "Unix socket",
+      "portUsed": "Port {ports} is already used by another listener. | Ports {ports} are already used by other listeners.",
+      "pathPlaceholder": "/run/shoes.sock"
+    },
+    "target": {
+      "tls": "TLS · {name}",
+      "reality": "Reality · {name}",
+      "serverName": "Server name",
+      "serverNameHelp": "The name clients send (SNI). This target answers it.",
+      "serverNameRealityHelp": "The name clients send (SNI), usually the destination's host name.",
+      "nameRequired": "Enter a server name.",
+      "nameTaken": "{name} already has a target here.",
+      "remove": "Remove",
+      "removeLabelled": "Remove target {name}",
+      "newName": "New target's server name",
+      "addReality": "Add Reality target",
+      "addTls": "Add TLS target"
+    },
+    "other": {
+      "label": "Other fields",
+      "help": "Fields this form doesn't show, as YAML. They're saved with the entry.",
+      "placeholder": "key: value"
     }
   }
 }

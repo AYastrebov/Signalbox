@@ -1,0 +1,225 @@
+<script setup lang="ts">
+// The form for one server entry (specs/27-protocol-forms.md, "Forms"). It edits the entry
+// exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
+// form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
+// and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
+// submitted, so they're announced, and returns them. Saving and drafts belong to the page.
+//
+// Import only from lazy code: this pulls in validate.ts, and with it ajv.
+import { computed, nextTick, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
+import { LISTENER_FIELDS, protocolSpec, QUIC_SETTINGS_FIELDS, type Side } from '../../forms/registry'
+import { effectiveTransport, fieldRules, type FieldProblem } from '../../forms/rules'
+import { validateEntry } from '../../forms/validate'
+import { expand, type Schema } from '../../lib/schema-walk'
+import AddressField from './AddressField.vue'
+import { provideForm, unclaimed } from './context'
+import FieldGroup from './FieldGroup.vue'
+import ProtocolSection from './ProtocolSection.vue'
+import ViewYaml from './ViewYaml.vue'
+
+const props = defineProps<{
+  modelValue: Record<string, unknown>
+  schema: object
+  side: Side
+  /** Names other entries of this kind use (not this entry's own). */
+  existingNames: string[]
+  /** Ports other listeners use, in any source (not this entry's own). */
+  usedPorts: number[]
+}>()
+const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
+const { t } = useI18n()
+
+const root = props.schema as Schema
+const ctx = provideForm(root, props.side)
+const formEl = shallowRef<HTMLFormElement | null>(null)
+
+const entry = computed<Obj>(() => props.modelValue)
+const typeOf = (e: Obj) => (isObj(e.protocol) && typeof e.protocol.type === 'string' ? e.protocol.type : '')
+const forced = computed(() => protocolSpec(typeOf(entry.value))?.transport)
+const quic = computed(() => effectiveTransport(entry.value) === 'quic')
+// QUIC settings show only for a QUIC listener; otherwise a stray block sits in Other fields,
+// where the operator can see the problem and remove it.
+const fields = computed(() => (quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings')))
+const parts = computed(() => expand({ $ref: '#/$defs/serverEntry' }, siblingsOf(entry.value), root))
+const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
+const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, siblingsOf(quicValue.value), root))
+
+const problems = computed<FieldProblem[]>(() => {
+  const e = entry.value
+  const name = typeof e.name === 'string' ? e.name : ''
+  const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: 'name', messageKey: 'forms.problem.nameTaken', params: { name } }] : []
+  const seen = new Set<string>()
+  return [...fieldRules(e), ...validateEntry(e, root), ...names, ...ctx.locals.values()].filter((p) => {
+    const id = `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+})
+watch(
+  problems,
+  (p) => {
+    ctx.problems.value = p
+    emit('problems', p)
+  },
+  { immediate: true },
+)
+const others = computed(() => unclaimed(ctx))
+
+/** Every write goes through here. Hysteria2 and TUIC always carry `transport: quic` (shoes 0.3.6 requires it). */
+function update(next: Obj) {
+  const f = protocolSpec(typeOf(next))?.transport
+  emit('update:modelValue', f && next.transport !== f ? withKey(next, 'transport', f) : next)
+}
+
+function onProtocol(p: Obj) {
+  const before = protocolSpec(typeOf(entry.value))?.transport
+  let next = withKey(entry.value, 'protocol', p)
+  const after = protocolSpec(typeOf(next))?.transport
+  if (before !== after) {
+    // What a QUIC-only protocol added goes with it, and a new one starts its QUIC settings.
+    if (before && next.transport === before) next = withKey(next, 'transport', undefined)
+    if (before === 'quic' && after !== 'quic') next = withKey(next, 'quic_settings', undefined)
+    if (after === 'quic' && !isObj(next.quic_settings)) next = withKey(next, 'quic_settings', {})
+  }
+  update(next)
+}
+
+function onAddress(key: string, v: { address: string | string[] | undefined; path: string | undefined }) {
+  update(withKey(withKey(entry.value, key, v.address), 'path', v.path))
+}
+
+/** Marks the form submitted (problems are announced from now on), opens and focuses the first problem, and returns them all. */
+function submit(): FieldProblem[] {
+  ctx.submitted.value = true
+  void nextTick(() => {
+    const el = formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (!el) return
+    for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true
+    el.focus()
+  })
+  return problems.value
+}
+defineExpose({ submit })
+</script>
+
+<template>
+  <form ref="formEl" class="entry-form entry-form--single" novalidate @submit.prevent>
+    <FieldGroup
+      :value="entry"
+      :fields="fields"
+      :parts="parts"
+      :segments="[]"
+      name="root"
+      :custom="['address', 'protocol', 'quic_settings']"
+      :skip="['path']"
+      :locked="forced ? ['transport'] : []"
+      @update="update"
+    >
+      <template #field-address="{ fieldKey }">
+        <AddressField :address-key="fieldKey" :address="entry[fieldKey]" :path="entry.path" :used-ports="usedPorts" @update="onAddress(fieldKey, $event)" />
+      </template>
+      <template #field-protocol>
+        <ProtocolSection :value="entry.protocol" :segments="['protocol']" :depth="0" @update="onProtocol" />
+      </template>
+      <template #field-quic_settings>
+        <fieldset class="entry-section" data-section="quic_settings">
+          <legend class="entry-section-title">{{ t('forms.field.quicSettings') }}</legend>
+          <p class="entry-section-help">{{ t('forms.help.quicSettings') }}</p>
+          <FieldGroup
+            :value="quicValue"
+            :fields="QUIC_SETTINGS_FIELDS"
+            :parts="quicParts"
+            :segments="['quic_settings']"
+            name="quic_settings"
+            @update="update(withKey(entry, 'quic_settings', $event))"
+          />
+        </fieldset>
+      </template>
+    </FieldGroup>
+
+    <div v-if="others.length" class="entry-problems">
+      <h3 class="entry-problems-title">{{ t('forms.otherProblems') }}</h3>
+      <ul class="entry-problems-list">
+        <li v-for="(p, i) in others" :key="i" :role="ctx.submitted.value ? 'alert' : undefined">
+          <code>{{ p.path }}</code> {{ t(p.messageKey, p.params ?? {}) }}
+        </li>
+      </ul>
+    </div>
+
+    <ViewYaml :entry="entry" :root="root" />
+  </form>
+</template>
+
+<style scoped>
+/* One column at every width: fields stack, nothing sets a fixed width (375 px phones). */
+.entry-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
+  max-width: 44rem;
+}
+
+.entry-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.entry-section-title {
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.entry-section-help {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.entry-problems {
+  padding: 12px 16px;
+  background: var(--danger-tint);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+}
+
+.entry-problems-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.entry-problems-list {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.entry-problems-list code {
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 480px) {
+  .entry-section {
+    padding: 12px;
+  }
+}
+</style>
