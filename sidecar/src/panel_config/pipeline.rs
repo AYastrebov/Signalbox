@@ -329,6 +329,12 @@ fn strip_rendered(disk: &str) -> String {
     }
 }
 
+/// What shoes runs when a run starts, and how messages name it.
+struct Running {
+    text: String,
+    name: &'static str,
+}
+
 /// How a run treats the file on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunMode {
@@ -567,9 +573,21 @@ impl Inner {
             });
         }
         // What shoes runs: the live revision, not a hand edit it never read.
+        // With none (a fresh install whose file was edited), it runs what
+        // the file held at the start, which the panel's empty file stands for.
         let running = match (&live, drifted) {
-            (Some(r), true) => r.rendered_yaml.clone(),
-            _ => disk.clone(),
+            (Some(r), true) => Running {
+                text: r.rendered_yaml.clone(),
+                name: "the live revision",
+            },
+            (None, true) => Running {
+                text: render("", ""),
+                name: "the empty configuration",
+            },
+            (_, false) => Running {
+                text: disk.clone(),
+                name: "the previous file",
+            },
         };
         let id = store::insert_revision(
             db,
@@ -653,7 +671,7 @@ impl Inner {
     async fn attempt(
         &self,
         old: &str,
-        running: &str,
+        running: &Running,
         rendered: &str,
         info: &CustomInfo,
     ) -> anyhow::Result<(Outcome, Vec<Problem>, Option<String>)> {
@@ -666,7 +684,8 @@ impl Inner {
         };
         let main = read_or_empty(&self.path(MAIN_FILE)).await?;
         let sup = &self.deps.supervisor;
-        let restart = super::impact::impact(running, rendered, &main).kind == ImpactKind::Restart
+        let restart = super::impact::impact(&running.text, rendered, &main).kind
+            == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
         let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
@@ -703,9 +722,17 @@ impl Inner {
                 // hand edit, `.prev` holds that edit, which shoes never ran:
                 // restart on what it was running instead. The edit is kept
                 // as this run's revision text.
-                let over_drift = old != running;
+                // `.prev` (the edit) goes once the file is written: the edit
+                // is in History, and a `.prev` of it would only mislead.
+                let over_drift = old != running.text;
                 if over_drift {
-                    self.write_panel(running).await?;
+                    self.write_panel(&running.text).await?;
+                    match tokio::fs::remove_file(self.path(PREV_FILE)).await {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            eprintln!("removing panel.shoes.yaml.prev: {e}");
+                        }
+                        _ => {}
+                    }
                 } else {
                     self.restore(had_prev, &old_hash).await?;
                 }
@@ -720,7 +747,7 @@ impl Inner {
                     }
                 };
                 let previous = if over_drift {
-                    "the live revision"
+                    running.name
                 } else {
                     "the previous file"
                 };
