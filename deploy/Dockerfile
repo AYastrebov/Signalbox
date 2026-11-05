@@ -8,6 +8,9 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+# The mock hub imports the editor schema from the repo root (../../../schema
+# from src/mock/), and vue-tsc type-checks it.
+COPY schema/ /src/schema/
 RUN npm run build
 
 # --- 2. shoes-admin (native musl: alpine builds for its own arch) ---------
