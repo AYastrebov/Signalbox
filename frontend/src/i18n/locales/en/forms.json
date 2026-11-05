@@ -152,7 +152,9 @@
       "yamlSyntax": "The YAML doesn't parse: {message}",
       "nameTaken": "Another entry is already named {name}.",
       "yamlUnsafeInteger": "{value} is too large a number to keep exactly. If it is a string, quote it: \"{value}\".",
-      "yamlNonFinite": "{value} has no JSON form, so it can't be saved. Quote it if it is a string."
+      "yamlNonFinite": "{value} has no JSON form, so it can't be saved. Quote it if it is a string.",
+      "yamlTag": "The tag {value} isn't supported here. Only !!str is; remove the tag, or quote the value.",
+      "yamlComplexKey": "A list or mapping can't be a key. Use a plain key, such as a name."
     },
     "more": "More options",
     "docs": "Docs",
@@ -161,6 +163,7 @@
     "protocolPick": "Pick a protocol",
     "protocolUnsupported": "This stage has no form for {type}. Its fields stay in the YAML block below.",
     "protocolYamlOnly": "{type} (YAML only)",
+    "protocolNotAllowed": "{type} (not allowed here)",
     "viewYaml": "View YAML",
     "otherProblems": "Other problems",
     "control": {
