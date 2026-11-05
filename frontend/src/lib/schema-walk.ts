@@ -100,3 +100,45 @@ export function resolve(path: Segment[], last: Siblings | undefined, root: Schem
   }
   return nodes.flatMap((n) => expand(n, last, root))
 }
+
+/** The properties the parts define: name → its schemas (as written, `$ref`s unresolved), in schema order. */
+export function propertiesOf(parts: Schema[]): Map<string, Schema[]> {
+  const out = new Map<string, Schema[]>()
+  for (const part of parts) {
+    for (const [name, sub] of Object.entries((part.properties as Schema | undefined) ?? {})) {
+      out.set(name, [...(out.get(name) ?? []), sub as Schema])
+    }
+  }
+  return out
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+function sortWith(value: unknown, nodes: unknown[], root: Schema): unknown {
+  if (Array.isArray(value)) {
+    const items = nodes.flatMap((n) => children(expand(n, undefined, root), { kind: 'item' }))
+    return value.map((v) => sortWith(v, items, root))
+  }
+  if (!isObject(value)) return value
+  const siblings: Siblings = new Map(Object.entries(value).map(([k, v]) => [k, v !== null && typeof v === 'object' ? '' : String(v)]))
+  const parts = nodes.flatMap((n) => expand(n, siblings, root))
+  const order = [...propertiesOf(parts).keys()]
+  const known = order.filter((k) => k in value)
+  const unknown = Object.keys(value)
+    .filter((k) => !order.includes(k))
+    .sort()
+  const out: Record<string, unknown> = {}
+  for (const key of [...known, ...unknown]) {
+    out[key] = sortWith(value[key], children(parts, { kind: 'key', name: key, siblings }), root)
+  }
+  return out
+}
+
+/**
+ * `value` with every mapping's keys in the schema's property order (what
+ * `node` and the parts that apply to it list), unknown keys after them in
+ * alphabetical order. Recurses through mappings, maps and lists.
+ */
+export function sortKeys(value: unknown, node: unknown, root: Schema): unknown {
+  return sortWith(value, [node], root)
+}

@@ -1,0 +1,63 @@
+import { alias, docs, main, more } from '../fields'
+import type { FieldSpec, ProtocolSpec } from '../types'
+
+// The TLS container: standard targets, Reality and ShadowTLS, picked by SNI.
+export const tls: ProtocolSpec = {
+  type: 'tls',
+  sides: ['server'],
+  docs: docs('tls'),
+  titleKey: 'forms.protocol.tls',
+  fields: {
+    server: [
+      main('tls_targets', { help: true }),
+      alias('sni_targets', 'tls_targets'),
+      alias('targets', 'tls_targets'),
+      main('reality_targets', { help: true }),
+      more('default_tls_target', { help: true }),
+      alias('default_target', 'default_tls_target'),
+      more('shadowtls_targets', { help: true }),
+      more('tls_buffer_size', { help: true }),
+    ],
+    client: [],
+  },
+}
+
+/** The Reality page on the docs site. */
+export const REALITY_DOCS = docs('reality')
+
+/** A `tls_targets` entry. `protocol` is the inner protocol, which the form nests itself. */
+export const TLS_TARGET_FIELDS: FieldSpec[] = [
+  main('certificate_source', { help: true }),
+  main('cert', { widget: 'certificate', help: true }),
+  main('key', { widget: 'certificate', help: true }),
+  main('vision', { widget: 'modifier', label: 'tlsVision', help: true }),
+  main('protocol'),
+  more('alpn_protocols', { widget: 'string-list', help: true }),
+  alias('alpn_protocol', 'alpn_protocols'),
+  more('key_exchange_groups', { help: true }),
+  more('client_ca_certs', { widget: 'string-list', help: true }),
+  alias('client_ca_cert', 'client_ca_certs'),
+  more('client_fingerprints', { widget: 'string-list', help: true }),
+  alias('client_fingerprint', 'client_fingerprints'),
+  more('override_rules', { help: true }),
+  alias('override_rule', 'override_rules'),
+]
+
+/** A `reality_targets` entry. The map key is the server name the client sends. */
+export const REALITY_TARGET_FIELDS: FieldSpec[] = [
+  main('dest', { help: true }),
+  main('private_key', { widget: 'generate', generate: 'reality-keypair', help: true }),
+  main('short_ids', { widget: 'generate', generate: 'short-id', help: true }),
+  alias('short_id', 'short_ids'),
+  main('vision', { widget: 'modifier', label: 'tlsVision', help: true }),
+  main('protocol'),
+  more('mldsa65_seed', { widget: 'generate', generate: 'reality-mldsa65-keypair', help: true }),
+  more('max_time_diff', { help: true }),
+  more('min_client_version', { help: true }),
+  more('max_client_version', { help: true }),
+  more('cipher_suites', { help: true }),
+  alias('cipher_suite', 'cipher_suites'),
+  more('dest_client_chain', { help: true }),
+  more('override_rules', { help: true }),
+  alias('override_rule', 'override_rules'),
+]
