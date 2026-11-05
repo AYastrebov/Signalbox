@@ -1,6 +1,6 @@
 # Spec 26 — Apply pipeline and YAML editor
 
-**Status:** draft, awaiting approval · **Priority:** P1 · **Difficulty:** L · **Depends on:** [25](25-sidecar-foundation.md) (shipped in v0.1.0)
+**Status:** implemented · **Priority:** P1 · **Difficulty:** L · **Depends on:** [25](25-sidecar-foundation.md) (shipped in v0.1.0)
 
 Milestone 2 of [24-deep-integration.md](24-deep-integration.md) (§4, §12). It replaces [21](21-config-editor.md), whose editor UI ideas it keeps. shoes behavior it relies on: [research/shoes-runtime.md](research/shoes-runtime.md) (CLI, reload, output lines).
 
@@ -43,6 +43,7 @@ Rendering writes a header comment and the managed entries, then a `# --- custom 
 
 **Custom text rules** (each violation is a 422 with a message naming the line):
 - It must parse as YAML, and its top level must be a block sequence of mappings (or empty). A flow sequence (`[ … ]`) or a bare mapping is refused, because it can't be concatenated after the managed entries.
+- It holds one YAML document: a second document, a leading `---` marker or a `%` directive is refused, because each would split the file into documents once managed entries precede it.
 - It may not define `clash_api_address`. The controller lives in `main.yaml`, and a second controller would bypass the hub's proxy.
 - Everything else is shoes' call, made by `shoes check`: unknown keys, name clashes across files, references between entries.
 
@@ -50,7 +51,7 @@ Rendering writes a header comment and the managed entries, then a `# --- custom 
 
 **Import and drift.** The hub stores the hash of the file it last wrote.
 - **First start on M2:** if `panel.shoes.yaml` holds anything other than `[]`, its text becomes revision 1 ("Imported from disk") as the custom part. Installs where someone edited the file by hand lose nothing.
-- **Later edits on disk:** if the file's hash stops matching, the hub reports **drift** (in `/status` and `GET /config`) and refuses to apply until the operator resolves it. Resolving is either "Import the file on disk" (a new revision with that text) or "Overwrite with revision N".
+- **Later edits on disk:** if the file's hash stops matching, the hub reports **drift** (in `/status` and `GET /config`) and refuses to apply until the operator resolves it. Resolving is either "Check and apply the file on disk" or "Overwrite with revision N". shoes runs with `--no-reload`, so a hand edit isn't what it runs: Import strips the panel's header and marker lines, then puts the entries through the normal apply (validate, `shoes check`, swap, reload or restart, confirm) as a new revision, and its outcome is whatever shoes reports. Text the panel's rules refuse is a 422. A run that `shoes check` or a reload refuses leaves the drift standing, so Overwrite stays available. A run that stops shoes is rolled back to the live revision, not to the hand edit shoes never ran: shoes restarts on it and the drift clears, while the edit stays in History as the failed revision's text. Overwrite applies the live revision again the same way.
 
 ## Apply pipeline
 
@@ -128,7 +129,9 @@ All routes sit under `/<p>/api/v1/`. They need a session, and mutating routes pa
 Migration `0002`:
 
 - `config_revisions(id, created_at, actor, message, custom_yaml, rendered_yaml, rendered_hash, outcome, shoes_message, restored_from)`
-- `config_state(id = 1, live_revision_id, disk_hash)`
+- `config_state(id = 1, disk_hash)`
+
+The live revision is the newest `applied` or `unconfirmed` row, derived by query.
 
 Keep the latest 200 revisions and never delete the live one.
 

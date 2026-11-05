@@ -11,6 +11,7 @@ on:
       - "deploy/**"
       - "frontend/**"
       - "tools/**"
+      - "schema/**"
       - ".github/workflows/sidecar.yml"
       - ".github/workflows/shoes-admin-image-reusable.yml"
   pull_request:
@@ -19,6 +20,7 @@ on:
       - "deploy/**"
       - "frontend/**"
       - "tools/**"
+      - "schema/**"
       - ".github/workflows/sidecar.yml"
       - ".github/workflows/shoes-admin-image-reusable.yml"
 

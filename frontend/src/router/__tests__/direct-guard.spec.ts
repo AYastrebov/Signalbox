@@ -1,0 +1,23 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('../../lib/runtime-config', () => ({
+  getRuntimeConfig: () => ({ mode: 'direct' }),
+  getRuntimeApiUrl: () => '',
+  getRuntimeAuthMode: () => 'none',
+}))
+
+beforeEach(() => {
+  vi.stubEnv('VITE_MOCK', 'true')
+  window.history.replaceState({}, '', '/')
+})
+
+describe('direct mode feature gate', () => {
+  it('/config (a hub feature) redirects home', async () => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    const router = (await import('../index')).default
+    await router.push('/config')
+    expect(router.currentRoute.value.name).not.toBe('config')
+  })
+})

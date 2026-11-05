@@ -1,0 +1,5067 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v0.3.6.json",
+  "title": "shoes config",
+  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.6. Hints only; shoes check is authoritative.",
+  "x-shoes-version": "0.3.6",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/entry"
+  },
+  "$defs": {
+    "netLocation": {
+      "type": "string",
+      "description": "A host and port, such as \"example.com:443\" or \"1.2.3.4:80\".",
+      "examples": [
+        "example.com:443"
+      ]
+    },
+    "bindAddress": {
+      "type": "string",
+      "description": "A listen address: \"ip:port\", a port range \"ip:p1-p2\", or \"[::]:port\".",
+      "examples": [
+        "0.0.0.0:443",
+        "[::]:443",
+        "0.0.0.0:20000-20010"
+      ]
+    },
+    "transport": {
+      "enum": [
+        "tcp",
+        "quic",
+        "udp"
+      ],
+      "description": "Transport: tcp (default), quic, or udp (WireGuard only)."
+    },
+    "keyExchangeGroups": {
+      "type": "array",
+      "description": "Ordered TLS key exchange groups. Non-empty, no duplicates; a hybrid-only list is incompatible with vision and TUIC 0-RTT.",
+      "items": {
+        "enum": [
+          "X25519MLKEM768",
+          "SecP256r1MLKEM768",
+          "X25519",
+          "SecP256r1",
+          "SecP384r1"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "cipherSuites": {
+      "description": "TLS 1.3 cipher suites for REALITY. Empty or absent uses the default set.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/cipherSuite"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cipherSuite"
+          }
+        }
+      ]
+    },
+    "cipherSuite": {
+      "enum": [
+        "TLS_AES_128_GCM_SHA256",
+        "TLS_AES_256_GCM_SHA384",
+        "TLS_CHACHA20_POLY1305_SHA256"
+      ],
+      "description": "A TLS 1.3 cipher suite name."
+    },
+    "tcpSettings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "TCP socket options. Only valid with transport tcp.",
+      "additionalProperties": false,
+      "properties": {
+        "no_delay": {
+          "type": "boolean",
+          "description": "Set TCP_NODELAY on sockets.",
+          "default": true
+        }
+      }
+    },
+    "xhttpRange": {
+      "description": "An integer or a \"min-max\" range string.",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "resourceLimits": {
+      "type": "object",
+      "description": "Userspace network stack limits (TUN and WireGuard).",
+      "additionalProperties": false,
+      "properties": {
+        "tcp_buffer_size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Per-connection TCP buffer size in bytes, 1024 to 16 MiB.",
+          "default": 32768
+        },
+        "tcp_memory_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size."
+        },
+        "max_tcp_connections": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum TCP connections. Omit for unlimited."
+        },
+        "max_udp_sessions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum UDP sessions. Omit for unlimited."
+        },
+        "max_udp_destinations": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum UDP destinations in total. Omit for unlimited."
+        },
+        "max_udp_destinations_per_session": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum UDP destinations per session. Omit for unlimited."
+        },
+        "max_udp_queued_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Shared outbound UDP payload allowance in bytes, at least 65535."
+        }
+      }
+    },
+    "h2mux": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "HTTP/2 multiplexing (sing-box h2mux) over this client.",
+      "additionalProperties": false,
+      "properties": {
+        "max_connections": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum underlying connections.",
+          "default": 4
+        },
+        "min_streams": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Streams per connection before another connection opens.",
+          "default": 4
+        },
+        "max_streams": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum streams per connection; 0 means no limit.",
+          "default": 0
+        },
+        "padding": {
+          "type": "boolean",
+          "description": "Enable h2mux padding.",
+          "default": false
+        }
+      }
+    },
+    "shadowsocksConfig": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Shadowsocks layer inside Trojan.",
+      "required": [
+        "cipher",
+        "password"
+      ],
+      "properties": {
+        "cipher": {
+          "$ref": "#/$defs/shadowsocksCipher"
+        },
+        "password": {
+          "type": "string",
+          "description": "Shadowsocks password, or base64 keys for 2022 ciphers."
+        }
+      }
+    },
+    "shadowsocksCipher": {
+      "type": "string",
+      "description": "Cipher, such as aes-128-gcm, aes-256-gcm, chacha20-ietf-poly1305 or 2022-blake3-aes-256-gcm.",
+      "examples": [
+        "aes-128-gcm",
+        "aes-256-gcm",
+        "chacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm",
+        "2022-blake3-aes-256-gcm",
+        "2022-blake3-chacha20-poly1305"
+      ]
+    },
+    "vmessCipher": {
+      "type": "string",
+      "description": "VMess cipher: aes-128-gcm, chacha20-poly1305 (chacha20-ietf-poly1305) or none.",
+      "examples": [
+        "aes-128-gcm",
+        "chacha20-poly1305",
+        "chacha20-ietf-poly1305",
+        "none"
+      ]
+    },
+    "wsPingType": {
+      "enum": [
+        "disabled",
+        "pingframe",
+        "ping",
+        "ping-frame",
+        "emptyframe",
+        "empty",
+        "empty-frame"
+      ],
+      "description": "Keepalive frames: ping-frame (default), empty-frame for clients that drop pings, or disabled."
+    },
+    "xhttpMode": {
+      "enum": [
+        "auto",
+        "packet-up",
+        "stream-up",
+        "stream-one"
+      ],
+      "description": "XHTTP upload mode.",
+      "default": "auto"
+    },
+    "xhttpVersion": {
+      "enum": [
+        "auto",
+        "h1",
+        "h2",
+        "h3"
+      ],
+      "description": "HTTP version for XHTTP.",
+      "default": "auto"
+    },
+    "xhttpLimits": {
+      "type": "object",
+      "description": "XHTTP session, buffer and timeout limits.",
+      "additionalProperties": false,
+      "properties": {
+        "max_sessions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum concurrent sessions."
+        },
+        "max_pending_sessions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum sessions waiting for their second half."
+        },
+        "max_buffered_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum buffered bytes across sessions."
+        },
+        "max_session_buffered_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum buffered bytes per session."
+        },
+        "max_requests_per_connection": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum requests per HTTP connection."
+        },
+        "max_requests_per_session": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum requests per session."
+        },
+        "max_requests": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum concurrent requests."
+        },
+        "h2_stream_window_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "HTTP/2 stream flow-control window in bytes."
+        },
+        "h2_connection_window_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "HTTP/2 connection flow-control window in bytes."
+        },
+        "setup_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds to wait for a session to be set up."
+        },
+        "packet_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds to wait for the next packet-up request."
+        },
+        "response_header_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds to wait for response headers."
+        }
+      }
+    },
+    "fakeIp": {
+      "description": "Fake-IP DNS: true for defaults, false to disable, or options.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ipv4_range": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "IPv4 pool for fake addresses.",
+              "default": "198.18.0.0/15"
+            },
+            "ipv6_range": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "IPv6 pool for fake addresses; null disables IPv6 fake answers."
+            },
+            "max_entries": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Maximum fake-IP mappings kept.",
+              "default": 65536
+            },
+            "bypass_domains": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Domains answered with real addresses."
+            },
+            "missing_family": {
+              "enum": [
+                "forward",
+                "nodata"
+              ],
+              "description": "Queries for a family without a pool: forward them or answer NODATA.",
+              "default": "forward"
+            },
+            "https_records": {
+              "enum": [
+                "forward",
+                "suppress"
+              ],
+              "description": "HTTPS/SVCB records: forward them or suppress them.",
+              "default": "forward"
+            },
+            "state_file": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "File that persists mappings across restarts."
+            }
+          }
+        }
+      ]
+    },
+    "dnsServerSpec": {
+      "description": "A DNS server: a URL (\"system\", \"udp://8.8.8.8\", \"tls://1.1.1.1\", \"https://…\"), a dns_group name, or an object with options.",
+      "anyOf": [
+        {
+          "type": "string",
+          "examples": [
+            "system",
+            "udp://1.1.1.1",
+            "tcp://1.1.1.1",
+            "tls://1.1.1.1",
+            "https://1.1.1.1/dns-query",
+            "h3://1.1.1.1/dns-query"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "DNS server URL, or \"system\" for the OS resolver."
+            },
+            "client_chain": {
+              "$ref": "#/$defs/clientChains",
+              "description": "Proxy chain used to reach this DNS server. UDP and H3 servers need a direct chain."
+            },
+            "bootstrap_url": {
+              "type": "string",
+              "description": "Resolver for this server's hostname: an IP-only DNS URL or a dns_group name."
+            },
+            "server_name": {
+              "type": "string",
+              "description": "TLS server name override for tls/https/h3 servers."
+            },
+            "ip_strategy": {
+              "enum": [
+                "ipv4_only",
+                "ipv6_only",
+                "ipv4_and_ipv6",
+                "ipv4_then_ipv6",
+                "ipv6_then_ipv4"
+              ],
+              "description": "Which address families to query.",
+              "default": "ipv4_then_ipv6"
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Query timeout in seconds; 0 disables it.",
+              "default": 5
+            },
+            "connect_timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Connection timeout in seconds.",
+              "default": 5
+            },
+            "attempts": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Attempts per query.",
+              "default": 1
+            },
+            "native_cache_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Cache lifetime for the system resolver only; 0 disables caching."
+            }
+          }
+        }
+      ]
+    },
+    "dnsServers": {
+      "description": "DNS servers: a dns_group name, a server, or a list of servers.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/dnsServerSpec"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dnsServerSpec"
+          }
+        }
+      ]
+    },
+    "dnsConfig": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+      "additionalProperties": false,
+      "properties": {
+        "fake_ip": {
+          "$ref": "#/$defs/fakeIp"
+        },
+        "servers": {
+          "$ref": "#/$defs/dnsServers",
+          "description": "A dns_group name or inline DNS servers."
+        },
+        "server": {
+          "$ref": "#/$defs/dnsServers",
+          "description": "Alias of `servers`. A dns_group name or inline DNS servers."
+        }
+      }
+    },
+    "ruleSource": {
+      "type": "object",
+      "description": "A local rule-set file.",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Rule-set file path, relative to this config file."
+        },
+        "format": {
+          "enum": [
+            "srs",
+            "singbox_json",
+            "mihomo_yaml",
+            "mihomo_text",
+            "mrs",
+            "geosite_dat",
+            "geoip_dat"
+          ],
+          "description": "File format. Inferred from the extension when omitted."
+        },
+        "behavior": {
+          "enum": [
+            "domain",
+            "ipcidr",
+            "classical"
+          ],
+          "description": "Mihomo rule-set behavior."
+        },
+        "code": {
+          "type": "string",
+          "description": "Geosite or GeoIP code to load from a .dat file."
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Geosite attributes to filter by."
+        }
+      }
+    },
+    "maskPredicate": {
+      "type": "object",
+      "description": "A typed predicate with exactly one key.",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "any_destination": {
+          "type": "boolean",
+          "description": "Match every destination."
+        },
+        "domain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact domain names."
+        },
+        "domain_suffix": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Domain suffixes."
+        },
+        "subdomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Domains and all their subdomains."
+        },
+        "domain_pattern": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Domain wildcard patterns."
+        },
+        "domain_keyword": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Substrings of the domain."
+        },
+        "domain_regex": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Regular expressions matched against the domain."
+        },
+        "ip_cidr": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "IP networks in CIDR notation."
+        },
+        "destination_port": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "description": "Destination ports."
+        },
+        "destination_port_range": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Destination port ranges, \"start:end\"."
+        },
+        "rule_group": {
+          "type": "string",
+          "description": "Match the sources of this rule_group."
+        },
+        "all": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/masks"
+          },
+          "minItems": 1,
+          "description": "Match when every child matches."
+        },
+        "any": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/masks"
+          },
+          "minItems": 1,
+          "description": "Match when any child matches."
+        },
+        "not": {
+          "$ref": "#/$defs/masks",
+          "description": "Match when the child does not match."
+        }
+      }
+    },
+    "masks": {
+      "description": "What a rule matches: a mask string (CIDR, ip:port or hostname), a list (any of them), a typed predicate, or a rule-set file {path}.",
+      "anyOf": [
+        {
+          "type": "string",
+          "examples": [
+            "0.0.0.0/0",
+            "::/0",
+            "example.com"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/masks"
+          },
+          "minItems": 1
+        },
+        {
+          "$ref": "#/$defs/ruleSource"
+        },
+        {
+          "$ref": "#/$defs/maskPredicate"
+        }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "description": "A routing rule: masks to match and what to do with matching traffic.",
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "masks"
+          ]
+        },
+        {
+          "required": [
+            "mask"
+          ]
+        }
+      ],
+      "properties": {
+        "masks": {
+          "$ref": "#/$defs/masks",
+          "description": "Destinations this rule matches."
+        },
+        "mask": {
+          "$ref": "#/$defs/masks",
+          "description": "Alias of `masks`. Destinations this rule matches."
+        },
+        "no_resolve": {
+          "type": "boolean",
+          "description": "Match IP masks without resolving hostnames.",
+          "default": false
+        },
+        "action": {
+          "enum": [
+            "allow",
+            "block"
+          ],
+          "description": "allow (default) routes the traffic; block drops it.",
+          "default": "allow"
+        },
+        "override_address": {
+          "type": "string",
+          "description": "Rewrite the destination to host[:port] (allow only)."
+        },
+        "client_chains": {
+          "$ref": "#/$defs/clientChains",
+          "description": "Proxy chains for matching traffic. A list of chains is chosen round-robin. Defaults to direct."
+        },
+        "client_chain": {
+          "$ref": "#/$defs/clientChains",
+          "description": "Alias of `client_chains`. Proxy chains for matching traffic. A list of chains is chosen round-robin. Defaults to direct."
+        },
+        "client_proxies": {
+          "$ref": "#/$defs/clientSelections",
+          "description": "Deprecated: use client_chains. Proxies for matching traffic; several form a pool."
+        },
+        "client_proxy": {
+          "$ref": "#/$defs/clientSelections",
+          "description": "Alias of `client_proxies`. Deprecated: use client_chains. Proxies for matching traffic; several form a pool."
+        }
+      }
+    },
+    "rules": {
+      "description": "Routing rules: a rule_group name, a rule, or a list of rules and rule_group names. Defaults to allow everything direct.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "description": "A rule_group name, or allow-all-direct / block-all."
+        },
+        {
+          "$ref": "#/$defs/rule"
+        },
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/rule"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "ruleGroupItem": {
+      "description": "A rule, a rule-set file path, or a rule-set file object. A group holds either rules or files, not both.",
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A rule-set file path."
+        },
+        {
+          "$ref": "#/$defs/ruleSource"
+        },
+        {
+          "$ref": "#/$defs/rule"
+        }
+      ]
+    },
+    "clientSelection": {
+      "description": "A client_group name or an inline client.",
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A client_group name; \"direct\" is built in."
+        },
+        {
+          "$ref": "#/$defs/client"
+        }
+      ]
+    },
+    "clientSelections": {
+      "description": "A client_group name, an inline client, or a list of them.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/clientSelection"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clientSelection"
+          }
+        }
+      ]
+    },
+    "clientChainHop": {
+      "description": "One hop: a client_group name, an inline client, or {pool: […]} to round-robin at this hop.",
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A client_group name."
+        },
+        {
+          "type": "object",
+          "required": [
+            "pool"
+          ],
+          "properties": {
+            "pool": {
+              "description": "Clients or client_group names used round-robin at this hop.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/clientSelection"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/clientSelection"
+                  },
+                  "minItems": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/client"
+        }
+      ]
+    },
+    "clientChain": {
+      "description": "A proxy chain: a client_group name, a list of hops (in order), {chain: [hops]}, or an inline client.",
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A client_group name."
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clientChainHop"
+          },
+          "minItems": 1
+        },
+        {
+          "type": "object",
+          "required": [
+            "chain"
+          ],
+          "properties": {
+            "chain": {
+              "description": "Hops in order, first to last.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/clientChainHop"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/clientChainHop"
+                  },
+                  "minItems": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/client"
+        }
+      ]
+    },
+    "clientChains": {
+      "description": "One chain, or a list of chains chosen round-robin. A bare list of hops is one sequential chain.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/clientChain"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clientChain"
+          }
+        }
+      ]
+    },
+    "serverQuicSettings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "QUIC TLS settings. Required with transport quic.",
+      "properties": {
+        "certificate_source": {
+          "type": "string",
+          "description": "Name of a certificate_source entry. Use this or cert and key, not both."
+        },
+        "key_exchange_groups": {
+          "$ref": "#/$defs/keyExchangeGroups"
+        },
+        "cert": {
+          "type": "string",
+          "description": "Certificate: a pem entry name, a file path, or inline PEM."
+        },
+        "key": {
+          "type": "string",
+          "description": "Private key: a pem entry name, a file path, or inline PEM."
+        },
+        "alpn_protocols": {
+          "description": "ALPN protocols to offer, such as h2 and http/1.1.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "alpn_protocol": {
+          "description": "Alias of `alpn_protocols`. ALPN protocols to offer, such as h2 and http/1.1.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_ca_certs": {
+          "description": "CA certificates that client certificates must chain to (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_ca_cert": {
+          "description": "Alias of `client_ca_certs`. CA certificates that client certificates must chain to (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_fingerprints": {
+          "description": "SHA-256 fingerprints of allowed client certificates (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_fingerprint": {
+          "description": "Alias of `client_fingerprints`. SHA-256 fingerprints of allowed client certificates (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "num_endpoints": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "QUIC endpoints to run; 0 uses the thread count.",
+          "default": 0
+        }
+      }
+    },
+    "clientQuicSettings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "QUIC TLS settings for this client.",
+      "properties": {
+        "key_exchange_groups": {
+          "$ref": "#/$defs/keyExchangeGroups"
+        },
+        "verify": {
+          "type": "boolean",
+          "description": "Verify the server certificate.",
+          "default": true
+        },
+        "server_fingerprints": {
+          "description": "SHA-256 fingerprints the server certificate must match.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "server_fingerprint": {
+          "description": "Alias of `server_fingerprints`. SHA-256 fingerprints the server certificate must match.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "sni_hostname": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "SNI to send. Defaults to the address host; null sends none."
+        },
+        "alpn_protocols": {
+          "description": "ALPN protocols to offer.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "alpn_protocol": {
+          "description": "Alias of `alpn_protocols`. ALPN protocols to offer.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Client private key for mTLS: a pem name, a file path, or inline PEM."
+        },
+        "cert": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Client certificate for mTLS: a pem name, a file path, or inline PEM."
+        }
+      }
+    },
+    "tlsServerTarget": {
+      "type": "object",
+      "description": "A TLS target: the certificate to present and the protocol inside TLS.",
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "certificate_source": {
+          "type": "string",
+          "description": "Name of a certificate_source entry. Use this or cert and key, not both."
+        },
+        "key_exchange_groups": {
+          "$ref": "#/$defs/keyExchangeGroups"
+        },
+        "cert": {
+          "type": "string",
+          "description": "Certificate: a pem entry name, a file path, or inline PEM."
+        },
+        "key": {
+          "type": "string",
+          "description": "Private key: a pem entry name, a file path, or inline PEM."
+        },
+        "alpn_protocols": {
+          "description": "ALPN protocols to offer, such as h2 and http/1.1.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "alpn_protocol": {
+          "description": "Alias of `alpn_protocols`. ALPN protocols to offer, such as h2 and http/1.1.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_ca_certs": {
+          "description": "CA certificates that client certificates must chain to (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_ca_cert": {
+          "description": "Alias of `client_ca_certs`. CA certificates that client certificates must chain to (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_fingerprints": {
+          "description": "SHA-256 fingerprints of allowed client certificates (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "client_fingerprint": {
+          "description": "Alias of `client_fingerprints`. SHA-256 fingerprints of allowed client certificates (mTLS).",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "vision": {
+          "type": "boolean",
+          "description": "Enable XTLS-Vision. The inner protocol must be VLESS.",
+          "default": false
+        },
+        "protocol": {
+          "$ref": "#/$defs/serverProtocol",
+          "description": "Protocol carried inside TLS."
+        },
+        "override_rules": {
+          "$ref": "#/$defs/rules",
+          "description": "Rules that replace the server's rules for this target."
+        },
+        "override_rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `override_rules`. Rules that replace the server's rules for this target."
+        }
+      }
+    },
+    "realityServerTarget": {
+      "type": "object",
+      "description": "A REALITY target: borrows the TLS handshake of dest.",
+      "required": [
+        "private_key",
+        "dest",
+        "protocol"
+      ],
+      "properties": {
+        "mldsa65_seed": {
+          "type": "string",
+          "description": "ML-DSA-65 seed for post-quantum signatures (optional)."
+        },
+        "private_key": {
+          "type": "string",
+          "description": "X25519 private key, base64url (from shoes generate-reality-keypair)."
+        },
+        "short_ids": {
+          "description": "Accepted short IDs, hex strings up to 16 characters.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "short_id": {
+          "description": "Alias of `short_ids`. Accepted short IDs, hex strings up to 16 characters.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "dest": {
+          "$ref": "#/$defs/netLocation",
+          "description": "Real TLS server to borrow the handshake from and to fall back to, host:port."
+        },
+        "max_time_diff": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Maximum client clock difference in milliseconds.",
+          "default": 60000
+        },
+        "min_client_version": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Minimum client version [major, minor, patch]."
+        },
+        "max_client_version": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Maximum client version [major, minor, patch]."
+        },
+        "cipher_suites": {
+          "$ref": "#/$defs/cipherSuites"
+        },
+        "cipher_suite": {
+          "$ref": "#/$defs/cipherSuites",
+          "description": "Alias of `cipher_suites`. undefined"
+        },
+        "vision": {
+          "type": "boolean",
+          "description": "Enable XTLS-Vision. The inner protocol must be VLESS.",
+          "default": false
+        },
+        "protocol": {
+          "$ref": "#/$defs/serverProtocol",
+          "description": "Protocol carried inside REALITY."
+        },
+        "dest_client_chain": {
+          "description": "Hops used to reach dest. Defaults to direct.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/clientChainHop"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/clientChainHop"
+              }
+            }
+          ]
+        },
+        "override_rules": {
+          "$ref": "#/$defs/rules",
+          "description": "Rules that replace the server's rules for this target."
+        },
+        "override_rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `override_rules`. Rules that replace the server's rules for this target."
+        }
+      }
+    },
+    "shadowTlsHandshake": {
+      "type": "object",
+      "description": "ShadowTLS handshake: local (cert and key) or remote (address of a real TLS server).",
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "cert"
+            ]
+          },
+          {
+            "required": [
+              "key"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "additionalProperties": false,
+        "required": [
+          "cert",
+          "key"
+        ],
+        "properties": {
+          "cert": {
+            "type": "string",
+            "description": "Certificate for the local handshake: a pem name, a file path, or inline PEM."
+          },
+          "key": {
+            "type": "string",
+            "description": "Private key for the local handshake: a pem name, a file path, or inline PEM."
+          },
+          "alpn_protocols": {
+            "description": "ALPN protocols to offer, such as h2 and http/1.1.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "alpn_protocol": {
+            "description": "Alias of `alpn_protocols`. ALPN protocols to offer, such as h2 and http/1.1.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "client_ca_certs": {
+            "description": "CA certificates that client certificates must chain to (mTLS).",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "client_ca_cert": {
+            "description": "Alias of `client_ca_certs`. CA certificates that client certificates must chain to (mTLS).",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "client_fingerprints": {
+            "description": "SHA-256 fingerprints of allowed client certificates (mTLS).",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "client_fingerprint": {
+            "description": "Alias of `client_fingerprints`. SHA-256 fingerprints of allowed client certificates (mTLS).",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "additionalProperties": false,
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "$ref": "#/$defs/netLocation",
+            "description": "Real TLS server to handshake with, host:port."
+          },
+          "client_chain": {
+            "description": "Hops used to reach the handshake server. Defaults to direct.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/clientChainHop"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/clientChainHop"
+                }
+              }
+            ]
+          },
+          "client_proxies": {
+            "$ref": "#/$defs/clientSelections",
+            "description": "Deprecated: use client_chain."
+          },
+          "client_proxy": {
+            "$ref": "#/$defs/clientSelections",
+            "description": "Alias of `client_proxies`. Deprecated: use client_chain."
+          }
+        }
+      }
+    },
+    "shadowTlsServerTarget": {
+      "type": "object",
+      "description": "A ShadowTLS v3 target.",
+      "additionalProperties": false,
+      "required": [
+        "password",
+        "handshake",
+        "protocol"
+      ],
+      "properties": {
+        "password": {
+          "type": "string",
+          "description": "ShadowTLS password."
+        },
+        "handshake": {
+          "$ref": "#/$defs/shadowTlsHandshake"
+        },
+        "protocol": {
+          "$ref": "#/$defs/serverProtocol",
+          "description": "Protocol carried inside ShadowTLS."
+        },
+        "override_rules": {
+          "$ref": "#/$defs/rules",
+          "description": "Rules that replace the server's rules for this target."
+        },
+        "override_rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `override_rules`. Rules that replace the server's rules for this target."
+        }
+      }
+    },
+    "websocketServerTarget": {
+      "type": "object",
+      "description": "A WebSocket target, chosen by path and headers.",
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "matching_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Request path this target serves."
+        },
+        "matching_headers": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers the request must carry."
+        },
+        "protocol": {
+          "$ref": "#/$defs/serverProtocol",
+          "description": "Protocol carried inside WebSocket."
+        },
+        "ping_type": {
+          "$ref": "#/$defs/wsPingType"
+        },
+        "override_rules": {
+          "$ref": "#/$defs/rules",
+          "description": "Rules that replace the server's rules for this target."
+        },
+        "override_rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `override_rules`. Rules that replace the server's rules for this target."
+        }
+      }
+    },
+    "wireguardPeer": {
+      "type": "object",
+      "description": "A WireGuard peer.",
+      "additionalProperties": false,
+      "required": [
+        "public_key",
+        "allowed_ips"
+      ],
+      "properties": {
+        "public_key": {
+          "type": "string",
+          "description": "Peer public key, base64."
+        },
+        "pre_shared_key": {
+          "type": "string",
+          "description": "Pre-shared key, base64."
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Peer endpoint, host:port."
+        },
+        "allowed_ips": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Networks routed to this peer."
+        },
+        "persistent_keepalive": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Keepalive interval in seconds; 0 disables it.",
+          "default": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "anytlsUser": {
+      "type": "object",
+      "description": "An AnyTLS user.",
+      "additionalProperties": false,
+      "required": [
+        "password"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Label for this user."
+        },
+        "password": {
+          "type": "string",
+          "description": "User password."
+        }
+      }
+    },
+    "naiveUser": {
+      "type": "object",
+      "description": "A NaiveProxy user.",
+      "additionalProperties": false,
+      "required": [
+        "username",
+        "password"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Label for this user."
+        },
+        "username": {
+          "type": "string",
+          "description": "Username."
+        },
+        "password": {
+          "type": "string",
+          "description": "Password."
+        }
+      }
+    },
+    "serverProtocol": {
+      "type": "object",
+      "description": "Server protocol, chosen by type.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "wireguard",
+            "xhttp",
+            "splithttp",
+            "http",
+            "socks",
+            "socks5",
+            "shadowsocks",
+            "ss",
+            "snell",
+            "vless",
+            "trojan",
+            "tls",
+            "vmess",
+            "anytls",
+            "websocket",
+            "ws",
+            "portforward",
+            "forward",
+            "hysteria2",
+            "tuicv5",
+            "tuic",
+            "mixed",
+            "http+socks",
+            "socks+http",
+            "naiveproxy",
+            "naive"
+          ],
+          "description": "Protocol type.\nwireguard: WireGuard server.\nxhttp / splithttp: XHTTP (SplitHTTP) server.\nhttp: HTTP proxy server.\nsocks / socks5: SOCKS5 server.\nshadowsocks / ss: Shadowsocks server.\nsnell: Snell server.\nvless: VLESS server.\ntrojan: Trojan server.\ntls: TLS, REALITY and ShadowTLS server, routed by SNI.\nvmess: VMess server (AEAD only).\nanytls: AnyTLS server (use inside TLS).\nwebsocket / ws: WebSocket server.\nportforward / forward: Port forwarding to fixed destinations.\nhysteria2: Hysteria2 server (transport quic).\ntuicv5 / tuic: TUIC v5 server (transport quic).\nmixed / http+socks / socks+http: HTTP and SOCKS5 on one port.\nnaiveproxy / naive: NaiveProxy server (use inside TLS)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "wireguard"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "WireGuard server.",
+            "properties": {
+              "type": {
+                "description": "WireGuard server."
+              },
+              "wireguard_name": {
+                "type": "string",
+                "description": "Name of this WireGuard server, unique across the config."
+              },
+              "private_key": {
+                "type": "string",
+                "description": "Interface private key, base64."
+              },
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Interface addresses in CIDR notation."
+              },
+              "peers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/wireguardPeer"
+                },
+                "description": "Peers allowed to connect."
+              },
+              "mtu": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Interface MTU.",
+                "maximum": 65535
+              },
+              "resource_limits": {
+                "$ref": "#/$defs/resourceLimits"
+              },
+              "bind_interface": {
+                "type": "string",
+                "description": "Network interface to bind to."
+              },
+              "peer_client_chain": {
+                "$ref": "#/$defs/clientChain",
+                "description": "Proxy chain used to reach peers."
+              }
+            },
+            "required": [
+              "private_key",
+              "addresses",
+              "peers"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "xhttp",
+                  "splithttp"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "XHTTP (SplitHTTP) server.",
+            "properties": {
+              "type": {
+                "description": "XHTTP (SplitHTTP) server."
+              },
+              "path": {
+                "type": "string",
+                "description": "Request path prefix."
+              },
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Host header to require."
+              },
+              "matching_headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                },
+                "description": "Headers the request must carry."
+              },
+              "mode": {
+                "$ref": "#/$defs/xhttpMode"
+              },
+              "http_version": {
+                "$ref": "#/$defs/xhttpVersion"
+              },
+              "x_padding_bytes": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Response padding length, bytes or a range."
+              },
+              "sc_max_each_post_bytes": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Maximum size of one upload POST."
+              },
+              "sc_max_buffered_posts": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum buffered out-of-order POSTs."
+              },
+              "sc_stream_up_server_secs": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Seconds between server keepalives on stream-up."
+              },
+              "server_max_header_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum request header size in bytes."
+              },
+              "no_sse_header": {
+                "type": "boolean",
+                "description": "Do not send the text/event-stream content type.",
+                "default": false
+              },
+              "limits": {
+                "$ref": "#/$defs/xhttpLimits"
+              },
+              "protocol": {
+                "$ref": "#/$defs/serverProtocol",
+                "description": "Protocol carried inside XHTTP."
+              }
+            },
+            "required": [
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "http"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "HTTP proxy server.",
+            "properties": {
+              "type": {
+                "description": "HTTP proxy server."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username for proxy authentication."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password for proxy authentication."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "socks",
+                  "socks5"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "SOCKS5 server.",
+            "properties": {
+              "type": {
+                "description": "SOCKS5 server."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username for SOCKS authentication."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password for SOCKS authentication."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "shadowsocks",
+                  "ss"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Shadowsocks server.",
+            "properties": {
+              "type": {
+                "description": "Shadowsocks server."
+              },
+              "cipher": {
+                "$ref": "#/$defs/shadowsocksCipher"
+              },
+              "password": {
+                "type": "string",
+                "description": "Password, or base64 keys for 2022 ciphers."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "cipher",
+              "password"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "snell"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Snell server.",
+            "properties": {
+              "type": {
+                "description": "Snell server."
+              },
+              "cipher": {
+                "$ref": "#/$defs/shadowsocksCipher"
+              },
+              "password": {
+                "type": "string",
+                "description": "Snell password."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "cipher",
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "vless"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "VLESS server.",
+            "properties": {
+              "type": {
+                "description": "VLESS server."
+              },
+              "user_id": {
+                "type": "string",
+                "description": "Client UUID."
+              },
+              "decryption": {
+                "type": "string",
+                "description": "VLESS encryption server setting (from shoes generate-vless-encryption), or \"none\"."
+              },
+              "vision": {
+                "type": "boolean",
+                "description": "Enable native VLESS Vision.",
+                "default": false
+              },
+              "encryption_limits": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Limits for VLESS encryption sessions and replay tracking.",
+                "additionalProperties": false,
+                "properties": {
+                  "max_sessions": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Maximum resumable sessions."
+                  },
+                  "max_replays": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Maximum tracked replay tickets."
+                  },
+                  "max_replays_per_session": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Maximum tracked replay tickets per session."
+                  }
+                }
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "fallback": {
+                "$ref": "#/$defs/netLocation",
+                "description": "Where to proxy failed authentication attempts, host:port."
+              }
+            },
+            "required": [
+              "user_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "trojan"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Trojan server.",
+            "properties": {
+              "type": {
+                "description": "Trojan server."
+              },
+              "password": {
+                "type": "string",
+                "description": "Trojan password."
+              },
+              "shadowsocks": {
+                "$ref": "#/$defs/shadowsocksConfig"
+              }
+            },
+            "required": [
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "tls"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "TLS, REALITY and ShadowTLS server, routed by SNI.",
+            "properties": {
+              "type": {
+                "description": "TLS, REALITY and ShadowTLS server, routed by SNI."
+              },
+              "tls_targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/tlsServerTarget"
+                },
+                "description": "TLS targets keyed by SNI hostname."
+              },
+              "sni_targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/tlsServerTarget"
+                },
+                "description": "Alias of `tls_targets`. TLS targets keyed by SNI hostname."
+              },
+              "targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/tlsServerTarget"
+                },
+                "description": "Alias of `tls_targets`. TLS targets keyed by SNI hostname."
+              },
+              "default_tls_target": {
+                "$ref": "#/$defs/tlsServerTarget",
+                "description": "Target for connections whose SNI matches nothing."
+              },
+              "default_target": {
+                "$ref": "#/$defs/tlsServerTarget",
+                "description": "Alias of `default_tls_target`. Target for connections whose SNI matches nothing."
+              },
+              "shadowtls_targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/shadowTlsServerTarget"
+                },
+                "description": "ShadowTLS v3 targets keyed by SNI hostname."
+              },
+              "reality_targets": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/realityServerTarget"
+                },
+                "description": "REALITY targets keyed by SNI hostname."
+              },
+              "tls_buffer_size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "TLS record buffer size in bytes."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "vmess"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "VMess server (AEAD only).",
+            "properties": {
+              "type": {
+                "description": "VMess server (AEAD only)."
+              },
+              "cipher": {
+                "$ref": "#/$defs/vmessCipher"
+              },
+              "user_id": {
+                "type": "string",
+                "description": "Client UUID."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "force_aead": {
+                "const": true,
+                "description": "Deprecated; AEAD is always on. Remove it."
+              }
+            },
+            "required": [
+              "cipher",
+              "user_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "anytls"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "AnyTLS server (use inside TLS).",
+            "properties": {
+              "type": {
+                "description": "AnyTLS server (use inside TLS)."
+              },
+              "users": {
+                "description": "Accepted users.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/anytlsUser"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/anytlsUser"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "user": {
+                "description": "Alias of `users`. Accepted users.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/anytlsUser"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/anytlsUser"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "padding_scheme": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Padding scheme lines."
+              },
+              "padding": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Alias of `padding_scheme`. Padding scheme lines."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "fallback": {
+                "$ref": "#/$defs/netLocation",
+                "description": "Where to proxy failed authentication attempts, host:port."
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "user"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "websocket",
+                  "ws"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "WebSocket server.",
+            "properties": {
+              "type": {
+                "description": "WebSocket server."
+              },
+              "targets": {
+                "description": "WebSocket targets.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/websocketServerTarget"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/websocketServerTarget"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "target": {
+                "description": "Alias of `targets`. WebSocket targets.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/websocketServerTarget"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/websocketServerTarget"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "targets"
+                ]
+              },
+              {
+                "required": [
+                  "target"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "portforward",
+                  "forward"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Port forwarding to fixed destinations.",
+            "properties": {
+              "type": {
+                "description": "Port forwarding to fixed destinations."
+              },
+              "targets": {
+                "description": "Destinations, host:port; several are used round-robin.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/netLocation"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/netLocation"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "target": {
+                "description": "Alias of `targets`. Destinations, host:port; several are used round-robin.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/netLocation"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/netLocation"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "targets"
+                ]
+              },
+              {
+                "required": [
+                  "target"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "hysteria2"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Hysteria2 server (transport quic).",
+            "properties": {
+              "type": {
+                "description": "Hysteria2 server (transport quic)."
+              },
+              "password": {
+                "type": "string",
+                "description": "Hysteria2 password."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "tuicv5",
+                  "tuic"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "TUIC v5 server (transport quic).",
+            "properties": {
+              "type": {
+                "description": "TUIC v5 server (transport quic)."
+              },
+              "uuid": {
+                "type": "string",
+                "description": "Client UUID."
+              },
+              "password": {
+                "type": "string",
+                "description": "Client password."
+              },
+              "zero_rtt_handshake": {
+                "type": "boolean",
+                "description": "Enable 0-RTT (replayable) handshakes.",
+                "default": false
+              }
+            },
+            "required": [
+              "uuid",
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "mixed",
+                  "http+socks",
+                  "socks+http"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "HTTP and SOCKS5 on one port.",
+            "properties": {
+              "type": {
+                "description": "HTTP and SOCKS5 on one port."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username for proxy authentication."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password for proxy authentication."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "naiveproxy",
+                  "naive"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "NaiveProxy server (use inside TLS).",
+            "properties": {
+              "type": {
+                "description": "NaiveProxy server (use inside TLS)."
+              },
+              "users": {
+                "description": "Accepted users.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/naiveUser"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/naiveUser"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "user": {
+                "description": "Alias of `users`. Accepted users.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/naiveUser"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/naiveUser"
+                    },
+                    "minItems": 1
+                  }
+                ]
+              },
+              "padding": {
+                "type": "boolean",
+                "description": "Enable the padding protocol.",
+                "default": true
+              },
+              "fallback": {
+                "type": "string",
+                "description": "Absolute directory to serve files from for probes.",
+                "pattern": "^/"
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP-over-TCP.",
+                "default": true
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "user"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "clientProtocol": {
+      "type": "object",
+      "description": "Client protocol, chosen by type.",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "direct",
+            "wireguard",
+            "http",
+            "socks",
+            "socks5",
+            "shadowsocks",
+            "ss",
+            "snell",
+            "vless",
+            "trojan",
+            "reality",
+            "shadowtls",
+            "tls",
+            "vmess",
+            "websocket",
+            "ws",
+            "xhttp",
+            "splithttp",
+            "portforward",
+            "noop",
+            "anytls",
+            "naiveproxy",
+            "naive"
+          ],
+          "description": "Protocol type.\ndirect: Connect directly.\nwireguard: WireGuard client (hop 0 only).\nhttp: HTTP CONNECT proxy client.\nsocks / socks5: SOCKS5 client.\nshadowsocks / ss: Shadowsocks client.\nsnell: Snell client.\nvless: VLESS client.\ntrojan: Trojan client.\nreality: REALITY client.\nshadowtls: ShadowTLS v3 client.\ntls: TLS client.\nvmess: VMess client (AEAD only).\nwebsocket / ws: WebSocket client.\nxhttp / splithttp: XHTTP (SplitHTTP) client.\nportforward / noop: No protocol: pass the stream through as is.\nanytls: AnyTLS client (use inside TLS).\nnaiveproxy / naive: NaiveProxy client (use inside TLS)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "direct"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Connect directly.",
+            "properties": {
+              "type": {
+                "description": "Connect directly."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "wireguard"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "WireGuard client (hop 0 only).",
+            "properties": {
+              "type": {
+                "description": "WireGuard client (hop 0 only)."
+              },
+              "private_key": {
+                "type": "string",
+                "description": "Interface private key, base64."
+              },
+              "public_key": {
+                "type": "string",
+                "description": "Server public key, base64."
+              },
+              "pre_shared_key": {
+                "type": "string",
+                "description": "Pre-shared key, base64."
+              },
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Interface addresses in CIDR notation."
+              },
+              "allowed_ips": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Networks routed through the tunnel."
+              },
+              "persistent_keepalive": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Keepalive interval in seconds; 0 disables it.",
+                "maximum": 65535
+              },
+              "mtu": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Interface MTU.",
+                "maximum": 65535
+              },
+              "resource_limits": {
+                "$ref": "#/$defs/resourceLimits"
+              },
+              "peer_client_chain": {
+                "$ref": "#/$defs/clientChain",
+                "description": "Proxy chain used to reach the server."
+              }
+            },
+            "required": [
+              "private_key",
+              "public_key",
+              "addresses"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "http"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "HTTP CONNECT proxy client.",
+            "properties": {
+              "type": {
+                "description": "HTTP CONNECT proxy client."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username for proxy authentication."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password for proxy authentication."
+              },
+              "resolve_hostname": {
+                "type": "boolean",
+                "description": "Resolve hostnames locally before connecting.",
+                "default": false
+              },
+              "http_version": {
+                "enum": [
+                  "h1",
+                  "h2"
+                ],
+                "description": "HTTP version for CONNECT.",
+                "default": "h1"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "socks",
+                  "socks5"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "SOCKS5 client.",
+            "properties": {
+              "type": {
+                "description": "SOCKS5 client."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username for SOCKS authentication."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password for SOCKS authentication."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "shadowsocks",
+                  "ss"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Shadowsocks client.",
+            "properties": {
+              "type": {
+                "description": "Shadowsocks client."
+              },
+              "cipher": {
+                "$ref": "#/$defs/shadowsocksCipher"
+              },
+              "password": {
+                "type": "string",
+                "description": "Password, or base64 keys for 2022 ciphers."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "cipher",
+              "password"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "snell"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Snell client.",
+            "properties": {
+              "type": {
+                "description": "Snell client."
+              },
+              "cipher": {
+                "$ref": "#/$defs/shadowsocksCipher"
+              },
+              "password": {
+                "type": "string",
+                "description": "Snell password."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "cipher",
+              "password"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "vless"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "VLESS client.",
+            "properties": {
+              "type": {
+                "description": "VLESS client."
+              },
+              "user_id": {
+                "type": "string",
+                "description": "User UUID."
+              },
+              "encryption": {
+                "type": "string",
+                "description": "VLESS encryption client setting (from shoes generate-vless-encryption), or \"none\"."
+              },
+              "vision": {
+                "type": "boolean",
+                "description": "Enable native VLESS Vision.",
+                "default": false
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "h2mux": {
+                "$ref": "#/$defs/h2mux"
+              }
+            },
+            "required": [
+              "user_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "trojan"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Trojan client.",
+            "properties": {
+              "type": {
+                "description": "Trojan client."
+              },
+              "password": {
+                "type": "string",
+                "description": "Trojan password."
+              },
+              "shadowsocks": {
+                "$ref": "#/$defs/shadowsocksConfig"
+              },
+              "h2mux": {
+                "$ref": "#/$defs/h2mux"
+              }
+            },
+            "required": [
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "reality"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "REALITY client.",
+            "properties": {
+              "type": {
+                "description": "REALITY client."
+              },
+              "mldsa65_verify": {
+                "type": "string",
+                "description": "ML-DSA-65 verification key (optional)."
+              },
+              "public_key": {
+                "type": "string",
+                "description": "Server X25519 public key, base64url."
+              },
+              "short_id": {
+                "type": "string",
+                "description": "Short ID, hex.",
+                "default": "0000000000000000"
+              },
+              "sni_hostname": {
+                "type": "string",
+                "description": "SNI to send; must be a server reality_targets key."
+              },
+              "cipher_suites": {
+                "$ref": "#/$defs/cipherSuites"
+              },
+              "cipher_suite": {
+                "$ref": "#/$defs/cipherSuites",
+                "description": "Alias of `cipher_suites`. undefined"
+              },
+              "vision": {
+                "type": "boolean",
+                "description": "Enable XTLS-Vision. The inner protocol must be VLESS.",
+                "default": false
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside REALITY."
+              }
+            },
+            "required": [
+              "public_key",
+              "protocol"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "shadowtls"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "ShadowTLS v3 client.",
+            "properties": {
+              "type": {
+                "description": "ShadowTLS v3 client."
+              },
+              "password": {
+                "type": "string",
+                "description": "ShadowTLS password."
+              },
+              "sni_hostname": {
+                "type": "string",
+                "description": "SNI to send."
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside ShadowTLS."
+              }
+            },
+            "required": [
+              "password",
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "tls"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "TLS client.",
+            "properties": {
+              "type": {
+                "description": "TLS client."
+              },
+              "key_exchange_groups": {
+                "$ref": "#/$defs/keyExchangeGroups"
+              },
+              "verify": {
+                "type": "boolean",
+                "description": "Verify the server certificate.",
+                "default": true
+              },
+              "server_fingerprints": {
+                "description": "SHA-256 fingerprints the server certificate must match.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "server_fingerprint": {
+                "description": "Alias of `server_fingerprints`. SHA-256 fingerprints the server certificate must match.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "sni_hostname": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "SNI to send. Defaults to the address host; null sends none."
+              },
+              "alpn_protocols": {
+                "description": "ALPN protocols to offer.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "alpn_protocol": {
+                "description": "Alias of `alpn_protocols`. ALPN protocols to offer.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Client private key for mTLS: a pem name, a file path, or inline PEM."
+              },
+              "cert": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Client certificate for mTLS: a pem name, a file path, or inline PEM."
+              },
+              "tls_buffer_size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "TLS record buffer size in bytes."
+              },
+              "shadowtls_password": {
+                "type": "string",
+                "description": "Deprecated: use type shadowtls."
+              },
+              "vision": {
+                "type": "boolean",
+                "description": "Enable XTLS-Vision. The inner protocol must be VLESS.",
+                "default": false
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside TLS."
+              }
+            },
+            "required": [
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "vmess"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "VMess client (AEAD only).",
+            "properties": {
+              "type": {
+                "description": "VMess client (AEAD only)."
+              },
+              "cipher": {
+                "$ref": "#/$defs/vmessCipher"
+              },
+              "user_id": {
+                "type": "string",
+                "description": "User UUID."
+              },
+              "aead": {
+                "const": true,
+                "description": "Deprecated; AEAD is always on. Remove it."
+              },
+              "force_aead": {
+                "const": true,
+                "description": "Alias of `aead`. Deprecated; AEAD is always on. Remove it."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "h2mux": {
+                "$ref": "#/$defs/h2mux"
+              }
+            },
+            "required": [
+              "cipher",
+              "user_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "websocket",
+                  "ws"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "WebSocket client.",
+            "properties": {
+              "type": {
+                "description": "WebSocket client."
+              },
+              "matching_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Request path."
+              },
+              "matching_headers": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Request headers to send."
+              },
+              "ping_type": {
+                "$ref": "#/$defs/wsPingType"
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside WebSocket."
+              }
+            },
+            "required": [
+              "protocol"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "xhttp",
+                  "splithttp"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "XHTTP (SplitHTTP) client.",
+            "properties": {
+              "type": {
+                "description": "XHTTP (SplitHTTP) client."
+              },
+              "path": {
+                "type": "string",
+                "description": "Request path prefix."
+              },
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Host header to send."
+              },
+              "mode": {
+                "$ref": "#/$defs/xhttpMode"
+              },
+              "http_version": {
+                "$ref": "#/$defs/xhttpVersion"
+              },
+              "x_padding_bytes": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Request padding length, bytes or a range."
+              },
+              "sc_max_each_post_bytes": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Maximum size of one upload POST."
+              },
+              "sc_min_posts_interval_ms": {
+                "$ref": "#/$defs/xhttpRange",
+                "description": "Minimum milliseconds between upload POSTs."
+              },
+              "no_grpc_header": {
+                "type": "boolean",
+                "description": "Do not send the gRPC content type.",
+                "default": false
+              },
+              "download_idle_timeout_secs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Seconds before an idle download stream closes."
+              },
+              "packet_pipeline_depth": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Upload requests in flight for packet-up."
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra request headers."
+              },
+              "limits": {
+                "$ref": "#/$defs/xhttpLimits"
+              },
+              "pool": {
+                "type": "object",
+                "description": "HTTP connection pool.",
+                "additionalProperties": false,
+                "properties": {
+                  "max_connections": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Maximum pooled connections."
+                  },
+                  "max_h1_connections": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Maximum pooled HTTP/1.1 connections."
+                  },
+                  "idle_timeout_secs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Seconds before an idle connection closes."
+                  }
+                }
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside XHTTP."
+              }
+            },
+            "required": [
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "portforward",
+                  "noop"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "No protocol: pass the stream through as is.",
+            "properties": {
+              "type": {
+                "description": "No protocol: pass the stream through as is."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "anytls"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "AnyTLS client (use inside TLS).",
+            "properties": {
+              "type": {
+                "description": "AnyTLS client (use inside TLS)."
+              },
+              "password": {
+                "type": "string",
+                "description": "User password."
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              },
+              "padding_scheme": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Padding scheme lines."
+              }
+            },
+            "required": [
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "naiveproxy",
+                  "naive"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "NaiveProxy client (use inside TLS).",
+            "properties": {
+              "type": {
+                "description": "NaiveProxy client (use inside TLS)."
+              },
+              "username": {
+                "type": "string",
+                "description": "Username."
+              },
+              "password": {
+                "type": "string",
+                "description": "Password."
+              },
+              "padding": {
+                "type": "boolean",
+                "description": "Enable the padding protocol.",
+                "default": true
+              }
+            },
+            "required": [
+              "username",
+              "password"
+            ]
+          }
+        }
+      ]
+    },
+    "client": {
+      "type": "object",
+      "description": "An outbound client: where to connect and which protocol to speak.",
+      "additionalProperties": false,
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Label for this client in the dashboard and controller."
+        },
+        "bind_interface": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Network interface to bind outbound sockets to (Linux, Android)."
+        },
+        "address": {
+          "$ref": "#/$defs/netLocation",
+          "description": "Server to connect to, host:port. Not needed for direct."
+        },
+        "protocol": {
+          "$ref": "#/$defs/clientProtocol"
+        },
+        "transport": {
+          "$ref": "#/$defs/transport"
+        },
+        "tcp_settings": {
+          "$ref": "#/$defs/tcpSettings"
+        },
+        "quic_settings": {
+          "$ref": "#/$defs/clientQuicSettings"
+        }
+      }
+    },
+    "clashApiEntry": {
+      "type": "object",
+      "title": "clash_api",
+      "description": "Clash-compatible controller API listener (used by the panel).",
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "clash_api_address"
+          ]
+        },
+        {
+          "required": [
+            "clash_api_path"
+          ]
+        }
+      ],
+      "properties": {
+        "clash_api_address": {
+          "description": "Listen address(es) for the controller, ip:port.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bindAddress"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/bindAddress"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "clash_api_path": {
+          "type": "string",
+          "description": "Absolute Unix socket path for the controller.",
+          "pattern": "^/"
+        },
+        "secret": {
+          "type": "string",
+          "description": "Bearer secret clients must send. Must not be empty.",
+          "minLength": 1
+        },
+        "cors_origins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Allowed browser origins: \"*\" or exact http(s) origins."
+        },
+        "allow_private_network": {
+          "type": "boolean",
+          "description": "Answer Private Network Access preflights.",
+          "default": false
+        },
+        "connection_notes": {
+          "type": "boolean",
+          "description": "Record per-connection notes for the dashboard.",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "clash_api_address"
+              ]
+            },
+            {
+              "required": [
+                "clash_api_path"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "cacheFileEntry": {
+      "type": "object",
+      "title": "cache_file",
+      "description": "Where the controller persists selections. At most one per config.",
+      "additionalProperties": false,
+      "required": [
+        "cache_file_path"
+      ],
+      "properties": {
+        "cache_file_path": {
+          "type": "string",
+          "description": "Cache file path. The .lock suffix is reserved.",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "cache_file_path"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "globalLimitsEntry": {
+      "type": "object",
+      "title": "global_limits",
+      "description": "Process-wide limits. At most one per config.",
+      "additionalProperties": false,
+      "properties": {
+        "global_limits": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Admission caps (omit for unlimited) and QUIC buffer sizes.",
+          "additionalProperties": false,
+          "properties": {
+            "max_connections": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "Maximum concurrent connections."
+            },
+            "max_connections_per_ip": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "Maximum concurrent connections per client IP."
+            },
+            "max_streams": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "Maximum concurrent multiplexed streams."
+            },
+            "max_streams_per_connection": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "Maximum streams per connection, up to 65535.",
+              "maximum": 65535
+            },
+            "max_udp_destinations": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "Maximum UDP destinations."
+            },
+            "quic_memory_bytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "description": "QUIC memory budget in bytes."
+            },
+            "quic_receive_window": {
+              "type": "integer",
+              "minimum": 65536,
+              "description": "QUIC connection receive window, 64 KiB to 64 MiB.",
+              "maximum": 67108864,
+              "default": 2097152
+            },
+            "quic_send_window": {
+              "type": "integer",
+              "minimum": 65536,
+              "description": "QUIC send window, 64 KiB to 64 MiB.",
+              "maximum": 67108864,
+              "default": 2097152
+            },
+            "quic_stream_window": {
+              "type": "integer",
+              "minimum": 16384,
+              "description": "QUIC stream receive window, 16 KiB to 64 MiB.",
+              "maximum": 67108864,
+              "default": 262144
+            },
+            "quic_dns_memory_bytes": {
+              "type": "integer",
+              "minimum": 1048576,
+              "description": "Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.",
+              "maximum": 1073741824,
+              "default": 16777216
+            },
+            "quic_socket_buffer": {
+              "type": "integer",
+              "minimum": 65536,
+              "description": "QUIC UDP socket buffer, 64 KiB to 16 MiB.",
+              "maximum": 16777216,
+              "default": 1048576
+            },
+            "reload_grace_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds old connections may live after a reload, up to 86400.",
+              "maximum": 86400,
+              "default": 300
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "global_limits"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "certificateSourceEntry": {
+      "type": "object",
+      "title": "certificate_source",
+      "description": "A named certificate source: files on disk or ACME.",
+      "required": [
+        "certificate_source",
+        "type"
+      ],
+      "properties": {
+        "certificate_source": {
+          "type": "string",
+          "description": "Source name, 1-128 characters from A-Z a-z 0-9 - _ .",
+          "pattern": "^[A-Za-z0-9._-]{1,128}$"
+        },
+        "type": {
+          "enum": [
+            "files",
+            "acme"
+          ],
+          "description": "files: a certificate and key on disk (hot-reloaded). acme: issued and renewed automatically."
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "certificate_source": true,
+            "type": {
+              "const": "files"
+            },
+            "cert": {
+              "type": "string",
+              "description": "Certificate chain file path."
+            },
+            "key": {
+              "type": "string",
+              "description": "Private key file path."
+            }
+          },
+          "required": [
+            "cert",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "certificate_source": true,
+            "type": {
+              "const": "acme"
+            },
+            "domains": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true,
+              "description": "Lowercase DNS names to certify; no wildcards or IPs."
+            },
+            "directory_url": {
+              "type": "string",
+              "description": "ACME directory URL.",
+              "examples": [
+                "https://acme-v02.api.letsencrypt.org/directory",
+                "https://acme-staging-v02.api.letsencrypt.org/directory"
+              ]
+            },
+            "state_dir": {
+              "type": "string",
+              "description": "Directory for the account and certificates; distinct per source.",
+              "minLength": 1
+            },
+            "terms_of_service": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Exact terms-of-service URL you accept."
+            },
+            "contacts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Contact URLs, mailto: only."
+            },
+            "challenge": {
+              "type": "object",
+              "description": "ACME challenge type.",
+              "required": [
+                "type"
+              ],
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "required": [
+                    "listen"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "http01",
+                      "description": "HTTP-01 on the listen addresses."
+                    },
+                    "listen": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "description": "Socket addresses for the HTTP-01 responder, ip:port."
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "tls_alpn01",
+                      "description": "TLS-ALPN-01 on a TLS listener covering every domain."
+                    }
+                  }
+                }
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "http01",
+                    "tls_alpn01"
+                  ],
+                  "description": "http01 or tls_alpn01."
+                }
+              }
+            },
+            "ca_cert": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "CA certificate file to trust for the ACME server."
+            }
+          },
+          "required": [
+            "domains",
+            "directory_url",
+            "state_dir",
+            "challenge"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "certificate_source"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "pemEntry": {
+      "type": "object",
+      "title": "pem",
+      "description": "Named PEM data that cert, key and CA fields can refer to.",
+      "additionalProperties": false,
+      "required": [
+        "pem"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "data"
+          ]
+        }
+      ],
+      "properties": {
+        "pem": {
+          "type": "string",
+          "description": "PEM name, unique across the config."
+        },
+        "path": {
+          "type": "string",
+          "description": "PEM file path, relative to the working directory."
+        },
+        "data": {
+          "type": "string",
+          "description": "Inline PEM text."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "pem"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "clientGroupEntry": {
+      "type": "object",
+      "title": "client_group",
+      "description": "A named group of clients that rules and chains refer to.",
+      "additionalProperties": false,
+      "required": [
+        "client_group"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "client_proxies"
+          ]
+        },
+        {
+          "required": [
+            "client_proxy"
+          ]
+        }
+      ],
+      "properties": {
+        "client_group": {
+          "type": "string",
+          "description": "Group name, unique across the config. \"direct\" is built in."
+        },
+        "type": {
+          "enum": [
+            "round-robin",
+            "selector",
+            "url-test",
+            "fallback"
+          ],
+          "description": "round-robin (default), selector (picked in the dashboard), url-test (lowest latency) or fallback (first healthy).",
+          "default": "round-robin"
+        },
+        "default": {
+          "type": "string",
+          "description": "Member selected by default (selector only)."
+        },
+        "client_proxies": {
+          "description": "Members: clients, client_group names, or {name, chain} entries.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clientSelection"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/clientSelection"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "client_proxy": {
+          "description": "Alias of `client_proxies`. Members: clients, client_group names, or {name, chain} entries.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clientSelection"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/clientSelection"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "url": {
+          "type": "string",
+          "description": "Probe URL, http(s) (url-test only)."
+        },
+        "interval": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Seconds between probes, 1-86400 (url-test only).",
+          "maximum": 86400,
+          "default": 300
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Probe timeout in ms, 1-60000 (url-test only).",
+          "maximum": 60000,
+          "default": 5000
+        },
+        "tolerance": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Latency difference in ms before switching (url-test only).",
+          "maximum": 65535,
+          "default": 50
+        },
+        "lazy": {
+          "type": "boolean",
+          "description": "Probe only while the group is in use (url-test only).",
+          "default": true
+        },
+        "health_check": {
+          "type": "object",
+          "description": "Health check (fallback only).",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "interval_secs"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Probe URL, http(s)."
+            },
+            "interval_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds between checks."
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Check timeout in ms, 1-32767.",
+              "default": 5000
+            },
+            "expected_status": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "HTTP status that counts as healthy.",
+              "default": 204
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "client_group"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "ruleGroupEntry": {
+      "type": "object",
+      "title": "rule_group",
+      "description": "A named list of rules, or of rule-set files, that servers and masks refer to.",
+      "additionalProperties": false,
+      "required": [
+        "rule_group"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "rules"
+          ]
+        },
+        {
+          "required": [
+            "rule"
+          ]
+        }
+      ],
+      "properties": {
+        "rule_group": {
+          "type": "string",
+          "description": "Group name, unique across the config (allow-all-direct and block-all are built in)."
+        },
+        "rules": {
+          "description": "Rules, or rule-set files (paths or {path} objects). Not both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ruleGroupItem"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ruleGroupItem"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "rule": {
+          "description": "Alias of `rules`. Rules, or rule-set files (paths or {path} objects). Not both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ruleGroupItem"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ruleGroupItem"
+              },
+              "minItems": 1
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "rule_group"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              },
+              {
+                "required": [
+                  "client_group"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "dnsGroupEntry": {
+      "type": "object",
+      "title": "dns_group",
+      "description": "A named set of DNS servers.",
+      "additionalProperties": false,
+      "required": [
+        "dns_group"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "dns_servers"
+          ]
+        },
+        {
+          "required": [
+            "dns_server"
+          ]
+        }
+      ],
+      "properties": {
+        "dns_group": {
+          "type": "string",
+          "description": "Group name, unique across the config."
+        },
+        "fake_ip": {
+          "$ref": "#/$defs/fakeIp"
+        },
+        "dns_servers": {
+          "$ref": "#/$defs/dnsServers",
+          "description": "DNS servers, tried in order."
+        },
+        "dns_server": {
+          "$ref": "#/$defs/dnsServers",
+          "description": "Alias of `dns_servers`. DNS servers, tried in order."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "dns_group"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              },
+              {
+                "required": [
+                  "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_group"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tunEntry": {
+      "type": "object",
+      "title": "tun",
+      "description": "A TUN device listener (VPN mode).",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Label for this listener in the dashboard."
+        },
+        "sniff": {
+          "type": "boolean",
+          "description": "Sniff TLS SNI and HTTP Host to recover hostnames.",
+          "default": false
+        },
+        "segmentation_offload": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "TCP segmentation offload; automatic for owned Linux devices."
+        },
+        "resource_limits": {
+          "$ref": "#/$defs/resourceLimits"
+        },
+        "packet_information": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The fd carries a 4-byte packet information header (iOS sockets)."
+        },
+        "device_name": {
+          "type": "string",
+          "description": "TUN device name, such as tun0 (Linux)."
+        },
+        "device_fd": {
+          "type": "integer",
+          "description": "File descriptor of an existing TUN device (iOS, Android)."
+        },
+        "address": {
+          "type": "string",
+          "description": "Device IP address."
+        },
+        "netmask": {
+          "type": "string",
+          "description": "Device netmask."
+        },
+        "destination": {
+          "type": "string",
+          "description": "Device destination or gateway address (Linux)."
+        },
+        "mtu": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Device MTU.",
+          "maximum": 65535,
+          "default": 1500
+        },
+        "tcp_enabled": {
+          "type": "boolean",
+          "description": "Handle TCP.",
+          "default": true
+        },
+        "udp_enabled": {
+          "type": "boolean",
+          "description": "Handle UDP.",
+          "default": true
+        },
+        "icmp_enabled": {
+          "type": "boolean",
+          "description": "Handle ICMP echo (needs TCP).",
+          "default": true
+        },
+        "rules": {
+          "$ref": "#/$defs/rules"
+        },
+        "rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `rules`. undefined"
+        },
+        "dns": {
+          "$ref": "#/$defs/dnsConfig"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "device_name"
+              ]
+            },
+            {
+              "required": [
+                "device_fd"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              },
+              {
+                "required": [
+                  "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_group"
+                ]
+              },
+              {
+                "required": [
+                  "dns_group"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "serverEntry": {
+      "type": "object",
+      "title": "server",
+      "description": "An inbound listener: where to listen, which protocol to accept and how to route it.",
+      "additionalProperties": false,
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Label for this listener in the dashboard and controller."
+        },
+        "address": {
+          "description": "Listen address(es): ip:port, a port range, or a list.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bindAddress"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/bindAddress"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "addresses": {
+          "description": "Alias of `address`. Listen address(es).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bindAddress"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/bindAddress"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "Unix socket path to listen on (transport tcp only)."
+        },
+        "protocol": {
+          "$ref": "#/$defs/serverProtocol"
+        },
+        "transport": {
+          "$ref": "#/$defs/transport"
+        },
+        "tcp_settings": {
+          "$ref": "#/$defs/tcpSettings"
+        },
+        "quic_settings": {
+          "$ref": "#/$defs/serverQuicSettings"
+        },
+        "rules": {
+          "$ref": "#/$defs/rules"
+        },
+        "rule": {
+          "$ref": "#/$defs/rules",
+          "description": "Alias of `rules`. undefined"
+        },
+        "dns": {
+          "$ref": "#/$defs/dnsConfig"
+        },
+        "sniff": {
+          "type": "boolean",
+          "description": "Sniff TLS SNI and HTTP Host to recover hostnames.",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "address"
+              ]
+            },
+            {
+              "required": [
+                "addresses"
+              ]
+            },
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "protocol"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              },
+              {
+                "required": [
+                  "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_group"
+                ]
+              },
+              {
+                "required": [
+                  "dns_group"
+                ]
+              },
+              {
+                "required": [
+                  "device_name"
+                ]
+              },
+              {
+                "required": [
+                  "device_fd"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "protocol": {
+                "properties": {
+                  "type": {
+                    "const": "wireguard"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "protocol"
+            ]
+          },
+          "else": {
+            "anyOf": [
+              {
+                "required": [
+                  "address"
+                ]
+              },
+              {
+                "required": [
+                  "addresses"
+                ]
+              },
+              {
+                "required": [
+                  "path"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "entry": {
+      "description": "One config entry. shoes picks the kind from the keys present, in this order: clash_api_address/clash_api_path, cache_file_path, global_limits, certificate_source, pem, client_group, rule_group, dns_group, device_name/device_fd (TUN), then address/addresses/path/protocol (server).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/clashApiEntry"
+        },
+        {
+          "$ref": "#/$defs/cacheFileEntry"
+        },
+        {
+          "$ref": "#/$defs/globalLimitsEntry"
+        },
+        {
+          "$ref": "#/$defs/certificateSourceEntry"
+        },
+        {
+          "$ref": "#/$defs/pemEntry"
+        },
+        {
+          "$ref": "#/$defs/clientGroupEntry"
+        },
+        {
+          "$ref": "#/$defs/ruleGroupEntry"
+        },
+        {
+          "$ref": "#/$defs/dnsGroupEntry"
+        },
+        {
+          "$ref": "#/$defs/tunEntry"
+        },
+        {
+          "$ref": "#/$defs/serverEntry"
+        }
+      ]
+    }
+  }
+}

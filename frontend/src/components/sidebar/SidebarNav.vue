@@ -29,18 +29,32 @@ const badgeTitle = computed(() =>
   health.value === 'error' && streamError.value ? streamError.value : undefined,
 )
 
-const navItems = [
+interface NavItem {
+  to: { name: string }
+  label: string
+  icon: string
+  match: readonly string[]
+  /** Hub feature that must be on offer for the item to show. */
+  feature?: string
+}
+
+const allNavItems: readonly NavItem[] = [
   { to: { name: 'dashboard' }, label: 'nav.dashboard', icon: 'grid', match: ['dashboard'] },
   { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'] },
   { to: { name: 'proxies' }, label: 'nav.proxies', icon: 'proxies', match: ['proxies'] },
   { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
   { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
+  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'] },
-] as const
+]
+
+const navItems = computed(() =>
+  allNavItems.filter((item) => !item.feature || (hub && session.features.includes(item.feature))),
+)
 
 const activeIndex = computed(() => {
   const name = route.name?.toString() ?? ''
-  return navItems.findIndex((item) => item.match.includes(name as never))
+  return navItems.value.findIndex((item) => item.match.includes(name))
 })
 
 function lockPanel() {
@@ -117,6 +131,9 @@ const themeLabel = computed(() => {
           <rect x="1.5" y="2" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/>
           <path d="M4.5 6.5l2 1.75-2 1.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M8.5 10.5h5M4.5 13h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
           <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>

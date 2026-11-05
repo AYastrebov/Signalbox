@@ -1,0 +1,432 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, nextTick, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { ApplyResponse } from '../../composables/useHubConfig'
+import type { ReviewPhase } from '../../composables/useReviewDialog'
+import { copyText } from '../../lib/clipboard'
+import type { Impact } from '../../types/hub'
+
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    /** The live custom text. */
+    base: string
+    /** The candidate: the editor's text, or the revision being restored or compared. */
+    next: string
+    impact: Impact | null
+    mode: 'apply' | 'restore' | 'diff'
+    phase?: ReviewPhase
+    outcome?: ApplyResponse | null
+    /** A request error (not an outcome): shown above the buttons. */
+    error?: string | null
+    revisionId?: number | null
+  }>(),
+  { phase: 'idle', outcome: null, error: null, revisionId: null },
+)
+
+const emit = defineEmits<{
+  confirm: [message: string]
+  close: []
+  'load-live': []
+}>()
+
+const { t } = useI18n()
+
+// CodeMirror comes with the diff, not with the page.
+const diffFailed = shallowRef(false)
+const diffReady = shallowRef(false)
+const DiffView = defineAsyncComponent({
+  loader: () => import('./DiffView.vue').then((m) => m.default),
+  onError(_err, _retry, fail) {
+    diffFailed.value = true
+    fail()
+  },
+})
+
+const dialog = shallowRef<HTMLDialogElement | null>(null)
+const heading = shallowRef<HTMLElement | null>(null)
+const message = shallowRef('')
+const copyState = shallowRef<'idle' | 'copied' | 'failed'>('idle')
+
+const busy = computed(() => props.phase === 'checking' || props.phase === 'reloading')
+const result = computed(() => props.outcome?.result ?? null)
+const same = computed(() => props.base === props.next)
+
+const title = computed(() =>
+  t(`config.review.title${{ apply: 'Apply', restore: 'Restore', diff: 'Diff' }[props.mode]}`, { id: props.revisionId ?? '' }),
+)
+
+const phaseText = computed(() => (props.phase === 'idle' ? '' : t(`config.review.phase.${props.phase}`)))
+
+const impactText = computed(() => {
+  const kind = props.impact?.kind
+  if (!kind) return ''
+  return t(`config.impact.${kind}`)
+})
+const droppedText = computed(() =>
+  props.impact?.dropped.length ? t('config.impact.dropped', { list: props.impact.dropped.join(', ') }) : '',
+)
+
+/** The sentence for a finished request, or '' when the dialog is still asking. */
+const outcomeKey = computed(() => {
+  const o = props.outcome
+  if (!o) return null
+  if (o.status === 412) return 'stale'
+  if (o.status === 202) return 'unconfirmed'
+  const kind = o.result?.outcome
+  switch (kind) {
+    case 'rejected':
+      return 'rejected'
+    case 'failed_restored':
+      return 'failedRestored'
+    case 'check_failed':
+      return 'checkFailed'
+    case 'unchanged':
+      return 'unchanged'
+    case 'applied':
+      return 'applied'
+    default:
+      return 'other'
+  }
+})
+
+/** shoes' own words, tidied so the fixed sentence after them reads on: trimmed, ended with a full stop, never empty. */
+const shoesMessage = computed(() => {
+  const raw = (result.value?.shoes_message ?? '').trim()
+  if (!raw) return t('config.outcome.noDetails')
+  return /[.!?]$/.test(raw) ? raw : `${raw}.`
+})
+
+const outcomeText = computed(() => {
+  switch (outcomeKey.value) {
+    case 'stale':
+      // With no live revision there's no id to name; the hub's message says what happened.
+      return props.outcome?.live != null
+        ? t('config.stale', { id: props.outcome.live })
+        : (props.outcome?.message ?? t('config.stale', { id: '?' }))
+    case 'unconfirmed':
+      return t('config.outcome.unconfirmed')
+    case 'rejected':
+      return t('config.outcome.rejected', { message: shoesMessage.value })
+    case 'failedRestored':
+      return t('config.outcome.failedRestored', { message: shoesMessage.value })
+    case 'checkFailed':
+      return t('config.outcome.checkFailed')
+    case 'unchanged':
+      return t('config.outcome.unchanged')
+    case 'applied':
+      return t('config.outcome.applied', { id: result.value?.revision?.id ?? '' })
+    case 'other':
+      return props.outcome?.message ?? ''
+    default:
+      return ''
+  }
+})
+
+const outcomeProblems = computed(() => (outcomeKey.value === 'checkFailed' ? (result.value?.problems ?? []) : []))
+const failed = computed(() => ['rejected', 'failedRestored', 'checkFailed', 'stale'].includes(outcomeKey.value ?? ''))
+
+watch(
+  () => props.open,
+  async (isOpen) => {
+    const el = dialog.value
+    if (!el) return
+    if (isOpen) {
+      message.value = ''
+      copyState.value = 'idle'
+      diffReady.value = false
+      if (!el.open) {
+        if (typeof el.showModal === 'function') el.showModal()
+        else el.setAttribute('open', '')
+      }
+      await nextTick()
+      heading.value?.focus()
+    } else if (el.open) {
+      if (typeof el.close === 'function') el.close()
+      else el.removeAttribute('open')
+    }
+  },
+  { flush: 'post' },
+)
+
+function onCancel(e: Event) {
+  // Escape: never in the middle of a request.
+  e.preventDefault()
+  if (!busy.value) emit('close')
+}
+
+function onNativeClose() {
+  if (props.open) emit('close')
+}
+
+async function copyMine() {
+  copyState.value = (await copyText(props.next)) ? 'copied' : 'failed'
+}
+
+function confirm() {
+  emit('confirm', message.value.trim())
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="review-dialog"
+    aria-labelledby="review-title"
+    :aria-busy="busy"
+    @cancel="onCancel"
+    @close="onNativeClose"
+  >
+    <div v-if="open" class="review">
+      <h2 id="review-title" ref="heading" class="review-title" tabindex="-1">{{ title }}</h2>
+
+      <template v-if="outcome && outcomeKey">
+        <p
+          class="review-outcome"
+          :class="{ 'review-outcome--failed': failed }"
+          :data-test="`outcome-${outcomeKey}`"
+          role="status"
+        >
+          <span class="outcome-shape" aria-hidden="true" />
+          <span>{{ outcomeText }}</span>
+        </p>
+        <ul v-if="outcomeProblems.length" class="review-problems" data-test="outcome-problems">
+          <li v-for="(p, i) in outcomeProblems" :key="i">
+            {{ p.line ? t('config.review.problemLine', { n: p.line, message: p.message }) : p.message }}
+          </li>
+        </ul>
+        <div class="review-actions">
+          <router-link v-if="outcomeKey === 'unconfirmed'" class="ui-btn ui-btn--tinted" :to="{ name: 'logs' }" data-test="open-logs">
+            {{ t('config.outcome.openLogs') }}
+          </router-link>
+          <template v-if="outcomeKey === 'stale'">
+            <button type="button" class="ui-btn ui-btn--tinted" data-test="load-live" @click="emit('load-live')">
+              {{ t('config.staleLoad') }}
+            </button>
+            <button v-if="mode === 'apply'" type="button" class="ui-btn" data-test="copy-mine" @click="copyMine">
+              {{ t('config.staleCopy') }}
+            </button>
+          </template>
+          <button type="button" class="ui-btn" data-test="close" @click="emit('close')">{{ t('config.review.close') }}</button>
+        </div>
+        <p v-if="copyState !== 'idle'" class="review-note" role="status" data-test="copy-state">
+          {{ copyState === 'copied' ? t('config.staleCopied') : t('config.staleCopyFailed') }}
+        </p>
+      </template>
+
+      <template v-else>
+        <p v-if="mode === 'restore'" class="review-note">{{ t('config.review.restoreNote', { id: revisionId ?? '' }) }}</p>
+
+        <section class="review-diff" :aria-label="t('config.review.diffLabel')">
+          <h3 class="review-sub">{{ t('config.review.diffLabel') }}</h3>
+          <p v-if="same" class="review-note" data-test="diff-none">{{ t('config.review.diffNone') }}</p>
+          <p v-else-if="diffFailed" class="review-note review-note--error" role="alert">{{ t('config.review.diffError') }}</p>
+          <template v-else>
+            <DiffView :base="base" :next="next" :label="t('config.review.diffLabel')" @ready="diffReady = true" />
+            <p v-if="!diffReady" class="review-note" role="status">{{ t('config.review.diffLoading') }}</p>
+          </template>
+        </section>
+
+        <div v-if="mode !== 'diff' && impactText" class="review-impact" data-test="impact">
+          <p>{{ impactText }}</p>
+          <p v-if="droppedText">{{ droppedText }}</p>
+        </div>
+
+        <label v-if="mode === 'apply'" class="review-message">
+          <span>{{ t('config.review.messageLabel') }}</span>
+          <input v-model="message" type="text" maxlength="200" autocomplete="off" :disabled="busy" data-test="message" />
+          <small>{{ t('config.review.messageHint') }}</small>
+        </label>
+
+        <p v-if="error" class="review-note review-note--error" role="alert" data-test="request-error">
+          {{ t('config.review.requestError', { message: error }) }}
+        </p>
+
+        <div class="review-actions">
+          <button type="button" class="ui-btn" :disabled="busy" data-test="cancel" @click="emit('close')">
+            {{ mode === 'diff' ? t('config.review.close') : t('config.review.cancel') }}
+          </button>
+          <button v-if="mode !== 'diff'" type="button" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="confirm" @click="confirm">
+            {{ busy ? phaseText : mode === 'restore' ? t('config.review.confirmRestore') : t('config.review.confirmApply') }}
+          </button>
+        </div>
+      </template>
+    </div>
+    <p class="live-region" role="status" aria-live="polite">{{ phaseText }}</p>
+  </dialog>
+</template>
+
+<style scoped>
+.review-dialog {
+  --btn-bg: var(--bg-elevated);
+  margin: auto;
+  width: min(92vw, 44rem);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.review-dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.review-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.review-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.review-sub {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.review-note,
+.review-impact p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.review-note--error {
+  color: var(--danger);
+}
+
+.review-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.review-impact p {
+  color: var(--text-primary);
+}
+
+.review-message {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.review-message input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+}
+
+.review-message input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.review-message small {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.review-outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.review-outcome--failed {
+  border-color: var(--danger-border);
+  background: var(--danger-tint);
+}
+
+/* A shape as well as a colour: a dot for fine, a square for trouble. */
+.outcome-shape {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 0.5em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.review-outcome--failed .outcome-shape {
+  border-radius: 1px;
+  background: var(--danger);
+}
+
+.review-problems {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.live-region {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .review {
+    padding: 18px;
+  }
+
+  .review-actions .ui-btn {
+    flex: 1 1 100%;
+  }
+}
+</style>

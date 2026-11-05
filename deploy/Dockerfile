@@ -8,6 +8,9 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+# The mock hub imports the editor schema from the repo root (../../../schema
+# from src/mock/), and vue-tsc type-checks it.
+COPY schema/ /src/schema/
 RUN npm run build
 
 # --- 2. shoes-admin (native musl: alpine builds for its own arch) ---------
@@ -17,6 +20,8 @@ WORKDIR /src
 COPY sidecar/ sidecar/
 # rust-embed reads ../frontend/dist relative to sidecar/.
 COPY --from=frontend /src/frontend/dist frontend/dist
+# include_str! embeds ../schema/shoes-config.v*.json relative to sidecar/.
+COPY schema/ schema/
 WORKDIR /src/sidecar
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/sidecar/target \

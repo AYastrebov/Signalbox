@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
-import { hubApiBase } from '../lib/app-mode'
+import { fetchHubStatus, hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 
 /** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
 async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${hubApiBase()}${path}`, {
+  const res = await hubFetch(path, {
     ...init,
     headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
   })
@@ -20,6 +20,16 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
 export const useSessionStore = defineStore('session', () => {
   const username = shallowRef<string | null>(null)
   const checked = shallowRef(false)
+  const features = shallowRef<string[]>([])
+
+  /** Feature flags from /status. A failure leaves them empty: gated UI stays hidden. */
+  async function loadFeatures(): Promise<void> {
+    try {
+      features.value = (await fetchHubStatus()).features ?? []
+    } catch {
+      features.value = []
+    }
+  }
 
   /**
    * Ask the sidecar who we are. Resolves true when signed in, false on 401.
@@ -31,6 +41,7 @@ export const useSessionStore = defineStore('session', () => {
       const res = await authFetch('/auth/me')
       username.value = ((await res.json()) as { username: string }).username
       checked.value = true
+      await loadFeatures()
       return true
     } catch (e) {
       if (e instanceof ApiRequestError && e.status === 401) {
@@ -49,11 +60,13 @@ export const useSessionStore = defineStore('session', () => {
     })
     username.value = user
     checked.value = true
+    await loadFeatures()
   }
 
   async function logout(): Promise<void> {
     await authFetch('/auth/logout', { method: 'POST' })
     username.value = null
+    features.value = []
   }
 
   async function changePassword(current: string, next: string): Promise<void> {
@@ -63,5 +76,5 @@ export const useSessionStore = defineStore('session', () => {
     })
   }
 
-  return { username, checked, refresh, login, logout, changePassword }
+  return { username, checked, features, refresh, login, logout, changePassword }
 })

@@ -1,6 +1,7 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
 mod auth;
+mod config;
 mod proxy;
 mod status;
 mod ui;
@@ -21,6 +22,7 @@ use axum::routing::{any, get};
 use crate::config::AdminConfig;
 use crate::db::Db;
 use crate::error::ApiError;
+use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 
 pub use auth::{LoginLimiter, Session};
@@ -32,6 +34,7 @@ pub struct AppState {
     pub config: Arc<AdminConfig>,
     pub db: Db,
     pub supervisor: Supervisor,
+    pub pipeline: Pipeline,
     pub login_limiter: Arc<LoginLimiter>,
     pub http: HttpClient,
     /// How often an open stream (WebSocket relay, streamed REST body)
@@ -76,6 +79,7 @@ fn panel_router() -> Router<AppState> {
             "/api/v1",
             auth::routes()
                 .route("/status", get(status::status))
+                .merge(config::routes())
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))

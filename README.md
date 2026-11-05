@@ -111,6 +111,31 @@ Open the `Panel:` URL from the log, sign in as `admin` with the printed password
 
 Unless you configure your own certificate, `init` generates a self-signed one, so the browser warns on first visit. Compare the SHA-256 fingerprint in the certificate details with the `TLS SHA-256 fingerprint:` line from `init` before you accept it. The server falls back to plain HTTP only when the listen address is loopback, or when you pass `--insecure-http` to `shoes-admin init`.
 
+### Editing the config
+
+In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the protocol forms planned for later milestones won't cover. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
+
+shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from your text in the editor. Don't edit it by hand.
+
+Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC, WireGuard and TUN listener). Then the hub:
+
+1. checks the candidate with `shoes check`;
+2. swaps the file and reloads shoes with SIGHUP (or restarts it when the change needs that);
+3. waits for shoes to say it is ready, up to 30 seconds;
+4. puts the previous file back if shoes refuses the change.
+
+The outcome is one of:
+
+- **Applied:** shoes confirmed the new config.
+- **Unchanged:** the text renders to what is already live; nothing was recorded.
+- **Check failed:** `shoes check` refused it. Nothing changed; the problems are listed with their lines.
+- **Rejected** or **Failed, restored:** shoes could not start the new config (a port already in use, for example). The previous file is back and shoes runs it again.
+- **Unconfirmed:** shoes did not answer within 30 seconds. It may be running the new config, so look at Logs.
+
+If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and Apply stays locked until you choose **Check and apply the file on disk** or **Overwrite with revision N**. shoes doesn't watch the file, so a hand edit only takes effect through the panel: the first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes. If shoes refuses the file, the panel keeps the running config and records the attempt in History. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
+
+Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. History lets you view a revision, diff it against the live one and restore it through the same review. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.
+
 ### Hub mode and direct mode
 
 Served by shoes-admin, the panel runs in **hub mode**: cookie sign-in, one local shoes, the controller reached through `/<path>/api/v1`. The standalone Docker image and `npm run dev` run in **direct mode**: no sign-in, you add controller URLs and secrets in the browser, as described above.

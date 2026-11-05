@@ -16,6 +16,18 @@ pub enum ApiError {
     TooManyRequests,
     BadRequest(String),
     Upstream(String),
+    /// 409 with a caller-built JSON body (an `ApplyResult`, `{message}`).
+    Conflict(serde_json::Value),
+    /// 412 with a JSON body.
+    PreconditionFailed(serde_json::Value),
+    /// 422 with a JSON body (`{message, problems}`).
+    Unprocessable(serde_json::Value),
+    /// 423 `{message}`.
+    Locked(String),
+    /// 428 `{message}`.
+    PreconditionRequired(String),
+    /// 413 `{message}`.
+    PayloadTooLarge,
     Internal(anyhow::Error),
 }
 
@@ -28,6 +40,19 @@ impl From<anyhow::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            ApiError::Conflict(v) => return (StatusCode::CONFLICT, Json(v)).into_response(),
+            ApiError::PreconditionFailed(v) => {
+                return (StatusCode::PRECONDITION_FAILED, Json(v)).into_response();
+            }
+            ApiError::Unprocessable(v) => {
+                return (StatusCode::UNPROCESSABLE_ENTITY, Json(v)).into_response();
+            }
+            ApiError::Locked(m) => (StatusCode::LOCKED, m),
+            ApiError::PreconditionRequired(m) => (StatusCode::PRECONDITION_REQUIRED, m),
+            ApiError::PayloadTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Request body too large".to_string(),
+            ),
             ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "Not signed in".to_string()),
             ApiError::WrongCredentials(m) => (StatusCode::UNAUTHORIZED, m),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
@@ -92,6 +117,26 @@ mod tests {
         assert_eq!(s, 429);
         assert_eq!(b, r#"{"message":"Too many attempts, try again later"}"#);
         assert_eq!(parts(ApiError::BadRequest("b".into())).await.0, 400);
+        let (s, b) = parts(ApiError::Conflict(serde_json::json!({"a": 1}))).await;
+        assert_eq!((s.as_u16(), b.as_str()), (409, r#"{"a":1}"#));
+        assert_eq!(
+            parts(ApiError::PreconditionFailed(serde_json::json!({})))
+                .await
+                .0,
+            412
+        );
+        assert_eq!(
+            parts(ApiError::Unprocessable(serde_json::json!({})))
+                .await
+                .0,
+            422
+        );
+        assert_eq!(parts(ApiError::Locked("l".into())).await.0, 423);
+        assert_eq!(
+            parts(ApiError::PreconditionRequired("p".into())).await.0,
+            428
+        );
+        assert_eq!(parts(ApiError::PayloadTooLarge).await.0, 413);
         assert_eq!(parts(ApiError::Upstream("u".into())).await.0, 502);
         assert_eq!(
             parts(ApiError::Internal(anyhow::anyhow!("boom"))).await.0,

@@ -23,7 +23,7 @@ rcgen = "0.14.10"
 hostname = "0.4.2"
 hex = "0.4.3"
 nix = { version = "0.31", features = ["signal"] }
-rust-embed = "8.13.0"
+rust-embed = { version = "8.13.0", features = ["include-exclude"] }
 mime_guess = "2.0.5"
 axum-server = { version = "0.8.0", default-features = false, features = ["tls-rustls-no-provider"] }
 # Single crypto backend (ring); aws-lc-rs must stay out of the tree.
@@ -32,6 +32,7 @@ hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "tokio"
 tokio-tungstenite = "0.29"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 http-body-util = "0.1.5"
+saphyr = "0.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"

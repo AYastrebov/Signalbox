@@ -8,22 +8,24 @@ use axum::http::{Request, Response, StatusCode};
 use shoes_admin::config::AdminConfig;
 use shoes_admin::db::Db;
 use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
+use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
 use shoes_admin::supervisor::Supervisor;
 use tower::ServiceExt;
 
 const INDEX: &str =
     r#"<!doctype html><html><head><base href="/"><title>t</title></head><body></body></html>"#;
 
-fn app(dir: &tempfile::TempDir) -> Router {
+async fn app(dir: &tempfile::TempDir) -> Router {
     std::fs::write(dir.path().join("index.html"), INDEX).unwrap();
     std::fs::create_dir_all(dir.path().join("assets")).unwrap();
     std::fs::write(dir.path().join("assets/app.js"), "console.log(1)").unwrap();
     std::fs::write(dir.path().join("favicon.svg"), "<svg/>").unwrap();
     std::fs::write(dir.path().join("robots.txt"), "User-agent: *").unwrap();
+    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
     let config = AdminConfig {
         data_dir: dir.path().into(),
         config_dir: dir.path().into(),
-        shoes_bin: "/nonexistent".into(),
+        shoes_bin: fake.clone(),
         listen: "127.0.0.1:0".parse().unwrap(),
         insecure_http: false,
         tls_cert: None,
@@ -32,12 +34,26 @@ fn app(dir: &tempfile::TempDir) -> Router {
         controller_addr: "127.0.0.1:19090".parse().unwrap(),
         controller_secret: "s".into(),
         ui_dir: None,
+        apply_batch_window_ms: 300,
     };
-    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
+    let db = Db::open_in_memory().unwrap();
+    let supervisor = Supervisor::start(fake.clone(), vec![OsString::from("ready")]);
+    let pipeline = Pipeline::start(
+        PipelineDeps {
+            db: db.clone(),
+            supervisor: supervisor.clone(),
+            shoes_bin: fake,
+            config_dir: dir.path().to_path_buf(),
+        },
+        PipelineTiming::production(std::time::Duration::from_millis(300)),
+    )
+    .await
+    .unwrap();
     let state = AppState {
         config: Arc::new(config),
-        db: Db::open_in_memory().unwrap(),
-        supervisor: Supervisor::start(fake, vec![OsString::from("ready")]),
+        db,
+        supervisor,
+        pipeline,
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
         session_recheck: shoes_admin::http::SESSION_RECHECK,
@@ -59,7 +75,7 @@ async fn text(r: Response<Body>) -> String {
 #[tokio::test]
 async fn index_has_rewritten_base() {
     let dir = tempfile::tempdir().unwrap();
-    let r = get(&app(&dir), "/abc123/").await;
+    let r = get(&app(&dir).await, "/abc123/").await;
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.headers()["cache-control"], "no-cache");
     assert_eq!(r.headers()["content-type"], "text/html; charset=utf-8");
@@ -79,7 +95,7 @@ async fn index_has_rewritten_base() {
 #[tokio::test]
 async fn deep_link_serves_index() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     let r = get(&app, "/abc123/settings").await;
     assert_eq!(r.status(), StatusCode::OK);
     let deep = text(r).await;
@@ -91,7 +107,7 @@ async fn deep_link_serves_index() {
 #[tokio::test]
 async fn missing_slash_redirects() {
     let dir = tempfile::tempdir().unwrap();
-    let r = get(&app(&dir), "/abc123").await;
+    let r = get(&app(&dir).await, "/abc123").await;
     assert_eq!(r.status(), StatusCode::PERMANENT_REDIRECT);
     assert_eq!(r.headers()["location"], "/abc123/");
 }
@@ -99,7 +115,7 @@ async fn missing_slash_redirects() {
 #[tokio::test]
 async fn assets_are_served_with_immutable_cache() {
     let dir = tempfile::tempdir().unwrap();
-    let r = get(&app(&dir), "/abc123/assets/app.js").await;
+    let r = get(&app(&dir).await, "/abc123/assets/app.js").await;
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(
         r.headers()["cache-control"],
@@ -117,7 +133,7 @@ async fn assets_are_served_with_immutable_cache() {
 #[tokio::test]
 async fn missing_asset_is_404_not_index() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     for uri in [
         "/abc123/assets/nope.js",
         "/abc123/assets/",
@@ -130,9 +146,19 @@ async fn missing_asset_is_404_not_index() {
 }
 
 #[tokio::test]
+async fn vite_manifest_is_not_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir).await;
+    std::fs::create_dir_all(dir.path().join(".vite")).unwrap();
+    std::fs::write(dir.path().join(".vite/manifest.json"), "{}").unwrap();
+    let r = get(&app, "/abc123/.vite/manifest.json").await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn asset_path_traversal_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     let r = get(&app, "/abc123/assets/..%2f..%2fadmin.toml").await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     let r = get(&app, "/abc123/assets/../index.html").await;
@@ -142,7 +168,7 @@ async fn asset_path_traversal_is_rejected() {
 #[tokio::test]
 async fn outside_panel_path_is_404() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     for uri in ["/", "/other/", "/abc1234/", "/api/v1/status"] {
         let r = get(&app, uri).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND, "{uri}");
@@ -154,7 +180,7 @@ async fn outside_panel_path_is_404() {
 #[tokio::test]
 async fn config_json_reports_hub() {
     let dir = tempfile::tempdir().unwrap();
-    let r = get(&app(&dir), "/abc123/config.json").await;
+    let r = get(&app(&dir).await, "/abc123/config.json").await;
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.headers()["cache-control"], "no-store");
     assert_eq!(r.headers()["content-type"], "application/json");
@@ -164,7 +190,7 @@ async fn config_json_reports_hub() {
 #[tokio::test]
 async fn root_level_files_are_served_from_ui_root() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     let r = get(&app, "/abc123/favicon.svg").await;
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.headers()["cache-control"], "no-cache");
@@ -192,7 +218,7 @@ async fn root_level_files_are_served_from_ui_root() {
 #[tokio::test]
 async fn spa_fallback_is_get_head_only() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(&dir);
+    let app = app(&dir).await;
     for method in ["POST", "PUT", "DELETE", "PATCH"] {
         for uri in ["/abc123/", "/abc123/settings", "/abc123/nope/x"] {
             let r = app

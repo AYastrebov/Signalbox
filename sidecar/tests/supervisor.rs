@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
-use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use shoes_admin::supervisor::{
+    OutputEvent, ShoesState, Supervisor, SupervisorEvent, SupervisorTiming,
+};
+use tokio::sync::broadcast;
 
 fn fake_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh")
@@ -98,6 +101,45 @@ async fn shutdown_stops_child_and_restart_loop() {
 }
 
 #[tokio::test]
+async fn shutdown_sends_exited() {
+    let sup = start("ready", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = sup.subscribe();
+    sup.shutdown().await;
+    assert!(matches!(
+        recv(&mut rx).await,
+        SupervisorEvent::Exited { .. }
+    ));
+}
+
+#[tokio::test]
+async fn restart_now_during_shutdown_does_nothing() {
+    let sup = start("ready", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = sup.subscribe();
+    let shutdown = tokio::spawn(sup.shutdown());
+    // The shutdown future sets the stop flag on its first poll.
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    sup.restart_now();
+    shutdown.await.unwrap();
+    sup.restart_now();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SupervisorEvent::Spawned { .. })),
+        "{events:?}"
+    );
+    assert_eq!(sup.status().state, ShoesState::Exited);
+    assert_eq!(sup.status().pid, None);
+}
+
+#[tokio::test]
 async fn invalid_utf8_line_does_not_stop_reading() {
     let sup = start("badutf8", 50);
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
@@ -111,4 +153,289 @@ async fn invalid_utf8_line_does_not_stop_reading() {
         Some("Servers ready")
     );
     sup.shutdown().await;
+}
+
+/// A fake in `reloadable` mode whose panel file starts out as `panel`.
+struct Reloadable {
+    _dir: tempfile::TempDir,
+    panel: PathBuf,
+    sup: Supervisor,
+}
+
+impl Reloadable {
+    fn start(panel_body: &str) -> Self {
+        Self::start_with_unit(panel_body, Duration::from_millis(50))
+    }
+
+    fn start_with_unit(panel_body: &str, unit: Duration) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("shoes.yaml");
+        let panel = dir.path().join("panel.shoes.yaml");
+        std::fs::write(&main, "# main\n").unwrap();
+        std::fs::write(&panel, panel_body).unwrap();
+        let sup = Supervisor::start_with_timing(
+            fake_bin(),
+            vec![
+                OsString::from("reloadable"),
+                main.into_os_string(),
+                panel.clone().into_os_string(),
+            ],
+            SupervisorTiming::scaled(unit),
+        );
+        Self {
+            _dir: dir,
+            panel,
+            sup,
+        }
+    }
+
+    fn hups(&self) -> String {
+        let mut path = self.panel.clone().into_os_string();
+        path.push(".hups");
+        std::fs::read_to_string(path).unwrap().trim().to_string()
+    }
+}
+
+async fn recv(rx: &mut broadcast::Receiver<SupervisorEvent>) -> SupervisorEvent {
+    tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("timed out waiting for a supervisor event")
+        .expect("event stream closed or lagged")
+}
+
+#[tokio::test]
+async fn reload_emits_ready() {
+    let f = Reloadable::start("# panel\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    assert_eq!(f.hups(), "0");
+    let mut rx = f.sup.subscribe();
+    f.sup.reload().unwrap();
+    assert!(matches!(
+        recv(&mut rx).await,
+        SupervisorEvent::Output(OutputEvent::Ready)
+    ));
+    assert_eq!(f.hups(), "1");
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn reload_retained_event() {
+    let f = Reloadable::start("# panel\n# fake: hup-retained\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = f.sup.subscribe();
+    f.sup.reload().unwrap();
+    match recv(&mut rx).await {
+        SupervisorEvent::Output(OutputEvent::RejectedRetained(reason)) => {
+            assert_eq!(reason, "fake")
+        }
+        other => panic!("unexpected event {other:?}"),
+    }
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn fatal_reload_emits_exit() {
+    let f = Reloadable::start("# panel\n# fake: hup-fatal\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = f.sup.subscribe();
+    f.sup.reload().unwrap();
+    match recv(&mut rx).await {
+        SupervisorEvent::Output(OutputEvent::ActivationFailed(_)) => {}
+        other => panic!("unexpected event {other:?}"),
+    }
+    match recv(&mut rx).await {
+        SupervisorEvent::Exited { code } => assert_eq!(code, Some(1)),
+        other => panic!("unexpected event {other:?}"),
+    }
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn reload_when_not_running_errs() {
+    let f = Reloadable::start("# panel\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    f.sup.shutdown().await;
+    let err = f.sup.reload().unwrap_err();
+    assert_eq!(err.to_string(), "shoes is not running");
+}
+
+/// Skips events until the first `Spawned`, as the apply pipeline does after
+/// `restart_now`, and returns its pid.
+async fn until_spawned(rx: &mut broadcast::Receiver<SupervisorEvent>) -> u32 {
+    loop {
+        if let SupervisorEvent::Spawned { pid } = recv(rx).await {
+            return pid;
+        }
+    }
+}
+
+#[tokio::test]
+async fn restart_now_skips_backoff() {
+    // A wide unit, so the "well under one backoff unit" bound has margin on CI.
+    let unit = Duration::from_millis(200);
+    let f = Reloadable::start_with_unit("# panel\n# fake: start-crash\n", unit);
+    // restarts = 4 means the loop now sleeps backoff_for(3) = 10 units.
+    wait_for(&f.sup, "fourth crash", |s| s.status().restarts >= 4).await;
+    let restarts = f.sup.status().restarts;
+    std::fs::write(&f.panel, "# panel\n").unwrap();
+    let mut rx = f.sup.subscribe();
+    let called = Instant::now();
+    f.sup.restart_now();
+    // In backoff there is no old child, so the very next event is the spawn.
+    let pid = match recv(&mut rx).await {
+        SupervisorEvent::Spawned { pid } => pid,
+        other => panic!("unexpected event {other:?}"),
+    };
+    assert_eq!(
+        recv(&mut rx).await,
+        SupervisorEvent::Output(OutputEvent::Ready)
+    );
+    assert!(
+        called.elapsed() < unit * 3,
+        "respawn took {:?}",
+        called.elapsed()
+    );
+    let status = f.sup.status();
+    assert_eq!(status.pid, Some(pid));
+    assert_eq!(status.restarts, restarts, "not counted as a failure");
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn restart_now_restarts_running_child() {
+    let f = Reloadable::start("# panel\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let old_pid = f.sup.status().pid.expect("pid");
+    let mut rx = f.sup.subscribe();
+    f.sup.restart_now();
+    // The old child's Exited comes before the new Spawned and is skipped.
+    let new_pid = until_spawned(&mut rx).await;
+    assert_ne!(new_pid, old_pid);
+    assert_eq!(
+        recv(&mut rx).await,
+        SupervisorEvent::Output(OutputEvent::Ready)
+    );
+    // No Exited after the new child's Spawned: it stays up.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), rx.recv())
+            .await
+            .is_err(),
+        "unexpected event after the restart"
+    );
+    let status = f.sup.status();
+    assert_eq!(status.pid, Some(new_pid));
+    assert_eq!(status.restarts, 0, "not counted as a failure");
+    assert!(kill(Pid::from_raw(old_pid as i32), None).is_err());
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn restart_now_kills_a_child_that_ignores_term() {
+    // TERM grace is 10 units: 500 ms.
+    let sup = start("ignore-term", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let old_pid = sup.status().pid.expect("pid");
+    let mut rx = sup.subscribe();
+    let called = Instant::now();
+    sup.restart_now();
+    assert!(
+        called.elapsed() < Duration::from_millis(100),
+        "restart_now blocked for {:?}",
+        called.elapsed()
+    );
+    let new_pid = until_spawned(&mut rx).await;
+    assert_ne!(new_pid, old_pid);
+    assert!(
+        called.elapsed() >= Duration::from_millis(500),
+        "killed before the grace ran out: {:?}",
+        called.elapsed()
+    );
+    assert!(kill(Pid::from_raw(old_pid as i32), None).is_err());
+    sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn missing_binary_emits_spawn_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let sup = Supervisor::start_with_timing(
+        dir.path().join("no-such-shoes"),
+        Vec::new(),
+        SupervisorTiming::scaled(Duration::from_millis(50)),
+    );
+    let mut rx = sup.subscribe();
+    match recv(&mut rx).await {
+        SupervisorEvent::SpawnFailed { error } => {
+            assert!(error.starts_with("failed to start "), "{error}")
+        }
+        other => panic!("unexpected event {other:?}"),
+    }
+    let status = sup.status();
+    assert_eq!(status.state, ShoesState::Exited);
+    assert!(status.last_error.unwrap().starts_with("failed to start "));
+    sup.shutdown().await;
+}
+
+/// Each event is sent only once `status()` reflects it.
+#[tokio::test]
+async fn status_is_current_when_events_arrive() {
+    let f = Reloadable::start("# panel\n# fake: hup-fatal\n");
+    // start() reads `--version` before the first spawn, so this subscription
+    // normally sees the first run from its start; the checks hold either way.
+    let mut rx = f.sup.subscribe();
+    if !matches!(f.sup.status().state, ShoesState::Starting) {
+        // Too late for the first Ready: provoke the exit check only.
+        f.sup.reload().unwrap();
+    }
+    loop {
+        let event = recv(&mut rx).await;
+        let status = f.sup.status();
+        match event {
+            SupervisorEvent::Spawned { pid } => assert_eq!(status.pid, Some(pid)),
+            SupervisorEvent::Output(OutputEvent::Ready) => {
+                assert_eq!(status.state, ShoesState::Ready);
+                f.sup.reload().unwrap();
+            }
+            SupervisorEvent::Exited { code } => {
+                assert_eq!(code, Some(1));
+                assert!(status.pid.is_none());
+                assert_eq!(status.state, ShoesState::Exited);
+                break;
+            }
+            _ => {}
+        }
+    }
+    f.sup.shutdown().await;
+}
+
+/// The `check` mode contract the apply pipeline's tests rely on.
+#[test]
+fn fake_check_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("shoes.yaml");
+    let panel = dir.path().join("panel.shoes.yaml");
+    std::fs::write(&main, "# main\n").unwrap();
+    let check = || {
+        std::process::Command::new(fake_bin())
+            .arg("check")
+            .arg(&main)
+            .arg(&panel)
+            .output()
+            .unwrap()
+    };
+
+    std::fs::write(&panel, "# panel\n").unwrap();
+    let out = check();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Starting dry run.\nConfiguration valid\n"
+    );
+
+    std::fs::write(&panel, "# panel\n# fake: check-fail bad port\n").unwrap();
+    let out = check();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!("shoes: {}: config[0]: bad port\n", panel.display())
+    );
 }

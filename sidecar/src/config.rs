@@ -24,6 +24,13 @@ pub struct AdminConfig {
     pub controller_secret: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_dir: Option<PathBuf>,
+    /// Quiet time before a batch of automated changes is applied.
+    #[serde(default = "default_apply_batch_window_ms")]
+    pub apply_batch_window_ms: u64,
+}
+
+fn default_apply_batch_window_ms() -> u64 {
+    3000
 }
 
 impl AdminConfig {
@@ -77,7 +84,25 @@ mod tests {
             controller_addr: "127.0.0.1:19090".parse().unwrap(),
             controller_secret: "deadbeef".into(),
             ui_dir: Some(PathBuf::from("/ui")),
+            apply_batch_window_ms: 3000,
         }
+    }
+
+    #[test]
+    fn config_batch_window_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = AdminConfig::path_in(dir.path());
+        sample().save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text: String = text
+            .lines()
+            .filter(|l| !l.starts_with("apply_batch_window_ms"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(&path, text).unwrap();
+        let mut cfg = sample();
+        cfg.apply_batch_window_ms = 3000;
+        assert_eq!(AdminConfig::load(&path).unwrap(), cfg);
     }
 
     #[test]

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Apply pipeline (spec 26, milestone 2): shoes-admin renders `panel.shoes.yaml`, checks it with `shoes check`, swaps it atomically, reloads shoes with SIGHUP (or restarts it when the change needs that) and confirms from shoes' own output. A refused change is rolled back; a reload shoes never confirms is reported as unconfirmed. Applies are batched, every attempt is kept as a revision (the latest 200) with restore, and a file edited by hand is reported as drift until you import or overwrite it. New routes under `/api/v1/config`, and the `config-apply` feature flag in `/status`.
+- Config view: a YAML editor (CodeMirror 6, loaded only on `/config`) with completion and hover from the new shoes v0.3.6 schema (`schema/`), name completion, a Problems tab with line jumps, a read-only `main.yaml` tab, and History. Apply goes through a review dialog with a diff and the reload impact. Drafts survive a reload; the editor is read-only on phones. Mock: `VITE_MOCK_HUB=true`.
+- A hand-written JSON Schema for shoes v0.3.6 configs, served at `GET /api/v1/config/schema` and tested against shoes' own examples.
+
 ## [0.2.0] — 2026-11-05
 
 Phase 1 of the panel is complete: Connections, the route-flow dashboard, Proxies, Rules and Logs, in English and Russian, after a design and accessibility pass.
