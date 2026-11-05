@@ -44,6 +44,7 @@ beforeEach(() => {
     ...summary(id),
     custom_yaml: `rev: ${id}\n`,
     rendered_yaml: `rev: ${id}\n`,
+    managed: [],
   }))
   api.check.mockReset().mockResolvedValue({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } } satisfies CheckResult)
   api.restore.mockReset().mockResolvedValue({ status: 200, result: { outcome: 'applied', revision: summary(31), problems: [], shoes_message: null } } satisfies ApplyResponse)
