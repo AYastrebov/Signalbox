@@ -92,8 +92,7 @@
         "reloading": "Reloading shoes…",
         "done": "Done"
       },
-      "problemLine": "Line {n}: {message}",
-      "problemWhole": "{message}"
+      "problemLine": "Line {n}: {message}"
     },
     "impact": {
       "none": "This change doesn't alter what shoes runs.",
@@ -108,7 +107,8 @@
       "openLogs": "Open Logs",
       "rejected": "shoes refused the reload: {message} The previous config is running again.",
       "failedRestored": "shoes failed to activate the config and stopped: {message} The previous config was restored.",
-      "checkFailed": "shoes check found problems. Nothing was applied."
+      "checkFailed": "shoes check found problems. Nothing was applied.",
+      "noDetails": "no details."
     },
     "stale": "Someone applied revision {id} while you were editing.",
     "staleLoad": "Load it",
@@ -139,10 +139,8 @@
       "diff": "Diff against live",
       "restore": "Restore",
       "viewing": "Revision {id}, read-only",
-      "hide": "Hide",
       "actionsLabel": "Revision {id} actions",
       "restoreBlocked": "Resolve the changed file first.",
-      "loadingOne": "Loading revision {id}…",
       "outcome": {
         "pending": "Pending",
         "applied": "Applied",

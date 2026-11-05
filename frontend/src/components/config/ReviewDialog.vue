@@ -90,6 +90,13 @@ const outcomeKey = computed(() => {
   }
 })
 
+/** shoes' own words, tidied so the fixed sentence after them reads on: trimmed, ended with a full stop, never empty. */
+const shoesMessage = computed(() => {
+  const raw = (result.value?.shoes_message ?? '').trim()
+  if (!raw) return t('config.outcome.noDetails')
+  return /[.!?]$/.test(raw) ? raw : `${raw}.`
+})
+
 const outcomeText = computed(() => {
   switch (outcomeKey.value) {
     case 'stale':
@@ -97,9 +104,9 @@ const outcomeText = computed(() => {
     case 'unconfirmed':
       return t('config.outcome.unconfirmed')
     case 'rejected':
-      return t('config.outcome.rejected', { message: result.value?.shoes_message ?? '' })
+      return t('config.outcome.rejected', { message: shoesMessage.value })
     case 'failedRestored':
-      return t('config.outcome.failedRestored', { message: result.value?.shoes_message ?? '' })
+      return t('config.outcome.failedRestored', { message: shoesMessage.value })
     case 'checkFailed':
       return t('config.outcome.checkFailed')
     case 'unchanged':
@@ -330,7 +337,7 @@ function confirm() {
 }
 
 .review-message input {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

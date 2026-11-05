@@ -118,6 +118,14 @@ describe('ReviewDialog', () => {
     )
   })
 
+  it('tidies shoes\' message: ends it with a full stop, trims it, and never leaves it empty', async () => {
+    const text = async (m: string | null) =>
+      (await mountDialog({ phase: 'done', outcome: res(409, { outcome: 'rejected', shoes_message: m }) })).find('[data-test="outcome-rejected"]').text()
+    expect(await text('  bad listener ')).toBe('shoes refused the reload: bad listener. The previous config is running again.')
+    expect(await text('bad listener?')).toBe('shoes refused the reload: bad listener? The previous config is running again.')
+    expect(await text(null)).toBe('shoes refused the reload: no details. The previous config is running again.')
+  })
+
   it('shows what shoes said when it failed to activate and was restored', async () => {
     const w = await mountDialog({ phase: 'done', outcome: res(409, { outcome: 'failed_restored', shoes_message: 'bind failed.' }) })
     expect(w.find('[data-test="outcome-failedRestored"]').text()).toBe(

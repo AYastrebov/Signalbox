@@ -125,7 +125,7 @@ async function openDialog(id: number, as: 'restore' | 'diff') {
 async function confirmRestore() {
   const rev = target.value
   if (!rev) return
-  const res = await review.submit(() => props.api.restore(rev.id))
+  const res = await review.submit(() => props.api.restore(rev.id), 'reloading')
   if (gone || !res) return
   if (res.status === 200 || res.status === 423) review.close()
   emit('settled', res)

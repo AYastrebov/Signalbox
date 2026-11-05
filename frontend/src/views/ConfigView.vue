@@ -215,13 +215,24 @@ const appliedNotice = (res: ApplyResponse) =>
     ? t('config.outcome.unchanged')
     : t('config.outcome.applied', { id: res.result?.revision?.id ?? liveId.value ?? '' })
 
+/** The confirm-time check. A newer check superseding it (AbortError) just means "ask again", once. */
+async function recheck(candidateText: string): Promise<CheckResult> {
+  try {
+    return await check(candidateText)
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
+    return check(candidateText)
+  }
+}
+
 async function confirmApply(message: string) {
   const mine = candidate.value
   const oldId = liveId.value
   const res = await dialog.submit(async () => {
     // The text is checked once more on the way: a stale or superseded check can't slip through.
-    const again = await check(mine)
+    const again = await recheck(mine)
     if (gone) return null
+    if (again.impact) impact.value = again.impact
     if (!again.ok || again.problems.length) return { status: 422, problems: again.problems } as ApplyResponse
     dialog.phase.value = 'reloading'
     return apply(mine, message || undefined)
@@ -400,16 +411,18 @@ onBeforeUnmount(() => {
         :notice="notice"
       >
         <template #actions>
-          <span :title="applyReason">
+          <span class="apply-wrap" :title="applyReason">
             <button
               type="button"
               class="ui-btn ui-btn--tinted"
               :disabled="applyBlock !== null"
+              :aria-describedby="applyReason ? 'apply-reason' : undefined"
               data-test="apply"
               @click="startApply"
             >
               {{ starting ? t('config.apply.checking') : t('config.apply.button') }}
             </button>
+            <small v-if="applyReason" id="apply-reason" class="apply-reason" data-test="apply-reason">{{ applyReason }}</small>
           </span>
         </template>
       </ConfigStatusStrip>
@@ -536,6 +549,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.apply-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 10px;
+}
+
+.apply-reason {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  line-height: 1.3;
+}
+
 .config-view {
   display: flex;
   flex-direction: column;

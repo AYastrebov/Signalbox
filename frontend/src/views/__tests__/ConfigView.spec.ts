@@ -325,6 +325,16 @@ describe('ConfigView review and apply', () => {
     expect(w.find('[data-test="apply"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('shows why Apply is off as text, linked with aria-describedby', async () => {
+    const w = await mountView()
+    const reason = w.find('[data-test="apply-reason"]')
+    expect(reason.text()).toBe('There are no changes to apply.')
+    expect(w.find('[data-test="apply"]').attributes('aria-describedby')).toBe(reason.attributes('id'))
+    await edit(w)
+    expect(w.find('[data-test="apply-reason"]').exists()).toBe(false)
+    expect(w.find('[data-test="apply"]').attributes('aria-describedby')).toBeUndefined()
+  })
+
   it('disables Apply while the editor is read-only', async () => {
     stubWidth(375)
     const w = await mountView()
@@ -438,6 +448,35 @@ describe('ConfigView review and apply', () => {
     await confirm(w)
     expect(w.find('[data-test="outcome-unconfirmed"]').text()).toContain("shoes didn't confirm within 30 s.")
     expect(w.find('[data-test="open-logs"]').exists()).toBe(true)
+  })
+
+  it('re-runs the confirm-time check once when a newer check superseded it', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    hub.check
+      .mockRejectedValueOnce(new DOMException('Superseded', 'AbortError'))
+      .mockResolvedValueOnce({ ok: true, problems: [], impact: { kind: 'restart', dropped: [] } })
+    hub.apply.mockResolvedValue(result(409, 'rejected', 'no.'))
+    await confirm(w)
+    expect(hub.apply).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-test="request-error"]').exists()).toBe(false)
+    expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
+  })
+
+  it('shows the new impact when the confirm-time check changed it', async () => {
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    expect(w.find('[data-test="impact"]').text()).toContain('Applying reloads shoes.')
+    let finishApply!: (r: ApplyResponse) => void
+    hub.check.mockResolvedValueOnce({ ok: true, problems: [], impact: { kind: 'restart', dropped: ['main'] } })
+    hub.apply.mockImplementationOnce(() => new Promise<ApplyResponse>((resolve) => (finishApply = resolve)))
+    await w.find('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="impact"]').text()).toContain('full restart')
+    finishApply(result(409, 'rejected', 'x.'))
+    await flushPromises()
   })
 
   it('keeps the text and the draft when shoes refused the reload', async () => {

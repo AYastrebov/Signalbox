@@ -122,6 +122,18 @@ describe('HistoryPanel', () => {
     expect(w.find('h2').exists()).toBe(false)
   })
 
+  it('shows Reloading shoes… for a restore, not Checking…', async () => {
+    let finish!: (r: ApplyResponse) => void
+    api.restore.mockImplementation(() => new Promise<ApplyResponse>((resolve) => (finish = resolve)))
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-restore"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-test="confirm"]').trigger('click')
+    expect(w.find('.live-region').text()).toBe('Reloading shoes…')
+    finish({ status: 200 })
+    await flushPromises()
+  })
+
   it('keeps the dialog on a restore that shoes refused', async () => {
     api.restore.mockResolvedValue({ status: 409, result: { outcome: 'rejected', revision: null, problems: [], shoes_message: 'nope.' } })
     const w = await mountPanel()

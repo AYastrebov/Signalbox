@@ -17,7 +17,7 @@ export function useReviewDialog(): {
   error: Ref<string | null>
   show(): void
   close(): void
-  submit(run: () => Promise<ApplyResponse | null>): Promise<ApplyResponse | null>
+  submit(run: () => Promise<ApplyResponse | null>, initial?: 'checking' | 'reloading'): Promise<ApplyResponse | null>
 } {
   const open = shallowRef(false)
   const phase = shallowRef<ReviewPhase>('idle')
@@ -35,10 +35,10 @@ export function useReviewDialog(): {
     open.value = false
   }
 
-  async function submit(run: () => Promise<ApplyResponse | null>) {
+  async function submit(run: () => Promise<ApplyResponse | null>, initial: 'checking' | 'reloading' = 'checking') {
     error.value = null
     outcome.value = null
-    phase.value = 'checking'
+    phase.value = initial
     try {
       const res = await run()
       outcome.value = res
