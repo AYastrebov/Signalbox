@@ -37,10 +37,10 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 `panel.shoes.yaml` keeps M2's two parts. M3 fills the first.
 
-1. **Managed entries:** one database row per entry, in the operator's order. Each row holds the entry **exactly as shoes reads it** (the same object the YAML would parse to, stored as JSON), plus panel metadata: a stable id, an optional note, `enabled`, and who made it.
+1. **Managed entries:** one row per entry, in the operator's order, kept in each revision's `managed_json` beside the custom text. The live revision is the desired state. Each row holds the entry **exactly as shoes reads it** (the same object the YAML would parse to, stored as JSON), plus panel metadata: a stable id, an optional note, `enabled`, and who made it.
 2. **Custom entries:** the editor's text, verbatim, as in M2.
 
-**Rendering.** The hub renders each enabled managed row as one YAML sequence item, in order, each preceded by a comment line naming its id (`# managed: 7`), then the M2 marker and the custom text. Rendering is deterministic: keys in the schema's property order, then any others alphabetically, so an unchanged row renders byte-identically and an unchanged desired state hashes the same (M2's no-op rule).
+**Rendering.** The hub renders each enabled managed row as one YAML sequence item, in order, each preceded by a comment line naming its id (`# managed: 7`), then the M2 marker and the custom text. Rendering is deterministic: keys keep the stored JSON order, and the panel sorts them in schema order before it sends a row. So an unchanged row renders byte-identically and an unchanged desired state hashes the same (M2's no-op rule).
 
 **Disabled entries** aren't rendered at all. That is the only way to stop a listener without deleting it; shoes has no per-entry off switch.
 
@@ -154,8 +154,7 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 
 Migration `0003`:
 
-- `managed_entries(id, position, kind, name, enabled, note, entry_json, created_at, created_by, updated_at, updated_by)`, with `name` unique where not null.
-- `config_revisions` gains `managed_json`: the rows as they were at that revision. Revisions from before `0003` have none, which means "no managed entries".
+- `config_revisions` gains `managed_json`: the managed rows (`id`, `enabled`, `note`, `entry`) in order, as they were at that revision. There is no `managed_entries` table: the live revision is the desired state, so a failed apply needs no table rollback. Revisions from before `0003` have none, which means "no managed entries".
 
 ## Stages
 
@@ -199,6 +198,7 @@ Later stages get their steps in their own PRs.
 - The generated JSON Schema stays the field authority, with a UI overlay; spec 24's "registry generates the schema" is reversed.
 - Unknown fields live in a per-form YAML block, so any entry can be adopted on day one.
 - Disabled entries are simply not rendered.
+- Managed rows live in the revision (`managed_json`), not in a table. Key order is the stored JSON order; the panel sorts keys in schema order before sending.
 - Form saves apply at once, through the review dialog; the batch window stays for M4's automated changes.
 - `main.yaml` entries are read-only, with no Adopt.
 - Stage 1's protocol set follows spec 22's wizard presets plus SOCKS, HTTP and Mixed for testing.

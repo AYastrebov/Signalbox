@@ -334,21 +334,42 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
 /// The custom entries of a hand-edited file: the text without the panel's
 /// header line, its marker line, and the `[]` body of an empty render.
 fn strip_rendered(disk: &str) -> String {
-    let mut rest = disk;
-    for line in [HEADER, MARKER] {
-        if let Some(after) = rest.strip_prefix(line) {
-            match after.strip_prefix('\n') {
-                Some(after) => rest = after,
-                None if after.is_empty() => rest = after,
-                None => {}
-            }
+    let Some(after) = disk.strip_prefix(HEADER) else {
+        return if disk.trim() == "[]" {
+            String::new()
+        } else {
+            disk.to_owned()
+        };
+    };
+    let body = match after.strip_prefix('\n') {
+        Some(body) => body,
+        None if after.is_empty() => after,
+        // The header line has more text after it: not the panel's header.
+        None => return disk.to_owned(),
+    };
+    // Drop the `# managed: N` comments and the first marker line; the managed
+    // items stay, ahead of the custom text.
+    let mut out = String::with_capacity(body.len());
+    let mut marker_seen = false;
+    for line in body.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if !marker_seen && bare == MARKER {
+            marker_seen = true;
+        } else if !marker_seen && is_managed_comment(bare) {
+        } else {
+            out.push_str(line);
         }
     }
-    if rest.trim() == "[]" {
+    if out.trim() == "[]" {
         String::new()
     } else {
-        rest.to_owned()
+        out
     }
+}
+
+fn is_managed_comment(line: &str) -> bool {
+    line.strip_prefix("# managed: ")
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// What shoes runs when a run starts, and how messages name it.
@@ -1026,5 +1047,37 @@ mod tests {
         // A marker that doesn't follow the header is the operator's text.
         let text = format!("{custom}{MARKER}\n");
         assert_eq!(strip_rendered(&text), text);
+    }
+
+    #[test]
+    fn strip_rendered_drops_managed_comments_and_marker() {
+        use crate::panel_config::managed::{ManagedEntry, render_managed};
+        let rows = [
+            ManagedEntry {
+                id: 3,
+                enabled: true,
+                note: String::new(),
+                entry: serde_json::json!({"address": "0.0.0.0:443", "protocol": {"type": "socks"}}),
+            },
+            ManagedEntry {
+                id: 5,
+                enabled: false,
+                note: String::new(),
+                entry: serde_json::json!({"address": "0.0.0.0:444"}),
+            },
+        ];
+        let managed = render_managed(&rows);
+        let custom = "# mine\n- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n";
+        let stripped = strip_rendered(&render(&managed, custom));
+        assert_eq!(
+            stripped,
+            format!("{}{custom}", managed.replace("# managed: 3\n", ""))
+        );
+        assert!(!stripped.contains("# managed:"));
+        // Managed rows only: no marker, same rule.
+        assert_eq!(
+            strip_rendered(&render(&managed, "")),
+            managed.replace("# managed: 3\n", "")
+        );
     }
 }

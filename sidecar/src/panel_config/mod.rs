@@ -6,6 +6,7 @@ mod confirm;
 mod disk;
 mod files;
 pub mod impact;
+pub mod managed;
 pub mod pipeline;
 pub mod render;
 pub mod store;
