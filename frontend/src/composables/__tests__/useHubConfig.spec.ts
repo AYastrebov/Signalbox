@@ -132,11 +132,12 @@ describe('useHubConfig', () => {
   })
 
   it('schema is fetched once', async () => {
-    const c = useHubConfig()
+    vi.resetModules()
+    const { useHubConfig: fresh } = await import('../useHubConfig')
     hub.fetch.mockClear()
-    const a = await c.schema()
-    const b = await useHubConfig().schema()
+    const a = await fresh().schema()
+    const b = await fresh().schema()
     expect(b).toBe(a)
-    expect(hub.fetch.mock.calls.filter(([p]) => p === '/config/schema').length).toBeLessThanOrEqual(1)
+    expect(hub.fetch.mock.calls.filter(([p]) => p === '/config/schema')).toHaveLength(1)
   })
 })

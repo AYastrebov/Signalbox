@@ -169,6 +169,26 @@ describe('mock hub revisions', () => {
   })
 })
 
+describe('mock hub check order', () => {
+  it('drift beats a stale If-Match (423, not 412)', async () => {
+    await put('# mock: drift\n', '"0"')
+    await call('/config')
+    expect((await put('a: 2\n', '"0"')).status).toBe(423)
+  })
+
+  it('a stale If-Match beats validation (412, not 422)', async () => {
+    await put('- a: 1\n', '"0"')
+    expect((await put('# mock: invalid\n', '"0"')).status).toBe(412)
+  })
+
+  it('restore of an unknown id without If-Match is 428; with it, 404 Not found', async () => {
+    expect((await call('/config/revisions/99/restore', { method: 'POST' })).status).toBe(428)
+    const res = await call('/config/revisions/99/restore', { method: 'POST', headers: { 'If-Match': '"0"' } })
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('Not found')
+  })
+})
+
 describe('mock hub schema', () => {
   it('serves the shoes config schema', async () => {
     const res = await call('/config/schema')

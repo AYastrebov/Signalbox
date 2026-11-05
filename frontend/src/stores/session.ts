@@ -22,11 +22,6 @@ export const useSessionStore = defineStore('session', () => {
   const checked = shallowRef(false)
   const features = shallowRef<string[]>([])
 
-  /**
-   * Ask the sidecar who we are. Resolves true when signed in, false on 401.
-   * Rejects on network failure or other errors, leaving state untouched, so
-   * callers can tell "signed out" from "hub unreachable".
-   */
   /** Feature flags from /status. A failure leaves them empty: gated UI stays hidden. */
   async function loadFeatures(): Promise<void> {
     try {
@@ -36,6 +31,11 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  /**
+   * Ask the sidecar who we are. Resolves true when signed in, false on 401.
+   * Rejects on network failure or other errors, leaving state untouched, so
+   * callers can tell "signed out" from "hub unreachable".
+   */
   async function refresh(): Promise<boolean> {
     try {
       const res = await authFetch('/auth/me')

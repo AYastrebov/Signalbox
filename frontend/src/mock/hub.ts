@@ -144,9 +144,11 @@ function record(
   return rev
 }
 
-/** The apply pipeline, as far as the mock goes. Expects the If-Match check to have passed. */
-function apply(customYaml: string, message: string, restoredFrom: number | null): Response {
+/** The apply pipeline, as far as the mock goes. */
+function apply(customYaml: string, message: string, restoredFrom: number | null, expected: number | null): Response {
+  // The real pipeline's order: drift, then a stale If-Match, then validation.
   if (state.drift) return json(423, { message: 'panel.shoes.yaml was changed outside the panel' })
+  if (expected !== state.liveId) return stale()
   const invalid = yamlProblems(customYaml)
   if (invalid.length) return json(422, { message: 'Invalid configuration', problems: invalid })
 
@@ -235,8 +237,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const m = ifMatch(init)
     if (!m.ok) return m.res
     const b = body<{ custom_yaml?: string; message?: string }>(init)
-    if (m.id !== state.liveId) return stale()
-    return apply(b.custom_yaml ?? '', b.message ?? '', null)
+    return apply(b.custom_yaml ?? '', b.message ?? '', null, m.id)
   }
   if (route === '/config/check' && method === 'POST') {
     const yaml = body<{ custom_yaml?: string }>(init).custom_yaml ?? ''
@@ -261,14 +262,18 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   }
   const rev = /^\/config\/revisions\/(\d+)(\/restore)?$/.exec(route)
   if (rev) {
-    const found = state.revisions.find((r) => r.id === Number(rev[1]))
-    if (!found) return json(404, { message: 'No such revision' })
-    if (!rev[2] && method === 'GET') return json(200, found)
+    const id = Number(rev[1])
     if (rev[2] && method === 'POST') {
+      // If-Match is checked before the revision is looked up.
       const m = ifMatch(init)
       if (!m.ok) return m.res
-      if (m.id !== state.liveId) return stale()
-      return apply(found.custom_yaml, `Restored revision ${found.id}`, found.id)
+      const found = state.revisions.find((r) => r.id === id)
+      if (!found) return json(404, { message: 'Not found' })
+      return apply(found.custom_yaml, `Restored revision ${found.id}`, found.id, m.id)
+    }
+    if (!rev[2] && method === 'GET') {
+      const found = state.revisions.find((r) => r.id === id)
+      return found ? json(200, found) : json(404, { message: 'Not found' })
     }
   }
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')

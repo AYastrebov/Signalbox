@@ -93,6 +93,9 @@ router.beforeEach(async (to) => {
     return
   }
 
+  // Feature-gated routes need the hub; direct mode has no features.
+  if (to.meta.feature) return { path: '/' }
+
   const auth = useAuthStore()
   const server = useServerStore()
 
