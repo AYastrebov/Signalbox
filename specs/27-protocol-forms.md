@@ -44,7 +44,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 **Disabled entries** aren't rendered at all. That is the only way to stop a listener without deleting it; shoes has no per-entry off switch.
 
-**One namespace.** Names (`name`, `client_group`, `rule_group`, `pem`, `dns_group`, `certificate_source`) must be unique across managed rows, custom entries and `main.yaml`. The hub refuses a duplicate with a 422 naming the other entry before running `shoes check`, so the message is the panel's, not a line number in a file the operator never saw. This is stricter than shoes, which keeps separate maps for client groups, rule groups, PEMs and DNS groups; the panel does it on purpose so a name means one thing to a form operator. A duplicate inside `main.yaml` alone is left to `shoes check`.
+**Unique names.** A name must be defined once within its kind, across managed rows (enabled or not), custom entries and `main.yaml`, exactly as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace (`validate.rs`, `certificates/mod.rs:572-581`), and client groups and the explicit `name` of servers and TUNs share the controller's control names (`claim`, `control/catalog.rs:210-260`). A `rule_group: x` and a `client_group: x` don't clash. The hub refuses a duplicate with a 422 naming the other entry before running `shoes check`, so the message is the panel's, not a line number in a file the operator never saw. A duplicate inside `main.yaml` alone is left to `shoes check`.
 
 **Revisions.** A revision now snapshots the whole desired state: the managed rows (as JSON) and the custom text. Restore brings back both. History shows which entries a revision added, changed or removed, by name, beside the existing rendered diff.
 
@@ -181,7 +181,7 @@ One tracking issue for M3 and one PR per stage, each leaving master shippable. A
 - [ ] Adopting an entry keeps every other line of the custom text byte-identical, and the adopted entry's fields round-trip: Adopt then Edit as YAML yields an equivalent entry.
 - [ ] An unknown field on an adopted entry survives a form save.
 - [ ] An unchanged form save is a no-op (no revision, no reload).
-- [ ] A duplicate name across managed, custom and `main.yaml` is refused with the panel's own message.
+- [ ] A name defined twice within one kind (or twice among control names) across managed, custom and `main.yaml` is refused with the panel's own message; the same name in different kinds is accepted, as in shoes.
 - [ ] Every form is usable at 375 px in both languages, meets the accessibility floor, and the coverage test passes for the stage's kinds.
 - [ ] Generated private keys never appear in logs, the audit log or revision summaries.
 - [ ] Each stage: `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle`, and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (with `SHOES_BIN` for the e2e) pass.
