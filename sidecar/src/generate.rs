@@ -163,6 +163,14 @@ pub async fn generate_with(
 fn wireguard_keypair() -> Generated {
     let mut raw = [0u8; 32];
     raw.copy_from_slice(&random_bytes(32));
+    wireguard_from_bytes(raw)
+}
+
+/// The keypair for 32 random bytes. The private key is clamped as `wg genkey`
+/// does (RFC 7748 §5), so it is canonical and not just equivalent.
+fn wireguard_from_bytes(mut raw: [u8; 32]) -> Generated {
+    raw[0] &= 248;
+    raw[31] = (raw[31] & 127) | 64;
     let secret = x25519_dalek::StaticSecret::from(raw);
     let public = x25519_dalek::PublicKey::from(&secret);
     Generated::WireguardKeypair {
@@ -249,14 +257,15 @@ async fn run(shoes_bin: &Path, args: &[&str], timeout: Duration) -> Result<Strin
 
 /// Text from shoes for an error message, with anything shaped like key
 /// material (a run of 20 or more base64/UUID characters) replaced, and cut
-/// short. Keys, passwords and UUIDs are such runs; words and messages aren't.
+/// short. Keys, passwords and UUIDs are such runs; words, messages and the
+/// dashed separator lines (runs of `-` only) aren't.
 pub fn scrub_output(text: &str) -> String {
     const MASK: &str = "••••••";
     let key_char = |c: char| c.is_ascii_alphanumeric() || "_-+/=".contains(c);
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        if run.chars().count() >= 20 {
+        if run.chars().count() >= 20 && !run.bytes().all(|b| b == b'-') {
             out.push_str(MASK);
         } else {
             out.push_str(run);
@@ -322,6 +331,12 @@ fn is_b64std(s: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
 }
 
+/// `s` is unpadded base64url for exactly `len` bytes.
+fn b64url_len(s: &str, len: usize) -> bool {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    URL_SAFE_NO_PAD.decode(s).is_ok_and(|v| v.len() == len)
+}
+
 fn is_token(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_graphic())
 }
@@ -333,24 +348,35 @@ fn parse_reality(out: &str) -> Result<Generated, GenerateError> {
         is_b64url,
     )?
     .into_iter();
+    let (private_key, public_key) = (v.next().unwrap_or_default(), v.next().unwrap_or_default());
+    if !b64url_len(&private_key, 32) || !b64url_len(&public_key, 32) {
+        return Err(unparsable(out));
+    }
     Ok(Generated::RealityKeypair {
-        private_key: v.next().unwrap_or_default(),
-        public_key: v.next().unwrap_or_default(),
+        private_key,
+        public_key,
     })
 }
 
 fn parse_mldsa65(out: &str) -> Result<Generated, GenerateError> {
     let mut v = fields(out, &["mldsa65_seed", "mldsa65_verify"], is_b64url)?.into_iter();
+    let (private_key, public_key) = (v.next().unwrap_or_default(), v.next().unwrap_or_default());
+    // A 32-byte seed and a 1952-byte verification key (`VERIFY_KEY_LEN` in shoes v0.3.6).
+    if !b64url_len(&private_key, 32) || !b64url_len(&public_key, 1952) {
+        return Err(unparsable(out));
+    }
     Ok(Generated::MlDsa65Keypair {
-        private_key: v.next().unwrap_or_default(),
-        public_key: v.next().unwrap_or_default(),
+        private_key,
+        public_key,
     })
 }
 
 fn parse_ss2022(out: &str, cipher: &str) -> Result<Generated, GenerateError> {
     let mut v = fields(out, &["Cipher", "Password"], is_token)?.into_iter();
     let (got, password) = (v.next().unwrap_or_default(), v.next().unwrap_or_default());
-    if got != cipher || !is_b64std(&password) {
+    let key_len = if cipher.contains("aes-128") { 16 } else { 32 };
+    let decoded = STANDARD.decode(&password);
+    if got != cipher || !is_b64std(&password) || !decoded.is_ok_and(|v| v.len() == key_len) {
         return Err(unparsable(out));
     }
     Ok(Generated::Password { password })
@@ -374,9 +400,14 @@ fn parse_uuid(out: &str) -> Result<Generated, GenerateError> {
 
 fn parse_vless_encryption(out: &str) -> Result<Generated, GenerateError> {
     let mut v = fields(out, &["encryption", "decryption"], is_token)?.into_iter();
+    let (encryption, decryption) = (v.next().unwrap_or_default(), v.next().unwrap_or_default());
+    let prefix = "mlkem768x25519plus.";
+    if !encryption.starts_with(prefix) || !decryption.starts_with(prefix) {
+        return Err(unparsable(out));
+    }
     Ok(Generated::VlessEncryption {
-        encryption: v.next().unwrap_or_default(),
-        decryption: v.next().unwrap_or_default(),
+        encryption,
+        decryption,
     })
 }
 
@@ -405,8 +436,15 @@ mod tests {
     }
 
     // The sample outputs of specs/research/shoes-runtime.md §5.
-    const REALITY: &str = "--------------------------------------------------------------------------------\nREALITY private key: abc_DEF-123\nREALITY public key: xyz_789-GHI\n--------------------------------------------------------------------------------\n";
-    const SS: &str = "--------------------------------------------------------------------------------\nCipher: 2022-blake3-aes-256-gcm\nPassword: UGFzcw==\n--------------------------------------------------------------------------------\n";
+    const REALITY: &str = "--------------------------------------------------------------------------------\nREALITY private key: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA\nREALITY public key: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbA\n--------------------------------------------------------------------------------\n";
+    const SEED: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const PW32: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const VERIFY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    fn ss() -> String {
+        format!(
+            "--------------------------------------------------------------------------------\nCipher: 2022-blake3-aes-256-gcm\nPassword: {PW32}\n--------------------------------------------------------------------------------\n"
+        )
+    }
     const UUID: &str = "--------------------------------------------------------------------------------\nVLESS/VMESS User ID: 6f1c2d3e-4a5b-4c7d-8e9f-0a1b2c3d4e5f\n--------------------------------------------------------------------------------\n";
 
     #[test]
@@ -414,20 +452,20 @@ mod tests {
         assert_eq!(
             parse_reality(REALITY).unwrap(),
             Generated::RealityKeypair {
-                private_key: "abc_DEF-123".into(),
-                public_key: "xyz_789-GHI".into()
+                private_key: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA".into(),
+                public_key: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbA".into()
             }
         );
     }
 
     #[test]
     fn parses_mldsa65_keypair() {
-        let out = "mldsa65_seed: c2VlZA\nmldsa65_verify: dmVyaWZ5\n";
+        let out = &format!("mldsa65_seed: {SEED}\nmldsa65_verify: {VERIFY}\n");
         assert_eq!(
             parse_mldsa65(out).unwrap(),
             Generated::MlDsa65Keypair {
-                private_key: "c2VlZA".into(),
-                public_key: "dmVyaWZ5".into()
+                private_key: SEED.into(),
+                public_key: VERIFY.into()
             }
         );
     }
@@ -435,12 +473,12 @@ mod tests {
     #[test]
     fn parses_ss2022_password_and_checks_the_cipher() {
         assert_eq!(
-            parse_ss2022(SS, "2022-blake3-aes-256-gcm").unwrap(),
+            parse_ss2022(&ss(), "2022-blake3-aes-256-gcm").unwrap(),
             Generated::Password {
-                password: "UGFzcw==".into()
+                password: PW32.into()
             }
         );
-        assert!(parse_ss2022(SS, "2022-blake3-aes-128-gcm").is_err());
+        assert!(parse_ss2022(&ss(), "2022-blake3-aes-128-gcm").is_err());
     }
 
     #[test]
@@ -477,10 +515,74 @@ mod tests {
     }
 
     #[test]
+    fn parsers_check_shapes() {
+        let short = "REALITY private key: AAAA\nREALITY public key: AAAA\n";
+        assert!(parse_reality(short).is_err());
+        assert!(parse_mldsa65("mldsa65_seed: AAAA\nmldsa65_verify: AAAA\n").is_err());
+        // A 128-bit cipher wants a 16-byte key, not 32.
+        assert!(parse_ss2022(&ss(), "2022-blake3-aes-128-gcm").is_err());
+        let bad_pw = ss().replace(PW32, "UGFzcw==");
+        assert!(parse_ss2022(&bad_pw, "2022-blake3-aes-256-gcm").is_err());
+        assert!(
+            parse_vless_encryption("encryption: x.y\ndecryption: mlkem768x25519plus.a\n").is_err()
+        );
+        assert!(
+            parse_vless_encryption("encryption: mlkem768x25519plus.a\ndecryption: y\n").is_err()
+        );
+    }
+
+    #[test]
+    fn wireguard_matches_rfc7748_vector() {
+        use base64::Engine;
+        // RFC 7748 §6.1, Alice: the private key is unclamped (first byte 0x77, last 0x2a), the
+        // public key is the one derived with clamping.
+        let raw: [u8; 32] =
+            hex::decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let mut clamped = raw;
+        clamped[0] = 0x70;
+        clamped[31] = 0x6a;
+        let Generated::WireguardKeypair {
+            private_key,
+            public_key,
+        } = wireguard_from_bytes(raw)
+        else {
+            panic!()
+        };
+        assert_eq!(STANDARD.decode(private_key).unwrap(), clamped);
+        let public =
+            hex::decode("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+                .unwrap();
+        assert_eq!(STANDARD.decode(public_key).unwrap(), public);
+    }
+
+    #[test]
+    fn wireguard_private_keys_are_clamped() {
+        use base64::Engine;
+        for _ in 0..200 {
+            let Generated::WireguardKeypair { private_key, .. } = wireguard_keypair() else {
+                panic!()
+            };
+            let k = STANDARD.decode(private_key).unwrap();
+            assert_eq!(k[0] & 7, 0);
+            assert_eq!(k[31] & 128, 0);
+            assert_ne!(k[31] & 64, 0);
+        }
+    }
+
+    #[test]
     fn scrub_hides_key_like_text() {
         let s = scrub_output(&format!("failed: {LEAK} and more"));
         assert!(!s.contains(LEAK));
         assert!(s.contains("failed:"));
+        // Separator lines are runs of dashes, not keys.
+        let dashes = "-".repeat(80);
+        assert_eq!(
+            scrub_output(&format!("{dashes}\nx")),
+            format!("{dashes}\nx")
+        );
     }
 
     #[tokio::test]

@@ -188,3 +188,29 @@ async fn keys_never_logged() {
     assert!(rows.iter().all(|r| !r.contains(&private)), "{rows:?}");
     assert!(rows.iter().all(|r| !r.contains("generate")), "{rows:?}");
 }
+
+#[tokio::test]
+async fn errors_are_no_store_too() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = post(
+        "/abc123/api/v1/generate/ss2022-password",
+        r#"{"cipher":"rc4"}"#,
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let r = post("/abc123/api/v1/generate/uuid", "{}")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let r = post("/abc123/api/v1/generate/nope", "{}")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+}
