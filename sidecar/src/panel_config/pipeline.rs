@@ -13,6 +13,7 @@ use anyhow::{Context, anyhow};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use super::check::{Candidate, Checker, human, remove_stale_candidates};
 use super::confirm::{Confirm, await_reload, await_restart, exit_message};
@@ -67,12 +68,13 @@ pub enum Urgency {
     /// Waits for `batch_window` without new batched requests, then runs once
     /// with the latest one (automated changes, from M3).
     ///
-    /// The window is a debounce: each new batched request restarts it, and
-    /// only the last request runs; the others get its result. So only the
-    /// last request's `expected_live` is checked. Batched callers apply a
-    /// desired state rather than an edit of one revision, so they don't
-    /// guard against stale edits: they pass the live revision as they read
-    /// it (`None` while there is none), not a revision a user edited.
+    /// The window is a debounce: each new batched request restarts it, up
+    /// to four windows from the batch's first request. Each request's
+    /// `expected_live` is checked when the batch runs: a stale one gets
+    /// `Stale`, the latest of the others runs, and the rest get its result.
+    /// Batched callers apply a desired state rather than an edit of one
+    /// revision: they pass the live revision as they read it (`None` while
+    /// there is none), not a revision a user edited.
     Batched,
 }
 
@@ -124,6 +126,9 @@ impl From<anyhow::Error> for ApplyError {
 }
 
 type Reply = Result<ApplyResult, ApplyError>;
+
+/// How many batch windows a batch may collect for, from its first request.
+const BATCH_CAP_WINDOWS: u32 = 4;
 
 /// A copy of a result for the other waiters of a batched run.
 fn dup(r: &Reply) -> Reply {
@@ -399,11 +404,16 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
             let _ = job.reply.send(inner.handle(job.work).await);
             continue;
         }
-        // Batched: collect until the window passes quietly. A `Now` request
-        // ends the window early and runs after the batch, in arrival order.
+        // Batched: collect until the window passes quietly, or until the
+        // cap from the first request, so a steady stream still runs. A `Now`
+        // request ends the window early and runs after the batch, in arrival
+        // order.
+        let window = inner.timing.batch_window;
+        let cap = Instant::now() + window * BATCH_CAP_WINDOWS;
         let mut batch = vec![job];
         loop {
-            match tokio::time::timeout(inner.timing.batch_window, rx.recv()).await {
+            let wait = window.min(cap.saturating_duration_since(Instant::now()));
+            match tokio::time::timeout(wait, rx.recv()).await {
                 Ok(Some(next)) if next.work.urgency() == Urgency::Batched => batch.push(next),
                 Ok(Some(next)) => {
                     carried = Some(next);
@@ -412,12 +422,7 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
                 Ok(None) | Err(_) => break,
             }
         }
-        let Some(last) = batch.pop() else { continue };
-        let result = inner.handle(last.work).await;
-        for job in batch {
-            let _ = job.reply.send(dup(&result));
-        }
-        let _ = last.reply.send(result);
+        inner.run_batch(batch).await;
     }
 }
 
@@ -476,6 +481,40 @@ impl Inner {
         };
         self.in_run.store(false, Ordering::SeqCst);
         reply
+    }
+
+    /// Runs a batch once, with its latest request. Each request's own
+    /// `expected_live` is checked first: a stale one gets `Stale`, and the
+    /// rest get the run's result.
+    async fn run_batch(&self, batch: Vec<Job>) {
+        let live = match store::live_revision(&self.deps.db).await {
+            Ok(live) => live.map(|r| r.summary.id),
+            Err(e) => {
+                let err: Reply = Err(ApplyError::Internal(e));
+                for job in batch {
+                    let _ = job.reply.send(dup(&err));
+                }
+                return;
+            }
+        };
+        let mut current = Vec::new();
+        for job in batch {
+            let expected = match &job.work {
+                Work::Apply(req) => req.expected_live,
+                Work::Resolve { .. } => live,
+            };
+            if expected == live {
+                current.push(job);
+            } else {
+                let _ = job.reply.send(Err(ApplyError::Stale { live }));
+            }
+        }
+        let Some(last) = current.pop() else { return };
+        let result = self.handle(last.work).await;
+        for job in current {
+            let _ = job.reply.send(dup(&result));
+        }
+        let _ = last.reply.send(result);
     }
 
     fn seen_generation(&self) -> u64 {
