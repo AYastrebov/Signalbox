@@ -23,7 +23,7 @@ frontend/      Vue 3 + TypeScript SPA (mock-first; runs without a backend)
 sidecar/       shoes-admin: axum hub, SQLite accounts, shoes supervisor, controller proxy
 deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd unit, shoes pins, tests
 schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
-tools/         release helpers: package-sidecar.sh, bake-install.sh, version and changelog checks
+tools/         release helpers (package-sidecar.sh, bake-install.sh, version and changelog checks) and gen-shoes-schema.mjs
 specs/         numbered feature specs (the source of truth for features); research/
 docs/          implementation plans (docs/superpowers/plans/)
 .github/       CI: docker-build, sidecar (test, install-script, image, publish), release

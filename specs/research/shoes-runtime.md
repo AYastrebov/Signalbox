@@ -1,10 +1,14 @@
-# shoes runtime & operations inventory (upstream/master @ 79cfce6a)
+# shoes runtime & operations inventory (v0.3.6, with master-only facts marked)
 
-Sources: docs/src/content/docs/{config,dns,operations,start}, src/cli.rs, src/process.rs, src/config/types/*.rs, Dockerfile, .github/workflows/{build,docker-publish}.yml, examples/shoes-desktop.service, README.md.
+This describes the pinned **v0.3.6**. Facts that exist only on upstream master (inventoried at `79cfce6a`) are kept and marked "(master only, not in v0.3.6)", because a later milestone may bump the pin. Anything unmarked was checked against the v0.3.6 source (`git -C ~/VibeCode/shoes show v0.3.6:<path>`); the docs under `docs/` do not exist at that tag, so the source is the reference. The config model is in [shoes-config-model.md](shoes-config-model.md).
 
-## 1. global_settings
+Sources (on master; at v0.3.6 the docs directory does not exist): docs/src/content/docs/{config,dns,operations,start}, src/cli.rs, src/process.rs, src/config/types/*.rs, Dockerfile, .github/workflows/{build,docker-publish}.yml, examples/shoes-desktop.service, README.md.
 
-One entry max across all config files (alias `global_limits` is accepted with a deprecation warning; both count toward the single-entry limit; serializes as `global_settings`). Omitted/null/empty = defaults. `deny_unknown_fields`.
+## 1. global_limits
+
+At v0.3.6 the entry is `- global_limits: {…}` (`global_settings` is master only, not in v0.3.6). One entry max across all config files. `global_limits:` with no value (null) or `{}` means defaults. The mapping is `deny_unknown_fields`.
+
+(master only, not in v0.3.6) The entry is `global_settings`: the same limits sit directly under it (no inner mapping), `global_limits` is accepted as a legacy alias with a deprecation warning (both count toward the single-entry limit), and it also carries `rule_cache_dir`, `default_dns` and `ntp`. The rows for those three below are master only.
 
 | Field | Type | Default | Constraints | Meaning | Reload |
 |---|---|---|---|---|---|
@@ -18,18 +22,18 @@ One entry max across all config files (alias `global_limits` is accepted with a 
 | `quic_send_window` | usize | 2097152 | 65536-67108864 | | hot (same) |
 | `quic_stream_window` | usize | 262144 | 16384-67108864 | | hot (same) |
 | `quic_dns_memory_bytes` | usize | 16777216 | 1048576-1073741824 | admission estimate for DoH3 transport | hot |
-| `quic_socket_buffer` | usize | 8388608 | 65536-16777216 | requested SO_RCVBUF/SO_SNDBUF per QUIC socket | hot (sockets recreated) |
+| `quic_socket_buffer` | usize | 1048576 (master: 8388608) | 65536-16777216 | requested SO_RCVBUF/SO_SNDBUF per QUIC socket | hot (sockets recreated) |
 | `reload_grace_secs` | u64 | 300 | 0-86400 | TCP drain deadline for old-generation connections | hot |
-| `rule_cache_dir` | path? | none (memory only) | relative to declaring file | one dir for all remote rule caches | see routing/remote-sources (restart requirements apply) |
-| `default_dns` | DnsConfig? | none (system resolver) | same object as listener `dns` | inherited by listeners/TUN/WireGuard with omitted/null `dns` | hot (fake-IP pool/state changes need restart) |
-| `ntp` | NtpConfig? | disabled | see §4 | app-local clock correction | hot (changed settings => one sync during activation) |
+| `rule_cache_dir` (master only, not in v0.3.6) | path? | none (memory only) | relative to declaring file | one dir for all remote rule caches | see routing/remote-sources (restart requirements apply) |
+| `default_dns` (master only, not in v0.3.6) | DnsConfig? | none (system resolver) | same object as listener `dns` | inherited by listeners/TUN/WireGuard with omitted/null `dns` | hot (fake-IP pool/state changes need restart) |
+| `ntp` (master only, not in v0.3.6) | NtpConfig? | disabled | see §4 | app-local clock correction | hot (changed settings => one sync during activation) |
 
 Sizes are integer bytes (no `2MiB` strings).
 
 ## 2. DNS
 
 ### Resolver selection
-- `dns` on server / WireGuard / TUN; omitted/null => `global_settings.default_dns`, else native system resolver. Explicit `dns` (incl. `dns: {}`) replaces default wholesale; empty `servers` => system resolver.
+- `dns` on server / WireGuard / TUN; omitted/null => the native system resolver (v0.3.6). Empty `servers` => system resolver. (master only, not in v0.3.6: omitted/null => `global_settings.default_dns`, and an explicit `dns`, including `dns: {}`, replaces that default wholesale.)
 - Named groups: `- dns_group: NAME` + `dns_servers: [...]` (+ optional `fake_ip`). `dns.servers` / group `dns_servers` take one or a list; `dns.server` / `dns_server` singular aliases. A plain string is either a group name or a URL.
 - URL schemes: `system`, `udp://` (53), `tcp://` (53), `tls://` (853), `https://` (443), `h3://` (443).
 
@@ -43,7 +47,7 @@ Sizes are integer bytes (no `2MiB` strings).
 | `timeout_secs` | 5 | whole lookup; 0 disables |
 | `connect_timeout_secs` | 5 | |
 | `attempts` | 1 | |
-| `native_cache_secs` | 0 | system-only memoization 0-4294967295; rejected on non-system |
+| `native_cache_secs` | 0 | system-only memoization 0-4294967295; rejected on non-system; an explicit `null` is rejected |
 
 Note: bare list in `client_chain` = sequential hops (breaking change from old "alternatives").
 
@@ -58,7 +62,7 @@ Note: bare list in `client_chain` = sequential hops (breaking change from old "a
 | `https_records` | `forward` | or `suppress` |
 | `state_file` | null | persistent snapshot; parent dir must exist; name must not end `.lock`; locked single writer |
 
-Intercepts TCP/UDP :53 after auth, before rules. Synth TTL 60 s. Shared pool via named group or `default_dns`; inline `fake_ip` = private context keyed by listener transport+addresses / Unix path / TUN `device_name` / WireGuard identity. Reload keeps mappings; changing ranges, capacity, or state-file ownership needs RESTART. Log on checkpoint issues: `Reload Fake DNS checkpoint failed; continuing reload: {error}`.
+Intercepts TCP/UDP :53 after auth, before rules. Synth TTL 60 s. Shared pool via named group (or `default_dns`, master only, not in v0.3.6); inline `fake_ip` = private context keyed by listener transport+addresses / Unix path / TUN `device_name` / WireGuard identity. Reload keeps mappings; changing ranges, capacity, or state-file ownership needs RESTART. Log on checkpoint issues: `Reload Fake DNS checkpoint failed; continuing reload: {error}`.
 
 ### Native/system resolver
 Implicit system resolver: 60 s application memoization, 10000-entry LRU per cache, coalesces concurrent misses (≤1024 callers). Explicit `servers: system`: no memoization unless `native_cache_secs` set. Not TTL-aware. Also serves controller probes.
@@ -66,26 +70,28 @@ Implicit system resolver: 60 s application memoization, 10000-entry LRU per cach
 ### Per-rule DNS
 No per-rule DNS field found in docs read; DNS is per inbound (server/WireGuard/TUN) or per named group. Rules choose chains, not resolvers.
 
-### tendns
+### tendns (master only, not in v0.3.6)
 Only an offline CLI generator (`generate-tendns-txt`). "Generation does not enable tendns resolution in Shoes; runtime activation is not available yet." No config field.
 
 ## 3. TUN
 
-Fields (src/config/types/tun.rs):
-- Manual: `device_name`, `address`, `netmask`, `destination` (Linux), `device_fd` (Android/iOS), `mtu` (1500 Linux / 9000 Android / 4064 iOS), `tcp_enabled`/`udp_enabled`/`icmp_enabled` (true), `dns_hijack`, `sniff`, `name`, `rules`, `dns`, `packet_information` (true iOS/macOS fd, else false; created macOS/iOS devices always use it), `segmentation_offload` (auto; Linux created devices only).
-- `resource_limits`: `tcp_buffer_size` 32768 (1024-16777216), `tcp_memory_bytes` (≥4×buffer), `max_tcp_connections`, `max_udp_sessions`, `max_udp_destinations`, `max_udp_destinations_per_session`, `max_udp_queued_bytes` (≥65535) — all unlimited by default.
-- Managed Linux capture: `auto_route` (false), `auto_redirect` (false, needs auto_route), `addresses` (one CIDR per family; exclusive with manual addr fields), `route_address` ([0.0.0.0/0, ::/0]), `route_exclude_address` ([]), `bootstrap_dns` (required literal socket addrs), `auto_dns` (true; systemd-resolved per-link), `dns_hijack` (true when managed), `linux.{table 12000, rule_priority 12000, capture_mark 0x20000000, bypass_mark 0x40000000, mark_mask 0x60000000}`.
+Fields at v0.3.6 (src/config/types/tun.rs, `deny_unknown_fields`):
+- `device_name`, `address`, `netmask`, `destination` (Linux), `device_fd` (Android/iOS), `mtu` (1500 / 9000 Android / 4064 iOS), `tcp_enabled`/`udp_enabled`/`icmp_enabled` (true), `sniff`, `name`, `rules`, `dns`, `packet_information`, `segmentation_offload`.
+- `resource_limits`: `tcp_buffer_size` 32768 (1024-16777216), `tcp_memory_bytes`, `max_tcp_connections`, `max_udp_sessions`, `max_udp_destinations`, `max_udp_destinations_per_session`, `max_udp_queued_bytes` (≥65535). Unlimited unless set.
+- The interface and its routes are set up outside shoes. There is no `dns_hijack` field and no route capture at v0.3.6.
 
-Platforms: Linux creates device (root or CAP_NET_ADMIN); managed mode needs `/dev/net/tun`, `nft` with JSON, net-admin privs; auto_dns needs systemd-resolved + `busctl`. Android/iOS: `device_fd` only. macOS: created devices (utun) with PI header. Windows: not documented for TUN.
+(master only, not in v0.3.6) `dns_hijack`, and managed Linux capture: `auto_route` (false), `auto_redirect` (false, needs auto_route), `addresses` (one CIDR per family; exclusive with manual addr fields), `route_address` ([0.0.0.0/0, ::/0]), `route_exclude_address` ([]), `bootstrap_dns` (required literal socket addrs), `auto_dns` (true; systemd-resolved per-link), `dns_hijack` (true when managed), `linux.{table 12000, rule_priority 12000, capture_mark 0x20000000, bypass_mark 0x40000000, mark_mask 0x60000000}`. Managed mode needs `/dev/net/tun`, `nft` with JSON and net-admin privileges; `auto_dns` needs systemd-resolved and `busctl`.
 
-Reload: interface/capture identities retained; network topology changes are rejected (require restart); worker reload may reset connections. Unexpected routing changes => orderly shutdown.
+Platforms: Linux creates the device (root or CAP_NET_ADMIN). Android/iOS: `device_fd` only. macOS: created devices (utun) with PI header. Windows: not documented for TUN.
 
-`cleanup-tun` (Linux only, must be the sole arg): recovers owned state using journal under `/run/shoes` (removes owned nft table, routes, rules, resolved link settings). Used as systemd `ExecStopPost`. Exit 0 ok / 1 with `shoes: {error}` on stderr.
+(master only, not in v0.3.6) Reload keeps interface/capture identities and rejects network topology changes (restart needed); unexpected routing changes cause an orderly shutdown.
+
+(master only, not in v0.3.6) `cleanup-tun` (Linux only, must be the sole arg): recovers owned state using journal under `/run/shoes` (removes owned nft table, routes, rules, resolved link settings). Used as systemd `ExecStopPost`. Exit 0 ok / 1 with `shoes: {error}` on stderr.
 
 ## 4. QUIC sockets, NTP, resource limits
 
-- QUIC socket buffer: see §1; best-effort, warns once per direction if OS clamps. Linux: raise `net.core.rmem_max`/`wmem_max` to 8388608 (shoes never edits sysctls). Reload recreates QUIC listeners (sessions disconnect). Old QUIC sockets must release within a 5 s guard or shoes exits with an error.
-- NTP (`global_settings.ntp`, deny_unknown_fields): `server` (required, host:port, IPv6 `[a]:p`), `interval_secs` 1800 (60-86400), `timeout_secs` 5 (1-30). Unauthenticated SNTP; offset applied in-process (never sets OS clock); one bounded sync before listeners start, nonfatal failure; KoD DENY/RSTR/RATE stop polling. `check` validates without querying.
+- QUIC socket buffer: see §1 (`quic_socket_buffer` exists at v0.3.6); best-effort, warns once per direction if OS clamps. Linux: raise `net.core.rmem_max`/`wmem_max` to 8388608 (shoes never edits sysctls). Reload recreates QUIC listeners (sessions disconnect). Old QUIC sockets must release within a 5 s guard or shoes exits with an error.
+- (master only, not in v0.3.6) NTP (`global_settings.ntp`, deny_unknown_fields): `server` (required, host:port, IPv6 `[a]:p`), `interval_secs` 1800 (60-86400), `timeout_secs` 5 (1-30). Unauthenticated SNTP; offset applied in-process (never sets OS clock); one bounded sync before listeners start, nonfatal failure; KoD DENY/RSTR/RATE stop polling. `check` validates without querying.
 - Resource limits: global admission (§1), TUN `resource_limits` (§3), plus per-protocol (XHTTP, WireGuard) settings elsewhere.
 
 ## 5. CLI (src/cli.rs)
@@ -100,13 +106,13 @@ shoes [OPTIONS] <config.yaml> [config.yaml...]
 COMMANDS
   check <files...>      == --dry-run (first arg rewritten)
   version               == --version
-  cleanup-tun           Linux only
+  cleanup-tun           Linux only (master only, not in v0.3.6)
   generate-reality-keypair
   generate-reality-mldsa65-keypair
   generate-shadowsocks-2022-password <cipher>
   generate-vless-user-id
   generate-vless-encryption [--auth x25519|mlkem768 (repeatable)] [--mode native|xorpub|random] [--rtt 0rtt|1rtt] [--lifetime 600s|N-Ms|0s]
-  generate-tendns-txt --name OWNER --entry LABEL:TYPE:VALUE (repeatable) [--valid-for-secs N]   (key in env TENDNS_KEY)
+  generate-tendns-txt --name OWNER --entry LABEL:TYPE:VALUE (repeatable) [--valid-for-secs N]   (key in env TENDNS_KEY)   (master only, not in v0.3.6)
 ```
 No config args => prints `No config specified, assuming loading from file config.shoes.yaml`. Usage/invalid arg => usage to stderr, exit 1. Note: generate-reality-*, generate-vless-user-id match anywhere in argv (`args.iter().any`).
 
@@ -149,11 +155,11 @@ Runtime exit codes: 0 on SIGINT/SIGTERM shutdown; 1 on fatal error (`shoes: {err
 
 ## 6. Reload semantics
 
-- Auto reload on changes to config files, rule files, and reload-only PEMs (outbound TLS/QUIC client certs/keys, client-auth CAs, ShadowTLS local cert/key, ACME `ca_cert`), 5 s quiet debounce.
+- Auto reload (5 s quiet debounce at v0.3.6) on changes to config files, rule files, and reload-only PEMs (outbound TLS/QUIC client certs/keys, client-auth CAs, ShadowTLS local cert/key, ACME `ca_cert`), 5 s quiet debounce.
 - SIGHUP (Unix): immediate reload, works even with `--no-reload`. `--no-reload` disables only file watching; live server-cert rotation and ACME renewal continue (they never trigger full reload).
 - Prepare-then-activate: candidate is fully prepared while old serves; prep failure keeps old. Activation failure => rollback to previous; rollback failure => process exits 1.
 - Unchanged TCP listen addrs keep their sockets; old TCP conns drain up to `reload_grace_secs`. TUN, WireGuard, QUIC services are stopped/restarted (sessions dropped).
-- Restart-only: fake-IP pool ranges / capacity / state_file ownership; managed-TUN network topology; resolver re-application of auto_dns after resolved restart; cap increases that can't fit during prep (may). Embedded/FFI has no full reload.
+- Restart-only: fake-IP pool ranges / capacity / state_file ownership; cap increases that can't fit during prep (may). (master only, not in v0.3.6: managed-TUN network topology and resolver re-application of `auto_dns` after a resolved restart.) Embedded/FFI has no full reload.
 - Linux: if parent dir unreadable, falls back to file watches (atomic replace may be missed; use SIGHUP).
 
 Exact messages (src/process.rs; plain `println!`/`eprintln!`, NOT the logger, so no log prefix/level):
@@ -167,10 +173,10 @@ There is no "reload started" line; a sidecar should send SIGHUP, then wait for t
 
 ## 7. Distribution
 
-- GitHub Releases (cfal/shoes), draft releases on `v*` tags: `shoes-<target>.tar.gz` (binary + THIRD_PARTY_NOTICES.md + licenses/) for 8 targets: x86_64/aarch64/armv7(gnueabihf) linux-gnu, x86_64/aarch64/armv7(musleabihf) linux-musl, x86_64/aarch64 apple-darwin. Plus `SHA256SUMS` and build-provenance attestations. No Windows, no signed macOS. ARMv7 is "next release".
+- GitHub Releases (cfal/shoes), draft releases on `v*` tags: `shoes-<target>.tar.gz` (binary + THIRD_PARTY_NOTICES.md + licenses/). The v0.3.6 build workflow has 6 targets: x86_64/aarch64 linux-gnu, x86_64/aarch64 linux-musl, x86_64/aarch64 apple-darwin (Windows targets are commented out). Plus `SHA256SUMS` and build-provenance attestations. No signed macOS. (master only, not in v0.3.6: the armv7 gnueabihf/musleabihf targets, 8 in all.)
 - `cargo install shoes` (previous published release).
 - Official Docker image: `ghcr.io/cfal/shoes`, linux/amd64 + linux/arm64. Tags: `:master` (each master push), `:sha-<full sha>`, `:<release tag>` on GitHub release, `:latest` only for latest stable release. Image: debian:bookworm-slim, binary `/usr/local/bin/shoes`, WORKDIR `/etc/shoes`, `USER 65532:65532`, `ENTRYPOINT ["/usr/local/bin/shoes"]`, `CMD ["/etc/shoes/config.yaml"]`. Non-root => ports <1024 and TUN need extra caps/user override.
-- Service file: `examples/shoes-desktop.service` (manual example, not installed): root, `ExecStart=/usr/local/bin/shoes /etc/shoes/desktop.yaml`, `ExecStopPost=/usr/local/bin/shoes cleanup-tun`, Restart=on-failure, caps NET_ADMIN/NET_RAW/NET_BIND_SERVICE, RuntimeDirectory `/run/shoes`, StateDirectory `/var/lib/shoes`, ProtectSystem=strict. No generic server unit, no packages (deb/rpm/brew).
+- Service file: `examples/shoes-desktop.service` (master only, not in v0.3.6; manual example, not installed): root, `ExecStart=/usr/local/bin/shoes /etc/shoes/desktop.yaml`, `ExecStopPost=/usr/local/bin/shoes cleanup-tun`, Restart=on-failure, caps NET_ADMIN/NET_RAW/NET_BIND_SERVICE, RuntimeDirectory `/run/shoes`, StateDirectory `/var/lib/shoes`, ProtectSystem=strict. No generic server unit, no packages (deb/rpm/brew).
 - Default paths: CLI default config `./config.shoes.yaml`; Docker `/etc/shoes/config.yaml`; TUN journal `/run/shoes`.
 
 ## 8. Manual operator tasks a sidecar could automate
@@ -178,9 +184,9 @@ There is no "reload started" line; a sidecar should send SIGHUP, then wait for t
 - Generating credentials: Reality X25519 keypair, ML-DSA-65 seed/verify, SS2022 passwords, UUIDs, VLESS encryption pairs (parse CLI output above, or reimplement).
 - Self-signed/user certs and fingerprints (`openssl x509 ... -fingerprint -sha256` per tips) and PEM edits; ACME is built-in but configured by hand.
 - Running `shoes check` before applying edits; triggering SIGHUP; watching for `Servers ready`/`Reload rejected`.
-- Creating fake-IP `state_file` parent dirs, `rule_cache_dir`, permissions.
+- Creating fake-IP `state_file` parent dirs, permissions (and `rule_cache_dir`, master only, not in v0.3.6).
 - Linux sysctls `net.core.rmem_max/wmem_max` for QUIC buffers.
-- Installing systemd unit / `cleanup-tun` after crash; restarting shoes for restart-only changes.
-- Publishing tendns TXT records (regenerate before expiry, default 86400 s).
+- Installing a systemd unit; restarting shoes for restart-only changes. (master only, not in v0.3.6: `cleanup-tun` after a crash.)
+- (master only, not in v0.3.6) Publishing tendns TXT records (regenerate before expiry, default 86400 s).
 - Binary install/upgrade from releases with SHA256SUMS / attestation verification.
 - Distributing client share info (public key, short ids, mldsa65_verify, UUIDs) — no built-in share-link generator found in the CLI.

@@ -456,11 +456,17 @@
               "description": "Proxy chain used to reach this DNS server. UDP and H3 servers need a direct chain."
             },
             "bootstrap_url": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "description": "Resolver for this server's hostname: an IP-only DNS URL or a dns_group name."
             },
             "server_name": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "description": "TLS server name override for tls/https/h3 servers."
             },
             "ip_strategy": {
@@ -527,7 +533,15 @@
       "additionalProperties": false,
       "properties": {
         "fake_ip": {
-          "$ref": "#/$defs/fakeIp"
+          "description": "Fake-IP DNS: true for defaults, false to disable, or options.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/fakeIp"
+            }
+          ]
         },
         "servers": {
           "$ref": "#/$defs/dnsServers",
@@ -559,7 +573,8 @@
             "mihomo_text",
             "mrs",
             "geosite_dat",
-            "geoip_dat"
+            "geoip_dat",
+            null
           ],
           "description": "File format. Inferred from the extension when omitted."
         },
@@ -567,12 +582,16 @@
           "enum": [
             "domain",
             "ipcidr",
-            "classical"
+            "classical",
+            null
           ],
           "description": "Mihomo rule-set behavior."
         },
         "code": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Geosite or GeoIP code to load from a .dat file."
         },
         "attributes": {
@@ -745,13 +764,17 @@
         "action": {
           "enum": [
             "allow",
-            "block"
+            "block",
+            null
           ],
           "description": "allow (default) routes the traffic; block drops it.",
           "default": "allow"
         },
         "override_address": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Rewrite the destination to host[:port] (allow only)."
         },
         "client_chains": {
@@ -946,7 +969,10 @@
       "description": "QUIC TLS settings. Required with transport quic.",
       "properties": {
         "certificate_source": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Name of a certificate_source entry. Use this or cert and key, not both."
         },
         "key_exchange_groups": {
@@ -1184,7 +1210,10 @@
       ],
       "properties": {
         "certificate_source": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Name of a certificate_source entry. Use this or cert and key, not both."
         },
         "key_exchange_groups": {
@@ -1329,7 +1358,10 @@
       ],
       "properties": {
         "mldsa65_seed": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "ML-DSA-65 seed for post-quantum signatures (optional)."
         },
         "private_key": {
@@ -1710,11 +1742,17 @@
           "description": "Peer public key, base64."
         },
         "pre_shared_key": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Pre-shared key, base64."
         },
         "endpoint": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Peer endpoint, host:port."
         },
         "allowed_ips": {
@@ -1834,7 +1872,10 @@
                 "description": "WireGuard server."
               },
               "wireguard_name": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Name of this WireGuard server, unique across the config."
               },
               "private_key": {
@@ -1865,12 +1906,22 @@
                 "$ref": "#/$defs/resourceLimits"
               },
               "bind_interface": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Network interface to bind to."
               },
               "peer_client_chain": {
-                "$ref": "#/$defs/clientChain",
-                "description": "Proxy chain used to reach peers."
+                "description": "Proxy chain used to reach peers.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/clientChain"
+                  }
+                ]
               }
             },
             "required": [
@@ -1997,11 +2048,17 @@
                 "description": "HTTP proxy server."
               },
               "username": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Username for proxy authentication."
               },
               "password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Password for proxy authentication."
               }
             }
@@ -2028,11 +2085,17 @@
                 "description": "SOCKS5 server."
               },
               "username": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Username for SOCKS authentication."
               },
               "password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Password for SOCKS authentication."
               },
               "udp_enabled": {
@@ -2184,8 +2247,15 @@
                 "default": true
               },
               "fallback": {
-                "$ref": "#/$defs/netLocation",
-                "description": "Where to proxy failed authentication attempts, host:port."
+                "description": "Where to proxy failed authentication attempts, host:port.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/netLocation"
+                  }
+                ]
               }
             },
             "required": [
@@ -2217,7 +2287,15 @@
                 "description": "Trojan password."
               },
               "shadowsocks": {
-                "$ref": "#/$defs/shadowsocksConfig"
+                "description": "Shadowsocks layer inside Trojan.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/shadowsocksConfig"
+                  }
+                ]
               }
             },
             "required": [
@@ -2266,12 +2344,26 @@
                 "description": "Alias of `tls_targets`. TLS targets keyed by SNI hostname."
               },
               "default_tls_target": {
-                "$ref": "#/$defs/tlsServerTarget",
-                "description": "Target for connections whose SNI matches nothing."
+                "description": "Target for connections whose SNI matches nothing.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/tlsServerTarget"
+                  }
+                ]
               },
               "default_target": {
-                "$ref": "#/$defs/tlsServerTarget",
-                "description": "Alias of `default_tls_target`. Target for connections whose SNI matches nothing."
+                "description": "Alias of `default_tls_target`. Target for connections whose SNI matches nothing.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/tlsServerTarget"
+                  }
+                ]
               },
               "shadowtls_targets": {
                 "type": "object",
@@ -2416,8 +2508,15 @@
                 "default": true
               },
               "fallback": {
-                "$ref": "#/$defs/netLocation",
-                "description": "Where to proxy failed authentication attempts, host:port."
+                "description": "Where to proxy failed authentication attempts, host:port.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/netLocation"
+                  }
+                ]
               }
             },
             "anyOf": [
@@ -2660,11 +2759,17 @@
                 "description": "HTTP and SOCKS5 on one port."
               },
               "username": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Username for proxy authentication."
               },
               "password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Password for proxy authentication."
               },
               "udp_enabled": {
@@ -2731,7 +2836,10 @@
                 "default": true
               },
               "fallback": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Absolute directory to serve files from for probes.",
                 "pattern": "^/"
               },
@@ -2844,7 +2952,10 @@
                 "description": "Server public key, base64."
               },
               "pre_shared_key": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Pre-shared key, base64."
               },
               "addresses": {
@@ -2877,8 +2988,15 @@
                 "$ref": "#/$defs/resourceLimits"
               },
               "peer_client_chain": {
-                "$ref": "#/$defs/clientChain",
-                "description": "Proxy chain used to reach the server."
+                "description": "Proxy chain used to reach the server.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/clientChain"
+                  }
+                ]
               }
             },
             "required": [
@@ -2909,11 +3027,17 @@
                 "description": "HTTP CONNECT proxy client."
               },
               "username": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Username for proxy authentication."
               },
               "password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Password for proxy authentication."
               },
               "resolve_hostname": {
@@ -2953,11 +3077,17 @@
                 "description": "SOCKS5 client."
               },
               "username": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Username for SOCKS authentication."
               },
               "password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Password for SOCKS authentication."
               }
             }
@@ -3080,7 +3210,15 @@
                 "default": true
               },
               "h2mux": {
-                "$ref": "#/$defs/h2mux"
+                "description": "HTTP/2 multiplexing (sing-box h2mux) over this client.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/h2mux"
+                  }
+                ]
               }
             },
             "required": [
@@ -3112,10 +3250,26 @@
                 "description": "Trojan password."
               },
               "shadowsocks": {
-                "$ref": "#/$defs/shadowsocksConfig"
+                "description": "Shadowsocks layer inside Trojan.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/shadowsocksConfig"
+                  }
+                ]
               },
               "h2mux": {
-                "$ref": "#/$defs/h2mux"
+                "description": "HTTP/2 multiplexing (sing-box h2mux) over this client.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/h2mux"
+                  }
+                ]
               }
             },
             "required": [
@@ -3143,7 +3297,10 @@
                 "description": "REALITY client."
               },
               "mldsa65_verify": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "ML-DSA-65 verification key (optional)."
               },
               "public_key": {
@@ -3156,7 +3313,10 @@
                 "default": "0000000000000000"
               },
               "sni_hostname": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "SNI to send; must be a server reality_targets key."
               },
               "cipher_suites": {
@@ -3206,7 +3366,10 @@
                 "description": "ShadowTLS password."
               },
               "sni_hostname": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "SNI to send."
               },
               "protocol": {
@@ -3346,7 +3509,10 @@
                 "description": "TLS record buffer size in bytes."
               },
               "shadowtls_password": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "Deprecated: use type shadowtls."
               },
               "vision": {
@@ -3405,7 +3571,15 @@
                 "default": true
               },
               "h2mux": {
-                "$ref": "#/$defs/h2mux"
+                "description": "HTTP/2 multiplexing (sing-box h2mux) over this client.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/h2mux"
+                  }
+                ]
               }
             },
             "required": [
@@ -3690,7 +3864,10 @@
       ],
       "properties": {
         "name": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Label for this client in the dashboard and controller."
         },
         "bind_interface": {
@@ -3711,10 +3888,26 @@
           "$ref": "#/$defs/transport"
         },
         "tcp_settings": {
-          "$ref": "#/$defs/tcpSettings"
+          "description": "TCP socket options. Only valid with transport tcp.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/tcpSettings"
+            }
+          ]
         },
         "quic_settings": {
-          "$ref": "#/$defs/clientQuicSettings"
+          "description": "QUIC TLS settings for this client.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/clientQuicSettings"
+            }
+          ]
         }
       }
     },
@@ -3743,6 +3936,9 @@
           "description": "Listen address(es) for the controller, ip:port.",
           "anyOf": [
             {
+              "type": "null"
+            },
+            {
               "$ref": "#/$defs/bindAddress"
             },
             {
@@ -3755,7 +3951,10 @@
           ]
         },
         "clash_api_path": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Absolute Unix socket path for the controller.",
           "pattern": "^/"
         },
@@ -3809,7 +4008,10 @@
       ],
       "properties": {
         "cache_file_path": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Cache file path. The .lock suffix is reserved.",
           "minLength": 1
         }
@@ -4301,7 +4503,10 @@
           "default": "round-robin"
         },
         "default": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Member selected by default (selector only)."
         },
         "client_proxies": {
@@ -4335,32 +4540,47 @@
           ]
         },
         "url": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Probe URL, http(s) (url-test only)."
         },
         "interval": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1,
           "description": "Seconds between probes, 1-86400 (url-test only).",
           "maximum": 86400,
           "default": 300
         },
         "timeout": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1,
           "description": "Probe timeout in ms, 1-60000 (url-test only).",
           "maximum": 60000,
           "default": 5000
         },
         "tolerance": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
           "description": "Latency difference in ms before switching (url-test only).",
           "maximum": 65535,
           "default": 50
         },
         "lazy": {
-          "type": "boolean",
+          "type": [
+            "boolean",
+            "null"
+          ],
           "description": "Probe only while the group is in use (url-test only).",
           "default": true
         },
@@ -4374,7 +4594,10 @@
           ],
           "properties": {
             "url": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "description": "Probe URL, http(s)."
             },
             "interval_secs": {
@@ -4590,7 +4813,15 @@
           "description": "Group name, unique across the config."
         },
         "fake_ip": {
-          "$ref": "#/$defs/fakeIp"
+          "description": "Fake-IP DNS: true for defaults, false to disable, or options.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/fakeIp"
+            }
+          ]
         },
         "dns_servers": {
           "$ref": "#/$defs/dnsServers",
@@ -4671,7 +4902,10 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Label for this listener in the dashboard."
         },
         "sniff": {
@@ -4697,23 +4931,38 @@
           "description": "The fd carries a 4-byte packet information header (iOS sockets)."
         },
         "device_name": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "TUN device name, such as tun0 (Linux)."
         },
         "device_fd": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "description": "File descriptor of an existing TUN device (iOS, Android)."
         },
         "address": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Device IP address."
         },
         "netmask": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Device netmask."
         },
         "destination": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Device destination or gateway address (Linux)."
         },
         "mtu": {
@@ -4746,7 +4995,15 @@
           "description": "Alias of `rules`. undefined"
         },
         "dns": {
-          "$ref": "#/$defs/dnsConfig"
+          "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/dnsConfig"
+            }
+          ]
         }
       },
       "allOf": [
@@ -4832,7 +5089,10 @@
       ],
       "properties": {
         "name": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Label for this listener in the dashboard and controller."
         },
         "address": {
@@ -4876,10 +5136,26 @@
           "$ref": "#/$defs/transport"
         },
         "tcp_settings": {
-          "$ref": "#/$defs/tcpSettings"
+          "description": "TCP socket options. Only valid with transport tcp.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/tcpSettings"
+            }
+          ]
         },
         "quic_settings": {
-          "$ref": "#/$defs/serverQuicSettings"
+          "description": "QUIC TLS settings. Required with transport quic.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/serverQuicSettings"
+            }
+          ]
         },
         "rules": {
           "$ref": "#/$defs/rules"
@@ -4889,7 +5165,15 @@
           "description": "Alias of `rules`. undefined"
         },
         "dns": {
-          "$ref": "#/$defs/dnsConfig"
+          "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/dnsConfig"
+            }
+          ]
         },
         "sniff": {
           "type": "boolean",
