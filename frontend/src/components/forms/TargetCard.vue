@@ -11,7 +11,7 @@ import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import ProtocolSection from './ProtocolSection.vue'
-import PublicKey from './PublicKey.vue'
+import PublicKey, { keyFingerprint } from './PublicKey.vue'
 
 const props = defineProps<{
   kind: 'tls' | 'reality'
@@ -54,10 +54,10 @@ function rename() {
   }
 }
 
-const primed = shallowRef<{ privateKey: string; publicKey: string } | null>(null)
+const primed = shallowRef<{ fingerprint: string; publicKey: string } | null>(null)
 function onGenerated(key: string, out: Record<string, string>) {
   if (props.kind === 'reality' && key === 'private_key' && out.private_key && out.public_key) {
-    primed.value = { privateKey: out.private_key, publicKey: out.public_key }
+    primed.value = { fingerprint: keyFingerprint(out.private_key), publicKey: out.public_key }
   }
 }
 const privateKey = computed(() => (typeof props.value.private_key === 'string' ? props.value.private_key : ''))
@@ -73,7 +73,8 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
         :path="pathOf(segments)"
         :label="t('forms.target.serverName')"
         :help="t(kind === 'reality' ? 'forms.target.serverNameRealityHelp' : 'forms.target.serverNameHelp')"
-        :problems="nameProblems.at()"
+        :problems="nameProblems.shown()"
+        @touch="nameProblems.touch()"
         :submitted="nameProblems.submitted.value"
       >
         <template #default="{ id, describedby, invalid }">

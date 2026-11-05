@@ -14,7 +14,7 @@ import { effectiveTransport, fieldRules, type FieldProblem } from '../../forms/r
 import { validateEntry } from '../../forms/validate'
 import { expand, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
-import { provideForm, unclaimed } from './context'
+import { problemId, provideForm, unclaimed } from './context'
 import FieldGroup from './FieldGroup.vue'
 import ProtocolSection from './ProtocolSection.vue'
 import ViewYaml from './ViewYaml.vue'
@@ -52,21 +52,27 @@ const problems = computed<FieldProblem[]>(() => {
   const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: 'name', messageKey: 'forms.problem.nameTaken', params: { name } }] : []
   const seen = new Set<string>()
   return [...fieldRules(e), ...validateEntry(e, root), ...names, ...ctx.locals.values()].filter((p) => {
-    const id = `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
+    const id = problemId(p)
     if (seen.has(id)) return false
     seen.add(id)
     return true
   })
 })
+let opened = false
 watch(
   problems,
   (p) => {
+    if (!opened) {
+      opened = true
+      for (const x of p) ctx.initial.add(problemId(x))
+    }
     ctx.problems.value = p
     emit('problems', p)
   },
   { immediate: true },
 )
-const others = computed(() => unclaimed(ctx))
+// Problems no field shows: listed at the bottom, once submitted or when the entry came with them.
+const others = computed(() => unclaimed(ctx).filter((p) => ctx.submitted.value || ctx.initial.has(problemId(p))))
 
 /** Every write goes through here. Hysteria2 and TUIC always carry `transport: quic` (shoes 0.3.6 requires it). */
 function update(next: Obj) {
@@ -74,15 +80,36 @@ function update(next: Obj) {
   emit('update:modelValue', f && next.transport !== f ? withKey(next, 'transport', f) : next)
 }
 
+// What a protocol switch added to the listener (a forced transport, empty QUIC settings), so
+// switching away takes back only that. Whatever the entry already had stays, and the field
+// rules flag it if it no longer fits. Session memory only, never written to the entry.
+const ABSENT = Symbol('absent')
+let transportBefore: unknown = null
+let addedQuic = false
+let quicMemory: Obj | null = null
+
 function onProtocol(p: Obj) {
   const before = protocolSpec(typeOf(entry.value))?.transport
   let next = withKey(entry.value, 'protocol', p)
   const after = protocolSpec(typeOf(next))?.transport
   if (before !== after) {
-    // What a QUIC-only protocol added goes with it, and a new one starts its QUIC settings.
-    if (before && next.transport === before) next = withKey(next, 'transport', undefined)
-    if (before === 'quic' && after !== 'quic') next = withKey(next, 'quic_settings', undefined)
-    if (after === 'quic' && !isObj(next.quic_settings)) next = withKey(next, 'quic_settings', {})
+    if (before && transportBefore !== null && next.transport === before) {
+      next = withKey(next, 'transport', transportBefore === ABSENT ? undefined : transportBefore)
+      transportBefore = null
+    }
+    if (before === 'quic' && after !== 'quic' && addedQuic) {
+      // Kept in memory, so switching back to a QUIC protocol brings the operator's edits back.
+      quicMemory = isObj(next.quic_settings) ? next.quic_settings : null
+      next = withKey(next, 'quic_settings', undefined)
+      addedQuic = false
+    }
+    if (after && next.transport !== after && transportBefore === null) {
+      transportBefore = Object.hasOwn(next, 'transport') ? next.transport : ABSENT
+    }
+    if (after === 'quic' && !isObj(next.quic_settings)) {
+      next = withKey(next, 'quic_settings', quicMemory ?? {})
+      addedQuic = true
+    }
   }
   update(next)
 }

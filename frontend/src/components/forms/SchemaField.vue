@@ -7,6 +7,7 @@ import { computed, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { parse } from 'yaml'
 import { entryToYaml } from '../../forms/entry-yaml'
+import { copyText } from '../../lib/clipboard'
 import { shapeOf, type Obj } from '../../forms/field-shape'
 import type { FieldSpec } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
@@ -61,6 +62,11 @@ const kind = computed(() => (props.spec.widget === 'generate' ? props.spec.gener
 const masked = computed(() => props.spec.widget === 'secret' || (!!kind.value && SECRET_KINDS.has(kind.value)))
 const revealed = shallowRef(false)
 const companion = shallowRef<string | null>(null)
+const companionCopied = shallowRef('')
+async function copyCompanion() {
+  if (!companion.value) return
+  companionCopied.value = (await copyText(companion.value)) ? t('forms.publicKey.copied') : t('forms.publicKey.copyFailed')
+}
 const generateBody = computed(() => (kind.value === 'ss2022-password' ? { cipher: props.siblings.cipher } : undefined))
 
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v))
@@ -136,6 +142,7 @@ function onGenerated(out: Record<string, string>) {
   else emit('update', filled)
   const half = COMPANION[k]
   companion.value = half ? (out[half] ?? null) : null
+  companionCopied.value = ''
   emit('generated', out)
 }
 
@@ -155,7 +162,8 @@ const defaultText = computed(() => {
     :path="path"
     :label="label"
     :help="help"
-    :problems="problems.at()"
+    :problems="problems.shown()"
+    @touch="problems.touch()"
     :submitted="problems.submitted.value"
     :group="shape.kind === 'string-list' || shape.kind === 'enum-list'"
     :clearable="clearable"
@@ -191,12 +199,12 @@ const defaultText = computed(() => {
           class="ui-btn"
           data-reveal
           :aria-pressed="revealed"
-          :aria-label="revealed ? t('forms.control.hideLabelled', { field: label }) : t('forms.control.showLabelled', { field: label })"
+          :aria-label="t('forms.control.showLabelled', { field: label })"
           @click="revealed = !revealed"
         >
-          {{ revealed ? t('forms.control.hide') : t('forms.control.show') }}
+          {{ t('forms.control.show') }}
         </button>
-        <GenerateButton v-if="kind" :kind="kind" :label="label" :body="generateBody" @generated="onGenerated" />
+        <GenerateButton v-if="kind" :kind="kind" :label="label" :body="generateBody" :replaces="str(value) !== ''" @generated="onGenerated" />
       </div>
 
       <input
@@ -296,9 +304,16 @@ const defaultText = computed(() => {
         @input="onYaml(($event.target as HTMLTextAreaElement).value)"
       />
 
-      <div v-if="companion" class="companion">
+      <div v-if="companion" class="companion" data-companion>
         <span class="companion-label">{{ t('forms.generate.companion') }}</span>
         <code class="companion-value">{{ companion }}</code>
+        <div class="companion-actions">
+          <button type="button" class="ui-btn ui-btn--small" :aria-label="t('forms.generate.copyCompanion')" @click="copyCompanion">
+            {{ t('forms.publicKey.copyShort') }}
+          </button>
+          <span class="companion-note">{{ t('forms.generate.shownOnce') }}</span>
+        </div>
+        <p class="companion-status" aria-live="polite">{{ companionCopied }}</p>
       </div>
     </template>
   </FieldShell>
@@ -393,12 +408,23 @@ const defaultText = computed(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  max-height: 8rem;
-  overflow: auto;
   padding: 8px 12px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+
+.companion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.companion-note,
+.companion-status {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .companion-label {
@@ -407,6 +433,9 @@ const defaultText = computed(() => {
 }
 
 .companion-value {
+  display: block;
+  max-height: 6rem;
+  overflow: auto;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-primary);

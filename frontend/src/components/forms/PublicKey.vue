@@ -1,32 +1,51 @@
 <script lang="ts">
 /** How long the private key must stay still before its public key is fetched. */
 export const PUBLIC_KEY_DEBOUNCE_MS = 400
+/** How long "Copied" stays before the copy button reads "Copy" again. */
+export const COPIED_RESET_MS = 3000
+
+/**
+ * A short, non-cryptographic fingerprint of a key (two FNV-1a passes), so this component can
+ * tell "the same key as before" without holding the private key itself.
+ */
+export function keyFingerprint(key: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193 ^ key.length
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul(b ^ c, 0x5bd1e995)
+  }
+  return `${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}:${key.length}`
+}
 </script>
 
 <script setup lang="ts">
 // The Reality public key for a stored private key (Ruling R10: the entry keeps only
 // `private_key`). Derived by the hub (generate/reality-public-key), debounced, never refetched
-// for an unchanged key; a key the generator just returned with its pair is used as is.
-import { onScopeDispose, shallowRef, useId, watch } from 'vue'
+// for an unchanged key; a pair the generator just returned is used as is. It keeps only the
+// public half and the fingerprint of the key it belongs to.
+import { onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import { copyText } from '../../lib/clipboard'
 
 const props = defineProps<{
   privateKey: string
-  /** The pair the generator returned, so it needn't be derived again. */
-  primed?: { privateKey: string; publicKey: string } | null
+  /** The pair the generator returned (the private half as a fingerprint), so it needn't be derived again. */
+  primed?: { fingerprint: string; publicKey: string } | null
 }>()
 
 const { t } = useI18n()
 const { generate } = useHubEntries()
-const id = useId()
 
 const publicKey = shallowRef<string | null>(null)
 const error = shallowRef<string | null>(null)
 const copied = shallowRef<'idle' | 'copied' | 'failed'>('idle')
+const status = shallowRef('')
 let derivedFor: string | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 
 async function derive(key: string) {
@@ -36,6 +55,7 @@ async function derive(key: string) {
     if (mine !== seq) return
     publicKey.value = out.public_key ?? null
     error.value = null
+    status.value = publicKey.value ? t('forms.publicKey.ready') : ''
   } catch (e) {
     if (mine !== seq) return
     publicKey.value = null
@@ -43,20 +63,28 @@ async function derive(key: string) {
   }
 }
 
+function resetCopied() {
+  clearTimeout(copiedTimer)
+  copied.value = 'idle'
+}
+
 watch(
   () => [props.privateKey, props.primed] as const,
   ([key, primed]) => {
-    const isPrimed = !!key && primed?.privateKey === key
-    if (key === derivedFor && !(isPrimed && publicKey.value !== primed?.publicKey)) return
+    const fp = key ? keyFingerprint(key) : ''
+    const isPrimed = !!key && primed?.fingerprint === fp
+    if (fp === derivedFor && !(isPrimed && publicKey.value !== primed?.publicKey)) return
     clearTimeout(timer)
-    derivedFor = key
+    derivedFor = fp
     seq++
-    copied.value = 'idle'
+    resetCopied()
     error.value = null
+    status.value = ''
     if (!key) {
       publicKey.value = null
     } else if (isPrimed) {
       publicKey.value = primed!.publicKey
+      status.value = t('forms.publicKey.ready')
     } else {
       publicKey.value = null
       timer = setTimeout(() => void derive(key), PUBLIC_KEY_DEBOUNCE_MS)
@@ -64,30 +92,60 @@ watch(
   },
   { immediate: true },
 )
-onScopeDispose(() => clearTimeout(timer))
+onScopeDispose(() => {
+  clearTimeout(timer)
+  clearTimeout(copiedTimer)
+})
 
 async function copy() {
-  if (publicKey.value) copied.value = (await copyText(publicKey.value)) ? 'copied' : 'failed'
+  if (!publicKey.value) return
+  resetCopied()
+  copied.value = (await copyText(publicKey.value)) ? 'copied' : 'failed'
+  status.value = copied.value === 'copied' ? t('forms.publicKey.copied') : t('forms.publicKey.copyFailed')
+  copiedTimer = setTimeout(() => {
+    copied.value = 'idle'
+    status.value = ''
+  }, COPIED_RESET_MS)
 }
 </script>
 
 <template>
-  <div v-if="privateKey" class="public-key" data-public-key>
-    <span :id="`${id}-label`" class="public-key-label">{{ t('forms.publicKey.label') }}</span>
-    <div v-if="publicKey" class="public-key-row">
-      <code class="public-key-value" :aria-labelledby="`${id}-label`">{{ publicKey }}</code>
-      <button type="button" class="ui-btn ui-btn--small" :aria-label="t('forms.publicKey.copy')" @click="copy">
-        {{ copied === 'copied' ? t('forms.publicKey.copied') : t('forms.publicKey.copyShort') }}
-      </button>
+  <div class="public-key-host">
+    <div v-if="privateKey" class="public-key" data-public-key>
+      <span class="public-key-label">{{ t('forms.publicKey.label') }}</span>
+      <div v-if="publicKey" class="public-key-row">
+        <code class="public-key-value">{{ publicKey }}</code>
+        <button type="button" class="ui-btn ui-btn--small" :aria-label="t('forms.publicKey.copy')" data-copy @click="copy">
+          {{ copied === 'copied' ? t('forms.publicKey.copied') : t('forms.publicKey.copyShort') }}
+        </button>
+      </div>
+      <p v-else-if="error" class="public-key-error">{{ error }}</p>
+      <p v-else class="public-key-pending">{{ t('forms.publicKey.pending') }}</p>
+      <p class="public-key-help">{{ t('forms.publicKey.help') }}</p>
+      <p v-if="copied === 'failed'" class="public-key-status">{{ t('forms.publicKey.copyFailed') }}</p>
     </div>
-    <p v-else-if="error" class="public-key-error">{{ error }}</p>
-    <p v-else class="public-key-pending">{{ t('forms.publicKey.pending') }}</p>
-    <p class="public-key-help">{{ t('forms.publicKey.help') }}</p>
-    <p class="public-key-status" aria-live="polite">{{ copied === 'failed' ? t('forms.publicKey.copyFailed') : '' }}</p>
+    <p class="visually-hidden" aria-live="polite" data-public-key-status>{{ status }}</p>
   </div>
 </template>
 
 <style scoped>
+.public-key-host {
+  min-width: 0;
+}
+
+/* Read by screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .public-key {
   display: flex;
   flex-direction: column;

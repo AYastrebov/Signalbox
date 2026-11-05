@@ -39,6 +39,26 @@ function add() {
 }
 
 const out = (next: Obj) => emit('update', Object.keys(next).length ? next : undefined)
+
+// A stable key per card, so a delete doesn't hand one card's local state (an open "More", a
+// rename error, a revealed secret) to the next, and a rename doesn't remount the card.
+let nextCard = 0
+const cardIds = new Map<string, number>()
+const cardKey = (name: string) => {
+  let id = cardIds.get(name)
+  if (id === undefined) cardIds.set(name, (id = ++nextCard))
+  return id
+}
+function rename(from: string, to: string) {
+  const id = cardIds.get(from)
+  cardIds.delete(from)
+  if (id !== undefined) cardIds.set(to, id)
+  out(renameKey(map.value, from, to))
+}
+function remove(name: string) {
+  cardIds.delete(name)
+  out(withKey(map.value, name, undefined))
+}
 </script>
 
 <template>
@@ -46,8 +66,8 @@ const out = (next: Obj) => emit('update', Object.keys(next).length ? next : unde
     <h3 class="targets-title">{{ title }}</h3>
     <p class="targets-help">{{ help }}</p>
     <TargetCard
-      v-for="(name, i) in names"
-      :key="i"
+      v-for="name in names"
+      :key="cardKey(name)"
       :kind="kind"
       :server-name="name"
       :value="isObj(map[name]) ? (map[name] as Obj) : {}"
@@ -55,8 +75,8 @@ const out = (next: Obj) => emit('update', Object.keys(next).length ? next : unde
       :segments="segments"
       :depth="depth"
       @update="out(withKey(map, name, $event))"
-      @rename="out(renameKey(map, name, $event))"
-      @remove="out(withKey(map, name, undefined))"
+      @rename="rename(name, $event)"
+      @remove="remove(name)"
     />
     <div class="targets-add">
       <label class="targets-add-label" :for="addId">{{ t('forms.target.newName') }}</label>

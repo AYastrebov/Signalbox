@@ -25,6 +25,9 @@ const own = computed(() => pathOf([...props.segments, '(other)']))
 const problems = useProblems(() => [own.value, ...Object.keys(props.other).map((k) => pathOf([...props.segments, k]))], true)
 
 const text = shallowRef('')
+// Keys in the YAML that the form already edits: the form's value wins, and this says so.
+const ignored = shallowRef<string[]>([])
+const warning = computed(() => (ignored.value.length ? t('forms.other.ignored', { keys: ignored.value.join(', ') }, ignored.value.length) : undefined))
 let shown = ''
 const fingerprint = (o: Obj) => JSON.stringify(o)
 watch(
@@ -46,6 +49,7 @@ function onInput(next: string) {
     return
   }
   problems.report(null)
+  ignored.value = out.ignored ?? []
   const added: Obj = {}
   for (const [k, v] of Object.entries(out.entry)) if (!Object.hasOwn(props.known, k)) added[k] = v
   shown = fingerprint(added)
@@ -59,8 +63,10 @@ function onInput(next: string) {
       :path="own"
       :label="t('forms.other.label')"
       :help="t('forms.other.help')"
-      :problems="problems.at()"
+      :problems="problems.shown()"
+      @touch="problems.touch()"
       :submitted="problems.submitted.value"
+      :warning="warning"
     >
       <template #default="{ id, describedby, invalid }">
         <textarea

@@ -43,16 +43,16 @@ describe('AddressField', () => {
 
   it('warns when the port is used by another listener', async () => {
     const wrapper = mountAddress({ address: '0.0.0.0:443', usedPorts: [443] })
-    expect(wrapper.get('[data-port-warning]').text()).toContain('443')
+    expect(wrapper.get('[data-warning]').text()).toContain('443')
     await wrapper.setProps({ address: '0.0.0.0:8443' })
-    expect(wrapper.find('[data-port-warning]').exists()).toBe(false)
+    expect(wrapper.find('[data-warning]').exists()).toBe(false)
   })
 
   it('warns on a used port inside a range and in a list', async () => {
     const wrapper = mountAddress({ address: '0.0.0.0:20000-20010', usedPorts: [20005] })
-    expect(wrapper.get('[data-port-warning]').text()).toContain('20005')
+    expect(wrapper.get('[data-warning]').text()).toContain('20005')
     await wrapper.setProps({ address: ['[::]:80', '[::]:20005'] })
-    expect(wrapper.get('[data-port-warning]').text()).toContain('20005')
+    expect(wrapper.get('[data-warning]').text()).toContain('20005')
   })
 
   it('edits a list and switches to a Unix socket path', async () => {
@@ -181,5 +181,62 @@ describe('useEntryDraft', () => {
     })
     expect(useEntryDraft('x').load()).toBeNull()
     spy.mockRestore()
+  })
+})
+
+describe('AddressField, modes', () => {
+  it('brings the typed address back after trying another mode', async () => {
+    const wrapper = mount(AddressField, {
+      props: { addressKey: 'address', address: '0.0.0.0:443', path: undefined, usedPorts: [] },
+    })
+    const follow = async () => {
+      const v = wrapper.emitted('update')!.at(-1)![0] as { address: unknown; path: unknown }
+      await wrapper.setProps({ address: v.address, path: v.path })
+    }
+    await wrapper.get('[data-mode="path"]').trigger('click')
+    await follow()
+    await wrapper.get('input').setValue('/run/x.sock')
+    await follow()
+    await wrapper.get('[data-mode="single"]').trigger('click')
+    await follow()
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('0.0.0.0:443')
+    await wrapper.get('[data-mode="path"]').trigger('click')
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ address: undefined, path: '/run/x.sock' })
+  })
+})
+
+describe('PublicKey', () => {
+  it('shows the key for the newest private key when an older answer arrives late', async () => {
+    vi.useFakeTimers()
+    const { default: PublicKey, PUBLIC_KEY_DEBOUNCE_MS } = await import('../PublicKey.vue')
+    let slow: (v: Record<string, string>) => void = () => {}
+    generate.mockImplementationOnce(() => new Promise((resolve) => (slow = resolve)))
+    generate.mockImplementationOnce(async () => ({ public_key: 'PUB-new' }))
+    const wrapper = mount(PublicKey, { props: { privateKey: 'old-key' } })
+    await vi.advanceTimersByTimeAsync(PUBLIC_KEY_DEBOUNCE_MS + 10)
+    await wrapper.setProps({ privateKey: 'new-key' })
+    await vi.advanceTimersByTimeAsync(PUBLIC_KEY_DEBOUNCE_MS + 10)
+    await flushPromises()
+    slow({ public_key: 'PUB-old' })
+    await flushPromises()
+    expect(wrapper.get('[data-public-key] code').text()).toBe('PUB-new')
+    expect(wrapper.get('[data-public-key-status]').text()).toBe('Public key ready.')
+    vi.useRealTimers()
+  })
+
+  it('announces a copy and resets it after a while', async () => {
+    vi.useFakeTimers()
+    const { default: PublicKey, COPIED_RESET_MS } = await import('../PublicKey.vue')
+    const wrapper = mount(PublicKey, { props: { privateKey: 'k', primed: null } })
+    await wrapper.setProps({ primed: { fingerprint: (await import('../PublicKey.vue')).keyFingerprint('k'), publicKey: 'PUB' } })
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true })
+    await wrapper.get('[data-copy]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-public-key-status]').text()).toBe('Copied')
+    await vi.advanceTimersByTimeAsync(COPIED_RESET_MS + 10)
+    expect(wrapper.get('[data-public-key-status]').text()).toBe('')
+    expect(wrapper.get('[data-copy]').text()).toBe('Copy')
+    vi.useRealTimers()
   })
 })

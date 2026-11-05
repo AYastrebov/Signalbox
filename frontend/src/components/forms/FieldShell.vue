@@ -19,7 +19,7 @@ const props = defineProps<{
   /** Offer "Not set" (removes the key). */
   clearable?: boolean
 }>()
-const emit = defineEmits<{ clear: [] }>()
+const emit = defineEmits<{ clear: []; touch: [] }>()
 
 const { t } = useI18n()
 const id = useId()
@@ -34,7 +34,15 @@ const message = (p: FieldProblem) => t(p.messageKey, p.params ?? {})
 </script>
 
 <template>
-  <component :is="group ? 'fieldset' : 'div'" class="field" :class="{ 'field--invalid': invalid }" :data-field="path">
+  <component
+    :is="group ? 'fieldset' : 'div'"
+    class="field"
+    :class="{ 'field--invalid': invalid }"
+    :data-field="path"
+    @input="emit('touch')"
+    @change="emit('touch')"
+    @focusout="emit('touch')"
+  >
     <legend v-if="group" class="field-label field-legend">{{ label }}</legend>
     <div v-if="!group || clearable" class="field-head">
       <label v-if="!group" class="field-label" :for="`${id}-control`">{{ label }}</label>
@@ -49,7 +57,7 @@ const message = (p: FieldProblem) => t(p.messageKey, p.params ?? {})
     <div v-if="problems.length" :id="problemId" class="field-problems">
       <p v-for="(p, i) in problems" :key="i" class="field-problem" :role="submitted ? 'alert' : undefined">{{ message(p) }}</p>
     </div>
-    <p v-if="warning" :id="warningId" class="field-warning" data-port-warning>{{ warning }}</p>
+    <p v-if="warning" :id="warningId" class="field-warning" data-warning>{{ warning }}</p>
   </component>
 </template>
 
