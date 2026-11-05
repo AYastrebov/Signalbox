@@ -57,6 +57,13 @@ describe('registry coverage against the shoes 0.3.6 schema', () => {
   it('places every Reality target property', () => checkPlaced('realityServerTarget', REALITY_TARGET_FIELDS, schemaKeys('realityServerTarget')))
   it('places every QUIC settings property', () => checkPlaced('serverQuicSettings', QUIC_SETTINGS_FIELDS, schemaKeys('serverQuicSettings')))
 
+  it('shows at least one field by default', () => {
+    for (const p of SERVER_PROTOCOLS) expect(p.fields.server.some((f) => f.section === 'main'), p.type).toBe(true)
+    for (const list of [TLS_TARGET_FIELDS, REALITY_TARGET_FIELDS, QUIC_SETTINGS_FIELDS, LISTENER_FIELDS]) {
+      expect(list.some((f) => f.section === 'main')).toBe(true)
+    }
+  })
+
   it('uses generators only on fields that make sense', () => {
     const all = [...SERVER_PROTOCOLS.flatMap((p) => p.fields.server), ...REALITY_TARGET_FIELDS]
     for (const f of all.filter((x) => x.generate)) expect(f.widget).toBe('generate')
