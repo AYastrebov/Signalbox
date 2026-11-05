@@ -5,6 +5,7 @@
 //! (`serde_json` runs with `preserve_order`), and strings are quoted whenever
 //! a YAML reader could take them for something else.
 
+use saphyr::{ScalarOwned, YamlOwned};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -65,6 +66,36 @@ pub fn entry_kind(entry: &Value) -> &'static str {
     } else {
         "server"
     }
+}
+
+/// A loaded YAML node as the JSON value shoes' serde would see. Fails on
+/// what JSON can't hold: tags, non-string keys, non-finite floats.
+pub fn yaml_to_json(y: &YamlOwned) -> Result<Value, String> {
+    Ok(match y {
+        YamlOwned::Value(ScalarOwned::Null) => Value::Null,
+        YamlOwned::Value(ScalarOwned::Boolean(b)) => Value::Bool(*b),
+        YamlOwned::Value(ScalarOwned::Integer(i)) => Value::from(*i),
+        YamlOwned::Value(ScalarOwned::FloatingPoint(f)) => serde_json::Number::from_f64(f.0)
+            .map(Value::Number)
+            .ok_or_else(|| format!("{} can't be stored as JSON", f.0))?,
+        YamlOwned::Value(ScalarOwned::String(s)) => Value::String(s.clone()),
+        YamlOwned::Representation(s, _, _) => Value::String(s.clone()),
+        YamlOwned::Sequence(a) => {
+            Value::Array(a.iter().map(yaml_to_json).collect::<Result<_, _>>()?)
+        }
+        YamlOwned::Mapping(m) => {
+            let mut out = serde_json::Map::with_capacity(m.len());
+            for (k, v) in m.iter() {
+                let Value::String(key) = yaml_to_json(k)? else {
+                    return Err("mapping keys must be strings".to_string());
+                };
+                out.insert(key, yaml_to_json(v)?);
+            }
+            Value::Object(out)
+        }
+        YamlOwned::Tagged(..) => return Err("YAML tags aren't supported here".to_string()),
+        _ => return Err("this YAML node can't be stored as JSON".to_string()),
+    })
 }
 
 fn pad(n: usize) -> String {
@@ -203,26 +234,12 @@ fn looks_like_date(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saphyr::{LoadableYamlNode, ScalarOwned, YamlOwned};
+    use saphyr::LoadableYamlNode;
     use serde_json::json;
     use std::path::Path;
 
     fn to_json(y: &YamlOwned) -> Value {
-        match y {
-            YamlOwned::Value(ScalarOwned::Null) => Value::Null,
-            YamlOwned::Value(ScalarOwned::Boolean(b)) => json!(b),
-            YamlOwned::Value(ScalarOwned::Integer(i)) => json!(i),
-            YamlOwned::Value(ScalarOwned::FloatingPoint(f)) => json!(f.0),
-            YamlOwned::Value(ScalarOwned::String(s)) => json!(s),
-            YamlOwned::Representation(s, _, _) => json!(s),
-            YamlOwned::Sequence(a) => Value::Array(a.iter().map(to_json).collect()),
-            YamlOwned::Mapping(m) => Value::Object(
-                m.iter()
-                    .map(|(k, v)| (to_json(k).as_str().unwrap().to_owned(), to_json(v)))
-                    .collect(),
-            ),
-            other => panic!("unsupported node {other:?}"),
-        }
+        yaml_to_json(y).unwrap_or_else(|e| panic!("{e}: {y:?}"))
     }
 
     fn load(text: &str) -> Option<Vec<Value>> {
@@ -356,6 +373,14 @@ mod tests {
         let entry = json!({"a": [["x", "y"], [{"p": 1, "q": [1, 2]}]]});
         let rendered = render_item(&entry);
         assert_eq!(load(&rendered), Some(vec![entry]), "{rendered}");
+    }
+
+    #[test]
+    fn yaml_to_json_refuses_what_json_cant_hold() {
+        for text in ["- !t x\n", "- {1: a}\n", "- .nan\n"] {
+            let docs = YamlOwned::load_from_str(text).unwrap();
+            assert!(yaml_to_json(&docs[0]).is_err(), "{text:?}");
+        }
     }
 
     #[test]
