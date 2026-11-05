@@ -166,7 +166,15 @@ async fn config_pipeline_with_real_shoes() {
     let mut edited = std::fs::read_to_string(&panel_path).unwrap();
     edited.push_str(&socks(port_c));
     std::fs::write(&panel_path, edited).unwrap();
-    assert!(pipeline.status().drift);
+    // status() answers from memory; the edit shows by the next disk poll.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !pipeline.status().drift {
+        assert!(
+            Instant::now() < deadline,
+            "the hand edit never showed as drift"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(!socks_answers(port_c), "shoes runs with --no-reload");
     let r = pipeline
         .resolve_drift(DriftResolution::Import, "admin")
