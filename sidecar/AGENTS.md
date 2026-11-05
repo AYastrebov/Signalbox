@@ -25,7 +25,7 @@ src/
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
 ├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text, item lines and ends), managed.rs (form-managed rows and their rendering, YAML→JSON), names.rs (one namespace for names), adopt.rs (taking an item out of the custom text and appending one), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events, late answers included), disk.rs (the cached disk hashes behind `status()`), files.rs (private writes, tolerant reads)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
-├── generate.rs      keys and IDs: shoes' generators (fixed argv, 5 s cap, strict parsers, key-like text scrubbed from errors) plus WireGuard keypairs and Reality short ids made in-process
+├── generate.rs      keys and IDs: shoes' generators (fixed argv, 5 s cap, strict parsers, key-like text scrubbed from errors) plus WireGuard keypairs, Reality short ids and Reality public keys (derived from a private key) made in-process
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
