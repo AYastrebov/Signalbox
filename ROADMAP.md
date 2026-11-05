@@ -38,7 +38,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestone 1 shipped as [25](specs/25-sidecar-foundation.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### M2. Apply pipeline and YAML editor · **L** · spec to write
+#### M2. Apply pipeline and YAML editor · **L** · [spec](specs/26-apply-pipeline.md)
 Render `panel.shoes.yaml`, check it with `shoes check`, swap, SIGHUP, confirm from shoes' output, roll back on failure; batching and revisions. The YAML editor with schema autocomplete (UI from [21](specs/21-config-editor.md)).
 
 #### M3. Protocol forms · **XL** · spec to write
