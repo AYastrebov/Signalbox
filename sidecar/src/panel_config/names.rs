@@ -19,10 +19,10 @@
 
 use std::collections::HashMap;
 
-use saphyr::{LoadableYamlNode, MarkedYamlOwned, YamlDataOwned};
+use saphyr::{MarkedYamlOwned, YamlDataOwned};
 use serde_json::Value;
 
-use super::managed::ManagedEntry;
+use super::managed::{ManagedEntry, load_unresolved, resolve_scalar};
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
@@ -85,12 +85,26 @@ impl Place {
     }
 }
 
+/// A scalar node's string value as shoes reads it: `0123` is the string
+/// "0123", a plain `5` is a number and so `None`.
+fn string_value(node: &MarkedYamlOwned) -> Option<String> {
+    match &node.data {
+        YamlDataOwned::Representation(v, style, tag) => {
+            match resolve_scalar(v, *style, tag.as_ref()) {
+                Ok(Value::String(s)) => Some(s),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The names each top-level mapping item of a YAML list defines, with the
 /// item's start line. Text that isn't a list of mappings yields nothing: the
-/// other checks report that.
+/// other checks report that. Scalars are read as shoes reads them.
 fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Ok(docs) = MarkedYamlOwned::load_from_str(text) else {
+    let Ok(docs) = load_unresolved::<MarkedYamlOwned>(text) else {
         return Vec::new();
     };
     let Some(YamlDataOwned::Sequence(items)) = docs.first().map(|d| &d.data) else {
@@ -103,11 +117,9 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
             let mut names = Vec::new();
             if let YamlDataOwned::Mapping(map) = &item.data {
                 for (key, value) in map.iter() {
-                    if let Some(k) = key
-                        .data
-                        .as_str()
-                        .and_then(|k| NAME_KEYS.iter().find(|n| **n == k))
-                        && let Some(name) = value.data.as_str()
+                    if let Some(k) =
+                        string_value(key).and_then(|k| NAME_KEYS.iter().find(|n| **n == k))
+                        && let Some(name) = string_value(value)
                     {
                         names.push((*k, name.to_string()));
                     }
@@ -183,6 +195,23 @@ mod tests {
             note: String::new(),
             entry,
         }
+    }
+
+    /// shoes reads a plain `0123` as the string "0123" (serde_yaml 0.9), so
+    /// it clashes with a managed `"0123"`; a plain `5` is a number, no name.
+    #[test]
+    fn leading_zero_names_clash() {
+        let managed = [row(1, true, json!({ "name": "0123", "address": "a:1" }))];
+        let custom = "- address: b:1\n\n- name: 0123\n  address: b:2\n";
+        let p = name_clashes(&managed, custom, "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].message.contains("`0123`"), "{p:?}");
+        assert_eq!(p[0].line, Some(3));
+
+        let managed = [row(1, true, json!({ "name": "5", "address": "a:1" }))];
+        assert!(name_clashes(&managed, "- name: 5\n  address: b:2\n", "").is_empty());
+        let p = name_clashes(&managed, "- name: '5'\n  address: b:2\n", "");
+        assert_eq!(p.len(), 1, "{p:?}");
     }
 
     #[test]
