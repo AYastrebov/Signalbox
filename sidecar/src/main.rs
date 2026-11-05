@@ -145,6 +145,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         login_limiter: Default::default(),
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,
+        generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
     };
     let result = http::serve(state, assets).await;
     // Stop shoes whether serving ended by signal or by error.

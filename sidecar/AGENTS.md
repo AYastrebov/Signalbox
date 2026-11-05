@@ -25,6 +25,7 @@ src/
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
 ├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text, item lines and ends), managed.rs (form-managed rows and their rendering, YAML→JSON), names.rs (one namespace for names), adopt.rs (taking an item out of the custom text and appending one), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events, late answers included), disk.rs (the cached disk hashes behind `status()`), files.rs (private writes, tolerant reads)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
+├── generate.rs      keys and IDs: shoes' generators (fixed argv, 5 s cap, strict parsers, key-like text scrubbed from errors) plus WireGuard keypairs and Reality short ids made in-process
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
@@ -32,6 +33,7 @@ src/
     ├── status.rs    GET /api/v1/status
     ├── config.rs    /api/v1/config*: the editor's routes over the pipeline
     ├── entries.rs   /api/v1/entries*: form-managed rows, Adopt, Edit as YAML
+    ├── generate.rs  /api/v1/generate/{kind}: the generators, no-store, nothing logged or audited
     ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status
     ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)
     └── ui.rs        embedded or ui_dir SPA under /<panel_path>/, <base href> rewrite, /config.json
@@ -57,6 +59,6 @@ All HTTP routes live under the random `/<panel_path>/`. Anything outside it gets
 ## Testing notes
 
 - HTTP tests build the router in-process with the helpers in `tests/common/mod.rs` (`ctx`, `login`, `get`/`post`). Reuse them rather than copying them.
-- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`, plus `check <main> <panel>`, which fails on a `# fake: check-fail <message>` or hangs on `# fake: check-hang`, and `reloadable <main> <panel>`, which answers SIGHUP by marker: `hup-retained`, `hup-slow-retained`, `hup-restored`, `hup-fatal`, `hup-slow-fatal`, `hup-silent`, `hup-late <seconds>` and `hup-late-rejected <seconds>` (answer `Servers ready` or a rejection that much later, from the background), otherwise `Servers ready`). Add a mode for new shoes behavior instead of depending on a real binary.
+- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`, plus `check <main> <panel>`, which fails on a `# fake: check-fail <message>` or hangs on `# fake: check-hang`, and `reloadable <main> <panel>`, which answers SIGHUP by marker: `hup-retained`, `hup-slow-retained`, `hup-restored`, `hup-fatal`, `hup-slow-fatal`, `hup-silent`, `hup-late <seconds>` and `hup-late-rejected <seconds>` (answer `Servers ready` or a rejection that much later, from the background), otherwise `Servers ready`). The generator modes are named after the shoes subcommand (`generate-reality-keypair`, `generate-reality-mldsa65-keypair`, `generate-shadowsocks-2022-password <cipher>`, `generate-vless-user-id`, `generate-vless-encryption`, which echoes its options into the strings), so the hub's direct calls reach them; `generate-hang`, `generate-garbage` and `generate-fail` are reached through a wrapper script that sets `FAKE_SHOES_MODE` (see `tests/generate.rs`'s `script`, and `ctx_gen` in `tests/common/mod.rs`, which runs the generators from another binary under a short timeout). Add a mode for new shoes behavior instead of depending on a real binary.
 - `tests/e2e_config.rs` runs the pipeline against a real shoes when `SHOES_BIN` is set (CI pins v0.3.6); it skips otherwise.
 - `deploy/test-install.sh` covers `install.sh` end to end: install, upgrade, purge, refusing files it didn't install, marker migration, and checksums. Run it as root in a Debian container with `SHOES_TARBALL` and `SHOES_ADMIN_TARBALL` set.
