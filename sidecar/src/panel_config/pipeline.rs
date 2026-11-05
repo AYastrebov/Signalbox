@@ -19,6 +19,7 @@ use super::confirm::{Confirm, await_reload, await_restart, exit_message, late_an
 use super::disk::DiskState;
 use super::files::{private_file, read_or_empty};
 use super::managed::{ManagedEntry, render_managed};
+use super::names::name_clashes;
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
 };
@@ -667,6 +668,15 @@ impl Inner {
             Some(rows) => rows,
             None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
         };
+        let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
+        let clashes = name_clashes(&rows, custom, &main_text);
+        if !clashes.is_empty() {
+            return Ok(CheckResult {
+                ok: false,
+                problems: clashes,
+                impact: None,
+            });
+        }
         let rendered = render(&render_managed(&rows), custom);
         if let Err(problem) = self
             .shoes_check(&rendered, &info, managed_items(&rows))
@@ -739,6 +749,11 @@ impl Inner {
             Some(rows) => rows,
             None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
         };
+        let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
+        let clashes = name_clashes(&rows, &req.custom_yaml, &main_text);
+        if !clashes.is_empty() {
+            return Err(ApplyError::Invalid(clashes));
+        }
         let rendered = render(&render_managed(&rows), &req.custom_yaml);
         let items = managed_items(&rows);
         let hash = rendered_hash(&rendered);

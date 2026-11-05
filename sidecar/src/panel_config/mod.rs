@@ -7,6 +7,7 @@ mod disk;
 mod files;
 pub mod impact;
 pub mod managed;
+pub mod names;
 pub mod pipeline;
 pub mod render;
 pub mod store;
