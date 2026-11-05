@@ -52,9 +52,10 @@ const extras = computed(() => {
   for (const k of [openedWith, selected.value, ...bodies.keys()]) if (k && !offered.has(k) && !out.includes(k)) out.push(k)
   return out
 })
+// Kept in the picker though it isn't offered here: say why, so it doesn't pass for a normal choice.
 const extraLabel = (k: string) => {
   const s = protocolSpec(k)
-  return s ? t(s.titleKey) : t('forms.protocolYamlOnly', { type: k })
+  return s ? t('forms.protocolNotAllowed', { type: t(s.titleKey) }) : t('forms.protocolYamlOnly', { type: k })
 }
 function pick(next: string) {
   if (!next || next === selected.value) return

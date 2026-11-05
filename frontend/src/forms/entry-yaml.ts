@@ -1,4 +1,4 @@
-import { Document, Scalar, parseDocument, visit } from 'yaml'
+import { Document, Scalar, isMap, isSeq, parseDocument, visit, type Pair } from 'yaml'
 
 type Obj = Record<string, unknown>
 
@@ -65,15 +65,23 @@ export function plainScalar(source: string): unknown {
     return exact(sign === '-' ? -n : n, source)
   }
   if (DECIMAL.test(source)) return exact(BigInt(source.replace(/^\+/, '')), source)
-  if (FLOAT.test(source)) return exact(Number(source), source)
+  if (FLOAT.test(source)) {
+    const n = Number(source)
+    // `1e999` overflows to Infinity, which JSON would turn into null.
+    if (!Number.isFinite(n)) throw new EntryYamlError('forms.problem.yamlNonFinite', { value: source })
+    return exact(n, source)
+  }
   if (NON_FINITE.test(source)) throw new EntryYamlError('forms.problem.yamlNonFinite', { value: source })
   return source
 }
 
+const STR_TAG = 'tag:yaml.org,2002:str'
+
 /**
  * Parses YAML the operator typed (Other fields, a field's YAML block) the way shoes reads it:
  * every scalar starts as a string (the failsafe schema), and plain ones are resolved by
- * plainScalar. Quoted and block scalars stay strings. Throws the parser's first error on bad
+ * plainScalar. Quoted and block scalars stay strings, `!!str` forces one, and any other tag
+ * or a mapping or list used as a key is refused. Throws the parser's first error on bad
  * syntax, or an EntryYamlError for a value the panel can't keep. entryToYaml quotes every
  * string this would read as something else, so text → value → text round-trips.
  */
@@ -81,8 +89,24 @@ export function parseEntryYaml(text: string): unknown {
   const doc = parseDocument(text, { schema: 'failsafe' })
   if (doc.errors.length) throw doc.errors[0]
   visit(doc, {
-    Scalar(_key, node: Scalar) {
-      if (node.type === 'PLAIN') node.value = plainScalar(typeof node.source === 'string' ? node.source : String(node.value ?? ''))
+    Pair(_key, pair: Pair) {
+      // A mapping or list as a key has no JSON form (`? [1, 2]`).
+      if (isMap(pair.key) || isSeq(pair.key)) throw new EntryYamlError('forms.problem.yamlComplexKey', { value: String(pair.key) })
+    },
+    Map(_key, node) {
+      if (node.tag) throw new EntryYamlError('forms.problem.yamlTag', { value: node.tag })
+    },
+    Seq(_key, node) {
+      if (node.tag) throw new EntryYamlError('forms.problem.yamlTag', { value: node.tag })
+    },
+    Scalar(key, node: Scalar) {
+      const source = typeof node.source === 'string' ? node.source : String(node.value ?? '')
+      // `!!str` forces a string, as serde_yaml does; any other tag is refused.
+      if (node.tag === STR_TAG) node.value = source
+      else if (node.tag) throw new EntryYamlError('forms.problem.yamlTag', { value: node.tag })
+      // A key is its text: `null: a` is the key "null", as a JSON key must be a string anyway.
+      else if (key === 'key') node.value = source
+      else if (node.type === 'PLAIN') node.value = plainScalar(source)
     },
   })
   return doc.toJS()

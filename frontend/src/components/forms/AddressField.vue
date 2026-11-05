@@ -49,25 +49,37 @@ function write(address: string | string[] | undefined, path: string | undefined)
 }
 // What a mode switch carries: the current value first (a list's first non-empty item for
 // Address, the address as a one-item list for Several). Each mode's last value is a fallback
-// only: coming back from a Unix path, or the extra items of a list whose first item is still
-// the address. Per instance, so a page remounts the form for each entry.
+// only: coming back from a Unix path (to the mode left just before it), or the extra items of
+// a list whose first item is still the address. Per instance, so a page remounts the form for
+// each entry.
 const memory: { single?: string; list?: string[]; path?: string } = {}
+let beforePath: 'single' | 'list' | undefined
 function setMode(next: Mode) {
   if (next === mode.value) return
   const filled = list.value.filter((a) => a.trim() !== '')
-  if (mode.value === 'path') memory.path = typeof props.path === 'string' ? props.path : ''
-  else if (mode.value === 'list') memory.list = list.value
-  else memory.single = list.value[0] ?? ''
-  const current = mode.value === 'path' ? undefined : filled[0]
+  const from = mode.value
+  if (from === 'path') {
+    memory.path = typeof props.path === 'string' ? props.path : ''
+  } else if (from === 'list') {
+    memory.list = list.value
+    // The list's first address is what Address would carry, so it replaces an older one.
+    if (filled[0] !== undefined) memory.single = filled[0]
+  } else {
+    memory.single = list.value[0] ?? ''
+  }
   if (next === 'path') {
+    beforePath = from === 'path' ? beforePath : from
     write(undefined, memory.path ?? '')
-  } else if (next === 'list') {
-    const remembered = memory.list?.filter((a) => a.trim() !== '')
-    const first = current ?? memory.single ?? remembered?.[0]
+    return
+  }
+  const remembered = memory.list?.filter((a) => a.trim() !== '')
+  if (next === 'list') {
+    if (from === 'path' && beforePath === 'list' && memory.list) return write(memory.list, undefined)
+    const first = from === 'path' ? (memory.single ?? remembered?.[0]) : filled[0]
     if (remembered?.length && (first === undefined || remembered[0] === first)) write(memory.list!, undefined)
     else write(first ? [first] : [''], undefined)
   } else {
-    const first = current ?? (mode.value === 'path' ? (memory.single || memory.list?.find((a) => a.trim() !== '')) : undefined)
+    const first = from === 'path' ? (beforePath === 'list' ? remembered?.[0] : memory.single) || memory.single || remembered?.[0] : filled[0]
     write(first || undefined, undefined)
   }
 }
