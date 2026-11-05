@@ -8,24 +8,12 @@ use saphyr::{LoadableYamlNode, MarkedYamlOwned, ScalarOwned, YamlDataOwned};
 use super::render::rendered_hash;
 use super::{Impact, ImpactKind};
 
-/// Keys that shoes reads only at startup. Under any `fake_ip` mapping the
-/// first four count; the rest count on TUN entries (`device_name` or
-/// `device_fd`).
-pub const RESTART_KEYS: &[&str] = &[
-    "ipv4_range",
-    "ipv6_range",
-    "max_entries",
-    "state_file",
-    "auto_route",
-    "auto_redirect",
-    "addresses",
-    "route_address",
-    "route_exclude_address",
-    "linux",
-];
-
-const FAKE_IP_KEYS: &[&str] = &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
-const TUN_KEYS: &[&str] = &[
+/// Keys under any `fake_ip` mapping that shoes reads only at startup.
+pub const FAKE_IP_RESTART_KEYS: &[&str] =
+    &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
+/// Keys on TUN entries (`device_name` or `device_fd`) that shoes reads only at
+/// startup.
+pub const TUN_RESTART_KEYS: &[&str] = &[
     "auto_route",
     "auto_redirect",
     "addresses",
@@ -130,7 +118,7 @@ fn walk_fake_ip(node: &MarkedYamlOwned, path: &str, out: &mut BTreeMap<String, S
                 {
                     for (ik, iv) in inner {
                         let key = scalar(ik).unwrap_or_default();
-                        if FAKE_IP_KEYS.contains(&key.as_str()) {
+                        if FAKE_IP_RESTART_KEYS.contains(&key.as_str()) {
                             out.insert(format!("{child}.{key}"), canon(iv));
                         }
                     }
@@ -152,7 +140,7 @@ fn restart_values(text: &str) -> BTreeMap<String, String> {
     for (i, entry) in entries(text).iter().enumerate() {
         walk_fake_ip(entry, &format!("[{i}]"), &mut out);
         if is_tun(entry) {
-            for key in TUN_KEYS {
+            for key in TUN_RESTART_KEYS {
                 if let Some(v) = get(entry, key) {
                     out.insert(format!("[{i}].{key}"), canon(v));
                 }
@@ -326,5 +314,22 @@ mod tests {
         let i = impact("a: [", A, "::: {");
         assert_eq!(i.kind, ImpactKind::Reload);
         assert!(i.dropped.is_empty());
+    }
+
+    #[test]
+    fn every_fake_ip_restart_key_triggers_restart() {
+        for key in FAKE_IP_RESTART_KEYS {
+            let e =
+                |v: &str| format!("- address: 0.0.0.0:1\n  dns:\n    fake_ip:\n      {key}: {v}\n");
+            assert_eq!(run(&e("one"), &e("two")).kind, ImpactKind::Restart, "{key}");
+        }
+    }
+
+    #[test]
+    fn every_tun_restart_key_triggers_restart() {
+        for key in TUN_RESTART_KEYS {
+            let e = |v: &str| format!("- device_name: tun0\n  {key}: [{v}]\n");
+            assert_eq!(run(&e("one"), &e("two")).kind, ImpactKind::Restart, "{key}");
+        }
     }
 }
