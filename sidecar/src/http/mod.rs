@@ -1,7 +1,9 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
+mod apply_response;
 mod auth;
 mod config;
+mod entries;
 mod proxy;
 mod status;
 mod ui;
@@ -80,6 +82,7 @@ fn panel_router() -> Router<AppState> {
             auth::routes()
                 .route("/status", get(status::status))
                 .merge(config::routes())
+                .merge(entries::routes())
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))
