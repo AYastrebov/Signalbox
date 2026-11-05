@@ -1,0 +1,9 @@
+{
+  "name": "shadowsocks",
+  "address": "0.0.0.0:20000",
+  "protocol": {
+    "type": "shadowsocks",
+    "cipher": "2022-blake3-aes-256-gcm",
+    "password": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+  }
+}

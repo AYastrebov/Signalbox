@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use shoes_admin::db::Db;
+use shoes_admin::panel_config::managed::{ManagedEntry, render_managed};
 use shoes_admin::panel_config::pipeline::{
     ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
@@ -187,4 +188,100 @@ async fn config_pipeline_with_real_shoes() {
     assert!(socks_answers(port_a));
 
     sup.shutdown().await;
+}
+
+/// Gives every TLS or QUIC identity a preset leaves for the operator the test
+/// certificate: `quic_settings`, `default_tls_target` and each `tls_targets`
+/// value that has neither `cert` nor `certificate_source`.
+fn fill_identity(v: &mut serde_json::Value, cert: &str, key: &str) {
+    let Some(map) = v.as_object_mut() else { return };
+    let needs = |o: &serde_json::Map<String, serde_json::Value>| {
+        !o.contains_key("cert") && !o.contains_key("certificate_source")
+    };
+    for k in ["quic_settings", "default_tls_target"] {
+        if let Some(o) = map.get_mut(k).and_then(|x| x.as_object_mut())
+            && needs(o)
+        {
+            o.insert("cert".into(), cert.into());
+            o.insert("key".into(), key.into());
+        }
+    }
+    if let Some(targets) = map.get_mut("tls_targets").and_then(|x| x.as_object_mut()) {
+        for o in targets.values_mut().filter_map(|x| x.as_object_mut()) {
+            if needs(o) {
+                o.insert("cert".into(), cert.into());
+                o.insert("key".into(), key.into());
+            }
+        }
+    }
+    for child in map.values_mut() {
+        fill_identity(child, cert, key);
+    }
+}
+
+/// Each panel preset (written by frontend/src/forms/__tests__/presets.spec.ts)
+/// rendered as a managed row passes the pinned `shoes check`.
+#[test]
+fn presets_pass_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    files.sort();
+    assert_eq!(files.len(), 8, "expected the eight stage 1 presets");
+
+    let dir = tempfile::tempdir().unwrap();
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let cert_path = dir.path().join("test.crt");
+    let key_path = dir.path().join("test.key");
+    std::fs::write(&cert_path, cert.pem()).unwrap();
+    std::fs::write(&key_path, signing_key.serialize_pem()).unwrap();
+    let main = dir.path().join("main.yaml");
+    std::fs::write(
+        &main,
+        "- clash_api_address: \"127.0.0.1:19090\"\n  secret: \"e2e-secret\"\n",
+    )
+    .unwrap();
+
+    let mut failures = vec![];
+    for file in &files {
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        fill_identity(
+            &mut entry,
+            cert_path.to_str().unwrap(),
+            key_path.to_str().unwrap(),
+        );
+        let rendered = render_managed(&[ManagedEntry {
+            id: 1,
+            enabled: true,
+            note: String::new(),
+            entry,
+        }]);
+        let panel = dir.path().join("panel.shoes.yaml");
+        std::fs::write(&panel, &rendered).unwrap();
+        let out = std::process::Command::new(&bin)
+            .arg("check")
+            .arg(&main)
+            .arg(&panel)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        if !out.status.success() {
+            failures.push(format!(
+                "{}: {}{}\n{rendered}",
+                file.display(),
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }

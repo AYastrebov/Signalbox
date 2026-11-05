@@ -1,0 +1,14 @@
+{
+  "name": "hysteria2",
+  "address": "0.0.0.0:20000",
+  "protocol": {
+    "type": "hysteria2",
+    "password": "00000000-0000-4000-8000-000000000001"
+  },
+  "transport": "quic",
+  "quic_settings": {
+    "alpn_protocols": [
+      "h3"
+    ]
+  }
+}
