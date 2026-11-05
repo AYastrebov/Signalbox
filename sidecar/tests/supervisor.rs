@@ -329,6 +329,26 @@ async fn restart_now_restarts_running_child() {
     f.sup.shutdown().await;
 }
 
+/// `restart_now` names the child it signalled, so a caller can tell that
+/// child's events from its replacement's; `None` when no child was running.
+#[tokio::test]
+async fn restart_now_returns_the_signalled_pid() {
+    let f = Reloadable::start("# panel\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let old_pid = f.sup.status().pid.expect("pid");
+    let mut rx = f.sup.subscribe();
+    assert_eq!(f.sup.restart_now(), Some(old_pid));
+    assert_ne!(until_spawned(&mut rx).await, old_pid);
+    f.sup.shutdown().await;
+    assert_eq!(f.sup.restart_now(), None, "nothing after shutdown");
+
+    let f = Reloadable::start("# panel\n# fake: start-crash\n");
+    wait_for(&f.sup, "a crash", |s| s.status().restarts >= 1).await;
+    wait_for(&f.sup, "the backoff", |s| s.status().pid.is_none()).await;
+    assert_eq!(f.sup.restart_now(), None, "no child in backoff");
+    f.sup.shutdown().await;
+}
+
 #[tokio::test]
 async fn restart_now_kills_a_child_that_ignores_term() {
     // TERM grace is 10 units: 500 ms.
