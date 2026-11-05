@@ -53,6 +53,12 @@ const mainRows = computed(() => rows.value.filter((r) => r.spec.section === 'mai
 const moreRows = computed(() => rows.value.filter((r) => r.spec.section === 'more'))
 
 const split = computed(() => splitKnown(props.value, knownKeys(props.value, props.fields, props.skip)))
+// Every key the group renders, set or not (aliases too), except one already sitting in Other
+// fields: typed there, those are ignored rather than written.
+const owned = computed(() => {
+  const keys = new Set([...props.fields.map((f) => f.key), ...(props.skip ?? []), ...(props.custom ?? [])])
+  return [...keys].filter((k) => !Object.hasOwn(split.value.other, k))
+})
 const hasOther = computed(() => Object.keys(split.value.other).length > 0)
 // Open "More options" when it holds something already set, so nothing set is hidden.
 const moreOpen = shallowRef(hasOther.value || moreRows.value.some((r) => Object.hasOwn(props.value, r.key)))
@@ -97,7 +103,7 @@ const at = (key: string) => [...props.segments, key]
             @generated="emit('generated', row.key, $event)"
           />
         </template>
-        <OtherFields :known="split.known" :other="split.other" :segments="segments" :name="name" @update="emit('update', $event)" />
+        <OtherFields :known="split.known" :other="split.other" :owned="owned" :segments="segments" :name="name" @update="emit('update', $event)" />
       </div>
     </details>
   </div>

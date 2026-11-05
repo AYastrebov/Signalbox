@@ -13,7 +13,7 @@ enableAutoUnmount(afterEach)
 
 type Entry = Record<string, unknown>
 
-function mountForm(entry: Entry, props: Partial<{ existingNames: string[]; usedPorts: number[] }> = {}) {
+function mountForm(entry: Entry, props: Partial<{ existingNames: string[]; usedPorts: number[]; fresh: boolean }> = {}) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
@@ -400,5 +400,86 @@ describe('EntryForm, targets', () => {
     ;(wrapper.vm as unknown as { submit(): unknown[] }).submit()
     await flushPromises()
     expect(wrapper.get(`${dest} .field-problem`).text()).toBe('This field is required.')
+  })
+})
+
+describe('EntryForm, review round 2', () => {
+  const pickType = (wrapper: ReturnType<typeof mountForm>, type: string) => wrapper.get(`${field('protocol.type')} select`).setValue(type)
+  const options = (wrapper: ReturnType<typeof mountForm>) => wrapper.get(`${field('protocol.type')} select`).findAll('option').map((o) => o.attributes('value'))
+
+  it('keeps a type without a form in the picker, so its body comes back', async () => {
+    const ws = { type: 'websocket', targets: [{ matching_path: '/x', protocol: { type: 'vless', user_id: 'u' } }] }
+    const wrapper = mountForm({ address: '0.0.0.0:80', protocol: ws })
+    expect(wrapper.get(`${field('protocol.type')} option[value="websocket"]`).text()).toContain('YAML')
+    await pickType(wrapper, 'socks')
+    expect(options(wrapper)).toContain('websocket')
+    await pickType(wrapper, 'websocket')
+    expect(last(wrapper)!.protocol).toEqual(ws)
+  })
+
+  it('opens a fresh entry without showing its problems until touched or submitted', async () => {
+    const fresh = mountForm({ protocol: { type: 'socks' } }, { fresh: true })
+    await flushPromises()
+    expect(fresh.find('.field-problem').exists()).toBe(false)
+    ;(fresh.vm as unknown as { submit(): unknown[] }).submit()
+    await flushPromises()
+    expect(fresh.find(`${field('address')} .field-problem`).exists()).toBe(true)
+
+    const existing = mountForm({ protocol: { type: 'socks' } })
+    await flushPromises()
+    expect(existing.find(`${field('address')} .field-problem`).exists()).toBe(true)
+  })
+
+  it('masks a VLESS decryption key, which holds the server secret', () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'vless', user_id: 'u', decryption: 'mlkem768x25519plus.native.600s.x' } })
+    expect(wrapper.get(`${field('protocol.decryption')} input`).attributes('type')).toBe('password')
+  })
+
+  it('drops the generated client half once the field no longer holds the generated value', async () => {
+    generate.mockResolvedValue({ decryption: 'dec', encryption: 'enc' })
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'vless', user_id: 'u' } })
+    const at = field('protocol.decryption')
+    await wrapper.get(`${at} [data-generate]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(`${at} [data-companion]`).exists()).toBe(true)
+    await wrapper.get(`${at} input`).setValue('pasted')
+    expect(wrapper.find(`${at} [data-companion]`).exists()).toBe(false)
+  })
+
+  it('keeps leading-zero numbers as strings in YAML blocks', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } })
+    await wrapper.get('[data-other="root"] textarea').setValue('pin: 0123\ncount: 7')
+    expect(last(wrapper)!.pin).toBe('0123')
+    expect(last(wrapper)!.count).toBe(7)
+    await wrapper.get(`${field('rules')} textarea`).setValue('- masks: 0123')
+    expect(last(wrapper)!.rules).toEqual([{ masks: '0123' }])
+  })
+
+  it("reports a form-owned key typed into Other fields as ignored, and doesn't rewrite the text while focused", async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } })
+    const area = wrapper.get('[data-other="root"] textarea')
+    ;(area.element as HTMLTextAreaElement).focus()
+    let typed = ''
+    for (const ch of 'transport: quic') {
+      typed += ch
+      await area.setValue(typed)
+      expect((area.element as HTMLTextAreaElement).value).toBe(typed)
+      expect('transport' in (last(wrapper) ?? {})).toBe(false)
+    }
+    expect(wrapper.get('[data-other="root"] [data-warning]').text()).toContain('transport')
+  })
+})
+
+describe('EntryForm, YAML values shoes reads differently', () => {
+  it('refuses an integer too large to keep exactly, in Other fields and in a YAML block', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } })
+    const before = wrapper.emitted('update:modelValue')?.length ?? 0
+    await wrapper.get('[data-other="root"] textarea').setValue('id: 9007199254740993')
+    expect(wrapper.get('[data-other="root"] .field-problem').text()).toBe(
+      '9007199254740993 is too large a number to keep exactly. If it is a string, quote it: "9007199254740993".',
+    )
+    await wrapper.get(`${field('rules')} textarea`).setValue('- masks: .inf')
+    expect(wrapper.get(`${field('rules')} .field-problem`).text()).toContain('.inf')
+    expect(wrapper.emitted('update:modelValue')?.length ?? 0).toBe(before)
   })
 })

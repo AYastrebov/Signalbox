@@ -363,6 +363,20 @@ html {
   cursor: not-allowed;
 }
 
+/* Read by screen readers only (live regions, labels a layout can't show). Out of flow, so it
+   never takes a grid row or a flex gap. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* A toggle that's on (Pause, Show built-ins). */
 .ui-btn[aria-pressed='true'] {
   border-color: var(--border-accent);

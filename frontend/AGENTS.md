@@ -30,6 +30,8 @@ Hub mode only exists in production builds served by `shoes-admin`, which writes 
 
 The Config view (`views/ConfigView.vue`, `components/config/`) is the hub's YAML editor. It shows up only in hub mode when `/status` lists the `config-apply` feature, and its routes live in `lib/hub-api.ts`. CodeMirror is lazy-loaded, so keep it out of the main bundle. With `VITE_MOCK_HUB=true`, `mock/hub.ts` also keeps in-memory revisions and simulates every apply outcome: magic lines in the custom YAML trigger the failure modes (`# mock: reject`, `# mock: failed-restored`, `# mock: silent`, `# mock: drift`, `# mock: drift-<marker>` for a hand edit that carries `# mock: <marker>`, `# mock: invalid`, a repeated `name:` or `type: sock`; the list is at the top of `mock/hub.ts`). Drift Import and Overwrite run the mock's apply over the hand edit, as the hub does.
 
+The protocol forms (spec 27) edit managed entries through `useHubEntries`. `components/forms/EntryForm.vue` renders one server entry from the generated JSON Schema plus the overlay in `forms/registry/`, and keeps keys it doesn't know in an "Other fields" YAML block. Inline problems come from `forms/rules.ts` and `forms/validate.ts`. `validate.ts` imports ajv, so it may only be imported from lazy forms code: `npm run check:bundle` fails if ajv reaches the entry chunk's static imports. Nothing in `components/forms/` may be imported statically from the entry; the forms load with their lazy route. A page remounts `EntryForm` (`:key`) for each entry it opens, and passes `fresh` for a new one.
+
 | | Direct | Hub |
 |---|---|---|
 | Sign-in | optional passphrase vault (`stores/auth`), `/welcome`, `/unlock` | cookie session (`stores/session`), `/login` |
@@ -56,6 +58,8 @@ src/
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
 │   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
+│   ├── useHubEntries.ts     Hub /entries and /generate client (per instance; writes queued, each with its If-Match)
+│   ├── useEntryDraft.ts     An unsaved entry form in this browser (best-effort localStorage)
 │   ├── useNow.ts            Refcounted reactive clock
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
@@ -66,10 +70,16 @@ src/
 │   ├── rules/               RulesSection, RuleTargetChip
 │   ├── logs/                LogsToolbar, LogList (follow-tail over VirtualList), LogRow
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
+│   ├── forms/               EntryForm and its parts (spec 27): SchemaField, FieldGroup, ProtocolSection,
+│   │                        Targets/TargetCard, AddressField, GenerateButton, PublicKey, OtherFields, ViewYaml
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
+├── forms/                   Protocol forms' logic (spec 27): registry/ (the overlay on the JSON Schema:
+│                            fields, widgets, wrap rules), rules.ts (cross-field checks), entry-yaml.ts
+│                            (Other fields, View YAML, parseEntryYaml), validate.ts (ajv), field-shape.ts
 ├── i18n/                    index (createI18n, setLocale, t), registry (locales, detection), locales/<code>/<area>.json
-├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
+├── lib/                     app-mode, endpoint, hub-api, hub-apply (apply responses), schema-walk
+│                            (JSON Schema walker for the editor and forms), session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
 ├── router/                  9 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /login (hub), /welcome, /unlock (direct)
@@ -128,7 +138,7 @@ Views are thin composition surfaces that wire composables to feature components.
 
 The panel ships in English and Russian through vue-i18n 11 (Composition API, `legacy: false`). Every string a person reads or hears goes through `t()`.
 
-- **Files:** `src/i18n/locales/<locale>/<area>.json`, one file per area (`common`, `nav`, `units`, `auth`, `dashboard`, `connections`, `proxies`, `rules`, `logs`, `settings`, `errors`). Each holds a single top-level key named after the file (`{ "logs": { … } }`). English is imported statically (`locales/en/index.ts`) and is the type schema for every key, so a mistyped key fails `vue-tsc`. Other locales load lazily. A new area needs a file in every locale folder and a line in `locales/en/index.ts`.
+- **Files:** `src/i18n/locales/<locale>/<area>.json`, one file per area (`common`, `nav`, `units`, `auth`, `dashboard`, `connections`, `proxies`, `rules`, `logs`, `settings`, `config`, `errors`, `forms`). Each holds a single top-level key named after the file (`{ "logs": { … } }`). English is imported statically (`locales/en/index.ts`) and is the type schema for every key, so a mistyped key fails `vue-tsc`. Other locales load lazily. A new area needs a file in every locale folder and a line in `locales/en/index.ts`.
 - **Keys** are camelCase paths by surface and meaning (`logs.toolbar.pause`, `settings.appearance.theme.label`), not English phrases. Shared words go in `common`. Messages that come from shoes or the hub (`{ message }` bodies) are shown verbatim, not translated.
 - **In components:** `const { t } = useI18n()`, then `t('area.key', { name })` in templates and scripts. Attributes too: `:title`, `:aria-label`, `:placeholder`, `:alt`, and props that are copy (`DataCard :title`, `SettingsField :label`). Outside components (stores, `lib/`, utils), `import { t } from '../i18n'`; it's reactive to the locale when called inside a computed or render.
 - **Plurals:** `"1 rule | {n} rules"` in English; Russian has three forms, `"{n} правило | {n} правила | {n} правил"` (one | few | many). Call `t(key, { n }, n)`.
