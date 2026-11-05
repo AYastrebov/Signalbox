@@ -23,13 +23,16 @@ src/
 ├── db.rs            SQLite: one connection behind a mutex, numbered migrations (migrations/*.sql, PRAGMA user_version)
 ├── accounts.rs      argon2 passwords, sessions (SHA-256 token hashes), audit log, compare-and-swap writes
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
-├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events, late answers included), disk.rs (the cached disk hashes behind `status()`), files.rs (private writes, tolerant reads)
+├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text, item lines and ends), managed.rs (form-managed rows and their rendering, YAML→JSON), names.rs (one namespace for names), adopt.rs (taking an item out of the custom text and appending one), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events, late answers included), disk.rs (the cached disk hashes behind `status()`), files.rs (private writes, tolerant reads)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
     ├── auth.rs      login/logout/me/password, session extractor, same-origin guard, login rate limiter
     ├── status.rs    GET /api/v1/status
+    ├── config.rs    /api/v1/config*: the editor's routes over the pipeline
+    ├── entries.rs   /api/v1/entries*: form-managed rows, Adopt, Edit as YAML
+    ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status
     ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)
     └── ui.rs        embedded or ui_dir SPA under /<panel_path>/, <base href> rewrite, /config.json
 tests/               integration tests per area; common/mod.rs holds the shared HTTP helpers

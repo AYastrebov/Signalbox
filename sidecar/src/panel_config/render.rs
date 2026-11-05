@@ -14,10 +14,13 @@ pub const MARKER: &str = "# --- custom entries (YAML editor) ---";
 const MAX_ALIASES: usize = 64;
 
 /// Facts about a valid custom text that later stages need.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CustomInfo {
     /// 1-indexed start line of each top-level item.
     pub item_lines: Vec<u32>,
+    /// 1-indexed last content line of each top-level item: comment and blank
+    /// lines after it belong to the next item (or trail the text).
+    pub item_ends: Vec<u32>,
 }
 
 fn problem(source: ProblemSource, line: Option<u32>, message: &str) -> Vec<Problem> {
@@ -110,6 +113,51 @@ fn dash_line(lines: &[&str], node_line: u32) -> u32 {
     i as u32
 }
 
+fn is_blank_or_comment(line: &str) -> bool {
+    let t = line.trim_start();
+    t.is_empty() || t.starts_with('#')
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The last line holding a value of `node`'s subtree. saphyr ends a block
+/// scalar (and sometimes an empty value) where the next token starts, so a
+/// leaf's end is walked back over blank lines, and over comment lines
+/// indented less than the leaf (a `#` line inside a block scalar is text).
+fn last_value_line(node: &MarkedYamlOwned, lines: &[&str]) -> u32 {
+    match &node.data {
+        YamlDataOwned::Sequence(items) => items
+            .iter()
+            .map(|i| last_value_line(i, lines))
+            .max()
+            .unwrap_or(line_of(node)),
+        YamlDataOwned::Mapping(map) => map
+            .iter()
+            .map(|(k, v)| last_value_line(k, lines).max(last_value_line(v, lines)))
+            .max()
+            .unwrap_or(line_of(node)),
+        _ => {
+            let start = node.span.start.line() as u32;
+            let col = node.span.start.col();
+            let end = &node.span.end;
+            let mut last = end.line() as u32;
+            if end.col() == 0 && last > start {
+                last -= 1;
+            }
+            while last > start
+                && lines.get(last as usize - 1).is_none_or(|l| {
+                    l.trim().is_empty() || (l.trim_start().starts_with('#') && indent_of(l) < col)
+                })
+            {
+                last -= 1;
+            }
+            last
+        }
+    }
+}
+
 /// Check the custom text against the panel's rules.
 ///
 /// Everything else (unknown keys, references) is left to `shoes check`.
@@ -137,10 +185,10 @@ pub fn validate_custom(text: &str) -> Result<CustomInfo, Vec<Problem>> {
         ));
     }
     let Some(doc) = docs.first() else {
-        return Ok(CustomInfo { item_lines: vec![] });
+        return Ok(CustomInfo::default());
     };
     if matches!(doc.data, YamlDataOwned::Value(saphyr::ScalarOwned::Null)) {
-        return Ok(CustomInfo { item_lines: vec![] });
+        return Ok(CustomInfo::default());
     }
     if count_aliases(text) > MAX_ALIASES {
         return Err(problem(
@@ -150,7 +198,7 @@ pub fn validate_custom(text: &str) -> Result<CustomInfo, Vec<Problem>> {
         ));
     }
     let Some((first_line, col, first_char)) = first_content(text) else {
-        return Ok(CustomInfo { item_lines: vec![] });
+        return Ok(CustomInfo::default());
     };
     if first_char == '[' {
         return Err(problem(
@@ -201,8 +249,33 @@ pub fn validate_custom(text: &str) -> Result<CustomInfo, Vec<Problem>> {
             }
         }
     }
+    // Each item ends at its last value line, but never past the line before
+    // the next item's dash; anything between is comments and blanks.
+    let mut item_ends = Vec::with_capacity(items.len());
+    for (idx, item) in items.iter().enumerate() {
+        let limit = item_lines
+            .get(idx + 1)
+            .map_or(lines.len() as u32, |next| next - 1);
+        let first = item_lines[idx];
+        let mut end = last_value_line(item, &lines).max(first);
+        if end > limit {
+            // Overshot into the next item's leading comments.
+            end = limit.max(first);
+            while end > first
+                && lines
+                    .get(end as usize - 1)
+                    .is_none_or(|l| is_blank_or_comment(l))
+            {
+                end -= 1;
+            }
+        }
+        item_ends.push(end);
+    }
     if problems.is_empty() {
-        Ok(CustomInfo { item_lines })
+        Ok(CustomInfo {
+            item_lines,
+            item_ends,
+        })
     } else {
         Err(problems)
     }
@@ -414,6 +487,14 @@ mod tests {
     }
 
     #[test]
+    fn item_ends_stop_at_the_last_value() {
+        let text = "# top\n- a: |\n    line\n\n    # text\n\n# about b\n- b: 1\n  c: [1,\n    2]\n  # after c\n- d:\n# about e\n- e: >\n    folded\n# about f\n-\n  f: x\n\n# end\n";
+        let info = validate_custom(text).unwrap();
+        assert_eq!(info.item_lines, vec![2, 8, 12, 14, 17]);
+        assert_eq!(info.item_ends, vec![5, 10, 12, 15, 18]);
+    }
+
+    #[test]
     fn item_lines_point_at_the_dash() {
         let info = validate_custom("-\n  a: 1\n-\n\n  b: 2\n- c: 3\n").unwrap();
         assert_eq!(info.item_lines, vec![1, 3, 6]);
@@ -464,6 +545,7 @@ mod tests {
     fn map_error_into_custom() {
         let info = CustomInfo {
             item_lines: vec![1, 4],
+            item_ends: vec![2, 4],
         };
         let stderr =
             "shoes: /etc/shoes/.panel.shoes.yaml.candidate-x: config[1]: unknown field `adress`";
@@ -479,6 +561,7 @@ mod tests {
     fn map_error_in_managed_part_has_no_line() {
         let info = CustomInfo {
             item_lines: vec![1],
+            item_ends: vec![1],
         };
         let p = map_shoes_error("shoes: /cand: config[0]: bad", "/cand", 1, &info);
         assert_eq!(p.line, None);
@@ -489,6 +572,7 @@ mod tests {
     fn map_error_without_index() {
         let info = CustomInfo {
             item_lines: vec![1],
+            item_ends: vec![1],
         };
         let p = map_shoes_error("shoes: boom\n", "/x", 0, &info);
         assert_eq!((p.line, p.entry), (None, None));

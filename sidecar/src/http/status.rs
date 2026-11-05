@@ -11,7 +11,12 @@ use crate::panel_config::ConfigStatus;
 use crate::supervisor::ShoesStatus;
 
 /// Capabilities the panel gates on.
-const FEATURES: &[&str] = &["controller-proxy", "config-apply"];
+const FEATURES: &[&str] = &[
+    "controller-proxy",
+    "config-apply",
+    "forms-listeners",
+    "forms-adopt",
+];
 
 #[derive(Serialize)]
 struct StatusBody {

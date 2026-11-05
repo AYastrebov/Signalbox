@@ -1,6 +1,7 @@
 //! Config model for the apply pipeline: shared JSON shapes and the rendering
 //! of `panel.shoes.yaml` from the stored custom text.
 
+pub mod adopt;
 mod check;
 mod confirm;
 mod disk;

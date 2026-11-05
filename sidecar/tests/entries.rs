@@ -1,0 +1,625 @@
+//! The entries API: form-managed rows, Adopt and Edit as YAML over the pipeline.
+mod common;
+
+use axum::http::StatusCode;
+use common::{Ctx, SECRET, ctx, get, login, post, put, text};
+use serde_json::{Value, json};
+use shoes_admin::panel_config::managed::ManagedEntry;
+use shoes_admin::panel_config::pipeline::{ApplyRequest, Urgency};
+use shoes_admin::panel_config::render::render;
+use shoes_admin::panel_config::store::{self, NewRevision};
+use shoes_admin::panel_config::{ApplyOutcome, Outcome};
+
+const ENTRIES: &str = "/abc123/api/v1/entries";
+
+fn socks(port: u16) -> String {
+    format!("- address: 127.0.0.1:{port}\n  protocol:\n    type: socks\n")
+}
+
+fn server(name: &str, port: u16) -> Value {
+    json!({ "name": name, "address": format!("127.0.0.1:{port}"), "protocol": { "type": "socks" } })
+}
+
+async fn json_of(r: axum::http::Response<axum::body::Body>) -> Value {
+    serde_json::from_str(&text(r).await).unwrap()
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn disk(c: &Ctx) -> String {
+    std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml")).unwrap()
+}
+
+fn tag(id: i64) -> String {
+    format!("\"{id}\"")
+}
+
+/// Applies through the pipeline directly, to set a scene.
+async fn seed(c: &Ctx, custom: &str, managed: Vec<ManagedEntry>) -> i64 {
+    let res = c
+        .pipeline
+        .apply(ApplyRequest {
+            custom_yaml: custom.to_string(),
+            message: "seed".to_string(),
+            actor: "admin".to_string(),
+            expected_live: None,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed: Some(managed),
+        })
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    res.revision.unwrap().id
+}
+
+fn row(id: u32, entry: Value) -> ManagedEntry {
+    ManagedEntry {
+        id,
+        enabled: true,
+        note: String::new(),
+        entry,
+    }
+}
+
+async fn list(c: &Ctx, t: &str) -> Value {
+    let r = get(ENTRIES).cookie(t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    json_of(r).await
+}
+
+async fn live(c: &Ctx, t: &str) -> i64 {
+    list(c, t).await["live"].as_i64().unwrap()
+}
+
+async fn revision_count(c: &Ctx) -> usize {
+    store::list_revisions(&c.db, None, 100).await.unwrap().len()
+}
+
+/// Sends a mutation with `If-Match` set to `rev`, expecting `status`.
+async fn mutate(
+    c: &Ctx,
+    t: &str,
+    method: &'static str,
+    uri: &'static str,
+    body: Value,
+    rev: i64,
+    status: StatusCode,
+) -> Value {
+    let mut req = post(uri, &body.to_string());
+    req.method = method;
+    let r = req
+        .cookie(t)
+        .header("if-match", &tag(rev))
+        .send(&c.app)
+        .await;
+    let got = r.status();
+    let v = json_of(r).await;
+    assert_eq!(got, status, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn list_shows_all_sources() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let mut disabled = row(2, server("off", 1091));
+    disabled.enabled = false;
+    disabled.note = "spare".into();
+    let rev = seed(
+        &c,
+        &format!("# mine\n{}", socks(1080)),
+        vec![row(1, server("edge", 1090)), disabled],
+    )
+    .await;
+    let v = list(&c, &t).await;
+    assert_eq!(v["live"], rev);
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "{v}");
+
+    assert_eq!(rows[0]["source"], "panel");
+    assert_eq!(rows[0]["id"], 1);
+    assert_eq!(rows[0]["index"], 0);
+    assert_eq!(rows[0]["kind"], "server");
+    assert_eq!(rows[0]["type"], "socks");
+    assert_eq!(rows[0]["name"], "edge");
+    assert_eq!(rows[0]["enabled"], true);
+    assert_eq!(rows[0]["entry"], server("edge", 1090));
+
+    assert_eq!(rows[1]["id"], 2);
+    assert_eq!(rows[1]["enabled"], false);
+    assert_eq!(rows[1]["note"], "spare");
+
+    assert_eq!(rows[2]["source"], "custom");
+    assert_eq!(rows[2]["index"], 0);
+    assert_eq!(rows[2]["kind"], "server");
+    assert!(rows[2].get("id").is_none_or(Value::is_null));
+    assert_eq!(
+        rows[2]["entry"],
+        json!({ "address": "127.0.0.1:1080", "protocol": { "type": "socks" } })
+    );
+
+    assert_eq!(rows[3]["source"], "main");
+    assert_eq!(rows[3]["index"], 0);
+    assert_eq!(rows[3]["kind"], "clash_api");
+    assert_eq!(rows[3]["entry"]["clash_api_address"], "127.0.0.1:19090");
+}
+
+#[tokio::test]
+async fn list_without_live_revision() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let v = list(&c, &t).await;
+    assert!(v["live"].is_null());
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["source"], "main");
+}
+
+#[tokio::test]
+async fn entries_redact_main_secret() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = get(ENTRIES).cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = text(r).await;
+    assert!(!body.contains(SECRET), "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["rows"][0]["entry"]["secret"], "••••••");
+}
+
+#[tokio::test]
+async fn add_edit_disable_delete() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev0 = seed(&c, &socks(1080), vec![]).await;
+
+    // Add.
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": server("edge", 1090), "note": "first" }),
+        rev0,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied");
+    let rev1 = v["revision"]["id"].as_i64().unwrap();
+    assert!(rev1 > rev0);
+    assert_eq!(v["revision"]["message"], "Add listener edge");
+    let file = disk(&c);
+    assert!(file.contains("# managed: 1\n- name: edge\n"), "{file}");
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[0]["id"], 1);
+    assert_eq!(rows[0]["note"], "first");
+
+    // Edit: the note stays when not given.
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/1")),
+        json!({ "entry": server("edge", 1091), "message": "port" }),
+        rev1,
+        StatusCode::OK,
+    )
+    .await;
+    let rev2 = v["revision"]["id"].as_i64().unwrap();
+    assert_eq!(v["revision"]["message"], "port");
+    assert!(disk(&c).contains("127.0.0.1:1091"));
+    assert_eq!(list(&c, &t).await["rows"][0]["note"], "first");
+
+    // Disable: the row stays, the file loses it.
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/1")),
+        json!({ "entry": server("edge", 1091), "enabled": false }),
+        rev2,
+        StatusCode::OK,
+    )
+    .await;
+    let rev3 = v["revision"]["id"].as_i64().unwrap();
+    assert_eq!(v["revision"]["message"], "Disable listener edge");
+    let file = disk(&c);
+    assert!(!file.contains("# managed:"), "{file}");
+    assert!(!file.contains("127.0.0.1:1091"), "{file}");
+    assert_eq!(list(&c, &t).await["rows"][0]["enabled"], false);
+
+    // Delete.
+    let r = put(leak(format!("{ENTRIES}/1")), "")
+        .cookie(&t)
+        .header("if-match", &tag(rev3));
+    let mut r = r;
+    r.method = "DELETE";
+    r.body = None;
+    let r = r.send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["revision"]["message"], "Delete listener edge");
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows.as_array().unwrap().len(), 2, "{rows}");
+    assert_eq!(rows[0]["source"], "custom");
+    assert_eq!(revision_count(&c).await, 5);
+
+    // A missing row is a 404.
+    let live = live(&c, &t).await;
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/9")),
+        json!({ "entry": server("x", 1) }),
+        live,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    assert!(v["message"].is_string());
+}
+
+#[tokio::test]
+async fn unchanged_save_is_a_no_op() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(&c, "", vec![row(1, server("edge", 1090))]).await;
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/1")),
+        json!({ "entry": server("edge", 1090) }),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "unchanged");
+    assert_eq!(revision_count(&c).await, 1);
+}
+
+#[tokio::test]
+async fn move_reorders_render() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(
+        &c,
+        "",
+        vec![
+            row(1, server("a", 1090)),
+            row(2, server("b", 1091)),
+            row(3, server("c", 1092)),
+        ],
+    )
+    .await;
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/3/move")),
+        json!({ "position": 0 }),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied");
+    let file = disk(&c);
+    let at = |s: &str| file.find(s).unwrap();
+    assert!(
+        at("# managed: 3") < at("# managed: 1") && at("# managed: 1") < at("# managed: 2"),
+        "{file}"
+    );
+    let ids: Vec<i64> = list(&c, &t).await["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_i64())
+        .collect();
+    assert_eq!(ids, vec![3, 1, 2]);
+
+    let live = live(&c, &t).await;
+    mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/3/move")),
+        json!({ "position": 3 }),
+        live,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn stale_entry_save_is_412() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(&c, "", vec![row(1, server("edge", 1090))]).await;
+    // Someone else applies.
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": server("other", 1091) }),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    let newer = v["revision"]["id"].as_i64().unwrap();
+    let before = revision_count(&c).await;
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/1")),
+        json!({ "entry": server("edge", 2000) }),
+        rev,
+        StatusCode::PRECONDITION_FAILED,
+    )
+    .await;
+    assert_eq!(v["live"], newer);
+    assert!(v["message"].as_str().unwrap().contains(&newer.to_string()));
+    assert_eq!(revision_count(&c).await, before);
+
+    // Without If-Match: 428.
+    let r = post(ENTRIES, &json!({ "entry": server("x", 1) }).to_string())
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::PRECONDITION_REQUIRED);
+}
+
+#[tokio::test]
+async fn non_server_kind_is_422() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(&c, "- rule_group: g\n  rules: []\n", vec![]).await;
+    for entry in [
+        json!({ "rule_group": "x", "rules": [] }),
+        json!({ "clash_api_address": "127.0.0.1:1" }),
+        json!("not an object"),
+    ] {
+        let v = mutate(
+            &c,
+            &t,
+            "POST",
+            ENTRIES,
+            json!({ "entry": entry }),
+            rev,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+        assert!(v["message"].is_string(), "{v}");
+    }
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/adopt")),
+        json!({ "index": 0 }),
+        rev,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    assert!(
+        v["message"].as_str().unwrap().contains("later stage"),
+        "{v}"
+    );
+    assert_eq!(revision_count(&c).await, 1);
+}
+
+#[tokio::test]
+async fn adopt_then_to_yaml_records_two_revisions() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!(
+        "# first\n{}\n# about edge\n- name: edge\n  address: 127.0.0.1:1090 # inline\n  protocol:\n    type: socks\n# about last\n{}",
+        socks(1080),
+        socks(1082)
+    );
+    let rev0 = seed(&c, &custom, vec![]).await;
+
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/adopt")),
+        json!({ "index": 1 }),
+        rev0,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let rev1 = v["revision"]["id"].as_i64().unwrap();
+    let rev = store::get_revision(&c.db, rev1).await.unwrap().unwrap();
+    assert_eq!(
+        rev.custom_yaml,
+        format!("# first\n{}# about last\n{}", socks(1080), socks(1082))
+    );
+    assert_eq!(rev.managed.len(), 1);
+    assert_eq!(rev.managed[0].id, 1);
+    assert_eq!(rev.managed[0].entry, server("edge", 1090));
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[0]["source"], "panel");
+    assert_eq!(rows[0]["name"], "edge");
+
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/1/to-yaml")),
+        json!({}),
+        rev1,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let rev2 = v["revision"]["id"].as_i64().unwrap();
+    let rev = store::get_revision(&c.db, rev2).await.unwrap().unwrap();
+    assert!(rev.managed.is_empty());
+    assert!(
+        rev.custom_yaml.starts_with(&format!(
+            "# first\n{}# about last\n{}",
+            socks(1080),
+            socks(1082)
+        )),
+        "{}",
+        rev.custom_yaml
+    );
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[2]["source"], "custom");
+    assert_eq!(rows[2]["index"], 2);
+    assert_eq!(rows[2]["entry"], server("edge", 1090));
+    assert_eq!(revision_count(&c).await, 3);
+
+    // Out of range.
+    mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/adopt")),
+        json!({ "index": 7 }),
+        rev2,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn to_yaml_without_body() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(&c, "", vec![row(1, server("edge", 1090))]).await;
+    let r = post(leak(format!("{ENTRIES}/1/to-yaml")), "")
+        .cookie(&t)
+        .header("if-match", &tag(rev));
+    let mut r = r;
+    r.body = None;
+    let r = r.send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["revision"]["message"], "Move listener edge to YAML");
+}
+
+/// Entries render without comments, so the fake shoes' `check-fail` marker
+/// sits in the live custom text, stored directly: an apply through the
+/// pipeline would refuse it.
+#[tokio::test]
+async fn check_reports_shoes_problem() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!("{}# fake: check-fail bad entry\n", socks(1080));
+    let rendered = render("", &custom);
+    store::insert_revision(
+        &c.db,
+        NewRevision {
+            actor: "admin".into(),
+            message: "seed".into(),
+            custom_yaml: custom.clone(),
+            rendered_yaml: rendered.clone(),
+            rendered_hash: shoes_admin::panel_config::render::rendered_hash(&rendered),
+            outcome: Outcome::Applied,
+            shoes_message: None,
+            restored_from: None,
+            managed: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let r = post(
+        leak(format!("{ENTRIES}/check")),
+        &json!({ "entry": server("edge", 1090) }).to_string(),
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(v["problems"][0]["source"], "shoes");
+    assert!(
+        v["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("bad entry"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn check_reports_a_clash_and_passes_a_good_entry() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    seed(&c, &socks(1080), vec![row(1, server("edge", 1090))]).await;
+    let check = |body: Value| {
+        let app = c.app.clone();
+        let t = t.clone();
+        async move {
+            let r = post(leak(format!("{ENTRIES}/check")), &body.to_string())
+                .cookie(&t)
+                .send(&app)
+                .await;
+            assert_eq!(r.status(), StatusCode::OK);
+            json_of(r).await
+        }
+    };
+    let v = check(json!({ "entry": server("edge", 1091) })).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(v["problems"][0]["source"], "rules");
+    // Replacing row 1 with itself renamed doesn't clash.
+    let v = check(json!({ "entry": server("edge", 1091), "id": 1 })).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(v["impact"].is_object());
+}
+
+#[tokio::test]
+async fn routes_need_session_and_same_origin() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let body = json!({ "entry": server("edge", 1090) }).to_string();
+    for (method, uri) in [
+        ("GET", ENTRIES),
+        ("POST", ENTRIES),
+        ("POST", "/abc123/api/v1/entries/check"),
+        ("PUT", "/abc123/api/v1/entries/1"),
+        ("DELETE", "/abc123/api/v1/entries/1"),
+        ("POST", "/abc123/api/v1/entries/1/move"),
+        ("POST", "/abc123/api/v1/entries/adopt"),
+        ("POST", "/abc123/api/v1/entries/1/to-yaml"),
+    ] {
+        let mut r = post(uri, &body);
+        r.method = method;
+        if method == "GET" {
+            r.body = None;
+        }
+        let r = r.header("if-match", "\"0\"").send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
+        assert_eq!(text(r).await, r#"{"message":"Not signed in"}"#);
+
+        if method != "GET" {
+            let mut r = post(uri, &body);
+            r.method = method;
+            let r = r
+                .cookie(&t)
+                .origin("https://evil.example")
+                .header("if-match", "\"0\"")
+                .send(&c.app)
+                .await;
+            assert_eq!(r.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+    }
+    // The body cap.
+    let big = json!({ "entry": { "name": "x".repeat(2 << 20) } }).to_string();
+    let r = post(ENTRIES, &big)
+        .cookie(&t)
+        .header("if-match", "\"0\"")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(revision_count(&c).await, 0);
+}

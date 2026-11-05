@@ -124,12 +124,17 @@ Each runs with a 5 s timeout and a fixed argument list (no shell). Output that d
 
 1. The hub parses the custom text, takes item N's value as the row, and removes exactly that item's lines from the text. Every other line, comments included, stays byte-identical.
 2. The dialog shows the custom text's diff and the entry as the form will show it, and notes that comments inside that item are dropped.
-3. The new row goes last among the managed rows. Managed entries render before custom ones, so the entry may move ahead of custom entries, and the dialog says so. Whether any entry kind in 0.3.6 depends on its position in the merged list is for the builder to confirm in shoes' source and record here; if one does, Adopt refuses that move instead of reordering silently.
+3. The new row goes last among the managed rows. Managed entries render before custom ones, so the entry may move ahead of custom entries, and the dialog says so. **No entry kind's behaviour in 0.3.6 depends on its position**, so Adopt never refuses the move. Checked in shoes `v0.3.6`:
+   - `create_server_configs` (`src/config/validate.rs:127-208`) walks the merged list once, sorting each entry into a map or a list by kind. Names are keyed (client groups `:159`, rule groups `:173`, PEMs `:194`, DNS groups `:203`; a repeat is an error, never "last one wins"), and `cache_file_path` and `global_limits` may appear only once (`:138`, `:147`). References resolve after the whole list is read: client groups by topological sort (`:213`), DNS groups by bootstrap order (`:322`). So a rule can name a group defined later in the list, and moving an entry changes nothing a reference sees.
+   - Servers and TUNs keep their relative order (`:177-181`), and each binds its own address. The order changes only startup sequence, not routing.
+   - What position does change is **default names** for unnamed entries. The controller catalog calls an unnamed server `inbound-<N>`, an unnamed TUN `tun-<N>` and an unnamed client `client-<N>-<k>`, where N is the entry's 1-based position in the merged list (`src/control/catalog.rs:234`, `:238`, `:255`). The rule projection uses `inbound-<index>` (`src/control/rules.rs:201`). Inline DNS groups are numbered in server order, `__inline_dns_<n>` (`validate.rs:774`), but that name is internal. The catalog also lists client groups in source order (`catalog.rs:202`, `:222`). So moving an unnamed listener renames it in the controller's connections and stats. This isn't specific to Adopt: any add, move or delete of a managed row shifts the positions of everything after it. For that reason the adopt dialog and the listener form should suggest a `name`.
 4. Apply. The rendered file differs only in comments and that move, so `shoes check` and the reload see the same config.
 
 Adopt is offered for any entry whose kind has a form in the current stage. Fields the form doesn't know go to its "Other fields" block.
 
-**Edit as YAML** is the reverse: it removes the row and appends the entry, rendered as above, to the end of the custom text. It's the escape hatch for a form that can't express what the operator wants.
+**Edit as YAML** is the reverse: it removes the row and appends the entry, rendered as above, to the end of the custom text. It's the escape hatch for a form that can't express what the operator wants. A disabled row is refused (422): the custom text has no off switch, so the entry would start running. Enable it first, or delete it.
+
+**Which lines go.** An item's lines run from its `-` to its last value line (a `#` line inside a block scalar is a value; saphyr's spans locate it). The comment and blank lines directly above the item go with it, back to the previous item's last value line; comments after its last value line read as the next item's and stay. Adopting the first item takes the comments at the top of the text with it.
 
 ## Hub API
 
@@ -143,8 +148,10 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 | `PUT entries/{id}` `{ entry, note?, enabled?, message? }` | Replace and apply. |
 | `DELETE entries/{id}` | Remove and apply. |
 | `POST entries/{id}/move` `{ position }` | Reorder and apply. |
-| `POST entries/adopt` `{ index }` · `POST entries/{id}/to-yaml` | As above. |
+| `POST entries/adopt` `{ index, message? }` · `POST entries/{id}/to-yaml` `{ message? }` | As above. |
 | `POST generate/{kind}` | Generators. |
+
+A mutation whose `If-Match` isn't the live revision is a 412 before any id or index is looked up; an unknown row id is a 404. In stage 1 every entry sent or adopted must be a server entry, otherwise it's a 422 ("Forms for … entries come in a later stage"). A new row's id is the largest live id plus one, from 1. `POST entries/check` checks a disabled row as if it were enabled. Without a `message`, the revision gets one naming the entry: "Add listener edge", "Disable listener edge", "Adopt entry 2" for an unnamed one. Private keys never go into it. `DELETE` and `to-yaml` take an optional body.
 
 `GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422). `GET config` also returns the live revision's `managed` rows, and `GET config/revisions/{id}` returns that revision's. `PUT config` changes only the custom text and keeps the live rows; a restore brings back the restored revision's rows with its text; a drift import moves everything in the file, managed items included, into the custom text.
 

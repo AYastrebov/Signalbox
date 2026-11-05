@@ -39,6 +39,11 @@ async fn status_reports_supervisor_state() {
     assert!(v["shoes"]["last_error"].is_null());
     assert_eq!(
         v["features"],
-        serde_json::json!(["controller-proxy", "config-apply"])
+        serde_json::json!([
+            "controller-proxy",
+            "config-apply",
+            "forms-listeners",
+            "forms-adopt"
+        ])
     );
 }
