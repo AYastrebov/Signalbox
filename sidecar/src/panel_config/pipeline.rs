@@ -430,13 +430,14 @@ impl Inner {
         // Hand edits made before the first start are kept as revision 1,
         // whatever they contain.
         let none_yet = store::list_revisions(db, None, 1).await?.is_empty();
-        if none_yet && !matches!(disk.trim(), "" | "[]") {
+        let import = none_yet && !matches!(disk.trim(), "" | "[]");
+        if import {
             store::insert_revision(db, imported(&disk, "system", "Imported from disk")).await?;
         }
         // After a cut-short run the stored hash may be the one it was about
-        // to write; otherwise it is kept, so edits made while the hub was
-        // down still show as drift.
-        if !pending.is_empty() || store::disk_hash(db).await?.is_none() {
+        // to write, and an import makes the file the baseline; otherwise the
+        // hash is kept, so edits made while the hub was down show as drift.
+        if import || !pending.is_empty() || store::disk_hash(db).await?.is_none() {
             store::set_disk_hash(db, &disk_hash).await?;
         }
         self.refresh_cache().await

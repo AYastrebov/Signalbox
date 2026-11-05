@@ -104,6 +104,26 @@ impl Harness {
         }
     }
 
+    /// A new pipeline on the same database and directory, as after a hub
+    /// restart. The old worker stops once its handle is dropped.
+    async fn restart_pipeline(&mut self) {
+        self.pipeline = Pipeline::start(
+            PipelineDeps {
+                db: self.db.clone(),
+                supervisor: self.sup.clone(),
+                shoes_bin: fake_bin(),
+                config_dir: self.dir.path().to_path_buf(),
+            },
+            PipelineTiming {
+                check_timeout: Duration::from_secs(2),
+                confirm_timeout: Duration::from_secs(2),
+                batch_window: Duration::from_millis(300),
+            },
+        )
+        .await
+        .unwrap();
+    }
+
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
@@ -790,4 +810,35 @@ async fn pending_not_matching_becomes_interrupted() {
     assert_eq!(revs[0].outcome, Outcome::Interrupted);
     assert!(!h.pipeline.status().drift);
     assert!(store::pending_revisions(&h.db).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn import_resets_stale_disk_hash() {
+    let mut h = Harness::new().await;
+    // The hub ran once on `[]`; then the file was hand-written while down.
+    let text = format!("# by hand\n{}", socks(1080));
+    std::fs::write(h.path("panel.shoes.yaml"), &text).unwrap();
+    h.restart_pipeline().await;
+    assert_eq!(h.revision_count().await, 1);
+    let rev = store::live_revision(&h.db).await.unwrap().unwrap();
+    assert_eq!(rev.summary.message, "Imported from disk");
+    assert_eq!(rev.custom_yaml, text);
+    assert!(!h.pipeline.status().drift);
+    h.applied(&socks(1081)).await;
+}
+
+#[tokio::test]
+async fn edit_while_down_is_drift() {
+    let mut h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let mut edited = h.disk();
+    edited.push_str("# edited while down\n");
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    h.restart_pipeline().await;
+    assert!(h.pipeline.status().drift);
+    assert!(matches!(
+        h.apply(&socks(1081)).await,
+        Err(ApplyError::Drift)
+    ));
+    assert_eq!(h.disk(), edited);
 }
