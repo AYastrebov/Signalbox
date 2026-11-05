@@ -123,13 +123,22 @@ function sortWith(value: unknown, nodes: unknown[], root: Schema): unknown {
   const siblings: Siblings = new Map(Object.entries(value).map(([k, v]) => [k, v !== null && typeof v === 'object' ? '' : String(v)]))
   const parts = nodes.flatMap((n) => expand(n, siblings, root))
   const order = [...propertiesOf(parts).keys()]
-  const known = order.filter((k) => k in value)
-  const unknown = Object.keys(value)
-    .filter((k) => !order.includes(k))
-    .sort()
+  // A map (no named properties, values by additionalProperties) keeps the
+  // operator's key order: it is data, like the order of SNI targets.
+  const isMap = !order.length && parts.some((p) => isObject(p.additionalProperties) || isObject(p.patternProperties))
+  const own = Object.keys(value)
+  const known = order.filter((k) => Object.hasOwn(value, k))
+  const unknown = own.filter((k) => !order.includes(k))
+  const keys = isMap ? own : [...known, ...unknown.sort()]
   const out: Record<string, unknown> = {}
-  for (const key of [...known, ...unknown]) {
-    out[key] = sortWith(value[key], children(parts, { kind: 'key', name: key, siblings }), root)
+  for (const key of keys) {
+    // defineProperty: a plain assignment to `__proto__` would set the prototype.
+    Object.defineProperty(out, key, {
+      value: sortWith(value[key], children(parts, { kind: 'key', name: key, siblings }), root),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
   return out
 }
@@ -137,7 +146,7 @@ function sortWith(value: unknown, nodes: unknown[], root: Schema): unknown {
 /**
  * `value` with every mapping's keys in the schema's property order (what
  * `node` and the parts that apply to it list), unknown keys after them in
- * alphabetical order. Recurses through mappings, maps and lists.
+ * alphabetical order. A map keeps its own key order. Recurses through mappings, maps and lists.
  */
 export function sortKeys(value: unknown, node: unknown, root: Schema): unknown {
   return sortWith(value, [node], root)
