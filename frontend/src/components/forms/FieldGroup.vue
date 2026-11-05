@@ -133,6 +133,29 @@ const at = (key: string) => [...props.segments, key]
   cursor: pointer;
 }
 
+/* The marker the flex summary lost: a chevron that turns down when open. */
+.more-summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s;
+}
+
+.more[open] > .more-summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more-summary::before {
+    transition: none;
+  }
+}
+
 .more-summary:hover {
   color: var(--text-primary);
 }

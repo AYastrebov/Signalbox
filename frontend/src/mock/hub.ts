@@ -718,7 +718,7 @@ function generateRoute(kind: string, init: RequestInit): Response {
       return reply(200, { private_key: b64url(randomBytes(32)), public_key: b64url(randomBytes(32)) })
     case 'reality-public-key': {
       // 32 bytes as 43 base64url characters (the last one carries four zero bits).
-      if (typeof o.private_key !== 'string' || !/^[A-Za-z0-9_-]{42}[AQgw]$/.test(o.private_key)) {
+      if (typeof o.private_key !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(o.private_key)) {
         return reply(422, { message: 'private_key must be 32 bytes as base64url without padding (43 characters)' })
       }
       return reply(200, { public_key: b64url(randomBytes(32)) })

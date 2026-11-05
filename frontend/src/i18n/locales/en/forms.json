@@ -167,7 +167,8 @@
     "viewYaml": "View YAML",
     "otherProblems": "Other problems",
     "control": {
-      "clear": "Not set",
+      "clear": "Clear",
+      "clearLabelled": "Clear {field}",
       "show": "Show",
       "showLabelled": "Show {field}",
       "on": "On",
