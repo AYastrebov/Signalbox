@@ -148,7 +148,83 @@
         "anyOfTypes": "Ожидается одно из: {types}.",
         "anyOf": "Значение не подходит ни под одну из допустимых форм."
       },
-      "transportRequiredQuic": "Для слушателей {protocol} нужно явно указать транспорт quic."
+      "transportRequiredQuic": "Для слушателей {protocol} нужно явно указать транспорт quic.",
+      "yamlSyntax": "YAML не разбирается: {message}",
+      "nameTaken": "Имя {name} уже занято другой записью."
+    },
+    "more": "Дополнительно",
+    "docs": "Документация",
+    "docsFor": "Документация {protocol}",
+    "protocolInner": "Протокол внутри",
+    "protocolPick": "Выберите протокол",
+    "protocolUnsupported": "Формы для {type} на этом этапе нет. Его поля остаются в блоке YAML ниже.",
+    "viewYaml": "Показать YAML",
+    "otherProblems": "Другие ошибки",
+    "control": {
+      "clear": "Не задано",
+      "show": "Показать",
+      "hide": "Скрыть",
+      "showLabelled": "Показать: {field}",
+      "hideLabelled": "Скрыть: {field}",
+      "on": "Вкл.",
+      "off": "Выкл.",
+      "default": "по умолчанию",
+      "notSet": "Не задано",
+      "notSetDefault": "Не задано (по умолчанию {value})",
+      "item": "{field}, пункт {n}",
+      "removeItem": "Удалить: {field}, пункт {n}",
+      "remove": "Удалить",
+      "add": "Добавить"
+    },
+    "generate": {
+      "action": "Создать",
+      "busy": "Создаём…",
+      "labelled": "Создать: {field}",
+      "failed": "Хаб не смог создать значение.",
+      "companion": "Эту половину отдайте клиентам:"
+    },
+    "publicKey": {
+      "label": "Открытый ключ",
+      "copy": "Скопировать открытый ключ",
+      "copyShort": "Копировать",
+      "copied": "Скопировано",
+      "copyFailed": "Не удалось скопировать. Выделите ключ и скопируйте вручную.",
+      "pending": "Вычисляем открытый ключ…",
+      "failed": "Хаб не смог вычислить открытый ключ.",
+      "help": "Этот ключ нужен клиентам. В записи хранится только закрытый ключ, открытый вычисляется из него."
+    },
+    "certificate": {
+      "mode": "Как задан сертификат",
+      "ref": "Имя или путь",
+      "pem": "PEM целиком",
+      "pemPlaceholder": "-----BEGIN CERTIFICATE-----"
+    },
+    "address": {
+      "mode": "Вид адреса",
+      "single": "Адрес",
+      "list": "Несколько",
+      "path": "Unix-сокет",
+      "portUsed": "Порт {ports} уже занят другим слушателем. | Порты {ports} уже заняты другими слушателями. | Порты {ports} уже заняты другими слушателями.",
+      "pathPlaceholder": "/run/shoes.sock"
+    },
+    "target": {
+      "tls": "TLS · {name}",
+      "reality": "Reality · {name}",
+      "serverName": "Имя сервера",
+      "serverNameHelp": "Имя, которое присылает клиент (SNI). На него отвечает эта цель.",
+      "serverNameRealityHelp": "Имя, которое присылает клиент (SNI). Обычно это имя хоста из назначения.",
+      "nameRequired": "Укажите имя сервера.",
+      "nameTaken": "Для {name} цель здесь уже есть.",
+      "remove": "Удалить",
+      "removeLabelled": "Удалить цель {name}",
+      "newName": "Имя сервера для новой цели",
+      "addReality": "Добавить цель Reality",
+      "addTls": "Добавить цель TLS"
+    },
+    "other": {
+      "label": "Другие поля",
+      "help": "Поля, которых нет в этой форме, в виде YAML. Они сохраняются вместе с записью.",
+      "placeholder": "ключ: значение"
     }
   }
 }

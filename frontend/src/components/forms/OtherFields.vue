@@ -1,0 +1,81 @@
+<script setup lang="ts">
+// The keys a form doesn't render (from a newer shoes, or written in YAML), as a YAML block
+// merged back on every valid edit (specs/27-protocol-forms.md, "Unknown fields kept"). A plain
+// textarea, not CodeMirror, so the forms stay light. Until the text parses, the form keeps
+// its last good value and the block reports the syntax error.
+import { computed, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { entryToYaml, mergeOther } from '../../forms/entry-yaml'
+import type { Obj } from '../../forms/field-shape'
+import { pathOf, useProblems } from './context'
+import FieldShell from './FieldShell.vue'
+
+const props = defineProps<{
+  known: Obj
+  other: Obj
+  segments: string[]
+  /** Names the block for tests and styling: `root`, `protocol`, ... */
+  name: string
+}>()
+const emit = defineEmits<{ update: [Obj] }>()
+const { t, te } = useI18n()
+
+const own = computed(() => pathOf([...props.segments, '(other)']))
+// It shows the problems of its own keys, and its syntax error.
+const problems = useProblems(() => [own.value, ...Object.keys(props.other).map((k) => pathOf([...props.segments, k]))], true)
+
+const text = shallowRef('')
+let shown = ''
+const fingerprint = (o: Obj) => JSON.stringify(o)
+watch(
+  () => props.other,
+  (o) => {
+    if (fingerprint(o) === shown) return
+    shown = fingerprint(o)
+    text.value = Object.keys(o).length ? entryToYaml(o).trimEnd() : ''
+  },
+  { immediate: true },
+)
+
+function onInput(next: string) {
+  text.value = next
+  const out = mergeOther(props.known, next)
+  if ('error' in out) {
+    const key = out.error.startsWith('forms.') && te(out.error) ? out.error : null
+    problems.report(key ? { messageKey: key } : { messageKey: 'forms.problem.yamlSyntax', params: { message: out.error } })
+    return
+  }
+  problems.report(null)
+  const added: Obj = {}
+  for (const [k, v] of Object.entries(out.entry)) if (!Object.hasOwn(props.known, k)) added[k] = v
+  shown = fingerprint(added)
+  emit('update', out.entry)
+}
+</script>
+
+<template>
+  <div class="other" :data-other="name">
+    <FieldShell
+      :path="own"
+      :label="t('forms.other.label')"
+      :help="t('forms.other.help')"
+      :problems="problems.at()"
+      :submitted="problems.submitted.value"
+    >
+      <template #default="{ id, describedby, invalid }">
+        <textarea
+          :id="id"
+          class="form-input"
+          rows="4"
+          :value="text"
+          :placeholder="t('forms.other.placeholder')"
+          :aria-describedby="describedby"
+          :aria-invalid="invalid"
+          autocapitalize="off"
+          spellcheck="false"
+          @input="onInput(($event.target as HTMLTextAreaElement).value)"
+        />
+      </template>
+    </FieldShell>
+  </div>
+</template>
