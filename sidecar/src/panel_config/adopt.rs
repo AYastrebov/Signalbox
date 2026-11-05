@@ -1,10 +1,10 @@
 //! Adopt and Edit as YAML: moving one entry between the custom text and the
 //! form-managed rows without touching any other line of the text.
 
-use saphyr::{LoadableYamlNode, YamlOwned};
+use saphyr::YamlOwned;
 use serde_json::Value;
 
-use super::managed::{render_item, yaml_to_json};
+use super::managed::{load_yaml, render_item, yaml_to_json};
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
@@ -30,7 +30,7 @@ pub fn take_item(custom: &str, index: usize) -> Result<(String, Value), Vec<Prob
     let (Some(&dash), Some(&last)) = (info.item_lines.get(index), info.item_ends.get(index)) else {
         return Err(refuse(format!("There is no custom entry {index}")));
     };
-    let docs = YamlOwned::load_from_str(text).map_err(|e| refuse(e.to_string()))?;
+    let docs = load_yaml(text).map_err(|e| refuse(e.to_string()))?;
     let item = match docs.first() {
         Some(YamlOwned::Sequence(items)) => items.get(index),
         _ => None,
@@ -93,10 +93,10 @@ fn original_items(docs: &[YamlOwned]) -> Vec<YamlOwned> {
 
 /// The top-level items of a text, `None` when it doesn't load as one list.
 fn items_of(text: &str) -> Option<Vec<YamlOwned>> {
-    let docs = YamlOwned::load_from_str(text).ok()?;
+    let docs = load_yaml(text).ok()?;
     match docs.as_slice() {
         [] => Some(Vec::new()),
-        [YamlOwned::Value(saphyr::ScalarOwned::Null)] => Some(Vec::new()),
+        [doc] if yaml_to_json(doc).is_ok_and(|v| v.is_null()) => Some(Vec::new()),
         [YamlOwned::Sequence(items)] => Some(items.clone()),
         _ => None,
     }
@@ -306,6 +306,34 @@ mod tests {
         // A `...` inside a block scalar is text, not a marker.
         let text = "- a: |\n    ...\n";
         assert_eq!(append_item(text, &entry(2)), format!("{text}{}", socks(2)));
+    }
+
+    #[test]
+    fn adopt_keeps_leading_zero_strings() {
+        let text = "- password: 0123456\n  short_ids: [00112233, 0b11]\n";
+        let (_, value) = take_item(text, 0).unwrap();
+        // shoes' serde_yaml reads digits with a leading zero as a string.
+        assert_eq!(
+            value,
+            json!({ "password": "0123456", "short_ids": ["00112233", 3] })
+        );
+        let back = append_item("", &value);
+        assert_eq!(
+            back,
+            "- password: \"0123456\"\n  short_ids:\n    - \"00112233\"\n    - 3\n"
+        );
+    }
+
+    #[test]
+    fn adopt_then_to_yaml_keeps_shoes_values() {
+        let text = "- name: edge\n  password: 0123\n  n: 0x1F\n  big: 18446744073709551615\n  f: 5.\n  b: True\n  s: yes\n  z: ~\n  q: '007'\n";
+        let (rest, value) = take_item(text, 0).unwrap();
+        assert_eq!(rest, "");
+        assert_eq!(value["password"], "0123");
+        assert_eq!(value["big"], json!(u64::MAX));
+        let back = append_item(&rest, &value);
+        let (_, again) = take_item(&back, 0).unwrap();
+        assert_eq!(again, value, "{back}");
     }
 
     #[test]

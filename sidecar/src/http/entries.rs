@@ -13,7 +13,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use saphyr::{LoadableYamlNode, YamlOwned};
+use saphyr::YamlOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ use super::apply_response::{
 use super::{AppState, Session};
 use crate::error::ApiError;
 use crate::panel_config::adopt::{append_item, take_item};
-use crate::panel_config::managed::{ManagedEntry, entry_kind, yaml_to_json};
+use crate::panel_config::managed::{ManagedEntry, entry_kind, load_yaml, yaml_to_json};
 use crate::panel_config::names::defined_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::store;
@@ -94,7 +94,7 @@ impl EntryRow {
 /// (it can't be adopted). Text that isn't a list yields nothing.
 fn yaml_items(text: &str) -> Vec<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    match YamlOwned::load_from_str(text).as_deref() {
+    match load_yaml(text).as_deref() {
         Ok([YamlOwned::Sequence(items), ..]) => items
             .iter()
             .map(|i| yaml_to_json(i).unwrap_or(Value::Null))
