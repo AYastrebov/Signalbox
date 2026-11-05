@@ -115,6 +115,11 @@ pub fn yaml_to_json(y: &YamlOwned) -> Result<Value, String> {
                 let Value::String(key) = yaml_to_json(k)? else {
                     return Err("mapping keys must be strings".to_string());
                 };
+                // serde_yaml refuses a key that repeats once resolved
+                // (`a` and `'a'`); saphyr only compares them unresolved.
+                if out.contains_key(&key) {
+                    return Err(format!("the key `{key}` is repeated"));
+                }
                 out.insert(key, yaml_to_json(v)?);
             }
             Value::Object(out)
@@ -122,6 +127,102 @@ pub fn yaml_to_json(y: &YamlOwned) -> Result<Value, String> {
         YamlOwned::Tagged(..) => return Err("YAML tags aren't supported here".to_string()),
         _ => return Err("this YAML node can't be stored as JSON".to_string()),
     })
+}
+
+/// Anchor (`&`) or alias (`*`) names in the text, found lexically: outside
+/// comments and quotes, where a token starts.
+pub fn anchor_names(text: &str, sigil: char) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut quote: Option<char> = None;
+        let mut prev = ' ';
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+                prev = c;
+                continue;
+            }
+            let at_start = prev.is_whitespace() || "[{,".contains(prev);
+            match c {
+                '#' if prev.is_whitespace() => break,
+                '"' | '\'' if at_start || prev == ':' => quote = Some(c),
+                c if c == sigil && at_start => {
+                    let mut name = String::new();
+                    while let Some(&n) = chars.peek() {
+                        if n.is_whitespace() || ",[]{}".contains(n) {
+                            break;
+                        }
+                        name.push(n);
+                        chars.next();
+                    }
+                    if !name.is_empty() {
+                        found.push(name);
+                    }
+                }
+                _ => {}
+            }
+            prev = c;
+        }
+    }
+    found
+}
+
+/// The first anchor (`&name`) or alias (`*name`) in the text whose name
+/// libyaml would read differently from saphyr. libyaml, which shoes reads
+/// YAML with, takes only `[A-Za-z0-9_-]` into a name (unsafe-libyaml
+/// 0.2.11, `yaml_parser_scan_anchor`) and lets `:`, `?`, `%`, `@` or a
+/// backtick end it, so `&b:x` is the anchor `b` and the text `:x` there,
+/// while saphyr takes the anchor `b:x`. Any other character is an error for
+/// libyaml. Found lexically, with `anchor_names`, since saphyr's loader only
+/// reports anchor ids.
+pub fn odd_anchor(text: &str) -> Option<String> {
+    let odd = |n: &String| {
+        !n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    ['&', '*'].into_iter().find_map(|sigil| {
+        anchor_names(text, sigil)
+            .into_iter()
+            .find(odd)
+            .map(|n| format!("{sigil}{n}"))
+    })
+}
+
+/// For each top-level item of a YAML list, the odd anchor it holds, if any
+/// (see [`odd_anchor`]). An item runs from the line of its `-` to the line
+/// before the next item's. Empty when the text doesn't load as a list.
+pub fn odd_anchors_by_item(text: &str) -> Vec<Option<String>> {
+    use saphyr::{MarkedYamlOwned, YamlDataOwned};
+    let Ok(docs) = load_unresolved::<MarkedYamlOwned>(text) else {
+        return Vec::new();
+    };
+    let Some(YamlDataOwned::Sequence(items)) = docs.first().map(|d| &d.data) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    // 0-indexed dash lines: saphyr places an item at its first key, which
+    // may sit below the `-`.
+    let starts: Vec<usize> = items
+        .iter()
+        .map(|item| {
+            let mut i = item.span.start.line().saturating_sub(1);
+            while i > 0 && !lines.get(i).is_some_and(|l| l.starts_with('-')) {
+                i -= 1;
+            }
+            i
+        })
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &from)| {
+            let to = starts.get(n + 1).copied().unwrap_or(lines.len());
+            odd_anchor(&lines[from.min(to)..to].concat())
+        })
+        .collect()
 }
 
 fn float(f: f64) -> Result<Value, String> {
@@ -693,6 +794,32 @@ mod tests {
                 "{v}: {rendered}"
             );
         }
+    }
+
+    #[test]
+    fn yaml_to_json_refuses_repeated_keys() {
+        // saphyr tells `a` from `'a'` before resolution; serde_yaml doesn't.
+        for text in [
+            "- {a: 1, 'a': 2}\n",
+            "- {0123: 1, \"0123\": 2}\n",
+            "- x: 1\n  !!str x: 2\n",
+        ] {
+            let docs = load_yaml(text).unwrap();
+            let err = yaml_to_json(&docs[0]).unwrap_err();
+            assert!(err.contains("repeated"), "{text:?}: {err}");
+        }
+        let docs = load_yaml("- {a: {b: 1}, c: {b: 2}}\n").unwrap();
+        assert!(yaml_to_json(&docs[0]).is_ok());
+    }
+
+    #[test]
+    fn odd_anchor_names_are_found() {
+        assert_eq!(odd_anchor("- k: &b:x\n"), Some("&b:x".to_string()));
+        assert_eq!(odd_anchor("- k: *b?x\n"), Some("*b?x".to_string()));
+        assert_eq!(odd_anchor("- k: &b`x 1\n"), Some("&b`x".to_string()));
+        assert_eq!(odd_anchor("- &ok-1_A {p: 1}\n- c: *ok-1_A\n"), None);
+        // Not anchors: inside a word, quotes or comments.
+        assert_eq!(odd_anchor("- k: a&b:x\n  q: '&b:x'\n# &b:x\n"), None);
     }
 
     #[test]

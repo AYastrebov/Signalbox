@@ -24,7 +24,9 @@ use super::apply_response::{
 use super::{AppState, Session};
 use crate::error::ApiError;
 use crate::panel_config::adopt::{append_item, take_item};
-use crate::panel_config::managed::{ManagedEntry, entry_kind, load_yaml, yaml_to_json};
+use crate::panel_config::managed::{
+    ManagedEntry, entry_kind, load_yaml, odd_anchors_by_item, yaml_to_json,
+};
 use crate::panel_config::names::defined_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::store;
@@ -90,14 +92,20 @@ impl EntryRow {
     }
 }
 
-/// The items of a YAML list, as JSON; an item JSON can't hold is `null`
-/// (it can't be adopted). Text that isn't a list yields nothing.
+/// The items of a YAML list, as JSON; an item JSON can't hold, or whose
+/// anchors libyaml would read differently, is `null` (it can't be adopted).
+/// Text that isn't a list yields nothing.
 fn yaml_items(text: &str) -> Vec<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let odd = odd_anchors_by_item(text);
     match load_yaml(text).as_deref() {
         Ok([YamlOwned::Sequence(items), ..]) => items
             .iter()
-            .map(|i| yaml_to_json(i).unwrap_or(Value::Null))
+            .enumerate()
+            .map(|(n, i)| match odd.get(n) {
+                Some(Some(_)) => Value::Null,
+                _ => yaml_to_json(i).unwrap_or(Value::Null),
+            })
             .collect(),
         _ => Vec::new(),
     }

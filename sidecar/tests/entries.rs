@@ -701,3 +701,22 @@ async fn list_reads_scalars_like_shoes() {
     assert_eq!(v["rows"][0]["entry"]["protocol"]["password"], "0123456");
     assert_eq!(v["rows"][0]["entry"]["protocol"]["n"], 3);
 }
+
+/// An item whose anchor libyaml would read differently is listed as
+/// unknown, so it can't be adopted; its neighbours read as usual.
+#[tokio::test]
+async fn list_marks_odd_anchors_unknown() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    seed(
+        &c,
+        &format!("- address: 127.0.0.1:1081\n  note: &b:x\n{}", socks(1080)),
+        vec![],
+    )
+    .await;
+    let v = list(&c, &t).await;
+    assert_eq!(v["rows"][0]["kind"], "unknown", "{v}");
+    assert!(v["rows"][0]["entry"].is_null());
+    assert_eq!(v["rows"][1]["kind"], "server");
+    assert_eq!(v["rows"][1]["entry"]["address"], "127.0.0.1:1080");
+}
