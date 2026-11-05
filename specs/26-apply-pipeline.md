@@ -85,7 +85,7 @@ Revisions that never went live (`check_failed`, `rejected`, `failed_restored`) a
 - fake-DNS ranges, capacity or `state_file`;
 - managed-TUN topology.
 
-The hub parses the old and new rendered files and compares just those fields. When one changed, step 4 restarts shoes instead of sending SIGHUP. Which fields count is a list in code with a test per field; refine it as shoes documents more.
+The hub parses the old and new rendered files and compares just those fields, keying each entry by its identity (a TUN entry by `device_name`, then `device_fd`; any other by `name`, `address` or `dns_group`; the index when it has none or shares it), so adding or moving another entry isn't a change. When one changed, step 4 restarts shoes instead of sending SIGHUP. Which fields count is a list in code with a test per field; refine it as shoes documents more.
 
 **Reload impact.** `POST /config/check` also returns an `impact`:
 - `reload` or `restart`;
