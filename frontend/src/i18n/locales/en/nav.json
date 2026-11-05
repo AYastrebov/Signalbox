@@ -8,6 +8,8 @@
     "config": "Config",
     "listeners": "Listeners",
     "configure": "Configure",
+    "more": "More",
+    "current": "{label}: {page} is open",
     "settings": "Settings",
     "signOut": "Sign out",
     "lock": "Lock",

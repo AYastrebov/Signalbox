@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import BrandMark from '../common/BrandMark.vue'
-import { computed } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
 import { useSessionStore } from '../../stores/session'
 import { getAppMode } from '../../lib/app-mode'
 import { useStreamHealth } from '../../composables/useStream'
+import { useMediaQuery } from '../../composables/useMediaQuery'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -36,8 +37,10 @@ interface NavItem {
   match: readonly string[]
   /** Hub feature that must be on offer for the item to show. */
   feature?: string
-  /** The nav group it heads or belongs to (desk only shows the heading). */
+  /** The nav group it belongs to: a headed run on the desk, one folded item on phones. */
   group?: 'configure'
+  /** On phones it moves into the More menu, with the footer's controls. */
+  more?: true
 }
 
 const allNavItems: readonly NavItem[] = [
@@ -48,17 +51,23 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
   { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
-  { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'] },
+  { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
 
 const navItems = computed(() =>
   allNavItems.filter((item) => !item.feature || (hub && session.features.includes(item.feature))),
 )
 
+// The top bar (≤ 768 px) has room for about seven 44 px items beside the mark, so there a
+// group folds into one item that opens its pages, and Settings, the theme and sign-out
+// (or lock) share a More menu.
+const phone = useMediaQuery('(max-width: 768px)')
+
 /** Runs of items: a group's items sit in one labelled `role="group"` box. */
 const sections = computed(() => {
   const out: { key: string; group?: string; items: { item: NavItem; i: number }[] }[] = []
   navItems.value.forEach((item, i) => {
+    if (phone.value && item.more) return
     const last = out[out.length - 1]
     if (last && last.group === item.group) last.items.push({ item, i })
     else out.push({ key: item.group ?? `items-${i}`, group: item.group, items: [{ item, i }] })
@@ -70,6 +79,48 @@ const activeIndex = computed(() => {
   const name = route.name?.toString() ?? ''
   return navItems.value.findIndex((item) => item.match.includes(name))
 })
+const activeItem = computed(() => navItems.value[activeIndex.value])
+const moreItems = computed(() => navItems.value.map((item, i) => ({ item, i })).filter(({ item }) => item.more))
+
+// ── Phone menus: one open at a time; Escape, a tap outside, leaving it or navigating closes it ──
+const openMenu = shallowRef<string | null>(null)
+const menuId = (key: string) => `nav-menu-${key}`
+const menuButtonId = (key: string) => `nav-menu-${key}-button`
+
+function toggleMenu(key: string) {
+  openMenu.value = openMenu.value === key ? null : key
+}
+
+function closeMenu(refocus = false) {
+  const key = openMenu.value
+  openMenu.value = null
+  if (refocus && key) document.getElementById(menuButtonId(key))?.focus()
+}
+
+/** Focus moved out of the menu's box (Tab past its last link, or a click elsewhere). */
+function onMenuFocusOut(e: FocusEvent) {
+  const box = e.currentTarget as HTMLElement
+  const next = e.relatedTarget as Node | null
+  if (next && !box.contains(next)) closeMenu()
+}
+
+function onPointerDown(e: PointerEvent) {
+  const box = openMenu.value && document.getElementById(menuId(openMenu.value))?.parentElement
+  if (box && !box.contains(e.target as Node)) closeMenu()
+}
+
+watch(openMenu, (key, was) => {
+  if (key && !was) document.addEventListener('pointerdown', onPointerDown)
+  else if (!key && was) document.removeEventListener('pointerdown', onPointerDown)
+})
+onScopeDispose(() => document.removeEventListener('pointerdown', onPointerDown))
+watch(() => route.fullPath, () => closeMenu())
+watch(phone, () => closeMenu())
+
+/** A folded item names the page inside it that is open now. */
+function menuLabel(label: string, current: boolean) {
+  return current && activeItem.value ? t('nav.current', { label, page: t(activeItem.value.label) }) : label
+}
 
 function lockPanel() {
   auth.lock()
@@ -114,10 +165,36 @@ const themeLabel = computed(() => {
       <div
         v-for="s in sections"
         :key="s.key"
-        :class="s.group ? 'nav-group-box' : 'nav-section'"
-        :role="s.group ? 'group' : undefined"
-        :aria-labelledby="s.group ? `nav-group-${s.group}` : undefined"
+        :class="s.group ? (phone ? 'nav-menu' : 'nav-group-box') : 'nav-section'"
+        @keydown.esc="s.group && openMenu === s.group && closeMenu(true)"
+        @focusout="s.group && phone && onMenuFocusOut($event)"
       >
+        <button
+          v-if="s.group && phone"
+          :id="menuButtonId(s.group)"
+          type="button"
+          class="nav-item nav-menu-button"
+          :class="{ active: activeItem?.group === s.group }"
+          :aria-expanded="openMenu === s.group"
+          :aria-controls="menuId(s.group)"
+          :aria-label="menuLabel(t(`nav.${s.group}`), activeItem?.group === s.group)"
+          :data-test="`nav-menu-${s.group}`"
+          @click="toggleMenu(s.group)"
+        >
+          <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M2 4.5h3.2M8.8 4.5H16M2 9h8.2M13.8 9H16M2 13.5h2.2M7.8 13.5H16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="7" cy="4.5" r="1.8" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="12" cy="9" r="1.8" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="6" cy="13.5" r="1.8" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+        </button>
+        <div
+          v-show="!s.group || !phone || openMenu === s.group"
+          :id="s.group && phone ? menuId(s.group) : undefined"
+          :class="s.group ? (phone ? 'nav-menu-panel' : 'nav-group-items') : 'nav-section'"
+          :role="s.group ? 'group' : undefined"
+          :aria-labelledby="s.group ? `nav-group-${s.group}` : undefined"
+        >
         <p v-if="s.group" :id="`nav-group-${s.group}`" class="nav-group">{{ t(`nav.${s.group}`) }}</p>
         <RouterLink
           v-for="{ item, i } in s.items"
@@ -169,10 +246,55 @@ const themeLabel = computed(() => {
           <span class="nav-label">{{ t(item.label) }}</span>
           <span v-if="activeIndex === i" class="nav-indicator" />
         </RouterLink>
+        </div>
       </div>
     </nav>
 
-    <div class="sidebar-footer">
+    <div
+      class="sidebar-footer"
+      :class="{ 'nav-menu': phone }"
+      @keydown.esc="openMenu === 'more' && closeMenu(true)"
+      @focusout="phone && onMenuFocusOut($event)"
+    >
+      <button
+        v-if="phone"
+        :id="menuButtonId('more')"
+        type="button"
+        class="nav-item nav-menu-button"
+        :class="{ active: !!activeItem?.more }"
+        :aria-expanded="openMenu === 'more'"
+        :aria-controls="menuId('more')"
+        :aria-label="menuLabel(t('nav.more'), !!activeItem?.more)"
+        data-test="nav-menu-more"
+        @click="toggleMenu('more')"
+      >
+        <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="3.5" cy="9" r="1.5" fill="currentColor"/>
+          <circle cx="9" cy="9" r="1.5" fill="currentColor"/>
+          <circle cx="14.5" cy="9" r="1.5" fill="currentColor"/>
+        </svg>
+      </button>
+      <div
+        v-show="!phone || openMenu === 'more'"
+        :id="phone ? menuId('more') : undefined"
+        :class="phone ? 'nav-menu-panel' : 'footer-body'"
+        :role="phone ? 'group' : undefined"
+        :aria-label="phone ? t('nav.more') : undefined"
+      >
+      <RouterLink
+        v-for="{ item, i } in phone ? moreItems : []"
+        :key="item.label"
+        :to="item.to"
+        class="nav-item"
+        :class="{ active: activeIndex === i }"
+      >
+        <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <span class="nav-label">{{ t(item.label) }}</span>
+      </RouterLink>
       <button v-if="showLock" class="lock-btn" @click="hub ? signOut() : lockPanel()" :title="hub ? t('nav.signOut') : t('nav.lockPanel')">
         <svg aria-hidden="true" class="lock-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
@@ -211,6 +333,7 @@ const themeLabel = computed(() => {
         <span class="badge-text">{{ badgeLabel }}</span>
       </div>
       <p v-if="health === 'error' && streamError" class="badge-error">{{ streamError }}</p>
+      </div>
     </div>
   </aside>
 </template>
@@ -292,6 +415,15 @@ const themeLabel = computed(() => {
   text-decoration: none;
 }
 
+/* The phone's menu buttons share the nav item's look. */
+/* (.nav-item.active and :hover outrank it.) */
+.nav-menu-button {
+  border: none;
+  background: none;
+  font-family: var(--font-display);
+  cursor: pointer;
+}
+
 .nav-item:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
@@ -311,13 +443,20 @@ const themeLabel = computed(() => {
   display: contents;
 }
 
-.nav-group-box {
+.nav-group-box,
+.nav-group-items {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-/* A group heading for the desk sidebar; the phone's top bar has no room for it. */
+.footer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* A group heading: in the desk sidebar, and atop the group's menu on phones. */
 .nav-group {
   margin: 12px 12px 2px;
   font-size: 0.68rem;
@@ -499,15 +638,8 @@ const themeLabel = computed(() => {
     flex-shrink: 0;
   }
 
-  .nav-indicator,
-  .nav-group {
+  .nav-indicator {
     display: none;
-  }
-
-  .nav-group-box {
-    flex-direction: row;
-    flex-shrink: 0;
-    gap: inherit;
   }
 
   .sidebar-footer {
@@ -518,40 +650,52 @@ const themeLabel = computed(() => {
     gap: 8px;
   }
 
-  .lock-btn {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    justify-content: center;
+  /* A folded group, or More: one bar item; its panel drops below the bar at the right edge
+     (the fixed bar is the panel's containing block, so the nav's scroller doesn't clip it). */
+  .nav-menu {
+    flex-shrink: 0;
   }
 
-  .lock-label {
-    display: none;
+  .nav-menu-panel {
+    position: absolute;
+    top: 100%;
+    right: max(8px, env(safe-area-inset-right, 0px));
+    width: min(17rem, calc(100vw - 16px));
+    max-height: calc(100vh - 100% - 16px);
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
 
+  .nav-menu-panel .nav-group {
+    margin: 4px 12px 2px;
+  }
+
+  .lock-btn,
   .theme-toggle {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .theme-label {
-    display: none;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.87rem;
   }
 
   .footer-badge,
   .badge-error {
-    display: none;
+    padding: 4px 12px 0;
   }
 }
 
-/* As a top bar, six items plus the footer don't fit with labels at any
-   width up to 768 px (and Russian labels run longer still), so the bar shows
-   icons; each keeps its aria-label, and the page title names the
-   view. */
+/* As a top bar, the items don't fit with labels at any width up to 768 px
+   (and Russian labels run longer still), so the bar shows icons; each keeps
+   its aria-label, and the page title names the view. The menus' panels
+   show their labels. */
 @media (max-width: 768px) {
-  .nav-label {
+  .sidebar-nav > .nav-section .nav-label {
     display: none;
   }
 
@@ -566,6 +710,10 @@ const themeLabel = computed(() => {
     justify-content: center;
     min-width: 44px;
   }
+
+  .nav-menu-panel .nav-item {
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 480px) {
@@ -573,10 +721,11 @@ const themeLabel = computed(() => {
     display: none;
   }
 
-  /* Six 44 px items, the mark and the theme button fit a 375 px bar only
-     without gaps; narrower phones scroll the items (from the first one). */
+  /* The mark and seven 44 px items (five views, the Configure menu, More)
+     fit a 360 px bar only without gaps; anything narrower scrolls the
+     items (from the first one). */
   .sidebar-header {
-    padding: 10px 4px 10px 10px;
+    padding: 10px 2px 10px 8px;
   }
 
   .sidebar-nav {
@@ -585,7 +734,7 @@ const themeLabel = computed(() => {
   }
 
   .sidebar-footer {
-    padding: 8px 10px 8px 0;
+    padding: 8px max(6px, env(safe-area-inset-right, 0px)) 8px 0;
   }
 }
 
