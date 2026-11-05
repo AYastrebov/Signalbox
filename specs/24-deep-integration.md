@@ -1,6 +1,6 @@
 # Spec 24 — Deep integration with shoes (design)
 
-**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)) · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
+**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)), milestone 2 in v0.3.0 ([26](26-apply-pipeline.md)); milestone 3 is [27](27-protocol-forms.md) · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
 
 Research this design rests on, all in [research/](research/):
 
@@ -179,6 +179,8 @@ If any step fails, both files are restored.
 That last check exists because several nested shoes structs (TLS, Reality and WebSocket targets, the WebSocket client, `quic_settings`) don't use `deny_unknown_fields`, so shoes silently ignores typos in them.
 
 The authoritative validator is still `shoes check`. The registry exists to catch mistakes earlier and explain them better.
+
+> **Revised in [27](27-protocol-forms.md):** the generated JSON Schema (`tools/gen-shoes-schema.mjs`, from M2) is the field authority and the registry is a UI overlay on it, not its source. The hub-side field-name check is dropped; the panel checks fields before sending.
 
 **Components, following s-ui:**
 

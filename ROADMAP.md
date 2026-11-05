@@ -39,7 +39,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### M3. Protocol forms · **XL** · spec to write
+#### M3. Protocol forms · **XL** · [spec](specs/27-protocol-forms.md) (draft)
 A schema registry and forms for every protocol shoes supports, server sides first, then client sides, then groups, rules, DNS, TUN, certificates and global settings; Adopt for entries written by hand.
 
 #### M4. Users · **XL** · spec to write
