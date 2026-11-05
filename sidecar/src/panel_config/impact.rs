@@ -3,8 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use saphyr::{LoadableYamlNode, MarkedYamlOwned, ScalarOwned, YamlDataOwned};
+use saphyr::{MarkedYamlOwned, ScalarOwned, YamlDataOwned};
+use serde_json::Value;
 
+use super::managed::{load_unresolved, resolve_scalar};
 use super::render::rendered_hash;
 use super::{Impact, ImpactKind};
 
@@ -24,8 +26,9 @@ const TUN_RESTART_KEYS: &[&str] = &[
 /// carry over.
 const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5", "wireguard"];
 
+/// The top-level items, with scalars read as shoes reads them.
 fn entries(text: &str) -> Vec<MarkedYamlOwned> {
-    let Ok(docs) = MarkedYamlOwned::load_from_str(text) else {
+    let Ok(docs) = load_unresolved::<MarkedYamlOwned>(text) else {
         return Vec::new();
     };
     match docs.into_iter().next().map(|d| d.data) {
@@ -34,13 +37,23 @@ fn entries(text: &str) -> Vec<MarkedYamlOwned> {
     }
 }
 
-fn scalar(node: &MarkedYamlOwned) -> Option<String> {
+/// A scalar as shoes reads it; `None` for null, containers and what shoes
+/// would refuse.
+fn resolved(node: &MarkedYamlOwned) -> Option<Value> {
     match &node.data {
-        YamlDataOwned::Value(ScalarOwned::String(s)) => Some(s.clone()),
-        YamlDataOwned::Value(ScalarOwned::Integer(i)) => Some(i.to_string()),
-        YamlDataOwned::Value(ScalarOwned::Boolean(b)) => Some(b.to_string()),
-        YamlDataOwned::Representation(s, ..) => Some(s.clone()),
+        YamlDataOwned::Representation(v, style, tag) => {
+            resolve_scalar(v, *style, tag.as_ref()).ok()
+        }
+        YamlDataOwned::Value(ScalarOwned::String(s)) => Some(Value::String(s.clone())),
         _ => None,
+    }
+}
+
+fn scalar(node: &MarkedYamlOwned) -> Option<String> {
+    match resolved(node)? {
+        Value::String(s) => Some(s),
+        Value::Null => None,
+        other => Some(other.to_string()),
     }
 }
 
@@ -68,9 +81,14 @@ fn canon(node: &MarkedYamlOwned) -> String {
             parts.sort();
             format!("{{{}}}", parts.join(","))
         }
-        YamlDataOwned::Value(ScalarOwned::Null) => "~".to_string(),
-        YamlDataOwned::Value(ScalarOwned::FloatingPoint(f)) => format!("{f}"),
-        _ => format!("{:?}", scalar(node).unwrap_or_default()),
+        // JSON text tells the string "0123" from the number 123.
+        _ => match (resolved(node), &node.data) {
+            (Some(Value::Null), _) => "~".to_string(),
+            (Some(v), _) => v.to_string(),
+            // Readable to shoes but not to JSON (`.inf`): compare the text.
+            (None, YamlDataOwned::Representation(v, ..)) => format!("raw:{v}"),
+            (None, _) => "~".to_string(),
+        },
     }
 }
 
@@ -259,6 +277,17 @@ mod tests {
     fn wireguard_dropped() {
         let s = "- name: wg\n  address: 0.0.0.0:51820\n  protocol:\n    type: wireguard\n";
         assert_eq!(run(A, s).dropped, vec!["wg"]);
+    }
+
+    /// Values read as shoes reads them: `0123` keeps its text, so it's a
+    /// label of its own and differs from `123`.
+    #[test]
+    fn leading_zero_values_keep_their_text() {
+        let s = "- name: 0123\n  address: 0.0.0.0:443\n  protocol:\n    type: hysteria2\n";
+        assert_eq!(run(A, s).dropped, vec!["0123"]);
+        let tun = |v: &str| format!("- device_name: tun0\n  linux:\n    mark: {v}\n");
+        assert_eq!(run(&tun("0123"), &tun("123")).kind, ImpactKind::Restart);
+        assert_eq!(run(&tun("0x1F"), &tun("31")).kind, ImpactKind::Reload);
     }
 
     #[test]

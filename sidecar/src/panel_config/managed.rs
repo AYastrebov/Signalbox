@@ -3,9 +3,10 @@
 //! A managed entry holds the object exactly as shoes reads it, stored as
 //! JSON. Rendering is deterministic: keys keep the stored object's order
 //! (`serde_json` runs with `preserve_order`), and strings are quoted whenever
-//! a YAML reader could take them for something else.
+//! a YAML reader could take them for something else. Reading YAML back
+//! ([`load_yaml`], [`yaml_to_json`]) follows shoes' own YAML crate.
 
-use saphyr::{ScalarOwned, YamlOwned};
+use saphyr::{LoadableYamlNode, ScalarOwned, ScalarStyle, Tag, YamlLoader, YamlOwned};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -68,18 +69,43 @@ pub fn entry_kind(entry: &Value) -> &'static str {
     }
 }
 
-/// A loaded YAML node as the JSON value shoes' serde would see. Fails on
-/// what JSON can't hold: tags, non-string keys, non-finite floats.
+/// Loads YAML with scalars left unresolved ([`YamlOwned::Representation`]),
+/// for [`yaml_to_json`] to read the way shoes does. Aliases are resolved,
+/// within saphyr's default budget.
+pub fn load_yaml(text: &str) -> Result<Vec<YamlOwned>, saphyr::ScanError> {
+    load_unresolved(text)
+}
+
+/// [`load_yaml`] for any saphyr node type, such as `MarkedYamlOwned` when the
+/// caller needs spans; scalars come back as `Representation`, to read with
+/// [`resolve_scalar`].
+pub fn load_unresolved<'a, N: LoadableYamlNode<'a>>(
+    text: &'a str,
+) -> Result<Vec<N>, saphyr::ScanError> {
+    let mut loader = YamlLoader::<N>::default();
+    loader.early_parse(false);
+    saphyr_parser::Parser::new_from_str(text).load(&mut loader, true)?;
+    if let Some(e) = loader.error() {
+        return Err(e.clone());
+    }
+    Ok(loader.into_documents())
+}
+
+/// A node from [`load_yaml`] as the JSON value shoes 0.3.6 reads: its config
+/// loader goes through serde_yaml 0.9, whose scalar resolution this follows
+/// (see [`plain_scalar`]); quoted and block scalars are strings. Fails on
+/// what JSON can't hold or shoes would refuse: tags other than the core
+/// `!!str`/`!!int`/`!!float`/`!!bool`/`!!null`, non-string keys, `.inf` and
+/// `.nan`, integers beyond 64 bits.
 pub fn yaml_to_json(y: &YamlOwned) -> Result<Value, String> {
     Ok(match y {
+        YamlOwned::Representation(v, style, tag) => resolve_scalar(v, *style, tag.as_ref())?,
+        // Resolved scalars, from a loader that resolved them itself.
         YamlOwned::Value(ScalarOwned::Null) => Value::Null,
         YamlOwned::Value(ScalarOwned::Boolean(b)) => Value::Bool(*b),
         YamlOwned::Value(ScalarOwned::Integer(i)) => Value::from(*i),
-        YamlOwned::Value(ScalarOwned::FloatingPoint(f)) => serde_json::Number::from_f64(f.0)
-            .map(Value::Number)
-            .ok_or_else(|| format!("{} can't be stored as JSON", f.0))?,
+        YamlOwned::Value(ScalarOwned::FloatingPoint(f)) => float(f.0)?,
         YamlOwned::Value(ScalarOwned::String(s)) => Value::String(s.clone()),
-        YamlOwned::Representation(s, _, _) => Value::String(s.clone()),
         YamlOwned::Sequence(a) => {
             Value::Array(a.iter().map(yaml_to_json).collect::<Result<_, _>>()?)
         }
@@ -96,6 +122,150 @@ pub fn yaml_to_json(y: &YamlOwned) -> Result<Value, String> {
         YamlOwned::Tagged(..) => return Err("YAML tags aren't supported here".to_string()),
         _ => return Err("this YAML node can't be stored as JSON".to_string()),
     })
+}
+
+fn float(f: f64) -> Result<Value, String> {
+    serde_json::Number::from_f64(f)
+        .map(Value::Number)
+        .ok_or_else(|| format!("{f} can't be stored as JSON"))
+}
+
+/// One unresolved scalar as shoes reads it, following serde_yaml's
+/// `visit_scalar`: core tags force a type, any other tag is refused, and only
+/// a plain scalar is resolved (see [`plain_scalar`]).
+pub fn resolve_scalar(v: &str, style: ScalarStyle, tag: Option<&Tag>) -> Result<Value, String> {
+    let bad = |what: &str| format!("`{v}` is not {what}");
+    if let Some(tag) = tag {
+        if !tag.is_yaml_core_schema() {
+            return Err("YAML tags aren't supported here".to_string());
+        }
+        return match tag.suffix.as_str() {
+            "str" => Ok(Value::String(v.to_owned())),
+            "bool" => parse_bool(v)
+                .map(Value::Bool)
+                .ok_or_else(|| bad("a boolean")),
+            "null" => parse_null(v)
+                .then_some(Value::Null)
+                .ok_or_else(|| bad("null")),
+            "int" => int(v)?.ok_or_else(|| bad("an integer")),
+            "float" => parse_f64(v).map_or_else(|| Err(bad("a float")), float),
+            _ => Err(format!("YAML tag !!{} isn't supported here", tag.suffix)),
+        };
+    }
+    if style == ScalarStyle::Plain {
+        plain_scalar(v)
+    } else {
+        Ok(Value::String(v.to_owned()))
+    }
+}
+
+/// A plain scalar as serde_yaml 0.9.34 resolves it (`visit_untagged_scalar`
+/// in its de.rs): YAML 1.2 core names, but digits with a leading zero stay a
+/// string, `0x`/`0o`/`0b` take a sign, and integers fill u64 before i64.
+/// Integers beyond 64 bits are refused, as shoes refuses them.
+fn plain_scalar(v: &str) -> Result<Value, String> {
+    if v.is_empty() || parse_null(v) {
+        return Ok(Value::Null);
+    }
+    if let Some(b) = parse_bool(v) {
+        return Ok(Value::Bool(b));
+    }
+    if let Some(n) = int(v)? {
+        return Ok(n);
+    }
+    if !digits_but_not_number(v)
+        && let Some(f) = parse_f64(v)
+    {
+        return float(f);
+    }
+    Ok(Value::String(v.to_owned()))
+}
+
+fn parse_null(v: &str) -> bool {
+    matches!(v, "null" | "Null" | "NULL" | "~")
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "true" | "True" | "TRUE" => Some(true),
+        "false" | "False" | "FALSE" => Some(false),
+        _ => None,
+    }
+}
+
+/// serde_yaml's `visit_int`: u64, then i64; a value that only fits 128 bits
+/// is an error (its `Value` can't hold one).
+fn int(v: &str) -> Result<Option<Value>, String> {
+    if let Some(n) = parse_unsigned(v, u64::from_str_radix) {
+        return Ok(Some(Value::from(n)));
+    }
+    if let Some(n) = parse_negative(v, i64::from_str_radix) {
+        return Ok(Some(Value::from(n)));
+    }
+    if parse_unsigned(v, u128::from_str_radix).is_some()
+        || parse_negative(v, i128::from_str_radix).is_some()
+    {
+        return Err(format!("the integer {v} is out of range"));
+    }
+    Ok(None)
+}
+
+type Radix<T> = fn(&str, u32) -> Result<T, std::num::ParseIntError>;
+
+fn parse_unsigned<T>(v: &str, from_str_radix: Radix<T>) -> Option<T> {
+    let unpositive = v.strip_prefix('+').unwrap_or(v);
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(rest) = unpositive.strip_prefix(prefix) {
+            if rest.starts_with(['+', '-']) {
+                return None;
+            }
+            if let Ok(n) = from_str_radix(rest, radix) {
+                return Some(n);
+            }
+        }
+    }
+    if unpositive.starts_with(['+', '-']) || digits_but_not_number(v) {
+        return None;
+    }
+    from_str_radix(unpositive, 10).ok()
+}
+
+fn parse_negative<T>(v: &str, from_str_radix: Radix<T>) -> Option<T> {
+    for (prefix, radix) in [("-0x", 16), ("-0o", 8), ("-0b", 2)] {
+        if let Some(rest) = v.strip_prefix(prefix)
+            && let Ok(n) = from_str_radix(&format!("-{rest}"), radix)
+        {
+            return Some(n);
+        }
+    }
+    if digits_but_not_number(v) {
+        return None;
+    }
+    from_str_radix(v, 10).ok()
+}
+
+fn parse_f64(v: &str) -> Option<f64> {
+    let unpositive = match v.strip_prefix('+') {
+        Some(u) if u.starts_with(['+', '-']) => return None,
+        Some(u) => u,
+        None => v,
+    };
+    if matches!(unpositive, ".inf" | ".Inf" | ".INF") {
+        return Some(f64::INFINITY);
+    }
+    if matches!(v, "-.inf" | "-.Inf" | "-.INF") {
+        return Some(f64::NEG_INFINITY);
+    }
+    if matches!(v, ".nan" | ".NaN" | ".NAN") {
+        return Some(f64::NAN);
+    }
+    unpositive.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+/// YAML 1.2: leading zeros followed by digits are a string.
+fn digits_but_not_number(v: &str) -> bool {
+    let v = v.strip_prefix(['-', '+']).unwrap_or(v);
+    v.len() > 1 && v.starts_with('0') && v[1..].bytes().all(|b| b.is_ascii_digit())
 }
 
 fn pad(n: usize) -> String {
@@ -234,7 +404,6 @@ fn looks_like_date(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saphyr::LoadableYamlNode;
     use serde_json::json;
     use std::path::Path;
 
@@ -243,7 +412,7 @@ mod tests {
     }
 
     fn load(text: &str) -> Option<Vec<Value>> {
-        let docs = YamlOwned::load_from_str(text).ok()?;
+        let docs = load_yaml(text).ok()?;
         docs.iter()
             .map(|d| matches!(d, YamlOwned::Sequence(_)).then(|| to_json(d)))
             .collect::<Option<Vec<_>>>()
@@ -375,10 +544,161 @@ mod tests {
         assert_eq!(load(&rendered), Some(vec![entry]), "{rendered}");
     }
 
+    /// One value as shoes reads it, through `load_yaml` and `yaml_to_json`.
+    fn shoes_reads(value: &str) -> Result<Value, String> {
+        let docs = load_yaml(&format!("- k: {value}\n")).map_err(|e| e.to_string())?;
+        Ok(yaml_to_json(&docs[0])?[0]["k"].clone())
+    }
+
+    /// Each value as shoes 0.3.6's serde_yaml 0.9.34 reads it (checked by
+    /// running that crate); saphyr's own reading differs on the marked ones.
+    #[test]
+    fn plain_scalars_follow_shoes() {
+        let cases: &[(&str, Option<Value>)] = &[
+            ("0123", Some(json!("0123"))),         // saphyr: 123
+            ("00112233", Some(json!("00112233"))), // saphyr: 112233
+            ("00", Some(json!("00"))),             // saphyr: 0
+            ("08", Some(json!("08"))),             // saphyr: 8
+            ("-0123", Some(json!("-0123"))),
+            ("0", Some(json!(0))),
+            ("-0", Some(json!(0))),
+            ("0o17", Some(json!(15))),
+            ("0x1F", Some(json!(31))),
+            ("0xff", Some(json!(255))),
+            ("0b11", Some(json!(3))),    // saphyr: "0b11"
+            ("+0x1F", Some(json!(31))),  // saphyr: "+0x1F"
+            ("-0x1F", Some(json!(-31))), // saphyr: "-0x1F"
+            ("+0o17", Some(json!(15))),  // saphyr: "+0o17"
+            ("-0b11", Some(json!(-3))),
+            ("0X1F", Some(json!("0X1F"))),
+            ("0O17", Some(json!("0O17"))),
+            ("0x_1F", Some(json!("0x_1F"))),
+            ("0x", Some(json!("0x"))),
+            ("+5", Some(json!(5))),
+            ("-5", Some(json!(-5))),
+            ("1_000", Some(json!("1_000"))),
+            ("1:30", Some(json!("1:30"))),
+            ("1e3", Some(json!(1000.0))),
+            ("1E3", Some(json!(1000.0))),
+            ("+1e+3", Some(json!(1000.0))),
+            ("1e-3", Some(json!(0.001))),
+            (".5", Some(json!(0.5))),
+            ("-.5", Some(json!(-0.5))),
+            ("5.", Some(json!(5.0))),
+            ("012.5", Some(json!(12.5))),
+            ("1e", Some(json!("1e"))),
+            (".inf", None),
+            ("-.Inf", None),
+            (".nan", None),
+            (".NaN", None),
+            ("inf", Some(json!("inf"))),
+            ("nan", Some(json!("nan"))),
+            ("~", Some(Value::Null)),
+            ("", Some(Value::Null)),
+            ("null", Some(Value::Null)),
+            ("Null", Some(Value::Null)),
+            ("NULL", Some(Value::Null)),
+            ("nUll", Some(json!("nUll"))),
+            ("yes", Some(json!("yes"))),
+            ("no", Some(json!("no"))),
+            ("on", Some(json!("on"))),
+            ("off", Some(json!("off"))),
+            ("y", Some(json!("y"))),
+            ("n", Some(json!("n"))),
+            ("true", Some(json!(true))),
+            ("True", Some(json!(true))),
+            ("TRUE", Some(json!(true))),
+            ("tRue", Some(json!("tRue"))),
+            ("False", Some(json!(false))),
+            ("9223372036854775807", Some(json!(9223372036854775807_i64))),
+            ("9223372036854775808", Some(json!(9223372036854775808_u64))), // saphyr: a float
+            ("18446744073709551615", Some(json!(u64::MAX))),               // saphyr: a float
+            ("-9223372036854775808", Some(json!(i64::MIN))),
+            ("18446744073709551616", None), // serde_yaml: an error
+            ("-9223372036854775809", None), // serde_yaml: an error
+            ("2001-12-14", Some(json!("2001-12-14"))),
+            ("'0123'", Some(json!("0123"))),
+            ("\"1e3\"", Some(json!("1e3"))),
+            ("'true'", Some(json!("true"))),
+            ("\"\"", Some(json!(""))),
+            ("|-\n    0123", Some(json!("0123"))),
+            (">-\n    true", Some(json!("true"))),
+            ("!!str 0123", Some(json!("0123"))),
+            ("!!str 123", Some(json!("123"))),
+            ("!!int 0123", None), // serde_yaml: "invalid value", as for an untagged leading zero
+            ("!!float 1", Some(json!(1.0))),
+            ("!!bool true", Some(json!(true))),
+            ("!!null ''", None), // serde_yaml: only the null words
+            ("!!null ~", Some(Value::Null)),
+        ];
+        for (text, want) in cases {
+            let got = shoes_reads(text);
+            match want {
+                Some(want) => assert_eq!(got.as_ref(), Ok(want), "{text:?}"),
+                None => assert!(got.is_err(), "{text:?} should be refused, got {got:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn rendered_strings_read_back_as_strings() {
+        for s in [
+            "0123",
+            "00112233",
+            "00",
+            "0b11",
+            "+0x1F",
+            "-0x1F",
+            "+0o17",
+            "0o17",
+            "0x1F",
+            "+5",
+            "1e3",
+            ".5",
+            "5.",
+            "-0",
+            "0",
+            ".inf",
+            ".nan",
+            "~",
+            "",
+            "null",
+            "NULL",
+            "True",
+            "FALSE",
+            "yes",
+            "1_000",
+            "18446744073709551616",
+            "inf",
+            "nan",
+        ] {
+            let rendered = render_item(&json!({ "k": s }));
+            assert_eq!(
+                load(&rendered),
+                Some(vec![json!({ "k": s })]),
+                "{s:?}: {rendered}"
+            );
+        }
+        for v in [
+            json!(1000.0),
+            json!(u64::MAX),
+            json!(i64::MIN),
+            json!(0.001),
+            json!(-0.5),
+        ] {
+            let rendered = render_item(&json!({ "k": v }));
+            assert_eq!(
+                load(&rendered),
+                Some(vec![json!({ "k": v })]),
+                "{v}: {rendered}"
+            );
+        }
+    }
+
     #[test]
     fn yaml_to_json_refuses_what_json_cant_hold() {
         for text in ["- !t x\n", "- {1: a}\n", "- .nan\n"] {
-            let docs = YamlOwned::load_from_str(text).unwrap();
+            let docs = load_yaml(text).unwrap();
             assert!(yaml_to_json(&docs[0]).is_err(), "{text:?}");
         }
     }

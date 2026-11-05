@@ -683,3 +683,21 @@ async fn stale_in_the_worker_is_412() {
     assert!(!disk(&c).contains("1099"));
     assert!(list(&c, &t).await["rows"][0]["source"] != "panel");
 }
+
+/// Custom rows read plain scalars as shoes does: a leading zero keeps a
+/// string, and `0b11` is a number.
+#[tokio::test]
+async fn list_reads_scalars_like_shoes() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    seed(
+        &c,
+        "- address: 127.0.0.1:1080\n  protocol:\n    type: shadowsocks\n    password: 0123456\n    n: 0b11\n",
+        vec![],
+    )
+    .await;
+    let v = list(&c, &t).await;
+    assert_eq!(v["rows"][0]["source"], "custom");
+    assert_eq!(v["rows"][0]["entry"]["protocol"]["password"], "0123456");
+    assert_eq!(v["rows"][0]["entry"]["protocol"]["n"], 3);
+}
