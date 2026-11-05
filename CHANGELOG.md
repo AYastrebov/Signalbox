@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Milestone 3, stage 1 (spec 27): listeners from forms instead of YAML.
+
+### Added
+- Listeners page (hub mode): every listener shoes runs, from the panel, the YAML editor and `main.yaml`, with its protocol and layers, address and live connection count. Add one from a preset (VLESS + Reality + Vision, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5, HTTP) or an empty form for VLESS, Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP or Mixed. Keys, UUIDs and passwords are generated for you, the address gets a free port, and every save goes through the review dialog and the apply pipeline. Disable, enable, reorder and delete listeners from the list; fields the form doesn't know stay in an "Other fields" YAML box, and "View YAML" shows what will be written.
+- Presets that need a TLS certificate (Hysteria2, TUIC, Trojan, AnyTLS) open with the certificate field flagged, since the panel can't make one. The Reality preset borrows `www.google.com` as its target so it works as generated, and asks you to pick a site of your own.
+- Adopt turns a listener you wrote in the YAML editor into a panel-managed one; Edit as YAML moves it back. The comment lines directly above the entry and the comments inside it don't survive the move, and the dialog says so. Nothing else in the YAML text changes.
+- Unsaved listener forms survive a reload, per hub and user. They are cleared on save, discard and sign-out, kept when the session merely expires, and dropped after 24 hours.
+- History names the entries a revision added, changed or removed (`#<id>` for an unnamed one), and restoring a revision brings back the panel-managed listeners as well as the YAML text.
+- Hub: entries routes under `/api/v1/entries` and key generators under `/api/v1/generate` (Reality and ML-DSA-65 key pairs, the Reality public key for a stored private key, Shadowsocks 2022 passwords, UUIDs, VLESS encryption strings, WireGuard key pairs, Reality short ids). The `/status` feature flags `forms-listeners` and `forms-adopt` gate the page. Mock: `VITE_MOCK_HUB=true` covers all of it.
+
+### Changed
+- Names must be unique within their kind, as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace, and servers, TUNs and client groups share the controller's names. The hub refuses a duplicate across panel entries, the YAML editor and `main.yaml` with a message naming the other entry, before `shoes check` runs.
+
+### Fixed
+- The comparison that decides between a reload and a restart now reads plain YAML values the way shoes does (serde_yaml 0.9): `0123` stays text, `0x1F` and `0b11` are numbers, so a change between such values is judged as shoes would see it.
+
 ## [0.3.2] — 2026-11-05
 
 ### Fixed
