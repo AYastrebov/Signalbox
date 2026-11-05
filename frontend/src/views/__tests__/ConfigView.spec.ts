@@ -479,7 +479,7 @@ describe('ConfigView review and apply', () => {
     expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
   })
 
-  it('surfaces the error when the confirm-time check is superseded three times', async () => {
+  it('says the check was interrupted when it was superseded three times and nothing newer is in flight', async () => {
     const w = await mountView()
     await edit(w)
     await openDialog(w)
@@ -487,7 +487,36 @@ describe('ConfigView review and apply', () => {
     await confirm(w)
     expect(hub.check).toHaveBeenCalledTimes(3)
     expect(hub.apply).not.toHaveBeenCalled()
-    expect(w.find('[data-test="request-error"]').text()).toContain('Superseded by a newer check')
+    const note = w.find('[data-test="request-error"]').text()
+    expect(note).toBe('The check was interrupted. Try again.')
+    expect(note).not.toContain('The request failed')
+  })
+
+  it('keeps checking and waits for the newest in-flight check after three supersessions', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const w = await mountView()
+    await edit(w)
+    await openDialog(w)
+    // A check from the view itself (an edit behind the dialog) is in flight and keeps replacing the confirm-time one.
+    let finishNewer!: (r: CheckResult) => void
+    hub.check.mockReset().mockImplementationOnce(() => new Promise<CheckResult>((resolve) => (finishNewer = resolve)))
+    await w.find('.editor-stub').setValue(`${EDITED}#more`)
+    vi.advanceTimersByTime(800)
+    hub.check.mockRejectedValueOnce(new DOMException('Superseded', 'AbortError'))
+    hub.check.mockRejectedValueOnce(new DOMException('Superseded', 'AbortError'))
+    hub.check.mockRejectedValueOnce(new DOMException('Superseded', 'AbortError'))
+    hub.check.mockResolvedValueOnce({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } })
+    hub.apply.mockResolvedValue(result(409, 'rejected', 'no.'))
+    await confirm(w)
+    expect(hub.check).toHaveBeenCalledTimes(4)
+    expect(w.find('[data-test="request-error"]').exists()).toBe(false)
+    expect(w.findAll('.live-region').at(-1)!.text()).toBe('Checking…')
+    expect(hub.apply).not.toHaveBeenCalled()
+    finishNewer({ ok: true, problems: [], impact: null })
+    await flushPromises()
+    expect(w.find('[data-test="request-error"]').exists()).toBe(false)
+    expect(hub.apply).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
   })
 
   it('shows the new impact when the confirm-time check changed it', async () => {
