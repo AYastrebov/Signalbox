@@ -91,6 +91,7 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
             check_timeout: Duration::from_secs(2),
             confirm_timeout: Duration::from_secs(2),
             batch_window: Duration::from_millis(300),
+            ..PipelineTiming::production(Duration::ZERO)
         },
     )
     .await
