@@ -46,7 +46,14 @@ const message = (p: FieldProblem) => t(p.messageKey, p.params ?? {})
     <legend v-if="group" class="field-label field-legend">{{ label }}</legend>
     <div v-if="!group || clearable" class="field-head">
       <label v-if="!group" class="field-label" :for="`${id}-control`">{{ label }}</label>
-      <button v-if="clearable" type="button" class="ui-btn ui-btn--ghost ui-btn--small field-clear" data-clear @click="emit('clear')">
+      <button
+        v-if="clearable"
+        type="button"
+        class="ui-btn ui-btn--ghost ui-btn--small field-clear"
+        :aria-label="t('forms.control.clearLabelled', { field: label })"
+        data-clear
+        @click="emit('clear')"
+      >
         {{ t('forms.control.clear') }}
       </button>
     </div>

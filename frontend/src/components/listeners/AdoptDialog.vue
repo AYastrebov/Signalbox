@@ -45,10 +45,13 @@ const { t } = useI18n()
   >
     <template #notes>
       <ul class="adopt-notes" data-test="adopt-notes">
-        <li data-test="adopt-comments">{{ t('listeners.adopt.comments') }}<template v-if="first"> {{ t('listeners.adopt.commentsFirst') }}</template></li>
+        <li data-test="adopt-comments">{{ first ? `${t('listeners.adopt.comments')} ${t('listeners.adopt.commentsFirst')}` : t('listeners.adopt.comments') }}</li>
         <li>{{ t('listeners.adopt.moves') }}</li>
         <li v-if="rename" data-test="adopt-unnamed">
-          <i18n-t keypath="listeners.adopt.unnamed" scope="global">
+          <i18n-t v-if="rename.before === rename.after" keypath="listeners.adopt.unnamedSame" scope="global">
+            <template #name><code>{{ rename.before }}</code></template>
+          </i18n-t>
+          <i18n-t v-else keypath="listeners.adopt.unnamed" scope="global">
             <template #before><code>{{ rename.before }}</code></template>
             <template #after><code>{{ rename.after }}</code></template>
           </i18n-t>
