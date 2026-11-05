@@ -1,12 +1,21 @@
-//! One namespace for the names entries define.
+//! Unique names, in the namespaces shoes 0.3.6 itself uses.
 //!
-//! shoes 0.3.6 keeps separate maps for `client_group`, `rule_group`, `pem` and
-//! `dns_group` (src/config/validate.rs). One namespace is a deliberate panel
-//! rule (spec 27), stricter than shoes, so that a name means one thing to a
-//! form operator. This looks across the form-managed rows (enabled or not, so
-//! re-enabling one can never clash), the custom text and main.yaml. A clash
-//! between two main.yaml items is not reported: the panel can't edit that file
-//! and `shoes check` catches real duplicates there.
+//! shoes refuses a duplicate within each of these: rule groups
+//! (`rule group already exists`, src/config/validate.rs:~159), named PEMs
+//! (`named pem already exists`, validate.rs:~194 and src/config/pem.rs:~151),
+//! DNS groups (`dns group already exists`, validate.rs:~203) and certificate
+//! sources (`invalid or duplicate certificate_source name`,
+//! src/certificates/mod.rs:572-581). Client groups and the explicit `name` of
+//! servers and TUNs share one set of control names (`claim` in
+//! src/control/catalog.rs:210-260, "invalid or duplicate control name"); the
+//! hub always has a controller, so that set is always live, and a client group
+//! also has its own map (validate.rs:~173). Kinds in different namespaces
+//! don't clash: a `rule_group: x` and a `client_group: x` are fine. This looks
+//! across the form-managed rows (enabled or not, so re-enabling one can never
+//! clash), the custom text and main.yaml. A clash between two main.yaml items
+//! is not reported: the panel can't edit that file and `shoes check` catches
+//! real duplicates there. Names that shoes derives (`inbound-N`, `tun-N`,
+//! `client-N-k`) and names of nested clients aren't checked here.
 
 use std::collections::HashMap;
 
@@ -39,6 +48,18 @@ pub fn defined_names(entry: &Value) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// The namespace a defining key belongs to, and how messages call the kind.
+fn namespace(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "name" => ("control", "name"),
+        "client_group" => ("control", "client group"),
+        "rule_group" => ("rule_group", "rule group"),
+        "pem" => ("pem", "pem"),
+        "dns_group" => ("dns_group", "dns group"),
+        _ => ("certificate_source", "certificate source"),
+    }
+}
+
 /// Where a name is defined.
 #[derive(Clone, Copy)]
 enum Place {
@@ -67,7 +88,7 @@ impl Place {
 /// The names each top-level mapping item of a YAML list defines, with the
 /// item's start line. Text that isn't a list of mappings yields nothing: the
 /// other checks report that.
-fn yaml_names(text: &str) -> Vec<(u32, Vec<String>)> {
+fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let Ok(docs) = MarkedYamlOwned::load_from_str(text) else {
         return Vec::new();
@@ -82,10 +103,13 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<String>)> {
             let mut names = Vec::new();
             if let YamlDataOwned::Mapping(map) = &item.data {
                 for (key, value) in map.iter() {
-                    if key.data.as_str().is_some_and(|k| NAME_KEYS.contains(&k))
+                    if let Some(k) = key
+                        .data
+                        .as_str()
+                        .and_then(|k| NAME_KEYS.iter().find(|n| **n == k))
                         && let Some(name) = value.data.as_str()
                     {
-                        names.push(name.to_string());
+                        names.push((*k, name.to_string()));
                     }
                 }
             }
@@ -98,12 +122,9 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<String>)> {
 /// and main.yaml's items, as problems. Each later definition is reported
 /// against the first one, and carries the custom item's line when it is one.
 pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> Vec<Problem> {
-    let mut defs: Vec<(Place, Vec<String>)> = managed
+    let mut defs: Vec<(Place, Vec<(&'static str, String)>)> = managed
         .iter()
-        .map(|row| {
-            let names = defined_names(&row.entry).into_iter().map(|(_, n)| n);
-            (Place::Managed(row.id), names.collect())
-        })
+        .map(|row| (Place::Managed(row.id), defined_names(&row.entry)))
         .collect();
     // validate_custom's lines point at the item's `-`; fall back to the
     // node's own line when the text doesn't validate (it's refused earlier).
@@ -119,25 +140,30 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
         defs.push((Place::Main(line), names));
     }
 
-    let mut first: HashMap<&str, Place> = HashMap::new();
+    let mut first: HashMap<(&str, &str), Place> = HashMap::new();
     let mut problems = Vec::new();
     for (place, names) in &defs {
-        let mut seen_here: Vec<&str> = Vec::new();
-        for name in names {
-            if seen_here.contains(&name.as_str()) {
+        let mut seen_here: Vec<(&str, &str)> = Vec::new();
+        for (key, name) in names {
+            let (ns, label) = namespace(key);
+            let id = (ns, name.as_str());
+            if seen_here.contains(&id) {
                 continue;
             }
-            seen_here.push(name);
-            match first.get(name.as_str()) {
+            seen_here.push(id);
+            match first.get(&id) {
                 Some(Place::Main(_)) if matches!(place, Place::Main(_)) => {}
                 Some(other) => problems.push(Problem {
                     source: ProblemSource::Rules,
                     line: place.line().or_else(|| other.line()),
                     entry: None,
-                    message: format!("name `{name}` is already defined by {}", other.describe()),
+                    message: format!(
+                        "{label} `{name}` is already defined by {}",
+                        other.describe()
+                    ),
                 }),
                 None => {
-                    first.insert(name, *place);
+                    first.insert(id, *place);
                 }
             }
         }
@@ -198,11 +224,56 @@ mod tests {
     }
 
     #[test]
-    fn distinct_kinds_share_one_namespace() {
-        let managed = [row(1, true, json!({ "rule_group": "x", "rules": [] }))];
-        let p = name_clashes(&managed, "- name: x\n  address: a:1\n", "");
-        assert_eq!(p.len(), 1);
-        assert_eq!(p[0].line, Some(1));
+    fn distinct_kinds_dont_clash() {
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "client_group": "x", "client_proxies": [] }),
+            ),
+            row(2, true, json!({ "rule_group": "x", "rules": [] })),
+            row(3, true, json!({ "pem": "x", "data": "d" })),
+            row(4, true, json!({ "dns_group": "x" })),
+            row(5, true, json!({ "certificate_source": "x" })),
+        ];
+        assert!(name_clashes(&managed, "", "").is_empty());
+    }
+
+    #[test]
+    fn same_kind_clashes() {
+        let managed = [
+            row(1, true, json!({ "rule_group": "x" })),
+            row(2, true, json!({ "pem": "p" })),
+            row(3, false, json!({ "dns_group": "d" })),
+        ];
+        let custom = "- rule_group: x\n- pem: p\n- dns_group: d\n- certificate_source: c\n- certificate_source: c\n";
+        let msgs: Vec<_> = name_clashes(&managed, custom, "")
+            .into_iter()
+            .map(|p| p.message)
+            .collect();
+        assert_eq!(
+            msgs,
+            [
+                "rule group `x` is already defined by panel entry 1",
+                "pem `p` is already defined by panel entry 2",
+                "dns group `d` is already defined by panel entry 3",
+                "certificate source `c` is already defined by the custom entry at line 4",
+            ]
+        );
+    }
+
+    #[test]
+    fn control_names_are_shared_by_servers_and_client_groups() {
+        let managed = [
+            row(1, true, json!({ "name": "x", "address": "a:1" })),
+            row(2, true, json!({ "client_group": "y" })),
+        ];
+        let custom = "- name: x\n  address: b:2\n- name: y\n  address: c:3\n";
+        let p = name_clashes(&managed, custom, "");
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].message, "name `x` is already defined by panel entry 1");
+        assert_eq!(p[1].message, "name `y` is already defined by panel entry 2");
+        assert_eq!(p[1].line, Some(3));
     }
 
     #[test]

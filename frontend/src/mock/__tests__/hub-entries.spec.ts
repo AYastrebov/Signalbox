@@ -93,6 +93,18 @@ describe('mock hub entries: mutations', () => {
     expect((await send('POST', '/entries', { entry: server('x') }, null)).status).toBe(428)
   })
 
+  it('accepts one name in different kinds, refuses it among control names', async () => {
+    await add(server('edge'))
+    const cfg = await call('/config')
+    const etag = cfg.headers.get('ETag')
+    const other = await send('PUT', '/config', { custom_yaml: '- rule_group: edge\n  rules: []\n' }, etag)
+    expect(other.status).not.toBe(422)
+    const cfg2 = await call('/config')
+    const clash = await send('PUT', '/config', { custom_yaml: '- client_group: edge\n  client_proxies: []\n' }, cfg2.headers.get('ETag'))
+    expect(clash.status).toBe(422)
+    expect(clash.body.problems[0].message).toBe('client group `edge` is already defined by panel entry 1')
+  })
+
   it('refuses a duplicate name with the hub wording, and a clash from the editor', async () => {
     await add(server('edge'))
     const dup = await add(server('edge', 2))

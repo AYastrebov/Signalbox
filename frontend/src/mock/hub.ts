@@ -459,26 +459,48 @@ function customItems(text: string): CustomItem[] {
   return items
 }
 
-/** Every name two entries both define, worded as the hub's (names.rs `name_clashes`); main-against-main is skipped. */
+/** The namespace a defining key belongs to (shoes 0.3.6): `name` and `client_group` share the control names; the rest are their own. */
+const NAMESPACES: Record<string, [string, string]> = {
+  name: ['control', 'name'],
+  client_group: ['control', 'client group'],
+  rule_group: ['rule_group', 'rule group'],
+  pem: ['pem', 'pem'],
+  dns_group: ['dns_group', 'dns group'],
+  certificate_source: ['certificate_source', 'certificate source'],
+}
+
+/** The (namespace, label, name) triples an entry defines. */
+const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: string }> =>
+  isObject(entry)
+    ? NAME_KEYS.flatMap((k) =>
+        typeof entry[k] === 'string' ? [{ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: entry[k] as string }] : [],
+      )
+    : []
+
+/** Every name two entries both define in one namespace, worded as the hub's (names.rs `name_clashes`); main-against-main is skipped. */
 function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
   type Place = { text: string; kind: 'managed' | 'custom' | 'main'; line: number | null }
-  const defs: Array<{ place: Place; names: string[] }> = [
-    ...managed.map((r) => ({ place: { text: `panel entry ${r.id}`, kind: 'managed' as const, line: null }, names: definedNames(r.entry) })),
-    ...customItems(custom).map((i) => ({ place: { text: `the custom entry at line ${i.line}`, kind: 'custom' as const, line: i.line }, names: definedNames(i.entry) })),
-    ...customItems(MAIN_YAML).map((i) => ({ place: { text: `main.yaml line ${i.line}`, kind: 'main' as const, line: null }, names: definedNames(i.entry) })),
+  const defs: Array<{ place: Place; names: ReturnType<typeof namespaced> }> = [
+    ...managed.map((r) => ({ place: { text: `panel entry ${r.id}`, kind: 'managed' as const, line: null }, names: namespaced(r.entry) })),
+    ...customItems(custom).map((i) => ({ place: { text: `the custom entry at line ${i.line}`, kind: 'custom' as const, line: i.line }, names: namespaced(i.entry) })),
+    ...customItems(MAIN_YAML).map((i) => ({ place: { text: `main.yaml line ${i.line}`, kind: 'main' as const, line: null }, names: namespaced(i.entry) })),
   ]
   const first = new Map<string, Place>()
   const out: Problem[] = []
   for (const def of defs) {
-    for (const name of new Set(def.names)) {
-      const other = first.get(name)
-      if (!other) first.set(name, def.place)
+    const seen = new Set<string>()
+    for (const { ns, label, name } of def.names) {
+      const id = `${ns}\0${name}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      const other = first.get(id)
+      if (!other) first.set(id, def.place)
       else if (!(other.kind === 'main' && def.place.kind === 'main')) {
         out.push({
           source: 'rules',
           line: def.place.kind === 'custom' ? def.place.line : other.kind === 'custom' ? other.line : null,
           entry: null,
-          message: `name \`${name}\` is already defined by ${other.text}`,
+          message: `${label} \`${name}\` is already defined by ${other.text}`,
         })
       }
     }
