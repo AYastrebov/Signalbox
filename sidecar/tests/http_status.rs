@@ -37,5 +37,8 @@ async fn status_reports_supervisor_state() {
     assert_eq!(v["shoes"]["restarts"], 0);
     assert!(v["shoes"]["pid"].is_u64());
     assert!(v["shoes"]["last_error"].is_null());
-    assert_eq!(v["features"], serde_json::json!(["controller-proxy"]));
+    assert_eq!(
+        v["features"],
+        serde_json::json!(["controller-proxy", "config-apply"])
+    );
 }

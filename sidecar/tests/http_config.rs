@@ -1,0 +1,331 @@
+mod common;
+
+use axum::http::StatusCode;
+use common::{Ctx, ctx, get, login, post, put, text};
+use serde_json::{Value, json};
+
+const CONFIG: &str = "/abc123/api/v1/config";
+
+fn socks(port: u16) -> String {
+    format!("- address: 127.0.0.1:{port}\n  protocol:\n    type: socks\n")
+}
+
+fn put_body(custom: &str) -> String {
+    json!({ "custom_yaml": custom, "message": "m" }).to_string()
+}
+
+async fn json_of(r: axum::http::Response<axum::body::Body>) -> Value {
+    serde_json::from_str(&text(r).await).unwrap()
+}
+
+/// PUT `custom` with the given If-Match; returns (status, body).
+async fn put_cfg(c: &Ctx, t: &str, custom: &str, if_match: &str) -> (StatusCode, Value) {
+    let r = put(CONFIG, &put_body(custom))
+        .cookie(t)
+        .header("if-match", if_match)
+        .send(&c.app)
+        .await;
+    (r.status(), json_of(r).await)
+}
+
+async fn etag(c: &Ctx, t: &str) -> String {
+    let r = get(CONFIG).cookie(t).send(&c.app).await;
+    r.headers()["etag"].to_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn config_requires_session() {
+    let c = ctx(false).await;
+    let r = get(CONFIG).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn get_config_redacts_secret() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = get(CONFIG).cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["etag"], "\"0\"");
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let body = text(r).await;
+    assert!(!body.contains(common::SECRET));
+    assert!(body.contains("••••••"));
+}
+
+#[tokio::test]
+async fn put_without_if_match_is_428() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = put(CONFIG, &put_body(&socks(1080)))
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::PRECONDITION_REQUIRED);
+    assert_eq!(text(r).await, r#"{"message":"If-Match required"}"#);
+}
+
+#[tokio::test]
+async fn put_malformed_if_match_is_400() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    for bad in ["abc", "\"x\"", "\"-1\"", "5"] {
+        let (s, _) = put_cfg(&c, &t, &socks(1080), bad).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn put_applies_and_sets_etag() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (s, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["outcome"], "applied");
+    let id = v["revision"]["id"].as_i64().unwrap();
+    assert_eq!(etag(&c, &t).await, format!("\"{id}\""));
+}
+
+#[tokio::test]
+async fn put_stale_is_412_with_live() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let (s, v) = put_cfg(&c, &t, &socks(1081), "\"0\"").await;
+    assert_eq!(s, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(v["live"], id);
+    assert_eq!(
+        v["message"],
+        format!("Someone applied revision {id} while you were editing")
+    );
+}
+
+#[tokio::test]
+async fn put_invalid_is_422_with_problem_line() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (s, v) = put_cfg(&c, &t, "a: [unclosed\n", "\"0\"").await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v["message"].is_string());
+    assert!(v["problems"][0]["line"].is_u64(), "{v}");
+}
+
+#[tokio::test]
+async fn check_invalid_is_422_and_valid_is_200() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let uri = "/abc123/api/v1/config/check";
+    let r = post(uri, &json!({ "custom_yaml": "a: [x\n" }).to_string())
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(json_of(r).await["problems"].is_array());
+    let r = post(uri, &json!({ "custom_yaml": socks(1080) }).to_string())
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(json_of(r).await["ok"], true);
+    // A shoes check failure is still a 200 with ok: false.
+    let bad = format!("{}# fake: check-fail nope\n", socks(1080));
+    let r = post(uri, &json!({ "custom_yaml": bad }).to_string())
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(json_of(r).await["ok"], false);
+}
+
+#[tokio::test]
+async fn put_check_failed_is_409_with_message() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!("{}# fake: check-fail nope\n", socks(1080));
+    let (s, v) = put_cfg(&c, &t, &custom, "\"0\"").await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(v["outcome"], "check_failed");
+    assert!(
+        v["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("nope")
+    );
+}
+
+#[tokio::test]
+async fn put_silent_is_202() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let custom = format!("{}# fake: hup-silent\n", socks(1081));
+    let (s, v) = put_cfg(&c, &t, &custom, &format!("\"{id}\"")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_eq!(v["outcome"], "unconfirmed");
+}
+
+#[tokio::test]
+async fn drift_is_423() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let path = c._dir.path().join("panel.shoes.yaml");
+    let mut disk = std::fs::read_to_string(&path).unwrap();
+    disk.push_str("# hand edit\n");
+    std::fs::write(&path, disk).unwrap();
+    let (s, v) = put_cfg(&c, &t, &socks(1081), &format!("\"{id}\"")).await;
+    assert_eq!(s, StatusCode::LOCKED);
+    assert_eq!(
+        v["message"],
+        "panel.shoes.yaml was changed outside the panel"
+    );
+    // Resolving it: overwrite re-applies the live revision.
+    let r = post("/abc123/api/v1/config/drift/overwrite", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    // Nothing is left to resolve.
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(text(r).await, r#"{"message":"No drift"}"#);
+}
+
+#[tokio::test]
+async fn cross_origin_put_refused() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = put(CONFIG, &put_body(&socks(1080)))
+        .cookie(&t)
+        .header("if-match", "\"0\"")
+        .origin("https://evil.example")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn body_over_1mib_is_413() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let big = format!("# {}\n", "x".repeat(1 << 20));
+    let r = put(CONFIG, &put_body(&big))
+        .cookie(&t)
+        .header("if-match", "\"0\"")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(text(r).await, r#"{"message":"Request body too large"}"#);
+}
+
+#[tokio::test]
+async fn restore_creates_new_revision_with_restored_from() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let first = v["revision"]["id"].as_i64().unwrap();
+    let (_, v) = put_cfg(&c, &t, &socks(1081), &format!("\"{first}\"")).await;
+    let second = v["revision"]["id"].as_i64().unwrap();
+    let uri: &'static str =
+        Box::leak(format!("{CONFIG}/revisions/{first}/restore").into_boxed_str());
+    let r = post(uri, "")
+        .cookie(&t)
+        .header("if-match", &format!("\"{second}\""))
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["outcome"], "applied");
+    assert_eq!(v["revision"]["restored_from"], first);
+    assert_eq!(
+        v["revision"]["message"],
+        format!("Restored revision {first}")
+    );
+    assert!(v["revision"]["id"].as_i64().unwrap() > second);
+
+    // Unknown ids, without and with If-Match.
+    let r = post("/abc123/api/v1/config/revisions/999/restore", "")
+        .cookie(&t)
+        .header("if-match", "\"0\"")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert_eq!(text(r).await, r#"{"message":"Not found"}"#);
+    let r = get("/abc123/api/v1/config/revisions/999")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn revisions_list_and_get() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let r = get("/abc123/api/v1/config/revisions")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(json_of(r).await[0]["id"], id);
+    let uri: &'static str = Box::leak(format!("{CONFIG}/revisions/{id}").into_boxed_str());
+    let v = json_of(get(uri).cookie(&t).send(&c.app).await).await;
+    assert_eq!(v["custom_yaml"], socks(1080));
+    let r = get("/abc123/api/v1/config/schema")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-cache");
+}
+
+#[tokio::test]
+async fn status_has_config_and_feature() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let s = json_of(get("/abc123/api/v1/status").cookie(&t).send(&c.app).await).await;
+    assert!(
+        s["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("config-apply"))
+    );
+    assert_eq!(s["config"]["live_revision"], id);
+    assert_eq!(s["config"]["outcome"], "applied");
+    assert_eq!(s["config"]["drift"], false);
+}
+
+#[tokio::test]
+async fn audit_row_written_on_apply() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    // Unchanged and stale writes leave no row.
+    put_cfg(&c, &t, &socks(1080), &format!("\"{id}\"")).await;
+    put_cfg(&c, &t, &socks(1081), "\"0\"").await;
+    let rows: Vec<(String, String, String)> =
+        c.db.call(|conn| {
+            let mut st = conn.prepare(
+                "SELECT actor, action, detail FROM audit_log WHERE action LIKE 'config_%'",
+            )?;
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![("admin".into(), "config_applied".into(), format!("rev={id}"))]
+    );
+}

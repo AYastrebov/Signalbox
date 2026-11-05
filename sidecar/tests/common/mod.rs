@@ -123,6 +123,7 @@ pub struct Req {
     pub cookie: Option<String>,
     pub origin: Option<&'static str>,
     pub ip: &'static str,
+    pub headers: Vec<(&'static str, String)>,
 }
 
 pub fn post(uri: &'static str, body: &str) -> Req {
@@ -133,6 +134,14 @@ pub fn post(uri: &'static str, body: &str) -> Req {
         cookie: None,
         origin: None,
         ip: "10.0.0.1",
+        headers: Vec::new(),
+    }
+}
+
+pub fn put(uri: &'static str, body: &str) -> Req {
+    Req {
+        method: "PUT",
+        ..post(uri, body)
     }
 }
 
@@ -144,12 +153,17 @@ pub fn get(uri: &'static str) -> Req {
         cookie: None,
         origin: None,
         ip: "10.0.0.1",
+        headers: Vec::new(),
     }
 }
 
 impl Req {
     pub fn cookie(mut self, token: &str) -> Self {
         self.cookie = Some(format!("shoes_admin_session={token}"));
+        self
+    }
+    pub fn header(mut self, name: &'static str, value: &str) -> Self {
+        self.headers.push((name, value.to_string()));
         self
     }
     pub fn ip(mut self, ip: &'static str) -> Self {
@@ -167,6 +181,9 @@ impl Req {
             .header("host", "panel.example:8443");
         if let Some(c) = &self.cookie {
             b = b.header("cookie", c);
+        }
+        for (n, v) in &self.headers {
+            b = b.header(*n, v);
         }
         if let Some(o) = self.origin {
             b = b.header("origin", o);
