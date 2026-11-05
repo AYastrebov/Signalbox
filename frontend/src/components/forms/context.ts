@@ -1,6 +1,6 @@
 // What every control in an entry form shares, provided by EntryForm: the schema, the side,
 // the problems and who shows them, and whether the operator has tried to submit.
-import { inject, onScopeDispose, provide, reactive, shallowRef, watchEffect, type InjectionKey, type Ref } from 'vue'
+import { inject, onScopeDispose, provide, reactive, shallowRef, toRaw, watchEffect, type InjectionKey, type Ref } from 'vue'
 import { problemId, type FieldProblem } from '../../forms/rules'
 import type { Side } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
@@ -81,9 +81,13 @@ export function useProblems(path: () => string | string[], deep = false) {
   }
   const claim = reactive<Claim>({ paths: list(), deep })
   ctx.claims.set(id, claim)
+  // Parents pass fresh segment arrays on every render: only a real change of path may reach
+  // the claim, or every reader of the claims (the form's unclaimed list) re-renders for nothing.
   watchEffect(
     () => {
-      claim.paths = list()
+      const next = list()
+      const now = toRaw(claim).paths
+      if (next.length !== now.length || next.some((p, i) => p !== now[i])) claim.paths = next
     },
     { flush: 'sync' },
   )
