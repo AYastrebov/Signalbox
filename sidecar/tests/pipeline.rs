@@ -1,0 +1,505 @@
+//! The apply pipeline against `tests/fixtures/fake-shoes.sh` in `reloadable`
+//! mode. Every apply test checks both the result and the file on disk.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use nix::sys::signal::kill;
+use nix::unistd::Pid;
+use shoes_admin::db::Db;
+use shoes_admin::panel_config::pipeline::{
+    ApplyError, ApplyRequest, Pipeline, PipelineDeps, PipelineTiming, Urgency,
+};
+use shoes_admin::panel_config::render::render;
+use shoes_admin::panel_config::store;
+use shoes_admin::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, Outcome, ProblemSource};
+use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+
+const MAIN_YAML: &str = "- clash_api_address: \"127.0.0.1:1\"\n  secret: \"s\"\n";
+
+fn fake_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh")
+}
+
+fn socks(port: u16) -> String {
+    format!("- address: 127.0.0.1:{port}\n  protocol:\n    type: socks\n")
+}
+
+fn with_marker(port: u16, marker: &str) -> String {
+    format!("{}# fake: {marker}\n", socks(port))
+}
+
+struct Harness {
+    dir: tempfile::TempDir,
+    db: Db,
+    sup: Supervisor,
+    pipeline: Pipeline,
+}
+
+impl Harness {
+    /// Starts shoes on `panel_body` and waits for it to be ready.
+    async fn new() -> Self {
+        let h = Self::with_panel("[]\n").await;
+        h.wait_for("shoes ready", |h| h.sup.status().state == ShoesState::Ready)
+            .await;
+        h
+    }
+
+    /// Starts shoes on `panel_body` without waiting for anything.
+    async fn with_panel(panel_body: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main.yaml");
+        let panel = dir.path().join("panel.shoes.yaml");
+        std::fs::write(&main, MAIN_YAML).unwrap();
+        std::fs::write(&panel, panel_body).unwrap();
+        let sup = Supervisor::start_with_timing(
+            fake_bin(),
+            vec![
+                OsString::from("reloadable"),
+                main.into_os_string(),
+                panel.into_os_string(),
+            ],
+            SupervisorTiming::scaled(Duration::from_millis(50)),
+        );
+        let db = Db::open_in_memory().unwrap();
+        let pipeline = Pipeline::start(
+            PipelineDeps {
+                db: db.clone(),
+                supervisor: sup.clone(),
+                shoes_bin: fake_bin(),
+                config_dir: dir.path().to_path_buf(),
+            },
+            PipelineTiming {
+                check_timeout: Duration::from_secs(2),
+                confirm_timeout: Duration::from_secs(2),
+                batch_window: Duration::from_millis(300),
+            },
+        )
+        .await
+        .unwrap();
+        Harness {
+            dir,
+            db,
+            sup,
+            pipeline,
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn disk(&self) -> String {
+        std::fs::read_to_string(self.path("panel.shoes.yaml")).unwrap()
+    }
+
+    fn hups(&self) -> String {
+        std::fs::read_to_string(self.path("panel.shoes.yaml.hups"))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    fn candidates(&self) -> Vec<String> {
+        std::fs::read_dir(self.dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".panel.shoes.yaml.candidate-"))
+            .collect()
+    }
+
+    async fn live_id(&self) -> Option<i64> {
+        store::live_revision(&self.db)
+            .await
+            .unwrap()
+            .map(|r| r.summary.id)
+    }
+
+    async fn revision_count(&self) -> usize {
+        store::list_revisions(&self.db, None, 100)
+            .await
+            .unwrap()
+            .len()
+    }
+
+    async fn apply(&self, custom: &str) -> Result<ApplyResult, ApplyError> {
+        let expected_live = self.live_id().await;
+        self.pipeline
+            .apply(request(custom, expected_live, Urgency::Now))
+            .await
+    }
+
+    async fn applied(&self, custom: &str) -> ApplyResult {
+        let res = self.apply(custom).await.unwrap();
+        assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+        res
+    }
+
+    async fn wait_for(&self, what: &str, f: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !f(self) {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}: {:?}",
+                self.sup.status()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+fn request(custom: &str, expected_live: Option<i64>, urgency: Urgency) -> ApplyRequest {
+    ApplyRequest {
+        custom_yaml: custom.to_string(),
+        message: "test".to_string(),
+        actor: "admin".to_string(),
+        expected_live,
+        urgency,
+        restored_from: None,
+    }
+}
+
+fn rev_id(res: &ApplyResult) -> i64 {
+    res.revision.as_ref().expect("a revision").id
+}
+
+#[tokio::test]
+async fn applied_on_servers_ready() {
+    let h = Harness::new().await;
+    let custom = socks(1080);
+    let res = h.applied(&custom).await;
+    assert_eq!(h.disk(), render("", &custom));
+    assert!(h.path("panel.shoes.yaml.prev").exists());
+    assert_eq!(h.hups(), "1");
+    assert_eq!(h.live_id().await, Some(rev_id(&res)));
+    let rev = res.revision.unwrap();
+    assert_eq!(rev.outcome, Outcome::Applied);
+    assert_eq!(rev.actor, "admin");
+    assert!(h.candidates().is_empty());
+    assert!(!h.pipeline.status().drift);
+}
+
+#[tokio::test]
+async fn unchanged_does_not_reload() {
+    let h = Harness::new().await;
+    let custom = socks(1080);
+    let first = h.applied(&custom).await;
+    let second = h.apply(&custom).await.unwrap();
+    assert_eq!(second.outcome, ApplyOutcome::Unchanged);
+    assert_eq!(rev_id(&second), rev_id(&first));
+    assert_eq!(h.revision_count().await, 1);
+    assert_eq!(h.hups(), "1");
+    assert_eq!(h.disk(), render("", &custom));
+}
+
+#[tokio::test]
+async fn check_failed_leaves_disk() {
+    let h = Harness::new().await;
+    let before = h.disk();
+    let res = h
+        .apply(&with_marker(1080, "check-fail bad key"))
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::CheckFailed);
+    assert_eq!(res.problems.len(), 1);
+    assert_eq!(res.problems[0].source, ProblemSource::Shoes);
+    assert!(res.problems[0].message.contains("bad key"), "{res:?}");
+    assert!(
+        res.shoes_message.as_deref().unwrap().contains("bad key"),
+        "{res:?}"
+    );
+    assert_eq!(res.revision.unwrap().outcome, Outcome::CheckFailed);
+    assert_eq!(h.disk(), before);
+    assert!(h.candidates().is_empty());
+    assert_eq!(h.hups(), "0");
+    assert_eq!(h.live_id().await, None);
+}
+
+/// Waits until neither pid exists any more.
+async fn assert_gone(pids_file: &Path) {
+    let pids = std::fs::read_to_string(pids_file).expect("the fake wrote its pids");
+    let pids: Vec<i32> = pids
+        .split_whitespace()
+        .map(|p| p.parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    for pid in pids {
+        while kill(Pid::from_raw(pid), None).is_ok() {
+            assert!(Instant::now() < deadline, "check process {pid} still alive");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn check_timeout() {
+    let h = Harness::new().await;
+    let before = h.disk();
+    let res = h.apply(&with_marker(1080, "check-hang")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::CheckFailed);
+    assert_eq!(
+        res.shoes_message.as_deref(),
+        Some("shoes check timed out after 2 s")
+    );
+    assert!(res.problems[0].message.contains("timed out after 2 s"));
+    assert_eq!(h.disk(), before);
+    assert!(h.candidates().is_empty());
+    assert_gone(&h.path("main.yaml.check-pids")).await;
+    assert_eq!(h.hups(), "0");
+}
+
+#[tokio::test]
+async fn rejected_retained_restores_prev() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    let previous = h.disk();
+    let res = h.apply(&with_marker(1081, "hup-retained")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected);
+    assert_eq!(
+        res.shoes_message.as_deref(),
+        Some("Reload rejected; current servers retained: fake")
+    );
+    assert_eq!(res.revision.unwrap().outcome, Outcome::Rejected);
+    assert_eq!(h.disk(), previous);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+    assert!(!h.pipeline.status().drift);
+}
+
+#[tokio::test]
+async fn rejected_restored_restores_prev() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    let previous = h.disk();
+    let res = h.apply(&with_marker(1081, "hup-restored")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected);
+    assert_eq!(
+        res.shoes_message.as_deref(),
+        Some("Reload rejected; previous servers restored: fake")
+    );
+    assert_eq!(h.disk(), previous);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+}
+
+#[tokio::test]
+async fn fatal_reload_restores_and_restarts() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    let previous = h.disk();
+    let pid = h.sup.status().pid;
+    let res = h.apply(&with_marker(1081, "hup-fatal")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::FailedRestored, "{res:?}");
+    let msg = res.shoes_message.unwrap();
+    assert!(msg.contains("Reload activation failed: fake"), "{msg}");
+    assert!(
+        msg.contains("restarted on the previous file: Servers ready"),
+        "{msg}"
+    );
+    assert_eq!(h.disk(), previous);
+    let status = h.sup.status();
+    assert_eq!(status.state, ShoesState::Ready);
+    assert_ne!(status.pid, pid);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+}
+
+#[tokio::test]
+async fn silent_is_unconfirmed() {
+    let h = Harness::new().await;
+    let custom = with_marker(1080, "hup-silent");
+    let res = h.apply(&custom).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Unconfirmed);
+    assert!(
+        res.shoes_message.as_deref().unwrap().contains("within 2 s"),
+        "{res:?}"
+    );
+    assert_eq!(h.disk(), render("", &custom));
+    assert_eq!(h.live_id().await, Some(rev_id(&res)));
+    assert_eq!(h.hups(), "1");
+}
+
+#[tokio::test]
+async fn recovers_when_shoes_is_down() {
+    let h = Harness::with_panel("# fake: start-crash\n[]\n").await;
+    h.wait_for("a crash loop", |h| h.sup.status().restarts >= 2)
+        .await;
+    assert_ne!(h.sup.status().state, ShoesState::Ready);
+    let custom = socks(1080);
+    let res = h.apply(&custom).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.disk(), render("", &custom));
+    assert_eq!(h.sup.status().state, ShoesState::Ready);
+    // Reached by restarting, not by SIGHUP.
+    assert_eq!(h.hups(), "0");
+}
+
+#[tokio::test]
+async fn invalid_custom_is_422_before_check() {
+    let h = Harness::new().await;
+    let before = h.disk();
+    match h.apply("[1]").await {
+        Err(ApplyError::Invalid(problems)) => assert!(!problems.is_empty()),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert_eq!(h.disk(), before);
+    assert_eq!(h.revision_count().await, 0);
+    assert_eq!(h.hups(), "0");
+}
+
+#[tokio::test]
+async fn stale_if_match_at_run_time() {
+    let h = Harness::new().await;
+    let current = h.live_id().await;
+    let (a, b) = tokio::join!(
+        h.pipeline
+            .apply(request(&socks(1080), current, Urgency::Now)),
+        h.pipeline
+            .apply(request(&socks(1081), current, Urgency::Now)),
+    );
+    let (applied, stale) = match (a, b) {
+        (Ok(ok), Err(err)) | (Err(err), Ok(ok)) => (ok, err),
+        other => panic!("expected one applied and one stale, got {other:?}"),
+    };
+    assert_eq!(applied.outcome, ApplyOutcome::Applied);
+    match stale {
+        ApplyError::Stale { live } => assert_eq!(live, Some(rev_id(&applied))),
+        other => panic!("expected Stale, got {other:?}"),
+    }
+    assert_eq!(h.revision_count().await, 1);
+    assert_eq!(h.hups(), "1");
+}
+
+#[tokio::test]
+async fn batched_requests_coalesce() {
+    let h = Harness::new().await;
+    let mut tasks = Vec::new();
+    for i in 0..10u16 {
+        let pipeline = h.pipeline.clone();
+        tasks.push(tokio::spawn(async move {
+            pipeline
+                .apply(request(&socks(2000 + i), None, Urgency::Batched))
+                .await
+        }));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut ids = Vec::new();
+    for t in tasks {
+        let res = t.await.unwrap().unwrap();
+        assert_eq!(res.outcome, ApplyOutcome::Applied);
+        ids.push(rev_id(&res));
+    }
+    assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
+    assert_eq!(h.revision_count().await, 1);
+    assert_eq!(h.hups(), "1");
+    assert_eq!(h.disk(), render("", &socks(2009)));
+}
+
+fn fake_ip(range: &str) -> String {
+    format!(
+        "- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n  dns:\n    fake_ip:\n      ipv4_range: {range}\n"
+    )
+}
+
+#[tokio::test]
+async fn restart_only_change_restarts() {
+    let h = Harness::new().await;
+    h.applied(&fake_ip("198.18.0.0/16")).await;
+    let pid = h.sup.status().pid;
+    let hups = h.hups();
+    let res = h.apply(&fake_ip("198.19.0.0/16")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.disk(), render("", &fake_ip("198.19.0.0/16")));
+    let status = h.sup.status();
+    assert_eq!(status.state, ShoesState::Ready);
+    assert_ne!(status.pid, pid, "restarted");
+    assert_eq!(h.hups(), hups, "no SIGHUP");
+}
+
+#[tokio::test]
+async fn check_reports_impact() {
+    let h = Harness::new().await;
+    let custom = "- name: hy\n  address: 0.0.0.0:4433\n  protocol:\n    type: hysteria2\n";
+    let res = h.pipeline.check(custom).await.unwrap();
+    assert!(res.ok, "{res:?}");
+    assert!(res.problems.is_empty());
+    let impact = res.impact.unwrap();
+    assert_eq!(impact.kind, ImpactKind::Reload);
+    assert!(impact.dropped.contains(&"hy".to_string()), "{impact:?}");
+    // A check writes nothing and reloads nothing.
+    assert_eq!(h.disk(), "[]\n");
+    assert!(h.candidates().is_empty());
+    assert_eq!(h.hups(), "0");
+    assert_eq!(h.revision_count().await, 0);
+}
+
+#[tokio::test]
+async fn check_failure_has_no_impact() {
+    let h = Harness::new().await;
+    let res = h
+        .pipeline
+        .check(&with_marker(1080, "check-fail bad key"))
+        .await
+        .unwrap();
+    assert!(!res.ok);
+    assert!(res.impact.is_none());
+    assert!(res.problems[0].message.contains("bad key"));
+    assert!(h.candidates().is_empty());
+}
+
+#[tokio::test]
+async fn newer_check_cancels_older() {
+    let h = Harness::new().await;
+    let older = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move { pipeline.check(&with_marker(1080, "check-hang")).await })
+    };
+    let pids = h.path("main.yaml.check-pids");
+    h.wait_for("the hanging check", |_| pids.exists()).await;
+    let newer = h.pipeline.check(&socks(1081)).await.unwrap();
+    assert!(newer.ok, "{newer:?}");
+    assert!(
+        older.await.unwrap().is_err(),
+        "the older check was cancelled"
+    );
+    assert_gone(&pids).await;
+    assert!(h.candidates().is_empty());
+}
+
+#[tokio::test]
+async fn drift_blocks_apply() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let mut text = h.disk();
+    text.push_str("# hand edit\n");
+    std::fs::write(h.path("panel.shoes.yaml"), &text).unwrap();
+    assert!(h.pipeline.status().drift);
+    let live = h.live_id().await;
+    match h
+        .pipeline
+        .apply(request(&socks(1081), live, Urgency::Now))
+        .await
+    {
+        Err(ApplyError::Drift) => {}
+        other => panic!("expected Drift, got {other:?}"),
+    }
+    assert_eq!(h.disk(), text);
+    assert!(h.pipeline.view().await.unwrap().drift);
+}
+
+#[tokio::test]
+async fn view_redacts_main_yaml() {
+    let h = Harness::new().await;
+    let custom = socks(1080);
+    let res = h.applied(&custom).await;
+    let view = h.pipeline.view().await.unwrap();
+    assert_eq!(view.live.map(|l| l.id), Some(rev_id(&res)));
+    assert_eq!(view.custom_yaml, custom);
+    assert_eq!(view.rendered_yaml, render("", &custom));
+    assert!(!view.main_yaml.contains("\"s\""));
+    assert!(view.main_yaml.contains("••••••"));
+    assert!(!view.drift);
+    assert_eq!(view.schema_version, "0.3.6");
+    let status = h.pipeline.status();
+    assert_eq!(status.live_revision, Some(rev_id(&res)));
+    assert_eq!(status.outcome, Some(Outcome::Applied));
+}

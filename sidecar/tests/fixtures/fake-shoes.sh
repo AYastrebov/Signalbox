@@ -39,7 +39,13 @@ case "$mode" in
       exit 1
     fi
     if grep -qx '# fake: check-hang' "$panel"; then
-      sleep 100000
+      # A grandchild too, as in a real hang; the pids (this shell's, then the
+      # sleeper's) let tests see that a timeout kills both.
+      sleep 100000 &
+      # Written whole, then renamed, so a reader never sees half of it.
+      echo "$$ $!" > "$2.check-pids.tmp"
+      mv "$2.check-pids.tmp" "$2.check-pids"
+      wait
     fi
     echo "Starting dry run."
     echo "Configuration valid"

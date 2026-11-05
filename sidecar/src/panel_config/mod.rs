@@ -2,6 +2,7 @@
 //! of `panel.shoes.yaml` from the stored custom text.
 
 pub mod impact;
+pub mod pipeline;
 pub mod render;
 pub mod store;
 
