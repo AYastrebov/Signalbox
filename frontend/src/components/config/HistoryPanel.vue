@@ -7,13 +7,13 @@ import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
 import { useSettingsStore } from '../../stores/settings'
 import { formatSince } from '../../utils/format'
-import type { Revision, RevisionSummary } from '../../types/hub'
+import type { Impact, Revision, RevisionSummary } from '../../types/hub'
 
 const PAGE_SIZE = 25
 
 const props = defineProps<{
   /** The calls this panel makes, from the view's own useHubConfig (restore needs its ETag). */
-  api: Pick<ReturnType<typeof useHubConfig>, 'revisions' | 'revision' | 'restore'>
+  api: Pick<ReturnType<typeof useHubConfig>, 'revisions' | 'revision' | 'restore' | 'check'>
   liveId: number | null
   /** The live custom text, the base of every diff and restore. */
   liveCustom: string
@@ -113,18 +113,39 @@ async function toggleView(id: number) {
 const review = useReviewDialog()
 const mode = shallowRef<'restore' | 'diff'>('diff')
 const target = shallowRef<Revision | null>(null)
+/** What restoring `target` does to shoes, from a check run when the dialog opens. */
+const restoreImpact = shallowRef<Impact | null>(null)
+let checkGeneration = 0
 
 async function openDialog(id: number, as: 'restore' | 'diff') {
   const rev = await fetchRevision(id)
   if (gone || !rev) return
   target.value = rev
   mode.value = as
+  restoreImpact.value = null
   review.show()
+  if (as === 'restore') void checkRestore(rev)
+}
+
+/** Checks the revision's text so the dialog can say whether shoes reloads or restarts. */
+async function checkRestore(rev: Revision) {
+  const mine = ++checkGeneration
+  review.phase.value = 'checking'
+  try {
+    const result = await props.api.check(rev.custom_yaml)
+    if (gone || mine !== checkGeneration || target.value !== rev) return
+    restoreImpact.value = result.impact
+  } catch {
+    // No impact to show (a newer check, or the hub didn't answer). The restore itself is checked again by the hub.
+  } finally {
+    if (!gone && mine === checkGeneration && review.phase.value === 'checking') review.phase.value = 'idle'
+  }
 }
 
 async function confirmRestore() {
   const rev = target.value
   if (!rev) return
+  checkGeneration++
   const res = await review.submit(() => props.api.restore(rev.id), 'reloading')
   if (gone || !res) return
   if (res.status === 200 || res.status === 423) review.close()
@@ -250,7 +271,7 @@ defineExpose({ refresh: loadFirst })
       :open="review.open.value"
       :base="liveCustom"
       :next="target?.custom_yaml ?? ''"
-      :impact="null"
+      :impact="mode === 'restore' ? restoreImpact : null"
       :mode="mode"
       :phase="review.phase.value"
       :outcome="review.outcome.value"

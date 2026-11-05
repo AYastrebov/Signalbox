@@ -404,7 +404,7 @@ describe('ConfigView review and apply', () => {
 
     expect(hub.apply).toHaveBeenCalledWith(EDITED, 'why')
     expect(w.find('dialog h2').exists()).toBe(false)
-    expect(w.find('[data-test="notice"]').text()).toBe('Applied revision 8. shoes reloaded.')
+    expect(w.find('[data-test="notice"]').text()).toBe('Applied revision 8. shoes confirmed it.')
     expect(loadDraft(LIVE_ID)).toBeNull()
     expect(w.find('[data-test="draft-badge"]').exists()).toBe(false)
     // The notice goes away by itself.
@@ -593,6 +593,43 @@ describe('ConfigView review and apply', () => {
     expect(hub.resolveDrift).toHaveBeenCalledWith('import')
     expect(w.find('[data-test="drift-banner"]').exists()).toBe(false)
     expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(disk)
+  })
+
+  it('keeps the banner and says why when shoes refuses the imported file', async () => {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    const w = await mountView()
+    hub.resolveDrift.mockResolvedValue({
+      status: 409,
+      result: {
+        outcome: 'check_failed',
+        revision: { id: LIVE_ID + 1, created_at: 1, actor: 'admin', message: '', outcome: 'check_failed', shoes_message: 'bad key', restored_from: null },
+        problems: [{ source: 'shoes', line: 2, entry: null, message: 'bad key' }],
+        shoes_message: 'bad key',
+      },
+    } satisfies ApplyResponse)
+    await w.find('[data-test="drift-import"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(true)
+    expect(w.find('.drift-error').text()).toBe("Couldn't resolve it: bad key")
+    expect(w.text()).not.toContain('Applied revision')
+  })
+
+  it('shows the first problem when the imported file breaks the rules (422)', async () => {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), drift: true }
+    })
+    const w = await mountView()
+    hub.resolveDrift.mockResolvedValue({
+      status: 422,
+      problems: [{ source: 'rules', line: 1, entry: null, message: 'the editor holds a YAML list' }],
+      message: 'Invalid configuration',
+    } satisfies ApplyResponse)
+    await w.find('[data-test="drift-import"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test="drift-banner"]').exists()).toBe(true)
+    expect(w.find('.drift-error').text()).toContain('the editor holds a YAML list')
   })
 
   it('asks before overwriting the file', async () => {

@@ -15,14 +15,18 @@ import type {
 //   duplicate `name:` value   409 check_failed, on the repeated line
 //   `type: sock`              409 check_failed (unknown protocol type)
 //   `# mock: reject`          409 rejected
+//   `# mock: failed-restored` 409 failed_restored
 //   `# mock: silent`          202 unconfirmed
-//   `# mock: drift`           the next GET reports drift
+//   `# mock: drift`           the next GET reports drift; the hand edit on
+//                             "disk" is the live text plus a comment
+//   `# mock: drift-<marker>`  as `drift`, and the hand edit carries
+//                             `# mock: <marker>`, so Import fails that way
+//                             (`drift-reject`, `drift-invalid`, ...)
 //   `# mock: invalid`         422 with a YAML problem
 
 const SECRET_MASK = '••••••'
-const MAIN_YAML = `- address: 127.0.0.1:9090
-  type: controller
-  secret: ${SECRET_MASK}
+const MAIN_YAML = `- clash_api_address: "127.0.0.1:19090"
+  secret: "${SECRET_MASK}"
 `
 const INITIAL_YAML = `# Custom entries; the panel adds the controller.
 - address: 0.0.0.0:8388
@@ -144,16 +148,26 @@ function record(
   return rev
 }
 
-/** The apply pipeline, as far as the mock goes. */
-function apply(customYaml: string, message: string, restoredFrom: number | null, expected: number | null): Response {
+/**
+ * The apply pipeline, as far as the mock goes. `overDrift` is a drift
+ * resolution: it runs over the hand edit, never answers `unchanged` (shoes
+ * doesn't run the edited file) and leaves the drift standing unless it took.
+ */
+function apply(
+  customYaml: string,
+  message: string,
+  restoredFrom: number | null,
+  expected: number | null,
+  overDrift = false,
+): Response {
   // The real pipeline's order: drift, then a stale If-Match, then validation.
-  if (state.drift) return json(423, { message: 'panel.shoes.yaml was changed outside the panel' })
+  if (state.drift && !overDrift) return json(423, { message: 'panel.shoes.yaml was changed outside the panel' })
   if (expected !== state.liveId) return stale()
   const invalid = yamlProblems(customYaml)
   if (invalid.length) return json(422, { message: 'Invalid configuration', problems: invalid })
 
   const current = live()
-  if (current && current.custom_yaml === customYaml) {
+  if (!overDrift && current && current.custom_yaml === customYaml) {
     const result: ApplyResult = { outcome: 'unchanged', revision: summary(current), problems: [], shoes_message: null }
     return json(200, result)
   }
@@ -168,12 +182,18 @@ function apply(customYaml: string, message: string, restoredFrom: number | null,
     const rev = record(customYaml, 'rejected', message, msg, restoredFrom)
     return json(409, { outcome: 'rejected', revision: summary(rev), problems: [], shoes_message: msg } satisfies ApplyResult)
   }
+  if (hasMarker(customYaml, 'failed-restored')) {
+    const msg = 'Reload activation failed: mock; restarted on the previous file: Servers ready'
+    const rev = record(customYaml, 'failed_restored', message, msg, restoredFrom)
+    return json(409, { outcome: 'failed_restored', revision: summary(rev), problems: [], shoes_message: msg } satisfies ApplyResult)
+  }
 
   const silent = hasMarker(customYaml, 'silent')
   const rev = record(customYaml, silent ? 'unconfirmed' : 'applied', message, null, restoredFrom)
   state.liveId = rev.id
   state.customYaml = customYaml
-  state.driftPending = hasMarker(customYaml, 'drift')
+  state.drift = false
+  state.driftPending = !overDrift && hasMarker(customYaml, 'drift')
   const result: ApplyResult = { outcome: rev.outcome, revision: summary(rev), problems: [], shoes_message: null }
   return json(silent ? 202 : 200, result)
 }
@@ -293,22 +313,23 @@ function stale(): Response {
   return json(412, { message, live: id })
 }
 
+/** What the mock pretends the hand edit on disk is. */
+function diskText(): string {
+  const lines = state.customYaml
+    .replace(/\n*$/, '\n')
+    .split('\n')
+    .flatMap((line) => {
+      const m = /^(\s*#\s*mock:\s*)drift(?:-(\S+))?\s*$/.exec(line)
+      if (!m) return [line]
+      return m[2] ? [`${m[1]}${m[2]}`] : []
+    })
+  return `${lines.join('\n').replace(/\n*$/, '\n')}# imported from disk\n`
+}
+
 function resolveDrift(how: 'import' | 'overwrite'): Response {
   if (!state.drift) return json(409, { message: 'No drift' })
-  state.drift = false
-  const current = live()
-  if (how === 'import') {
-    // Adopt what is on disk: the mock pretends it differs by a trailing comment.
-    const text = `${state.customYaml.replace(/\n*$/, '\n')}# imported from disk\n`
-    const r = record(text, 'applied', 'Imported from disk', null, null)
-    state.liveId = r.id
-    state.customYaml = text
-    return json(200, { outcome: 'applied', revision: summary(r), problems: [], shoes_message: null } satisfies ApplyResult)
-  }
-  return json(200, {
-    outcome: 'unchanged',
-    revision: current ? summary(current) : null,
-    problems: [],
-    shoes_message: null,
-  } satisfies ApplyResult)
+  // As the hub: both run the normal pipeline over the hand edit, so the
+  // outcome is whatever "shoes" says.
+  if (how === 'import') return apply(diskText(), 'Imported from disk after a hand edit', null, state.liveId, true)
+  return apply(live()?.custom_yaml ?? '', 'Overwrote a hand edit', null, state.liveId, true)
 }

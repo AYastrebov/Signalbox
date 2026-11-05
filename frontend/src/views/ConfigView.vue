@@ -21,7 +21,7 @@ const NOTICE_MS = 6000
 const { t } = useI18n()
 const hub = useHubConfig()
 const { view, loading, error, load, check, apply, resolveDrift, schema: fetchSchema } = hub
-const historyApi = { revisions: hub.revisions, revision: hub.revision, restore: hub.restore }
+const historyApi = { revisions: hub.revisions, revision: hub.revision, restore: hub.restore, check: hub.check }
 
 // CodeMirror is big: it loads with the editor, only on this route.
 const editorFailed = shallowRef(false)
@@ -326,13 +326,21 @@ async function resolveDriftWith(how: 'import' | 'overwrite') {
       // "No drift": the file is already in step. Pick up the cleared flag.
       await load()
       say(t('config.driftNone'))
-    } else if (res.result) {
+    } else if (res.result && (res.status === 200 || res.status === 202)) {
       followLive()
       void runCheck()
       void historyPanel?.refresh()
-      say(res.result.revision ? appliedNotice(res) : t('config.outcome.unchanged'))
+      if (res.status === 202) say(t('config.outcome.unconfirmed'))
+      else say(res.result.revision ? appliedNotice(res) : t('config.outcome.unchanged'))
+    } else if (res.result) {
+      // shoes refused it (check, reload or start): the drift stands, and History has the run.
+      void load()
+      void historyPanel?.refresh()
+      const r = res.result
+      driftError.value = r.shoes_message ?? r.problems[0]?.message ?? r.outcome
     } else {
-      driftError.value = res.message ?? `HTTP ${res.status}`
+      // 422: the file breaks the panel's rules. Overwrite is still there.
+      driftError.value = res.problems?.[0]?.message ?? res.message ?? `HTTP ${res.status}`
     }
   } catch (e) {
     if (!gone) driftError.value = e instanceof Error ? e.message : String(e)

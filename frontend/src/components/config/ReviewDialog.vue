@@ -100,7 +100,10 @@ const shoesMessage = computed(() => {
 const outcomeText = computed(() => {
   switch (outcomeKey.value) {
     case 'stale':
-      return t('config.stale', { id: props.outcome?.live ?? '?' })
+      // With no live revision there's no id to name; the hub's message says what happened.
+      return props.outcome?.live != null
+        ? t('config.stale', { id: props.outcome.live })
+        : (props.outcome?.message ?? t('config.stale', { id: '?' }))
     case 'unconfirmed':
       return t('config.outcome.unconfirmed')
     case 'rejected':
@@ -224,7 +227,7 @@ function confirm() {
           </template>
         </section>
 
-        <div v-if="mode === 'apply' && impactText" class="review-impact" data-test="impact">
+        <div v-if="mode !== 'diff' && impactText" class="review-impact" data-test="impact">
           <p>{{ impactText }}</p>
           <p v-if="droppedText">{{ droppedText }}</p>
         </div>

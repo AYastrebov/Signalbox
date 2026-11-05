@@ -101,7 +101,7 @@
       "dropped": "Sessions on these listeners drop: {list}"
     },
     "outcome": {
-      "applied": "Applied revision {id}. shoes reloaded.",
+      "applied": "Applied revision {id}. shoes confirmed it.",
       "unchanged": "Nothing changed.",
       "unconfirmed": "shoes didn't confirm within 30 s. It may be running the new config. Check Logs.",
       "openLogs": "Open Logs",
@@ -117,7 +117,7 @@
     "staleCopyFailed": "Couldn't copy. Select the text in the editor and copy it by hand.",
     "drift": "panel.shoes.yaml was changed outside the panel.",
     "driftHint": "Applying is paused until you choose which version to keep.",
-    "driftImport": "Import the file on disk",
+    "driftImport": "Check and apply the file on disk",
     "driftOverwrite": "Overwrite with revision {id}",
     "driftConfirm": "Replace the file on disk with revision {id}? The changes made outside the panel are lost.",
     "driftConfirmDo": "Overwrite the file",

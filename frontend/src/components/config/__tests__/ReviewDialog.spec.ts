@@ -100,7 +100,7 @@ describe('ReviewDialog', () => {
 
   it('shows the applied outcome', async () => {
     const w = await mountDialog({ phase: 'done', outcome: res(200, { revision: { id: 8 } as ApplyResult['revision'] }) })
-    expect(w.find('[data-test="outcome-applied"]').text()).toBe('Applied revision 8. shoes reloaded.')
+    expect(w.find('[data-test="outcome-applied"]').text()).toBe('Applied revision 8. shoes confirmed it.')
   })
 
   it('shows unconfirmed with a link to Logs', async () => {
@@ -153,6 +153,12 @@ describe('ReviewDialog', () => {
     await flushPromises()
     expect(copy.copyText).toHaveBeenCalledWith('a: 2\n')
     expect(w.find('[data-test="copy-state"]').text()).toBe('Copied. Your text is on the clipboard.')
+  })
+
+  it('falls back to the hub message when no revision is live', async () => {
+    const message = 'Someone changed the configuration while you were editing'
+    const w = await mountDialog({ phase: 'done', outcome: res(412, undefined, { live: null, message }) })
+    expect(w.find('[data-test="outcome-stale"]').text()).toBe(message)
   })
 
   it('says when copying failed', async () => {

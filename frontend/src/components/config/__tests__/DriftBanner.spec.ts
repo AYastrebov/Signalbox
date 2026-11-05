@@ -9,7 +9,7 @@ describe('DriftBanner', () => {
   it('names the drift and offers the two ways out', () => {
     const w = mountBanner()
     expect(w.text()).toContain('panel.shoes.yaml was changed outside the panel.')
-    expect(w.find('[data-test="drift-import"]').text()).toBe('Import the file on disk')
+    expect(w.find('[data-test="drift-import"]').text()).toBe('Check and apply the file on disk')
     expect(w.find('[data-test="drift-overwrite"]').text()).toBe('Overwrite with revision 7')
   })
 

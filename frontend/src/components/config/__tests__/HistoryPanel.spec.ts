@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ApplyResponse } from '../../../composables/useHubConfig'
-import type { Outcome, Revision, RevisionSummary } from '../../../types/hub'
+import type { CheckResult, Outcome, Revision, RevisionSummary } from '../../../types/hub'
 
 vi.mock('../DiffView.vue', async () => {
   const { defineComponent, h } = await import('vue')
@@ -25,7 +25,7 @@ const summary = (id: number, outcome: Outcome = 'applied', extra: Partial<Revisi
 })
 const page = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => summary(from - i))
 
-const api = vi.hoisted(() => ({ revisions: vi.fn(), revision: vi.fn(), restore: vi.fn() }))
+const api = vi.hoisted(() => ({ revisions: vi.fn(), revision: vi.fn(), restore: vi.fn(), check: vi.fn() }))
 
 async function mountPanel(props: Record<string, unknown> = {}) {
   const w = mount(HistoryPanel, {
@@ -44,6 +44,7 @@ beforeEach(() => {
     custom_yaml: `rev: ${id}\n`,
     rendered_yaml: `rev: ${id}\n`,
   }))
+  api.check.mockReset().mockResolvedValue({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } } satisfies CheckResult)
   api.restore.mockReset().mockResolvedValue({ status: 200, result: { outcome: 'applied', revision: summary(31), problems: [], shoes_message: null } } satisfies ApplyResponse)
 })
 
@@ -120,6 +121,30 @@ describe('HistoryPanel', () => {
     expect((w.emitted('settled')![0][0] as ApplyResponse).status).toBe(200)
     // Success closes the dialog.
     expect(w.find('h2').exists()).toBe(false)
+  })
+
+  it('checks the revision when the restore dialog opens and shows its impact', async () => {
+    let answer!: (r: CheckResult) => void
+    api.check.mockImplementation(() => new Promise<CheckResult>((resolve) => (answer = resolve)))
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[2].find('[data-test="history-restore"]').trigger('click')
+    await flushPromises()
+    expect(api.check).toHaveBeenCalledWith('rev: 28\n')
+    expect(w.find('.live-region').text()).toBe('Checking…')
+    expect(w.find('[data-test="confirm"]').attributes('disabled')).toBeDefined()
+    answer({ ok: true, problems: [], impact: { kind: 'restart', dropped: [] } })
+    await flushPromises()
+    expect(w.find('[data-test="impact"]').text()).toBe('This change needs a full restart of shoes; every connection drops.')
+    expect(w.find('[data-test="confirm"]').attributes('disabled')).toBeUndefined()
+    expect(w.find('.live-region').text()).toBe('')
+  })
+
+  it('does not check for a diff', async () => {
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')
+    await flushPromises()
+    expect(api.check).not.toHaveBeenCalled()
+    expect(w.find('[data-test="impact"]').exists()).toBe(false)
   })
 
   it('shows Reloading shoes… for a restore, not Checking…', async () => {
