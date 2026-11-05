@@ -14,6 +14,7 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { CheckInterruptedError, useReviewDialog } from '../composables/useReviewDialog'
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
 import type { CheckResult, Impact, Problem } from '../types/hub'
+import { useSessionStore } from '../stores/session'
 
 const CHECK_DELAY_MS = 800
 const DRAFT_DELAY_MS = 1000
@@ -174,6 +175,8 @@ function followLive() {
 
 // ── Review and apply ──
 const dialog = useReviewDialog()
+// Listeners written here can be adopted into forms on the Listeners page.
+const formsOn = computed(() => useSessionStore().features.includes('forms-listeners'))
 const candidate = shallowRef('')
 const impact = shallowRef<Impact | null>(null)
 const starting = shallowRef(false)
@@ -428,6 +431,7 @@ onBeforeUnmount(() => {
     <div class="page-header">
       <h1 class="page-title">{{ t('config.title') }}</h1>
       <p class="page-subtitle">{{ t('config.subtitle') }}</p>
+      <RouterLink v-if="formsOn" class="manage-link touch-target" :to="{ name: 'listeners' }" data-test="manage-listeners">{{ t('listeners.manage') }}</RouterLink>
     </div>
 
     <p v-if="error" class="error-banner" role="alert">{{ t('config.loadError', { message: error }) }}</p>
@@ -583,6 +587,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.manage-link {
+  font-size: 0.82rem;
+  color: var(--accent);
+}
+
 .apply-wrap {
   display: inline-flex;
   align-items: center;

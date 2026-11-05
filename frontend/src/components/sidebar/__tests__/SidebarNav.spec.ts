@@ -22,7 +22,7 @@ describe('config nav item', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -45,5 +45,17 @@ describe('config nav item', () => {
     const w = await mountNav('direct', ['config-apply'])
     expect(w.text()).not.toContain('Config')
   })
-})
 
+  it('shows Listeners under a Configure heading only with forms-listeners', async () => {
+    const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
+    const labels = w.findAll('a').map((a) => a.attributes('aria-label'))
+    expect(labels.slice(-3)).toEqual(['Listeners', 'Config', 'Settings'])
+    // The group is exposed to assistive tech: a labelled group holding its two links.
+    const group = w.get('[role="group"]')
+    expect(w.get(`#${group.attributes('aria-labelledby')}`).text()).toBe('Configure')
+    expect(group.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Config'])
+    expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
+    const without = await mountNav('hub', ['config-apply'])
+    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Listeners')
+  })
+})

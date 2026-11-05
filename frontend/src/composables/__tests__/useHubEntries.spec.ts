@@ -133,6 +133,23 @@ describe('useHubEntries', () => {
     expect((await e.remove(2)).status).toBe(200)
   })
 
+  it('passes a review message to every write that takes one', async () => {
+    const e = useHubEntries()
+    await e.load()
+    await e.add(server('a', 1), { message: 'first' })
+    await e.add(server('b', 2))
+    await e.move(2, 0, 'reorder')
+    await e.toYaml(1, 'to yaml')
+    await e.adopt(1, 'adopt a')
+    await e.remove(2, 'bye')
+    expect(JSON.parse(callsTo('/entries/2/move', 'POST')[0][1].body)).toEqual({ position: 0, message: 'reorder' })
+    expect(JSON.parse(callsTo('/entries/1/to-yaml', 'POST')[0][1].body)).toEqual({ message: 'to yaml' })
+    expect(JSON.parse(callsTo('/entries/adopt', 'POST')[0][1].body)).toEqual({ index: 1, message: 'adopt a' })
+    expect(JSON.parse(callsTo('/entries/2', 'DELETE')[0][1].body)).toEqual({ message: 'bye' })
+    const revs = (await (await hub.fetch('/config/revisions')).json()) as { message: string }[]
+    expect(revs.map((r) => r.message)).toEqual(['bye', 'adopt a', 'to yaml', 'reorder', 'Add listener b', 'first'])
+  })
+
   it('check returns the problems and does not reload', async () => {
     const e = useHubEntries()
     await e.load()

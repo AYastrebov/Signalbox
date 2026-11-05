@@ -6,6 +6,8 @@
     "rules": "Rules",
     "logs": "Logs",
     "config": "Config",
+    "listeners": "Listeners",
+    "configure": "Configure",
     "settings": "Settings",
     "signOut": "Sign out",
     "lock": "Lock",

@@ -1,0 +1,72 @@
+<script setup lang="ts">
+// Adopt's review: the custom text's diff (what the hub cuts) plus what the hub does that the
+// diff doesn't show (specs/27-protocol-forms.md, "Adopt and Edit as YAML"): the comment block
+// above the item goes with it (for the first item, the comments at the top of the file too),
+// comments inside it are dropped, it moves ahead of the custom entries, and an unnamed
+// listener's default controller name follows its new position.
+import { useI18n } from 'vue-i18n'
+import ReviewDialog from '../config/ReviewDialog.vue'
+import type { ApplyResponse } from '../../composables/useHubConfig'
+import type { ReviewPhase } from '../../composables/useReviewDialog'
+
+defineProps<{
+  open: boolean
+  title: string
+  base: string
+  next: string
+  phase: ReviewPhase
+  outcome: ApplyResponse | null
+  error: string | null
+  errorKind: 'interrupted' | null
+  /** The first custom item: the comments at the top of the text go with it. */
+  first: boolean
+  /** Set for an unnamed listener: its default name before and after. */
+  rename: { before: string; after: string } | null
+}>()
+const emit = defineEmits<{ confirm: [message: string]; close: []; 'load-live': [] }>()
+const { t } = useI18n()
+</script>
+
+<template>
+  <ReviewDialog
+    :open="open"
+    :title="title"
+    :base="base"
+    :next="next"
+    :impact="null"
+    mode="apply"
+    :phase="phase"
+    :outcome="outcome"
+    :error="error"
+    :error-kind="errorKind"
+    @confirm="emit('confirm', $event)"
+    @close="emit('close')"
+    @load-live="emit('load-live')"
+  >
+    <template #notes>
+      <ul class="adopt-notes" data-test="adopt-notes">
+        <li data-test="adopt-comments">{{ t('listeners.adopt.comments') }}<template v-if="first"> {{ t('listeners.adopt.commentsFirst') }}</template></li>
+        <li>{{ t('listeners.adopt.moves') }}</li>
+        <li v-if="rename" data-test="adopt-unnamed">
+          <i18n-t keypath="listeners.adopt.unnamed" scope="global">
+            <template #before><code>{{ rename.before }}</code></template>
+            <template #after><code>{{ rename.after }}</code></template>
+          </i18n-t>
+        </li>
+      </ul>
+    </template>
+  </ReviewDialog>
+</template>
+
+<style scoped>
+.adopt-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+</style>

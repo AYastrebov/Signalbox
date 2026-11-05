@@ -36,6 +36,13 @@ const router = createRouter({
       component: () => import('../views/LogsView.vue'),
     },
     {
+      path: '/listeners',
+      name: 'listeners',
+      // Lazy: the forms (and ajv) load with this route, never with the entry.
+      component: () => import('../views/ListenersView.vue'),
+      meta: { feature: 'forms-listeners' },
+    },
+    {
       path: '/config',
       name: 'config',
       component: () => import('../views/ConfigView.vue'),

@@ -1,0 +1,93 @@
+{
+  "listeners": {
+    "title": "Listeners",
+    "subtitle": "Every listener shoes runs, from the panel, the YAML editor and main.yaml.",
+    "add": "Add listener",
+    "empty": "No listeners yet.",
+    "loadError": "Couldn't load the listeners: {message}",
+    "listLabel": "Listeners",
+    "source": {
+      "panel": "Panel",
+      "custom": "YAML editor",
+      "main": "main.yaml"
+    },
+    "disabled": "Disabled",
+    "unreadable": "An entry the panel can't read",
+    "connections": "{n} connection | {n} connections",
+    "actions": {
+      "label": "{name} actions",
+      "edit": "Edit",
+      "enable": "Enable",
+      "disable": "Disable",
+      "up": "Move up",
+      "down": "Move down",
+      "delete": "Delete",
+      "toYaml": "Edit as YAML",
+      "adopt": "Adopt"
+    },
+    "toYamlDisabled": "Enable it first: the YAML editor has no off switch.",
+    "readOnly": "Read-only: the panel never writes main.yaml.",
+    "draft": {
+      "found": "An unsaved new listener is waiting.",
+      "resume": "Resume",
+      "discard": "Discard"
+    },
+    "form": {
+      "new": "New listener",
+      "edit": "Edit {name}",
+      "save": "Save",
+      "discard": "Discard",
+      "close": "Close",
+      "draftRestored": "Your unsaved changes are back.",
+      "certificate": "This preset needs a TLS certificate: fill in the flagged field.",
+      "stale": "Someone applied revision {id} while you were editing. Your values are kept: save again to apply them over it.",
+      "reload": "Reload the list",
+      "refused": "The hub refused the save:",
+      "staleRow": "This listener was changed too; saving will replace that change.",
+      "draftConflict": "You have an unsaved draft of this listener, but it has changed since you made it.",
+      "useDraft": "Use my draft",
+      "dropDraft": "Discard it"
+    },
+    "review": {
+      "add": "Add {name}",
+      "save": "Save {name}",
+      "enable": "Enable {name}",
+      "disable": "Disable {name}",
+      "move": "Move {name}",
+      "delete": "Delete {name}",
+      "toYaml": "Move {name} to the YAML editor",
+      "adopt": "Adopt {name}"
+    },
+    "addDialog": {
+      "title": "Add a listener",
+      "start": "Start from",
+      "presets": "Presets",
+      "protocols": "An empty form",
+      "routing": "Routing",
+      "direct": "Everything direct",
+      "group": "Rule group {name}",
+      "next": "Continue",
+      "cancel": "Cancel",
+      "generating": "Generating keys…",
+      "failed": "Couldn't generate keys: {message}"
+    },
+    "adopt": {
+      "comments": "The comment lines directly above this entry are removed from the YAML text, and so are comments inside it: a panel entry can't keep them.",
+      "commentsFirst": "It is the first entry, so the comments at the top of the YAML are removed too.",
+      "moves": "Panel entries come before the YAML editor's, so it moves ahead of them.",
+      "unnamed": "It has no name, so the controller calls it {before} by its position; after adopting it is {after}. Its form opens next, to give it a name."
+    },
+    "preset": {
+      "vlessRealityVision": "VLESS + Reality + Vision",
+      "hysteria2": "Hysteria2",
+      "tuic": "TUIC v5",
+      "trojanTls": "Trojan + TLS",
+      "ss2022": "Shadowsocks 2022",
+      "anytls": "AnyTLS",
+      "socks5": "SOCKS5",
+      "http": "HTTP",
+      "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together."
+    },
+    "manage": "Manage in Listeners"
+  }
+}

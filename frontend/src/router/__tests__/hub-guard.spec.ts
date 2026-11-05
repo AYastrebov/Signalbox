@@ -90,6 +90,17 @@ describe('hub feature gate', () => {
     expect(router.currentRoute.value.name).toBe('config')
   })
 
+  it('/listeners opens with forms-listeners and redirects home without it', async () => {
+    serve(['controller-proxy', 'config-apply', 'forms-listeners'])
+    let router = await load()
+    await router.push('/listeners')
+    expect(router.currentRoute.value.name).toBe('listeners')
+    serve(['controller-proxy', 'config-apply'])
+    router = await load()
+    await router.push('/listeners')
+    expect(router.currentRoute.value.name).toBe('dashboard')
+  })
+
   it('/config redirects home without the feature', async () => {
     serve(['controller-proxy'])
     const router = await load()

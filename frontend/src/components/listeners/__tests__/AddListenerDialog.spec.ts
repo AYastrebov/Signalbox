@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import AddListenerDialog from '../AddListenerDialog.vue'
+import type { Generators } from '../../../forms/registry'
+
+enableAutoUnmount(afterEach)
+
+const generators: Generators = {
+  generate: vi.fn(async (kind: string): Promise<Record<string, string>> => (kind === 'uuid' ? { uuid: '00000000-0000-4000-8000-000000000001' } : {})),
+}
+
+function mountDialog(ruleGroups: string[] = ['streaming'], usedPorts: Array<number | [number, number]> = []) {
+  return mount(AddListenerDialog, {
+    props: { open: false, generators, ruleGroups, usedPorts, existingNames: ['http'] },
+    attachTo: document.body,
+  })
+}
+
+async function pick(w: ReturnType<typeof mountDialog>, start: string, route: string) {
+  await w.setProps({ open: true })
+  await flushPromises()
+  await w.get(`[data-test="${start}"]`).setValue(true)
+  await w.get(`[data-test="${route}"]`).setValue(true)
+  await w.get('.add').trigger('submit')
+  await flushPromises()
+  return w.emitted('create')!.at(-1) as [Record<string, unknown>, { certificate: boolean; noteKey?: string }]
+}
+
+describe('AddListenerDialog', () => {
+  it('offers everything direct (no rules key) or a rule group by name, as a rules list', async () => {
+    const w = mountDialog(['streaming', 'work'])
+    await w.setProps({ open: true })
+    await flushPromises()
+    const routes = w.findAll('[name="add-route"]').map((r) => (r.element as HTMLInputElement).value)
+    expect(routes).toEqual(['', 'streaming', 'work'])
+
+    const [direct] = await pick(w, 'preset-http', 'route-direct')
+    expect('rules' in direct).toBe(false)
+    const [grouped] = await pick(w, 'preset-http', 'route-work')
+    // shoes-config-model.md §5: a policy group is named in a server's `rules` list.
+    expect(grouped.rules).toEqual(['work'])
+  })
+
+  it('builds a preset on a free port, past any range in use, with a name no one has', async () => {
+    const w = mountDialog([], [[20000, 20500], 19090])
+    const [entry, from] = await pick(w, 'preset-http', 'route-direct')
+    expect(entry.address).toBe('0.0.0.0:20501')
+    expect(entry.name).toBe('http-2')
+    expect(from.certificate).toBe(false)
+  })
+
+  it('says which presets need a certificate, and offers an empty form per protocol', async () => {
+    const w = mountDialog()
+    const [, from] = await pick(w, 'preset-hysteria2', 'route-direct')
+    expect(from.certificate).toBe(true)
+    const [blank] = await pick(w, 'protocol-tuic', 'route-direct')
+    expect(blank).toMatchObject({ transport: 'quic', quic_settings: {}, protocol: { type: 'tuic' } })
+    expect(w.find('[data-test="protocol-tls"]').exists()).toBe(false)
+  })
+
+  it('shows a generator failure and stays open', async () => {
+    const failing: Generators = { generate: vi.fn(async () => Promise.reject(new Error('shoes timed out'))) }
+    const w = mount(AddListenerDialog, { props: { open: false, generators: failing, ruleGroups: [], usedPorts: [], existingNames: [] }, attachTo: document.body })
+    await w.setProps({ open: true })
+    await flushPromises()
+    await w.get('[data-test="preset-socks5"]').setValue(true)
+    await w.get('.add').trigger('submit')
+    await flushPromises()
+    expect(w.get('[data-test="add-error"]').text()).toContain('shoes timed out')
+    expect(w.emitted('create')).toBeUndefined()
+  })
+})
