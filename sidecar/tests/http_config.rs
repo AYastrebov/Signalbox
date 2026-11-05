@@ -288,6 +288,26 @@ async fn revisions_list_and_get() {
 }
 
 #[tokio::test]
+async fn schema_is_the_embedded_shoes_schema() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = get("/abc123/api/v1/config/schema")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/json");
+    let v = json_of(r).await;
+    assert_eq!(v["x-shoes-version"], "0.3.6");
+    assert_eq!(
+        v["x-shoes-version"],
+        shoes_admin::panel_config::SCHEMA_VERSION
+    );
+    assert_eq!(v["$schema"], "https://json-schema.org/draft/2020-12/schema");
+    assert_eq!(v["items"]["$ref"], "#/$defs/entry");
+}
+
+#[tokio::test]
 async fn status_has_config_and_feature() {
     let c = ctx(false).await;
     let t = login(&c).await;

@@ -19,8 +19,8 @@ use crate::panel_config::{
     ApplyOutcome, ApplyResult, CheckResult, Problem, Revision, RevisionSummary, store,
 };
 
-/// The embedded JSON Schema; Task 8 swaps this for `include_str!`.
-const SCHEMA: &str = "{}";
+/// The JSON Schema for the editor, written against the pinned shoes release.
+const SCHEMA: &str = include_str!("../../../schema/shoes-config.v0.3.6.json");
 
 const BODY_LIMIT: usize = 1 << 20;
 const DEFAULT_LIMIT: u32 = 50;

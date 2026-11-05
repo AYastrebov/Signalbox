@@ -22,6 +22,7 @@ Status and plans: [`ROADMAP.md`](ROADMAP.md). The umbrella design for managing s
 frontend/      Vue 3 + TypeScript SPA (mock-first; runs without a backend)
 sidecar/       shoes-admin: axum hub, SQLite accounts, shoes supervisor, controller proxy
 deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd unit, shoes pins, tests
+schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
 tools/         release helpers: package-sidecar.sh, bake-install.sh, version and changelog checks
 specs/         numbered feature specs (the source of truth for features); research/
 docs/          implementation plans (docs/superpowers/plans/)
@@ -76,6 +77,7 @@ Add or update tests for the code you change, even if nobody asked.
 - Author commits as `Andrey Yastrebov <ayastrebov@gmail.com>`; the repo-local git config sets this.
 - Indentation: 2 spaces for Vue, TypeScript, CSS, YAML and shell; rustfmt defaults for Rust.
 - Keep docs in step with the code. If a change makes a spec, the README, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
+- When `SHOES_VERSION` in `deploy/shoes-pins.env` changes, update `schema/` (schema and fixtures) in the same PR.
 
 ## Spec-driven workflow
 

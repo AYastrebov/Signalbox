@@ -17,6 +17,8 @@ WORKDIR /src
 COPY sidecar/ sidecar/
 # rust-embed reads ../frontend/dist relative to sidecar/.
 COPY --from=frontend /src/frontend/dist frontend/dist
+# include_str! embeds ../schema/shoes-config.v*.json relative to sidecar/.
+COPY schema/ schema/
 WORKDIR /src/sidecar
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/sidecar/target \
