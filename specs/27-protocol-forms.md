@@ -110,6 +110,7 @@ Each list shows every entry of its kinds from all three sources, labelled **Pane
 | Kind | Source |
 |---|---|
 | `reality-keypair`, `reality-mldsa65-keypair` | `shoes generate-reality-keypair`, `generate-reality-mldsa65-keypair` |
+| `reality-public-key` `{ private_key }` | the hub, with `x25519-dalek`: the public key of a stored Reality private key, which a listener doesn't keep (shoes derives it the same way, `src/reality/reality_config.rs:113-131` at v0.3.6). A malformed key is a 422 that doesn't repeat it. |
 | `ss2022-password` `{ cipher }` | `shoes generate-shadowsocks-2022-password <cipher>` |
 | `uuid` (VLESS, VMess, TUIC) | `shoes generate-vless-user-id` |
 | `vless-encryption` `{ auth, mode, rtt, lifetime }` | `shoes generate-vless-encryption …` |

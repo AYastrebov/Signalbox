@@ -111,6 +111,7 @@ export interface EntriesView {
 
 export type GenerateKind =
   | 'reality-keypair'
+  | 'reality-public-key'
   | 'reality-mldsa65-keypair'
   | 'ss2022-password'
   | 'uuid'

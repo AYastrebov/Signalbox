@@ -214,3 +214,53 @@ async fn errors_are_no_store_too() {
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     assert_eq!(r.headers()["cache-control"], "no-store");
 }
+
+#[tokio::test]
+async fn reality_public_key_route() {
+    let c = ctx(false).await;
+    let r = post(
+        "/abc123/api/v1/generate/reality-public-key",
+        r#"{"private_key":"x"}"#,
+    )
+    .send(&c.app)
+    .await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let t = login(&c).await;
+    // RFC 7748 §6.1, Alice.
+    let r = post(
+        "/abc123/api/v1/generate/reality-public-key",
+        r#"{"private_key":"dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo"}"#,
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let v = json(r).await;
+    assert_eq!(
+        v["public_key"],
+        "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"
+    );
+    assert!(v.get("private_key").is_none());
+}
+
+#[tokio::test]
+async fn reality_public_key_422s_never_echo_the_key() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let secret = "SUBMITTEDSECRETSUBMITTEDSECRET!!";
+    for body in [
+        format!(r#"{{"private_key":"{secret}"}}"#),
+        r#"{"private_key":"AAAA"}"#.to_string(),
+        "{}".to_string(),
+    ] {
+        let r = post("/abc123/api/v1/generate/reality-public-key", &body)
+            .cookie(&t)
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        let b = text(r).await;
+        assert!(!b.contains("SUBMITTEDSECRET"), "{b}");
+    }
+}
