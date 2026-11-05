@@ -136,7 +136,8 @@ frontend/src/
 │   │                                SettingsField, ConfirmDestructive
 │   └── sidebar/
 │       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button,
-│                                    stream health badge (useStreamHealth)
+│                                    stream health badge (useStreamHealth); on phones
+│                                    (≤ 768 px) Configure and More menus in the top bar
 │
 └── views/
     ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
@@ -394,17 +395,28 @@ real mode) users with no servers back to `/welcome`.
 `SidebarNav.vue` highlights by route name:
 
 ```typescript
-const navItems = [
-  { to: { name: 'dashboard' }, label: 'Dashboard', icon: 'grid', match: ['dashboard'] },
-  { to: { name: 'connections' }, label: 'Connections', icon: 'connections', match: ['connections'] },
-  { to: { name: 'proxies' }, label: 'Proxies', icon: 'proxies', match: ['proxies'] },
-  { to: { name: 'rules' }, label: 'Rules', icon: 'rules', match: ['rules'] },
-  { to: { name: 'settings' }, label: 'Settings', icon: 'settings', match: ['settings'] },
-] as const
+const allNavItems: readonly NavItem[] = [
+  { to: { name: 'dashboard' }, label: 'nav.dashboard', icon: 'grid', match: ['dashboard'] },
+  // … connections, proxies, rules, logs
+  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
+  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
+  { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
+]
 ```
 
 Add new top-level routes here. Detail routes go in their parent's `match`
-list rather than getting their own nav item.
+list rather than getting their own nav item. `feature` hides an item unless
+the hub's `/status` lists it (hub mode only).
+
+On the desk a `group` is a headed run in the sidebar (a labelled
+`role="group"`). On phones (`useMediaQuery('(max-width: 768px)')`) the top
+bar shows the mark, the five views, one Configure button for the group and a
+More button holding the `more` items, the theme toggle, sign-out or lock and
+the stream status. Each button is a disclosure (`aria-expanded`,
+`aria-controls`) over a labelled panel; one is open at a time, Escape returns
+focus to the button, and a tap outside, tabbing out or a route change closes
+it. The button holding the current page is active and its `aria-label` names
+the page (`nav.current`). Direct mode has no Configure item.
 
 ## Runtime configuration (Docker)
 

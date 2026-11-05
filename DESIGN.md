@@ -207,7 +207,7 @@ All are bundled through Fontsource (`main.ts`), never loaded from a font CDN. Ou
 
 A fixed 260 px sidebar on the left and a content column up to 1200 px wide, padded 32 px by 40 px (28 px at 1024 px and below). Views stack full-width cards with 20 px gaps. The dashboard uses a 20rem side column plus a fluid main column, collapsing to one column at 900 px. Grids auto-fit with `minmax(min(N, 100%), 1fr)` so nothing ever scrolls sideways. Inside cards, gaps of 8–12 px separate items, the header pads 18/24/14 px, and the body pads 24 px.
 
-On big screens the root font size steps up at 1920, 2560 and 3440 px (17, 19, 21 px) and the content column widens, so rem-based layouts scale rather than stranding a small column. At 768 px and below the sidebar becomes a fixed top bar; below 540 px its items are icon-only. Tables become stacked cards at 600 px.
+On big screens the root font size steps up at 1920, 2560 and 3440 px (17, 19, 21 px) and the content column widens, so rem-based layouts scale rather than stranding a small column. At 768 px and below the sidebar becomes a fixed, icon-only top bar: the mark, the five monitoring views, a Configure item (hub only) and a More item, which fits 360 px without scrolling. Tables become stacked cards at 600 px.
 
 **The Fixed Ladder Rule.** Breakpoints are 1024 / 900 / 768 / 600 / 540 / 480 down and 1920 / 2560 / 3440 up. Pick the nearest; never invent a width.
 
@@ -267,7 +267,8 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 - **Style:** Outfit 450 at 0.87rem in Lichen Grey with an 18 px line icon; 10/12 px padding, 6 px radius.
 - **Hover:** a Hover Graphite fill with Signal White text.
 - **Active:** an accent-glow fill, accent text, and a 3 px accent indicator on the sidebar's edge with a soft signal glow.
-- **Mobile:** at 768 px and below the sidebar becomes a fixed top bar; below 540 px items are icon-only with `aria-label`s.
+- **Mobile:** at 768 px and below the sidebar becomes a fixed top bar of 44 px icon items with `aria-label`s. The Configure group (hub only) folds into one item, and Settings, the theme toggle, sign-out or lock, and the stream status share a More item; the bar never scrolls.
+- **Phone menus:** each folded item is a disclosure button (`aria-expanded`, `aria-controls`) that drops a panel below the bar at its right edge: Raised Graphite, a Hairline border, the 10 px radius and no shadow, with labelled 44 px items (Configure's under the group's small uppercase heading, as in the sidebar). One is open at a time; Escape returns focus to its button, and a tap outside, Tab past the end or navigating closes it. The item that holds the current page takes the active treatment, and its label names the page.
 
 ### Auth Screens
 Sign-in, unlock and onboarding share one composition. A single card (480 px max) holds the **brand lockup**: the sidebar's mark tile plus "shoes / CONTROL PANEL", left-aligned. It's a signature, not a heading. Below it comes the **task as the `<h1>`** in the Headline role ("Sign in", "Panel locked", the onboarding step), then a Body lead in Lichen Grey, then the form. The product name is never the `<h1>`, and no icon tile stacks above a title.
