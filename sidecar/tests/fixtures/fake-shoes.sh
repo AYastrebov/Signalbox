@@ -134,14 +134,15 @@ case "$mode" in
     # answers them when the hub runs `<bin> generate-...` directly. The
     # sample values are shaped like shoes' (base64url, no padding).
     echo "--------------------------------------------------------------------------------"
-    echo "REALITY private key: cFJpdmF0ZUtleUZvclRlc3RzT25seTEyMzQ1Njc4OTA"
-    echo "REALITY public key: cFB1YmxpY0tleUZvclRlc3RzT25seTEyMzQ1Njc4OTA"
+    echo "REALITY private key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+    echo "REALITY public key: CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
     echo "--------------------------------------------------------------------------------"
     exit 0
     ;;
   generate-reality-mldsa65-keypair)
-    echo "mldsa65_seed: c2VlZEZvclRlc3RzT25seTEyMzQ1Njc4OTAxMjM0NTY"
-    echo "mldsa65_verify: dmVyaWZ5Rm9yVGVzdHNPbmx5MTIzNDU2Nzg5MDEyMzQ1Ng"
+    echo "mldsa65_seed: DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA"
+    # 1952 bytes, the verification key length.
+    printf 'mldsa65_verify: %s\n' "$(printf '%02603d' 0 | tr 0 A)"
     exit 0
     ;;
   generate-shadowsocks-2022-password)
@@ -150,7 +151,11 @@ case "$mode" in
       2022-blake3-aes-128-gcm | 2022-blake3-aes-256-gcm | 2022-blake3-chacha20-poly1305 | 2022-blake3-chacha20-ietf-poly1305)
         echo "--------------------------------------------------------------------------------"
         echo "Cipher: $2"
-        echo "Password: UGFzc3dvcmRGb3JUZXN0c09ubHkxMjM0NTY3ODkwMTI="
+        # The cipher's key length: 16 bytes for aes-128, else 32.
+        case "$2" in
+          *aes-128*) echo "Password: AAAAAAAAAAAAAAAAAAAAAA==" ;;
+          *) echo "Password: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" ;;
+        esac
         echo "--------------------------------------------------------------------------------"
         exit 0
         ;;

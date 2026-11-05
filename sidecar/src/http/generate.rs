@@ -8,6 +8,8 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderValue, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use serde::Deserialize;
@@ -22,6 +24,14 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/generate/{kind}", post(run))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        // Every response, errors included, so no cache keeps a key or a reply.
+        // (A 401 or 403 from the same-origin guard outside this router isn't
+        // covered here; it carries no key.)
+        .layer(middleware::map_response(|mut res: Response| async move {
+            res.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            res
+        }))
 }
 
 /// Every option any kind takes; each kind reads what it needs.
