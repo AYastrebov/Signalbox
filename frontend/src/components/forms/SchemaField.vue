@@ -5,8 +5,7 @@
 // the key is removed.
 import { computed, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { parse } from 'yaml'
-import { entryToYaml } from '../../forms/entry-yaml'
+import { EntryYamlError, entryToYaml, parseEntryYaml } from '../../forms/entry-yaml'
 import { copyText } from '../../lib/clipboard'
 import { shapeOf, type Obj } from '../../forms/field-shape'
 import type { FieldSpec } from '../../forms/registry'
@@ -56,13 +55,23 @@ const COMPANION: Partial<Record<GenerateKind, string>> = {
   'vless-encryption': 'encryption',
   'wireguard-keypair': 'public_key',
 }
-const SECRET_KINDS = new Set<GenerateKind>(['reality-keypair', 'reality-mldsa65-keypair', 'ss2022-password', 'wireguard-keypair'])
+// `vless-encryption` too: the server's `decryption` string embeds its private key.
+const SECRET_KINDS = new Set<GenerateKind>(['reality-keypair', 'reality-mldsa65-keypair', 'ss2022-password', 'wireguard-keypair', 'vless-encryption'])
 
 const kind = computed(() => (props.spec.widget === 'generate' ? props.spec.generate : undefined))
 const masked = computed(() => props.spec.widget === 'secret' || (!!kind.value && SECRET_KINDS.has(kind.value)))
 const revealed = shallowRef(false)
 const companion = shallowRef<string | null>(null)
 const companionCopied = shallowRef('')
+// The client half belongs to the value it was generated with: once the field holds anything
+// else (pasted, edited, cleared), it's dropped rather than handed out wrong.
+let companionFor: unknown
+watch(
+  () => props.value,
+  (v) => {
+    if (companion.value !== null && v !== companionFor) companion.value = null
+  },
+)
 async function copyCompanion() {
   if (!companion.value) return
   companionCopied.value = (await copyText(companion.value)) ? t('forms.publicKey.copied') : t('forms.publicKey.copyFailed')
@@ -124,12 +133,13 @@ function onYaml(text: string) {
     return
   }
   try {
-    const value: unknown = parse(text)
+    const value: unknown = parseEntryYaml(text)
     problems.report(null)
     lastParsed = fingerprint(value)
     emit('update', value)
   } catch (e) {
-    problems.report({ messageKey: 'forms.problem.yamlSyntax', params: { message: e instanceof Error ? e.message : String(e) } })
+    if (e instanceof EntryYamlError) problems.report({ messageKey: e.messageKey, params: e.params })
+    else problems.report({ messageKey: 'forms.problem.yamlSyntax', params: { message: e instanceof Error ? e.message : String(e) } })
   }
 }
 
@@ -142,6 +152,7 @@ function onGenerated(out: Record<string, string>) {
   else emit('update', filled)
   const half = COMPANION[k]
   companion.value = half ? (out[half] ?? null) : null
+  companionFor = filled
   companionCopied.value = ''
   emit('generated', out)
 }
@@ -287,7 +298,7 @@ const defaultText = computed(() => {
             :aria-describedby="describedby"
             @change="toggleEnum(v, ($event.target as HTMLInputElement).checked)"
           />
-          <code>{{ v }}</code>
+          <code class="check-value">{{ v }}</code>
         </label>
       </div>
 
@@ -399,7 +410,7 @@ const defaultText = computed(() => {
   overflow-wrap: anywhere;
 }
 
-.check code {
+.check-value {
   font-family: var(--font-mono);
 }
 

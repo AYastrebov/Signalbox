@@ -1,7 +1,7 @@
 // What every control in an entry form shares, provided by EntryForm: the schema, the side,
 // the problems and who shows them, and whether the operator has tried to submit.
 import { inject, onScopeDispose, provide, reactive, shallowRef, watchEffect, type InjectionKey, type Ref } from 'vue'
-import type { FieldProblem } from '../../forms/rules'
+import { problemId, type FieldProblem } from '../../forms/rules'
 import type { Side } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
 
@@ -25,8 +25,7 @@ export interface FormContext {
   initial: Set<string>
 }
 
-/** A problem's identity, for comparing problems across renders. */
-export const problemId = (p: FieldProblem) => `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
+export { problemId } from '../../forms/rules'
 
 const KEY: InjectionKey<FormContext> = Symbol('entry-form')
 

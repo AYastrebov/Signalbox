@@ -46,6 +46,8 @@ frontend/src/
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
+│   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate
+│   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort)
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -59,12 +61,22 @@ frontend/src/
 │   ├── app-mode.ts                  getAppMode() 'hub' | 'direct', appBasePath(), hubApiBase()
 │   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
+│   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
+│   ├── schema-walk.ts               JSON Schema walker: deref, expand (allOf/oneOf/if), propertiesOf, sortKeys
 │   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub)
 │   ├── api-error.ts                 ApiRequestError
 │   ├── connection-test.ts           testControllerConnection(): "Test connection" diagnostics
 │   ├── runtime-config.ts            Fetches /config.json (prod only); env fallbacks
 │   ├── vault.ts                     localStorage vault, PBKDF2 + AES-GCM sealing, canary
 │   └── migrations.ts                Legacy localStorage key migration
+│
+├── forms/                           Protocol forms' logic (spec 27); no Vue
+│   ├── registry/                    The overlay on the schema: SERVER_PROTOCOLS, LISTENER/TLS/REALITY/QUIC fields,
+│   │                                widgets, labels (forms.field.*, forms.help.*), wrap rules; coverage test
+│   ├── rules.ts                     fieldRules(), effectiveTransport(), FieldProblem, problemId
+│   ├── entry-yaml.ts                splitKnown, mergeOther, parseEntryYaml + plainScalar (scalars as shoes reads them), entryToYaml
+│   ├── validate.ts                  validateEntry() with ajv: lazy code only, check:bundle guards the entry chunk
+│   └── field-shape.ts               shapeOf() (schema → control), withKey/renameKey/sourceKey/knownKeys
 │
 ├── mock/
 │   ├── data.ts                      Simulated shoes instance, mutated by tick()
@@ -115,6 +127,10 @@ frontend/src/
 │   │   ├── RouteFlowList.vue        ≤768 px: three ranked lists with bars
 │   │   ├── TopDestinationsCard.vue  Top 8 hosts by bytes/s with their exit
 │   │   └── flowLinks.ts             flowLink(node) → /connections filter
+│   ├── forms/                       Lazy only. EntryForm (v-model entry, problems, submit(), fresh) and its parts:
+│   │                                FieldGroup, SchemaField, FieldShell, ProtocolSection (TLS → targets → inner),
+│   │                                TargetsSection/TargetCard, AddressField, GenerateButton, PublicKey,
+│   │                                CertificateField, OtherFields, ViewYaml, context.ts (problems, touched)
 │   ├── auth/                        ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
 │   ├── settings/                    SettingsServers/Auth/Account/Appearance/About, ServerForm,
 │   │                                SettingsField, ConfirmDestructive
@@ -135,7 +151,7 @@ frontend/src/
 ```
 
 Tests sit in `__tests__/` next to the code (`lib/`, `stores/`, `router/`,
-`mock/`, `utils/`, `composables/`, `components/settings/`).
+`mock/`, `utils/`, `composables/`, `components/settings/`, `components/forms/`, `forms/`).
 
 ## Data Flow
 

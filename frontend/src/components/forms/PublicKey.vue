@@ -129,22 +129,11 @@ async function copy() {
 </template>
 
 <style scoped>
+/* No box of its own: an empty host adds no grid row, and the live region is out of flow. */
 .public-key-host {
-  min-width: 0;
+  display: contents;
 }
 
-/* Read by screen readers only. */
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
 
 .public-key {
   display: flex;

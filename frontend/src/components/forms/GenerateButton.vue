@@ -79,7 +79,8 @@ async function settle(replace: boolean) {
       {{ t('forms.generate.cancel') }}
     </button>
   </div>
-  <p v-if="error" class="generate-error" data-generate-error role="status">{{ error }}</p>
+  <!-- Always there, so a failure is announced; hidden (and out of the row's flow) while empty. -->
+  <p class="generate-error" :class="{ 'visually-hidden': !error }" data-generate-error aria-live="polite">{{ error ?? '' }}</p>
 </template>
 
 <style scoped>

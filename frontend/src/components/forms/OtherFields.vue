@@ -13,6 +13,8 @@ import FieldShell from './FieldShell.vue'
 const props = defineProps<{
   known: Obj
   other: Obj
+  /** Every key the form renders at this level, set or not; typed here, they're ignored. */
+  owned?: string[]
   segments: string[]
   /** Names the block for tests and styling: `root`, `protocol`, ... */
   name: string
@@ -30,22 +32,32 @@ const ignored = shallowRef<string[]>([])
 const warning = computed(() => (ignored.value.length ? t('forms.other.ignored', { keys: ignored.value.join(', ') }, ignored.value.length) : undefined))
 let shown = ''
 const fingerprint = (o: Obj) => JSON.stringify(o)
+// The text is never rewritten under the operator's cursor: a change from outside waits for blur.
+const focused = shallowRef(false)
+function sync() {
+  const o = props.other
+  if (fingerprint(o) === shown) return
+  shown = fingerprint(o)
+  text.value = Object.keys(o).length ? entryToYaml(o).trimEnd() : ''
+}
 watch(
   () => props.other,
-  (o) => {
-    if (fingerprint(o) === shown) return
-    shown = fingerprint(o)
-    text.value = Object.keys(o).length ? entryToYaml(o).trimEnd() : ''
+  () => {
+    if (!focused.value) sync()
   },
   { immediate: true },
 )
+function onBlur() {
+  focused.value = false
+  sync()
+}
 
 function onInput(next: string) {
   text.value = next
-  const out = mergeOther(props.known, next)
+  const out = mergeOther(props.known, next, new Set(props.owned ?? []))
   if ('error' in out) {
     const key = out.error.startsWith('forms.') && te(out.error) ? out.error : null
-    problems.report(key ? { messageKey: key } : { messageKey: 'forms.problem.yamlSyntax', params: { message: out.error } })
+    problems.report(key ? { messageKey: key, params: out.params } : { messageKey: 'forms.problem.yamlSyntax', params: { message: out.error } })
     return
   }
   problems.report(null)
@@ -79,6 +91,8 @@ function onInput(next: string) {
           :aria-invalid="invalid"
           autocapitalize="off"
           spellcheck="false"
+          @focus="focused = true"
+          @blur="onBlur"
           @input="onInput(($event.target as HTMLTextAreaElement).value)"
         />
       </template>

@@ -5,7 +5,7 @@
 // the picker offers only protocols that may sit inside TLS (ProtocolSpec.wrappers), so never
 // TLS itself or a QUIC-only protocol. A type the stage has no form for keeps its fields in a
 // YAML block.
-import { computed } from 'vue'
+import { computed, shallowReactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { protocolSpec, SERVER_PROTOCOLS } from '../../forms/registry'
@@ -31,7 +31,6 @@ const type = computed(() => (typeof obj.value.type === 'string' ? obj.value.type
 const spec = computed(() => (type.value ? protocolSpec(type.value) : undefined))
 const choices = computed(() => (props.depth === 0 ? SERVER_PROTOCOLS : SERVER_PROTOCOLS.filter((p) => p.wrappers?.includes('tls'))))
 const selected = computed(() => spec.value?.type ?? type.value)
-const offered = computed(() => choices.value.some((p) => p.type === selected.value))
 
 const parts = computed(() => expand({ $ref: '#/$defs/serverProtocol' }, siblingsOf(obj.value), form.root))
 const fields = computed(() => spec.value?.fields[form.side] ?? [])
@@ -41,7 +40,22 @@ const typeProblems = useProblems(() => [typePath.value, pathOf(props.segments)])
 
 // Each type's last body, so switching away and back within the session loses nothing. In
 // memory only: the entry holds just the current type's body.
-const bodies = new Map<string, Obj>()
+// Reactive, so a type left behind stays in the picker.
+const bodies = shallowReactive(new Map<string, Obj>())
+// Types the picker wouldn't offer here (no stage-1 form, or not allowed at this level) stay
+// in it for the session while they have a body to come back to, and the type the entry
+// opened with stays too, so a stray change is never a one-way trip.
+const openedWith = type.value ? (protocolSpec(type.value)?.type ?? type.value) : ''
+const extras = computed(() => {
+  const offered = new Set(choices.value.map((p) => p.type))
+  const out: string[] = []
+  for (const k of [openedWith, selected.value, ...bodies.keys()]) if (k && !offered.has(k) && !out.includes(k)) out.push(k)
+  return out
+})
+const extraLabel = (k: string) => {
+  const s = protocolSpec(k)
+  return s ? t(s.titleKey) : t('forms.protocolYamlOnly', { type: k })
+}
 function pick(next: string) {
   if (!next || next === selected.value) return
   if (selected.value) bodies.set(selected.value, obj.value)
@@ -79,7 +93,7 @@ const rest = computed(() => {
           >
             <option v-if="!selected" value="" disabled>{{ t('forms.protocolPick') }}</option>
             <option v-for="p in choices" :key="p.type" :value="p.type">{{ t(p.titleKey) }}</option>
-            <option v-if="selected && !offered" :value="selected">{{ selected }}</option>
+            <option v-for="k in extras" :key="k" :value="k">{{ extraLabel(k) }}</option>
           </select>
           <a v-if="spec" class="ui-btn ui-btn--ghost" :href="spec.docs" target="_blank" rel="noopener noreferrer" :aria-label="t('forms.docsFor', { protocol: t(spec.titleKey) })">
             {{ t('forms.docs') }}
@@ -118,7 +132,7 @@ const rest = computed(() => {
         />
       </template>
     </FieldGroup>
-    <OtherFields v-else-if="type" :known="{ type }" :other="rest" :segments="segments" :name="pathOf(segments)" @update="emit('update', $event)" />
+    <OtherFields v-else-if="type" :known="{ type }" :other="rest" :owned="['type']" :segments="segments" :name="pathOf(segments)" @update="emit('update', $event)" />
   </section>
 </template>
 

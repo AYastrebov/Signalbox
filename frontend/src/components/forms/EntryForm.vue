@@ -5,6 +5,11 @@
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
 // submitted, so they're announced, and returns them. Saving and drafts belong to the page.
 //
+// Remount it (`:key`) for each entry the page opens: the problems the entry opened with and
+// the session memories (what a protocol switch added, each type's last body, each address
+// mode's last value) belong to one instance. Pass `fresh` for a new entry, so its blank
+// required fields wait to be touched instead of opening in red.
+//
 // Import only from lazy code: this pulls in validate.ts, and with it ajv.
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -27,6 +32,8 @@ const props = defineProps<{
   existingNames: string[]
   /** Ports other listeners use, in any source (not this entry's own). */
   usedPorts: number[]
+  /** A new entry: no problem counts as one it came with. */
+  fresh?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
@@ -64,7 +71,7 @@ watch(
   (p) => {
     if (!opened) {
       opened = true
-      for (const x of p) ctx.initial.add(problemId(x))
+      if (!props.fresh) for (const x of p) ctx.initial.add(problemId(x))
     }
     ctx.problems.value = p
     emit('problems', p)
@@ -171,7 +178,7 @@ defineExpose({ submit })
       <h3 class="entry-problems-title">{{ t('forms.otherProblems') }}</h3>
       <ul class="entry-problems-list">
         <li v-for="(p, i) in others" :key="i" :role="ctx.submitted.value ? 'alert' : undefined">
-          <code>{{ p.path }}</code> {{ t(p.messageKey, p.params ?? {}) }}
+          <code class="entry-problems-path">{{ p.path }}</code> {{ t(p.messageKey, p.params ?? {}) }}
         </li>
       </ul>
     </div>
@@ -240,7 +247,7 @@ defineExpose({ submit })
   overflow-wrap: anywhere;
 }
 
-.entry-problems-list code {
+.entry-problems-path {
   font-family: var(--font-mono);
 }
 
