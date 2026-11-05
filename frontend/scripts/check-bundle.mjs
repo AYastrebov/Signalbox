@@ -56,6 +56,13 @@ const leaked = codemirror.filter(([key]) => staticClosure.has(key)).map(([, c]) 
 if (leaked.length) {
   fail(`the entry imports the codemirror chunk statically (${leaked.join(', ')}). It must load only through a dynamic import (the Config view's editor).`)
 }
+// ajv (the forms' schema validator) is as lazy as CodeMirror. It has no chunk until some
+// code imports it, so a missing chunk is fine; one in the static closure is not.
+const ajv = Object.entries(manifest).filter(([, chunk]) => chunk.name === 'ajv')
+const ajvLeaked = ajv.filter(([key]) => staticClosure.has(key)).map(([, c]) => c.file)
+if (ajvLeaked.length) {
+  fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import ajv.`)
+}
 const reachable = new Set()
 const walkAll = (key) => {
   if (reachable.has(key)) return

@@ -40,3 +40,15 @@ describe('entryToYaml', () => {
     expect(mergeOther({}, text)).toEqual({ entry })
   })
 })
+
+describe('entryToYaml quoting', () => {
+  const ambiguous = ['yes', '0123', '1:2', '#x', '', ' lead', '~', 'null', '@x', '`x', '1e3', '0x1F', '1_000', 'inf', 'nan', '0o7', '-inf', 'Infinity']
+  it.each(ambiguous)('keeps %j a string through a round trip, quoted', (value) => {
+    const text = entryToYaml({ v: value })
+    expect(text).toMatch(/^v: ["']/)
+    expect(mergeOther({}, text)).toEqual({ entry: { v: value } })
+  })
+  it('leaves an integer and a plain word unquoted', () => {
+    expect(entryToYaml({ port: 443, name: 'edge' })).toBe('port: 443\nname: edge\n')
+  })
+})

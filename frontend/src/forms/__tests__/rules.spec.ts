@@ -20,7 +20,7 @@ const reality = (extra: E = {}): E => ({
 })
 
 describe('listener rules (shoes-config-model.md §8)', () => {
-  it('row 1: needs address, addresses or path unless WireGuard (server.rs:244-273)', () => {
+  it('row 1: needs address, addresses or path unless WireGuard (config/types/server.rs:237-270)', () => {
     has({ protocol: trojan }, 'address', 'addressRequired')
     clean({ address: '0.0.0.0:443', protocol: trojan })
     clean({ addresses: ['0.0.0.0:443'], protocol: trojan })
@@ -28,12 +28,12 @@ describe('listener rules (shoes-config-model.md §8)', () => {
     expect(keys({ protocol: { type: 'wireguard' } })).not.toContain('address:forms.problem.addressRequired')
   })
 
-  it('row 4: transport udp is refused for non-WireGuard (validate.rs:1270-1275)', () => {
+  it('row 4: transport udp is refused for non-WireGuard (validate.rs:1059)', () => {
     has({ address: 'a:1', transport: 'udp', protocol: trojan }, 'transport', 'udpOnlyWireguard')
     expect(keys({ address: 'a:1', transport: 'udp', protocol: { type: 'wireguard' } })).not.toContain('transport:forms.problem.udpOnlyWireguard')
   })
 
-  it('row 6: quic_settings is required with quic and refused otherwise (validate.rs:1316-1330)', () => {
+  it('row 6: quic_settings is required with quic and refused otherwise (validate.rs:1094-1118)', () => {
     has({ address: 'a:1', transport: 'quic', protocol: trojan }, 'quic_settings', 'quicSettingsRequired')
     has({ address: 'a:1', transport: 'quic', quic_settings: null, protocol: trojan }, 'quic_settings', 'quicSettingsRequired')
     has({ address: 'a:1', quic_settings: cert, protocol: trojan }, 'quic_settings', 'quicSettingsRefused')
@@ -44,29 +44,49 @@ describe('listener rules (shoes-config-model.md §8)', () => {
 
   it('row 6 with a protocol that forces quic: required without an explicit transport', () => {
     has({ address: 'a:1', protocol: { type: 'hysteria2', password: 'p' } }, 'quic_settings', 'quicSettingsRequired')
-    clean({ address: 'a:1', quic_settings: cert, protocol: { type: 'tuicv5', uuid: 'u', password: 'p' } })
+    clean({ address: 'a:1', transport: 'quic', quic_settings: cert, protocol: { type: 'tuicv5', uuid: 'u', password: 'p' } })
   })
 
-  it('row 5: tcp_settings only with tcp (validate.rs:1298-1303)', () => {
+  it('row 5: tcp_settings only with tcp (validate.rs:1087)', () => {
     has({ address: 'a:1', transport: 'quic', quic_settings: cert, tcp_settings: { no_delay: true }, protocol: trojan }, 'tcp_settings', 'tcpSettingsTcpOnly')
     has({ address: 'a:1', tcp_settings: { no_delay: true }, protocol: { type: 'hysteria2' } }, 'tcp_settings', 'tcpSettingsTcpOnly')
     clean({ address: 'a:1', tcp_settings: { no_delay: true }, protocol: trojan })
     clean({ address: 'a:1', tcp_settings: null, protocol: { type: 'trojan', password: 'p' } })
   })
 
-  it('row 3: path only with tcp (validate.rs:1332-1338)', () => {
+  it('row 3: path only with tcp (validate.rs:1122)', () => {
     has({ path: '/s', transport: 'quic', quic_settings: cert, protocol: trojan }, 'path', 'pathTcpOnly')
     clean({ path: '/s', protocol: trojan })
   })
 
-  it('shoes-protocols.md §3: Hysteria2 and TUIC force quic', () => {
+  it('validate.rs:1755-1761: Hysteria2 and TUIC need an explicit quic transport', () => {
     for (const type of ['hysteria2', 'tuic', 'tuicv5']) {
       has({ address: 'a:1', transport: 'tcp', quic_settings: cert, protocol: { type } }, 'transport', 'forcesQuic')
     }
     expect(keys({ address: 'a:1', transport: 'quic', quic_settings: cert, protocol: { type: 'hysteria2' } })).not.toContain('transport:forms.problem.forcesQuic')
   })
 
-  it('row 9: TLS/QUIC identity is certificate_source XOR (cert AND key) (certs/mod.rs:720-740)', () => {
+  it('a Hysteria2 or TUIC listener without a transport is flagged (it is not a default in 0.3.6)', () => {
+    for (const type of ['hysteria2', 'tuic', 'tuicv5']) {
+      has({ address: 'a:1', quic_settings: cert, protocol: { type } }, 'transport', 'transportRequiredQuic')
+    }
+    clean({ address: 'a:1', transport: 'quic', quic_settings: cert, protocol: { type: 'hysteria2' } })
+  })
+
+  it('transport udp on a non-WireGuard listener raises only the udp problem', () => {
+    expect(keys({ address: 'a:1', transport: 'udp', tcp_settings: {}, quic_settings: cert, path: '/s', protocol: trojan })).toEqual([
+      'transport:forms.problem.udpOnlyWireguard',
+    ])
+  })
+
+  it('WireGuard listeners (udp) refuse tcp_settings and quic_settings', () => {
+    const wg = { address: '0.0.0.0:51820', protocol: { type: 'wireguard' } }
+    clean(wg)
+    has({ ...wg, tcp_settings: {} }, 'tcp_settings', 'tcpSettingsTcpOnly')
+    has({ ...wg, quic_settings: cert }, 'quic_settings', 'quicSettingsRefused')
+  })
+
+  it('row 9: TLS/QUIC identity is certificate_source XOR (cert AND key) (certificates/mod.rs:645-664)', () => {
     has({ address: 'a:1', transport: 'quic', quic_settings: {}, protocol: trojan }, 'quic_settings.certificate_source', 'identityMissing')
     has({ address: 'a:1', transport: 'quic', quic_settings: { certificate_source: 'x', ...cert }, protocol: trojan }, 'quic_settings.certificate_source', 'identityBoth')
     has({ address: 'a:1', transport: 'quic', quic_settings: { cert: 'c' }, protocol: trojan }, 'quic_settings.key', 'identityPartial')
@@ -76,20 +96,21 @@ describe('listener rules (shoes-config-model.md §8)', () => {
     has(tlsListener({ ...cert, certificate_source: 'x', protocol: trojan }, 'sni_targets'), 'protocol.sni_targets.example.com.certificate_source', 'identityBoth')
     has(tlsListener({ ...cert, protocol: trojan }, 'tls_targets', { default_target: { protocol: trojan } }), 'protocol.default_target.certificate_source', 'identityMissing')
     clean(tlsListener({ ...cert, protocol: trojan }))
+    has(tlsListener({ ...cert, protocol: trojan }, 'tls_targets', { default_tls_target: { protocol: trojan } }), 'protocol.default_tls_target.certificate_source', 'identityMissing')
   })
 
-  it('row 21: a hybrid-only key_exchange_groups excludes vision and zero_rtt (tls.rs:33-84)', () => {
+  it('row 21: a hybrid-only key_exchange_groups excludes vision and zero_rtt (config/types/tls.rs:63-85, validate.rs:1067-1072)', () => {
     const hybrid = ['X25519MLKEM768', 'SecP256r1MLKEM768']
     has(tlsListener({ ...cert, key_exchange_groups: hybrid, vision: true, protocol: vless() }), 'protocol.tls_targets.example.com.key_exchange_groups', 'hybridVision')
     clean(tlsListener({ ...cert, key_exchange_groups: [...hybrid, 'X25519'], vision: true, protocol: vless() }))
     clean(tlsListener({ ...cert, key_exchange_groups: hybrid, protocol: vless() }))
-    has({ address: 'a:1', quic_settings: { ...cert, key_exchange_groups: hybrid }, protocol: { type: 'tuic', uuid: 'u', password: 'p', zero_rtt_handshake: true } },
+    has({ address: 'a:1', transport: 'quic', quic_settings: { ...cert, key_exchange_groups: hybrid }, protocol: { type: 'tuic', uuid: 'u', password: 'p', zero_rtt_handshake: true } },
       'quic_settings.key_exchange_groups', 'hybridZeroRtt')
-    clean({ address: 'a:1', quic_settings: { ...cert, key_exchange_groups: hybrid }, protocol: { type: 'tuic', uuid: 'u', password: 'p' } })
+    clean({ address: 'a:1', transport: 'quic', quic_settings: { ...cert, key_exchange_groups: hybrid }, protocol: { type: 'tuic', uuid: 'u', password: 'p' } })
   })
 })
 
-describe('vision (shoes-protocols.md §8 and §18, validate.rs:1745, 1923)', () => {
+describe('vision (shoes-protocols.md §8 and §18, validate.rs:1797-1803, validate_server_vision at 1648-1667)', () => {
   it('VLESS-level vision needs native decryption', () => {
     const entry = (p: E): E => ({ address: 'a:1', protocol: p })
     has(entry(vless({ vision: true })), 'protocol.vision', 'visionNeedsEncryption')
@@ -97,6 +118,8 @@ describe('vision (shoes-protocols.md §8 and §18, validate.rs:1745, 1923)', () 
     has(entry(vless({ vision: true, decryption: '' })), 'protocol.vision', 'visionNeedsEncryption')
     clean(entry(vless({ vision: true, decryption: 'mlkem768x25519plus.native.0rtt.abc' })))
     clean(entry(vless({ vision: false })))
+    // The same inside a target reached through an alias key.
+    has(tlsListener({ ...cert, protocol: vless({ vision: true }) }, 'sni_targets'), 'protocol.sni_targets.example.com.protocol.vision', 'visionNeedsEncryption')
   })
 
   it('TLS and Reality vision need VLESS as the immediate inner protocol', () => {
@@ -127,6 +150,8 @@ describe('Shadowsocks 2022 (shoes-protocols.md §6)', () => {
     clean(ss('2022-blake3-aes-128-gcm', b64(16)))
     clean(ss('2022-blake3-aes-256-gcm', b64(32)))
     clean(ss('2022-blake3-chacha20-poly1305', b64(32)))
+    clean(ss('2022-blake3-chacha20-ietf-poly1305', b64(32)))
+    has(ss('2022-blake3-chacha20-ietf-poly1305', b64(16)), 'protocol.password', 'ss2022Key')
     has(ss('2022-blake3-aes-128-gcm', b64(32)), 'protocol.password', 'ss2022Key')
     has(ss('2022-blake3-aes-256-gcm', b64(16)), 'protocol.password', 'ss2022Key')
     has(ss('2022-blake3-chacha20-poly1305', 'not base64!'), 'protocol.password', 'ss2022Key')
@@ -164,7 +189,7 @@ describe('problem messages', () => {
   it('every key the rules and the validator emit has English and Russian text', () => {
     const src = ['../rules.ts', '../validate.ts'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n')
     const ids = [...src.matchAll(/msg\('([A-Za-z0-9.]+)'\)|forms\.problem\.(?:schema\.)?([A-Za-z0-9]+)/g)].map((m) => m[1] ?? `${m[0].includes('.schema.') ? 'schema.' : ''}${m[2]}`)
-    const keywords = ['unknownKey', 'enum', 'type', 'minItems', 'minimum', 'maximum', 'pattern', 'format', 'const', 'uniqueItems'].map((k) => `schema.${k}`)
+    const keywords = ['unknownKey', 'enum', 'type', 'minItems', 'minimum', 'maximum', 'pattern', 'format', 'const', 'uniqueItems', 'anyOf', 'anyOfTypes'].map((k) => `schema.${k}`)
     const all = new Set([...ids.filter((i) => i !== 'schema.' && i !== 'schema'), ...keywords, 'otherNotMapping'])
     expect(all.size).toBeGreaterThan(20)
     for (const [code, messages] of [['en', en], ['ru', ru]] as const) {
