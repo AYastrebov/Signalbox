@@ -44,7 +44,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 **Disabled entries** aren't rendered at all. That is the only way to stop a listener without deleting it; shoes has no per-entry off switch.
 
-**One namespace.** Names (`name`, `client_group`, `rule_group`, `pem`, `dns_group`, `certificate_source`) must be unique across managed rows, custom entries and `main.yaml`. The hub refuses a duplicate with a 422 naming the other entry before running `shoes check`, so the message is the panel's, not a line number in a file the operator never saw.
+**One namespace.** Names (`name`, `client_group`, `rule_group`, `pem`, `dns_group`, `certificate_source`) must be unique across managed rows, custom entries and `main.yaml`. The hub refuses a duplicate with a 422 naming the other entry before running `shoes check`, so the message is the panel's, not a line number in a file the operator never saw. This is stricter than shoes, which keeps separate maps for client groups, rule groups, PEMs and DNS groups; the panel does it on purpose so a name means one thing to a form operator. A duplicate inside `main.yaml` alone is left to `shoes check`.
 
 **Revisions.** A revision now snapshots the whole desired state: the managed rows (as JSON) and the custom text. Restore brings back both. History shows which entries a revision added, changed or removed, by name, beside the existing rendered diff.
 

@@ -323,3 +323,29 @@ async fn apply_refuses_duplicate_name() {
     }
     assert_eq!(revision_count(&c).await, before);
 }
+
+#[tokio::test]
+async fn check_reports_a_name_clash_without_running_shoes_check() {
+    let c = ctx(false).await;
+    // The marker makes the fake shoes check fail, so a Shoes problem would
+    // show that it ran.
+    let custom = "- name: edge\n  address: 127.0.0.1:2\n  protocol:\n    type: socks\n# fake: check-fail bad\n";
+    let managed = ManagedEntry {
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry: json!({ "name": "edge", "address": "127.0.0.1:1", "protocol": { "type": "socks" } }),
+    };
+    let res = c.pipeline.check(custom, Some(vec![managed])).await.unwrap();
+    assert!(!res.ok);
+    assert_eq!(res.problems.len(), 1, "{res:?}");
+    assert_eq!(
+        res.problems[0].source,
+        shoes_admin::panel_config::ProblemSource::Rules
+    );
+    assert!(
+        res.problems[0]
+            .message
+            .contains("name `edge` is already defined by panel entry 1")
+    );
+}
