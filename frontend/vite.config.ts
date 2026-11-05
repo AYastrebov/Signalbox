@@ -18,9 +18,22 @@ try {
   // fall back to 'dev' (e.g. Docker builds without .git, or packed refs)
 }
 
+// `npm run preview:csp` serves the build with the hub's Content Security Policy, read
+// from the sidecar so it can't drift, to reproduce what the browser allows in hub mode
+// (no eval: the v0.3.x entry form rendered empty there). Plain `vite preview` sends none,
+// since direct mode talks to controllers on other origins.
+function hubCsp(): string {
+  const rust = readFileSync(resolve(__dirname, '..', 'sidecar/src/http/mod.rs'), 'utf-8')
+  const m = /const CSP: &str = "((?:[^"\\]|\\[\s\S])*)";/.exec(rust)
+  if (!m) throw new Error('vite.config.ts: no `const CSP` in sidecar/src/http/mod.rs')
+  // A Rust string continuation (`\` at the end of a line) drops the newline and the indent.
+  return m[1].replace(/\\\n\s*/g, '')
+}
+
 export default defineConfig({
   plugins: [vue()],
   base: './',
+  preview: process.env.PREVIEW_CSP ? { headers: { 'Content-Security-Policy': hubCsp() } } : {},
   server: {
     // The mock hub imports the shoes config schema from the repo root.
     fs: { allow: [resolve(__dirname, '..', 'schema'), resolve(__dirname)] },
@@ -58,9 +71,11 @@ export default defineConfig({
               // The protocol forms' schema validator. scripts/check-bundle.mjs fails
               // if the entry ever imports it statically (src/forms/validate.ts is lazy).
               name: 'ajv',
-              // Above the codemirror group, which would otherwise pull ajv (a dependency of
-              // codemirror-json-schema) into the editor chunk and make the forms load it.
-              test: /[\\/]node_modules[\\/](?:ajv|fast-deep-equal|fast-uri|json-schema-traverse|require-from-string)[\\/]/,
+              // It holds the ahead-of-time validator (src/forms/entry-validator.generated.js)
+              // and the ajv runtime helpers it imports. Above the codemirror group, which would
+              // otherwise pull ajv (a dependency of codemirror-json-schema) into the editor
+              // chunk and make the forms load it.
+              test: /[\\/]node_modules[\\/](?:ajv|fast-deep-equal|fast-uri|json-schema-traverse|require-from-string)[\\/]|[\\/]src[\\/]forms[\\/]entry-validator\.generated\.js$/,
               priority: 3,
             },
           ],
