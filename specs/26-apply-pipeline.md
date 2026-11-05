@@ -93,7 +93,7 @@ The hub parses the old and new rendered files and compares just those fields, ke
 
 The review dialog states it before Apply.
 
-**Batching.** The worker coalesces apply requests: requests that arrive while a run is in progress, or within a batch window (default 3 s, `apply_batch_window_ms` in `shoes-admin.toml`), become one run against the latest desired state. The editor's Apply bypasses the window, so it runs at once or right after the current run. Every caller waits for the outcome of the run that included its change. M3+ automated changes use the window.
+**Batching.** The worker coalesces apply requests: requests that arrive while a run is in progress, or within a batch window (default 3 s, `apply_batch_window_ms` in `shoes-admin.toml`), become one run against the latest desired state. The editor's Apply bypasses the window, so it runs at once or right after the current run. The window restarts with each new request, up to four windows from the batch's first one, so a steady stream still runs. Each request's `expected_live` is checked on its own: a stale one is refused while the rest of the batch applies. Every caller waits for the outcome of the run that included its change. M3+ automated changes use the window.
 
 ## Hub API
 

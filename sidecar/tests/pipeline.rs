@@ -450,6 +450,79 @@ async fn batched_requests_coalesce() {
     assert_eq!(h.disk(), render("", &socks(2009)));
 }
 
+/// Each batched request's own `expected_live` is checked: a stale one is
+/// refused while the rest of its batch applies.
+#[tokio::test]
+async fn batched_stale_request_is_refused_alone() {
+    let h = Harness::new().await;
+    let first = h.applied(&socks(1080)).await;
+    let live = Some(rev_id(&first));
+    let mut tasks = Vec::new();
+    // The stale one (based on "no revision yet") sits mid-batch.
+    for (i, expected) in [live, None, live].into_iter().enumerate() {
+        let pipeline = h.pipeline.clone();
+        tasks.push(tokio::spawn(async move {
+            pipeline
+                .apply(request(&socks(2000 + i as u16), expected, Urgency::Batched))
+                .await
+        }));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut results = Vec::new();
+    for t in tasks {
+        results.push(t.await.unwrap());
+    }
+    match &results[1] {
+        Err(ApplyError::Stale { live: l }) => assert_eq!(*l, live),
+        other => panic!("expected Stale, got {other:?}"),
+    }
+    let a = results[0].as_ref().unwrap();
+    let b = results[2].as_ref().unwrap();
+    assert_eq!(a.outcome, ApplyOutcome::Applied, "{a:?}");
+    assert_eq!(rev_id(a), rev_id(b));
+    assert_eq!(h.disk(), render("", &socks(2002)));
+    assert_eq!(h.revision_count().await, 2);
+}
+
+/// The window is capped from its first request, so a steady stream of
+/// batched requests still runs.
+#[tokio::test]
+async fn batch_window_is_capped() {
+    let h = Harness::new().await;
+    // 300 ms window, so the cap is 1.2 s; requests come every 100 ms for 3 s.
+    let started = Instant::now();
+    let first = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move {
+            let res = pipeline
+                .apply(request(&socks(3000), None, Urgency::Batched))
+                .await;
+            (res, started.elapsed())
+        })
+    };
+    let mut rest = Vec::new();
+    for i in 1..30u16 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let pipeline = h.pipeline.clone();
+        rest.push(tokio::spawn(async move {
+            // Once the first run applied, these are stale; only the first
+            // request's timing matters here.
+            pipeline
+                .apply(request(&socks(3000 + i), None, Urgency::Batched))
+                .await
+        }));
+    }
+    let (res, took) = first.await.unwrap();
+    assert_eq!(res.unwrap().outcome, ApplyOutcome::Applied);
+    assert!(
+        took < Duration::from_millis(2500),
+        "the first run waited {took:?}"
+    );
+    for t in rest {
+        let _ = t.await.unwrap();
+    }
+}
+
 fn fake_ip(range: &str) -> String {
     format!(
         "- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n  dns:\n    fake_ip:\n      ipv4_range: {range}\n"
