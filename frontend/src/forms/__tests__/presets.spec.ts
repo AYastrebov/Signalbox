@@ -60,7 +60,7 @@ describe('PRESETS', () => {
   for (const preset of PRESETS) {
     it(`${preset.id}: the schema and the field rules accept it, but for the certificate it can't invent`, async () => {
       const entry = await build(preset.id)
-      expect(validateEntry(entry, schema)).toEqual([])
+      expect(validateEntry(entry)).toEqual([])
       const rules = fieldRules(entry)
       if (preset.certificate) {
         // Only the missing identity, flagged where the operator fills it in.
@@ -68,7 +68,7 @@ describe('PRESETS', () => {
         const holder = identityHolder(entry)!
         Object.assign(holder, { cert: 'cert.pem', key: 'key.pem' })
         expect(fieldRules(entry)).toEqual([])
-        expect(validateEntry(entry, schema)).toEqual([])
+        expect(validateEntry(entry)).toEqual([])
       } else {
         expect(rules).toEqual([])
         expect(identityHolder(entry)).toBeNull()

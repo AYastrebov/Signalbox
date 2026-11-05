@@ -75,7 +75,7 @@ frontend/src/
 │   │                                widgets, labels (forms.field.*, forms.help.*), wrap rules; coverage test
 │   ├── rules.ts                     fieldRules(), effectiveTransport(), FieldProblem, problemId
 │   ├── entry-yaml.ts                splitKnown, mergeOther, parseEntryYaml + plainScalar (scalars as shoes reads them), entryToYaml
-│   ├── validate.ts                  validateEntry() with ajv: lazy code only, check:bundle guards the entry chunk
+│   ├── validate.ts                  validateEntry() with the generated ajv validator: lazy code only, check:bundle guards the entry chunk
 │   └── field-shape.ts               shapeOf() (schema → control), withKey/renameKey/sourceKey/knownKeys
 │
 ├── mock/
@@ -253,7 +253,7 @@ Pipeline, in the order data flows:
 
 1. **Schema walker** (`lib/schema-walk.ts`): derefs and expands the generated JSON Schema (`allOf`, `oneOf`, `if`), lists a node's properties and sorts keys in schema order. The editor's completion shares it.
 2. **Registry overlay** (`forms/registry/`): labels, layout (`main` vs `more`), widgets, wrap rules and docs links per protocol, keyed by `type`. The schema stays the field authority; `coverage.spec.ts` fails on a schema property the overlay neither places nor marks `more`, and on a label missing in either locale.
-3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. ajv is lazy: `npm run check:bundle` guards the entry chunk.
+3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. The ajv validator is generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
 4. **`EntryForm`** (`components/forms/`): renders one server entry, keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
 5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts` or an empty protocol form; saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; drafts via `useEntryDraft`.
 

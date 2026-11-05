@@ -1,25 +1,12 @@
 // Validates an entry against the generated JSON Schema. Import this only from lazy forms
-// code: ajv is large and must stay out of the entry chunk (npm run check:bundle).
-import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020'
+// code: the validator is large and must stay out of the entry chunk (npm run check:bundle).
+//
+// The validator is compiled ahead of time (tools/gen-entry-validator.mjs, `npm run
+// gen:validator`) from the pinned schema the hub serves. ajv's runtime compiler runs the
+// code it generates with `new Function`, which the hub's CSP refuses.
+import type { ErrorObject } from 'ajv'
+import { validateServerEntry } from './entry-validator.generated'
 import { problemId, type FieldProblem } from './rules'
-
-const compiled = new WeakMap<object, ValidateFunction>()
-let compileCount = 0
-
-function compile(schema: object): ValidateFunction {
-  let fn = compiled.get(schema)
-  if (!fn) {
-    compileCount++
-    const ajv = new Ajv2020({ strict: false, allErrors: true })
-    // The root is an array of entries; a listener is checked against $defs/serverEntry, which
-    // gives errors for the server's keys instead of one failure per entry kind.
-    ajv.addSchema(schema, 'shoes')
-    fn = ajv.getSchema('shoes#/$defs/serverEntry')
-    if (!fn) throw new Error('validateEntry: the schema has no $defs/serverEntry')
-    compiled.set(schema, fn)
-  }
-  return fn
-}
 
 /** `/protocol/reality_targets/x.example.com/dest` to `protocol.reality_targets.x.example.com.dest`. */
 function pathOf(pointer: string): string {
@@ -88,10 +75,9 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
 }
 
 /** Schema problems for one server entry, as field paths. Empty means the schema accepts it. */
-export function validateEntry(entry: unknown, schema: object): FieldProblem[] {
-  const fn = compile(schema)
-  if (fn(entry)) return []
-  const errors = fn.errors ?? []
+export function validateEntry(entry: unknown): FieldProblem[] {
+  if (validateServerEntry(entry)) return []
+  const errors = validateServerEntry.errors ?? []
   const { drop, extra } = anyOfProblems(errors)
   const seen = new Set<string>()
   const out: FieldProblem[] = []
@@ -104,9 +90,4 @@ export function validateEntry(entry: unknown, schema: object): FieldProblem[] {
     }
   }
   return out
-}
-
-/** Test hook: how many validators were compiled (one per schema object). */
-export function compiledCount(): number {
-  return compileCount
 }

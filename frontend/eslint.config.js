@@ -18,7 +18,7 @@ const settings = {
 }
 
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'src/mock/**', '**/__tests__/**', 'src/test-setup.ts'] },
+  { ignores: ['dist/**', 'node_modules/**', 'src/mock/**', '**/__tests__/**', 'src/test-setup.ts', 'src/forms/*.generated.js'] },
   {
     files: ['src/**/*.vue', 'src/**/*.ts'],
     languageOptions: {

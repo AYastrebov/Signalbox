@@ -6,10 +6,11 @@
 //   - the initial JS (the entry plus its static import closure, gzip bytes summed) is more
 //     than 10240 B over initialGzipBytes in bundle-baseline.json, or
 //   - the `codemirror` chunk is reachable from the entry through static imports
-//     (it may only load through a dynamic import, on /config).
+//     (it may only load through a dynamic import, on /config), or
+//   - any built chunk calls `new Function` or `eval`, which the hub's CSP refuses.
 //
 // Raise the baseline only on purpose, in its own commit, with the reason.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,12 +57,13 @@ const leaked = codemirror.filter(([key]) => staticClosure.has(key)).map(([, c]) 
 if (leaked.length) {
   fail(`the entry imports the codemirror chunk statically (${leaked.join(', ')}). It must load only through a dynamic import (the Config view's editor).`)
 }
-// ajv (the forms' schema validator) is as lazy as CodeMirror. It has no chunk until some
-// code imports it, so a missing chunk is fine; one in the static closure is not.
+// The forms' schema validator (the generated module plus ajv's runtime helpers, in the
+// `ajv` chunk) is as lazy as CodeMirror. It has no chunk until some code imports it,
+// so a missing chunk is fine; one in the static closure is not.
 const ajv = Object.entries(manifest).filter(([, chunk]) => chunk.name === 'ajv')
 const ajvLeaked = ajv.filter(([key]) => staticClosure.has(key)).map(([, c]) => c.file)
 if (ajvLeaked.length) {
-  fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import ajv.`)
+  fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import the entry validator.`)
 }
 const reachable = new Set()
 const walkAll = (key) => {
@@ -90,6 +92,34 @@ const cycleFrom = (key, path) => {
 for (const key of Object.keys(manifest)) {
   const cycle = cycleFrom(key, [])
   if (cycle) fail(`static import cycle between chunks: ${cycle.map((k) => manifest[k].file).join(' → ')}. Check codeSplitting groups in vite.config.ts.`)
+}
+
+// The hub's CSP (sidecar/src/http/mod.rs) has no 'unsafe-eval', so the browser refuses
+// `new Function` and `eval`. v0.3.x compiled the forms' validator with ajv at runtime and
+// the Listeners form rendered empty on the hub; the validator is now generated ahead of
+// time (tools/gen-entry-validator.mjs). Every chunk is scanned, third-party ones included.
+// Minifiers drop the `new`, so a bare `Function(` counts too.
+const EVAL_PATTERNS = [/new\s+Function\b/g, /(?<![\w$.])Function\s*\((?!\?)/g, /(?<![\w$.])eval\s*\(/g]
+// Known code that can't run in a browser, each matched exactly where it stands:
+const EVAL_ALLOWED = [
+  // core-js's global lookup (bundled with JSON5 in the codemirror chunk) falls back to
+  // Function('return this') only when neither `window` nor `self` exists.
+  /self\.Math==Math\?self:$/,
+]
+const assets = join(dist, 'assets')
+const evals = []
+for (const file of readdirSync(assets).filter((f) => f.endsWith('.js'))) {
+  const text = readFileSync(join(assets, file), 'utf8')
+  for (const re of EVAL_PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      const before = text.slice(Math.max(0, m.index - 80), m.index)
+      if (EVAL_ALLOWED.some((ok) => ok.test(before))) continue
+      evals.push(`${file}: …${text.slice(Math.max(0, m.index - 40), m.index + 40).replace(/\s+/g, ' ')}…`)
+    }
+  }
+}
+if (evals.length) {
+  fail(`built code evaluates strings, which the hub's CSP refuses (no 'unsafe-eval'):\n  ${evals.join('\n  ')}\nIf this is ajv compiling a schema, use the generated validator (npm run gen:validator).`)
 }
 
 const size = gzipBytes(entry.file)
