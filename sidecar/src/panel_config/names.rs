@@ -1,10 +1,12 @@
 //! One namespace for the names entries define.
 //!
-//! shoes resolves `name`, `client_group`, `rule_group`, `pem`, `dns_group` and
-//! `certificate_source` references against a single set, so a name defined
-//! twice is ambiguous whichever kinds define it. This looks across the
-//! form-managed rows (enabled or not, so re-enabling one can never clash), the
-//! custom text and main.yaml.
+//! shoes 0.3.6 keeps separate maps for `client_group`, `rule_group`, `pem` and
+//! `dns_group` (src/config/validate.rs). One namespace is a deliberate panel
+//! rule (spec 27), stricter than shoes, so that a name means one thing to a
+//! form operator. This looks across the form-managed rows (enabled or not, so
+//! re-enabling one can never clash), the custom text and main.yaml. A clash
+//! between two main.yaml items is not reported: the panel can't edit that file
+//! and `shoes check` catches real duplicates there.
 
 use std::collections::HashMap;
 
@@ -127,6 +129,7 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
             }
             seen_here.push(name);
             match first.get(name.as_str()) {
+                Some(Place::Main(_)) if matches!(place, Place::Main(_)) => {}
                 Some(other) => problems.push(Problem {
                     source: ProblemSource::Rules,
                     line: place.line().or_else(|| other.line()),
@@ -218,6 +221,29 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn main_only_clash_is_ignored() {
+        let main = "- name: edge\n- name: edge\n";
+        assert!(name_clashes(&[], "", main).is_empty());
+        // Still reported once a managed row or custom item is involved.
+        assert_eq!(name_clashes(&[], "- name: edge\n", main).len(), 2);
+    }
+
+    #[test]
+    fn clash_between_two_custom_items() {
+        let custom = "- name: edge\n  address: a:1\n- address: b:2\n- name: edge\n";
+        let p = name_clashes(&[], custom, "");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].line, Some(4));
+        assert!(p[0].message.contains("custom entry at line 1"));
+    }
+
+    #[test]
+    fn one_item_repeating_a_name_is_not_a_clash() {
+        let managed = [row(1, true, json!({ "name": "x", "client_group": "x" }))];
+        assert!(name_clashes(&managed, "- name: y\n  pem: y\n", "").is_empty());
     }
 
     #[test]
