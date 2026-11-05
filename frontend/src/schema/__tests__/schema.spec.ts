@@ -129,6 +129,7 @@ describe('shoes config schema', () => {
   it.each<[string, unknown, string]>([
     ['transport: null on a server', socksWith({ transport: null }), '/0/transport'],
     ['native_cache_secs: null on a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'system', native_cache_secs: null }] }], '/0/dns_servers/0/native_cache_secs'],
+    ['cache_file_path: null', [{ cache_file_path: null }], '/0/cache_file_path'],
     ['health_check: null on a group', [{ client_group: 'g', type: 'fallback', client_proxies: ['direct'], health_check: null }], '/0/health_check'],
   ])('still rejects %s', (_label, config, path) => {
     expect(validate(config)).toBe(false)
@@ -141,7 +142,7 @@ describe('shoes config schema', () => {
     try {
       const out = join(dir, 'schema.json')
       execFileSync(process.execPath, [join(root, 'tools/gen-shoes-schema.mjs'), out])
-      expect(readFileSync(schemaFile, 'utf8') === readFileSync(out, 'utf8')).toBe(true)
+      expect(readFileSync(out, 'utf8')).toBe(readFileSync(schemaFile, 'utf8'))
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

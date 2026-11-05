@@ -4008,10 +4008,7 @@
       ],
       "properties": {
         "cache_file_path": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": "string",
           "description": "Cache file path. The .lock suffix is reserved.",
           "minLength": 1
         }
