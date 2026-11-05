@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use crate::supervisor::{OutputEvent, Supervisor, SupervisorEvent};
 
 /// What shoes said after the trigger.
+#[derive(Debug)]
 pub(super) enum Confirm {
     Ready,
     Rejected(String),
@@ -42,7 +43,7 @@ pub(super) fn exit_message(sup: &Supervisor, code: Option<i32>) -> String {
 pub(super) async fn await_reload(
     rx: &mut broadcast::Receiver<SupervisorEvent>,
     timeout: Duration,
-    sup: &Supervisor,
+    exit_message: &(dyn Fn(Option<i32>) -> String + Sync),
 ) -> anyhow::Result<Confirm> {
     let deadline = Instant::now() + timeout;
     loop {
@@ -67,7 +68,7 @@ pub(super) async fn await_reload(
                 return Ok(Confirm::Died(format!("Reload activation failed: {m}")));
             }
             SupervisorEvent::Exited { code } => {
-                return Ok(Confirm::Died(exit_message(sup, code)));
+                return Ok(Confirm::Died(exit_message(code)));
             }
             SupervisorEvent::SpawnFailed { error } => return Ok(Confirm::SpawnFailed(error)),
             SupervisorEvent::Output(OutputEvent::Other) | SupervisorEvent::Spawned { .. } => {}
@@ -77,11 +78,12 @@ pub(super) async fn await_reload(
 
 /// Waits up to `timeout` for a child started by `restart_now` to report
 /// ready or die. Events before its `Spawned` belong to the child being
-/// replaced.
+/// replaced, `killed`: the pid `restart_now` returned.
 pub(super) async fn await_restart(
     rx: &mut broadcast::Receiver<SupervisorEvent>,
     timeout: Duration,
-    sup: &Supervisor,
+    killed: Option<u32>,
+    exit_message: &(dyn Fn(Option<i32>) -> String + Sync),
 ) -> anyhow::Result<Confirm> {
     let deadline = Instant::now() + timeout;
     let mut spawned = false;
@@ -91,12 +93,15 @@ pub(super) async fn await_restart(
         };
         match event {
             SupervisorEvent::SpawnFailed { error } => return Ok(Confirm::SpawnFailed(error)),
-            SupervisorEvent::Spawned { .. } => spawned = true,
+            // The child `restart_now` signalled may have spawned after the
+            // subscription (a backoff respawn just before the call): its
+            // `Spawned`, and so its exit, aren't the new child's.
+            SupervisorEvent::Spawned { pid } if Some(pid) != killed => spawned = true,
             SupervisorEvent::Output(OutputEvent::Ready) if spawned => {
                 return Ok(Confirm::Ready);
             }
             SupervisorEvent::Exited { code } if spawned => {
-                return Ok(Confirm::Died(exit_message(sup, code)));
+                return Ok(Confirm::Died(exit_message(code)));
             }
             _ => {}
         }
@@ -118,5 +123,53 @@ pub(super) async fn next_event(
                 return Err(anyhow!("the supervisor's event stream closed"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn no_reason(code: Option<i32>) -> String {
+        format!("exited {code:?}")
+    }
+
+    /// A backoff respawn recorded just before `restart_now`: its `Spawned`
+    /// and the `Exited` of that child, killed by the call, are not the new
+    /// child's.
+    #[tokio::test]
+    async fn restart_ignores_the_killed_childs_events() {
+        let (tx, mut rx) = broadcast::channel(16);
+        for event in [
+            SupervisorEvent::Spawned { pid: 7 },
+            SupervisorEvent::Exited { code: None },
+            SupervisorEvent::Spawned { pid: 8 },
+            SupervisorEvent::Output(OutputEvent::Ready),
+        ] {
+            tx.send(event).unwrap();
+        }
+        let got = await_restart(&mut rx, Duration::from_secs(1), Some(7), &no_reason)
+            .await
+            .unwrap();
+        assert!(matches!(got, Confirm::Ready), "{got:?}");
+    }
+
+    #[tokio::test]
+    async fn restart_reports_the_new_childs_death() {
+        let (tx, mut rx) = broadcast::channel(16);
+        for event in [
+            SupervisorEvent::Exited { code: None },
+            SupervisorEvent::Spawned { pid: 8 },
+            SupervisorEvent::Exited { code: Some(1) },
+        ] {
+            tx.send(event).unwrap();
+        }
+        let got = await_restart(&mut rx, Duration::from_secs(1), Some(7), &no_reason)
+            .await
+            .unwrap();
+        assert!(
+            matches!(got, Confirm::Died(ref m) if m == "exited Some(1)"),
+            "{got:?}"
+        );
     }
 }

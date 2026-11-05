@@ -55,9 +55,11 @@ pub fn parse_line(line: &str) -> OutputEvent {
 /// subscriber may read the status right after receiving one.
 ///
 /// After [`Supervisor::restart_now`], ignore everything before the first
-/// `Spawned` that follows the call: until then the events (an `Exited` of the
-/// old child, say) belong to the run being replaced. An `Exited` after that
-/// `Spawned` means the new child died.
+/// `Spawned` of a pid other than the one the call returned: until then the
+/// events (an `Exited` of the old child, say) belong to the run being
+/// replaced. (A subscriber can see that old child's own `Spawned` when it
+/// was respawned from backoff just before the call.) An `Exited` after the
+/// new child's `Spawned` means the new child died.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SupervisorEvent {
     /// A new child started; its pid is already in the status.
@@ -224,12 +226,14 @@ impl Supervisor {
     /// Restarts shoes at once: SIGTERMs a running child (SIGKILL after the
     /// TERM grace, should it ignore that), or cuts a pending backoff short.
     /// The respawn skips backoff and doesn't count as a failed run. Does
-    /// nothing once shutdown started. Returns without waiting for the child.
-    pub fn restart_now(&self) {
+    /// nothing once shutdown started. Returns without waiting for the child,
+    /// and with the pid of the child it signalled (`None` when none was
+    /// running), whose events a caller then knows aren't the new child's.
+    pub fn restart_now(&self) -> Option<u32> {
         if *self.shared.stop.borrow() {
-            return;
+            return None;
         }
-        {
+        let signalled = {
             // Under the status lock, against run_once recording a new pid:
             // either this sees the pid and stops that child, or the child
             // starts after this call and recording its pid clears the flag.
@@ -244,8 +248,10 @@ impl Supervisor {
                     self.timing.term_grace,
                 ));
             }
-        }
+            status.pid
+        };
         self.shared.kick.notify_waiters();
+        signalled
     }
 
     /// Stops the restart loop and the child (SIGTERM, then SIGKILL after the
