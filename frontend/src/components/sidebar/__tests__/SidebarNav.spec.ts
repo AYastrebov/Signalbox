@@ -89,6 +89,17 @@ describe('config nav item', () => {
       expect(document.activeElement).toBe(button.element)
     })
 
+    it('closes an open menu when its own button is tapped again', async () => {
+      const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
+      const button = w.get('[data-test="nav-menu-configure"]')
+      const panel = w.get(`#${button.attributes('aria-controls')}`)
+      await button.trigger('click')
+      expect(button.attributes('aria-expanded')).toBe('true')
+      await button.trigger('click')
+      expect(button.attributes('aria-expanded')).toBe('false')
+      expect(visible(panel)).toBe(false)
+    })
+
     it('marks the folded item that holds the current page', async () => {
       const w = await mountNav('hub', ['config-apply', 'forms-listeners'], '/listeners')
       const button = w.get('[data-test="nav-menu-configure"]')
