@@ -36,11 +36,23 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              // Vite's preload helper is shared with the entry: keep it in its
+              // own chunk, ahead of the codemirror group, so that group's
+              // dependency pull can't drag it (and the entry) into CodeMirror.
+              name: 'preload-helper',
+              test: /preload-helper/,
+              priority: 2,
+            },
+            {
               name: 'codemirror',
               test: /[\\/]node_modules[\\/](?:codemirror|codemirror-json-schema|@codemirror[\\/][^\\/]+|@lezer[\\/][^\\/]+)[\\/]/,
-              // Only those packages: pulling in their dependencies too would
-              // move Vite's preload helper (which the entry needs) in here.
-              includeDependenciesRecursively: false,
+              priority: 1,
+              // Take their dependencies too (loglevel, json-schema-library,
+              // shiki, …). Leaving those behind split CommonJS wrappers into
+              // the YamlEditor chunk, which imports this chunk back: a cycle
+              // that left `require_loglevel` undefined at load time (v0.3.0's
+              // "Couldn't load the editor").
+              includeDependenciesRecursively: true,
             },
           ],
         },
