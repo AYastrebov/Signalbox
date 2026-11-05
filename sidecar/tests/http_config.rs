@@ -282,6 +282,16 @@ async fn body_over_1mib_is_413() {
     assert_eq!(text(r).await, r#"{"message":"Request body too large"}"#);
 }
 
+/// The body limit wins over the missing If-Match: an oversized body is 413.
+#[tokio::test]
+async fn oversized_body_without_if_match_is_413() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let big = format!("# {}\n", "x".repeat(1 << 20));
+    let r = put(CONFIG, &put_body(&big)).cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
 #[tokio::test]
 async fn restore_creates_new_revision_with_restored_from() {
     let c = ctx(false).await;
