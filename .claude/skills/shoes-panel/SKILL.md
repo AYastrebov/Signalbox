@@ -9,7 +9,9 @@ description: >
   "panel", "dashboard", "web UI", "frontend", "controller", "Clash API", "shoes-admin",
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
-  outbounds, rules, logs, traffic charts or the config editor. Even casual mentions
+  outbounds, rules, logs, traffic charts, the config editor, the Listeners page,
+  protocol forms (EntryForm, presets, Adopt, Edit as YAML), the form registry
+  and schema walker, or the hub's /entries and /generate routes. Even casual mentions
   like "add a page", "new card component", or "change the sidebar" should trigger
   this skill.
 ---
@@ -27,8 +29,10 @@ Clash-compatible HTTP + WebSocket API enabled by a `clash_api` block in the
 shoes config. It runs in two modes (`lib/app-mode.ts`): **direct**, where the
 browser holds controller URLs and secrets, and **hub**, where it is served by
 the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
-controller through the hub's proxy. The panel is read-only today; config writes,
-users and share links come with spec 24's later milestones. Project rules live
+controller through the hub's proxy. In hub mode it also edits shoes' config: the
+YAML editor (`/config`, spec 26) and the protocol forms on the Listeners page
+(`/listeners`, spec 27, stage 1: server entries); exits, routing, users and
+share links come with later stages and milestones. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
@@ -47,11 +51,14 @@ frontend/src/
 │   ├── auth/                Welcome / unlock flow pieces (direct mode)
 │   ├── common/              DataCard, BrandMark
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlow*, TopDestinationsCard
+│   ├── forms/               EntryForm and its parts (spec 27, lazy only)
+│   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
+├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, presets, entry-yaml
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            runtime-config, vault, migrations
-├── mock/                    Mock controller (data.ts + server.ts)
+├── mock/                    Mock controller (data.ts + server.ts) and mock hub (hub.ts, VITE_MOCK_HUB)
 ├── router/                  Vue Router config
 ├── stores/                  Pinia: auth, server, session (hub sign-in), settings
 ├── types/api.ts             Controller types
@@ -60,6 +67,10 @@ frontend/src/
 ```
 
 For a file-by-file reference, read [references/architecture.md](references/architecture.md).
+For the protocol forms (schema walker, registry overlay, `EntryForm`, the Listeners
+page, the hub's `/entries` and `/generate` routes and the mock hub), read its
+"Protocol forms" section and [references/component-patterns.md](references/component-patterns.md)
+("Forms and Listeners Components").
 
 Shared composables you'll reach for repeatedly:
 
