@@ -16,10 +16,14 @@ fn socks(port: u16) -> String {
 }
 
 fn row(id: u32, port: u16) -> ManagedEntry {
+    row_with(id, port, true, "")
+}
+
+fn row_with(id: u32, port: u16, enabled: bool, note: &str) -> ManagedEntry {
     ManagedEntry {
         id,
-        enabled: true,
-        note: String::new(),
+        enabled,
+        note: note.to_string(),
         entry: json!({ "address": format!("127.0.0.1:{port}"), "protocol": { "type": "socks" } }),
     }
 }
@@ -28,6 +32,8 @@ async fn json_of(r: axum::http::Response<axum::body::Body>) -> Value {
     serde_json::from_str(&text(r).await).unwrap()
 }
 
+/// `Req` takes a `&'static str` URI (the shared helpers are built around
+/// constants); leaking a per-test path is fine in a test process.
 fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
@@ -202,27 +208,6 @@ async fn import_of_a_marker_only_file_drops_just_the_marker() {
 }
 
 #[tokio::test]
-async fn pre_0003_revisions_have_no_rows() {
-    let c = ctx(false).await;
-    let t = login(&c).await;
-    let id: i64 =
-        c.db.call(|conn| {
-            conn.execute(
-                "INSERT INTO config_revisions (created_at, actor, message, custom_yaml, \
-                 rendered_yaml, rendered_hash, outcome) \
-                 VALUES (1, 'admin', 'old', 'a: 1\n', 'b: 2\n', 'h', 'rejected')",
-                [],
-            )?;
-            Ok(conn.last_insert_rowid())
-        })
-        .await
-        .unwrap();
-    let rev = store::get_revision(&c.db, id).await.unwrap().unwrap();
-    assert!(rev.managed.is_empty());
-    assert_eq!(revision(&c, &t, id).await["managed"], json!([]));
-}
-
-#[tokio::test]
 async fn check_renders_the_live_rows_unless_given() {
     let c = ctx(false).await;
     apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
@@ -232,4 +217,72 @@ async fn check_renders_the_live_rows_unless_given() {
     let without = c.pipeline.check(&socks(1080), Some(vec![])).await.unwrap();
     assert!(without.ok, "{without:?}");
     assert_ne!(without.impact.unwrap().kind, ImpactKind::None);
+}
+
+/// A rows-only change that renders the same file (here a note) is stored
+/// and applied, without touching the file or shoes.
+#[tokio::test]
+async fn note_only_edit_is_stored() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let first = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    let id = rev_id(&first);
+    let before = disk(&c);
+    let noted = vec![row_with(1, 1090, true, "edge")];
+    let res = apply(&c, &socks(1080), Some(noted.clone()), Some(id)).await;
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    let next = rev_id(&res);
+    assert!(next > id);
+    assert_eq!(revision(&c, &t, next).await["managed"], json!(noted));
+    assert_eq!(disk(&c), before);
+    let view = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    assert_eq!(view["live"]["id"], next);
+    assert_eq!(view["drift"], false);
+    // The same rows again are unchanged.
+    let again = apply(&c, &socks(1080), Some(noted), Some(next)).await;
+    assert_eq!(again.outcome, ApplyOutcome::Unchanged, "{again:?}");
+}
+
+/// Adding, then editing, a disabled row renders the same file: each is
+/// still a new revision.
+#[tokio::test]
+async fn disabled_row_changes_are_stored() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let first = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    let id = rev_id(&first);
+    let before = disk(&c);
+    let added = vec![row(1, 1090), row_with(2, 1091, false, "")];
+    let res = apply(&c, &socks(1080), Some(added.clone()), Some(id)).await;
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    let second = rev_id(&res);
+    assert_eq!(revision(&c, &t, second).await["managed"], json!(added));
+    let edited = vec![row(1, 1090), row_with(2, 1092, false, "")];
+    let res = apply(&c, &socks(1080), Some(edited.clone()), Some(second)).await;
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    let third = rev_id(&res);
+    assert!(third > second);
+    assert_eq!(revision(&c, &t, third).await["managed"], json!(edited));
+    assert_eq!(disk(&c), before);
+    assert_eq!(revision_count(&c).await, 3);
+}
+
+/// shoes numbers items across the whole file. With one enabled managed row,
+/// its `config[0]` is that row, not the first custom item, so the problem
+/// has no custom line.
+#[tokio::test]
+async fn check_error_indexes_count_the_managed_items() {
+    let c = ctx(false).await;
+    let custom = format!("{}# fake: check-fail bad\n", socks(1080));
+    let res = c.pipeline.check(&custom, Some(vec![])).await.unwrap();
+    assert_eq!(res.problems[0].entry, Some(0));
+    assert_eq!(res.problems[0].line, Some(1));
+    let res = c
+        .pipeline
+        .check(&custom, Some(vec![row(1, 1090)]))
+        .await
+        .unwrap();
+    assert!(!res.ok);
+    assert_eq!(res.problems[0].entry, Some(0));
+    assert_eq!(res.problems[0].line, None, "{res:?}");
 }

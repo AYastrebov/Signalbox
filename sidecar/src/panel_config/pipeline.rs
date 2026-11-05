@@ -628,6 +628,7 @@ impl Inner {
                         .unwrap_or_default(),
                     message: "Overwrote a hand edit".to_owned(),
                     actor: actor.to_owned(),
+                    // Before `expected_live`, which moves `live` out.
                     managed: Some(live.as_ref().map(|r| r.managed.clone()).unwrap_or_default()),
                     expected_live: live.map(|r| r.summary.id),
                     urgency: Urgency::Now,
@@ -718,7 +719,7 @@ impl Inner {
 
     /// One apply run. Every check that can refuse the request happens here,
     /// in the worker, so it sees the state left by the previous run.
-    async fn run(&self, req: ApplyRequest, mode: RunMode) -> Reply {
+    async fn run(&self, mut req: ApplyRequest, mode: RunMode) -> Reply {
         let db = &self.deps.db;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
@@ -734,7 +735,7 @@ impl Inner {
             return Err(ApplyError::Stale { live: live_id });
         }
         let info = validate_custom(&req.custom_yaml).map_err(ApplyError::Invalid)?;
-        let rows = match req.managed {
+        let rows = match req.managed.take() {
             Some(rows) => rows,
             None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
         };
@@ -742,6 +743,12 @@ impl Inner {
         let items = managed_items(&rows);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash && mode != RunMode::Import {
+            let live_rows = live.as_ref().map_or(&[][..], |r| r.managed.as_slice());
+            if rows != live_rows {
+                // Notes and disabled rows don't render: the file stays as
+                // it is, but the rows are the new desired state.
+                return self.record_rows_only(req, rows, rendered, hash).await;
+            }
             if mode == RunMode::OverDrift {
                 // The file already is what the live revision renders.
                 self.finish().await?;
@@ -822,6 +829,41 @@ impl Inner {
             revision,
             problems,
             shoes_message,
+        })
+    }
+
+    /// Stores a revision whose rows changed but whose file is byte-identical
+    /// to the one on disk, which shoes already runs: no write, no reload.
+    async fn record_rows_only(
+        &self,
+        req: ApplyRequest,
+        rows: Vec<ManagedEntry>,
+        rendered: String,
+        hash: String,
+    ) -> Reply {
+        let db = &self.deps.db;
+        let id = store::insert_revision(
+            db,
+            NewRevision {
+                actor: req.actor,
+                message: req.message,
+                custom_yaml: req.custom_yaml,
+                rendered_yaml: rendered,
+                rendered_hash: hash,
+                outcome: Outcome::Applied,
+                shoes_message: None,
+                restored_from: req.restored_from,
+                managed: rows,
+            },
+        )
+        .await?;
+        self.finish().await?;
+        let revision = store::get_revision(db, id).await?.map(|r| r.summary);
+        Ok(ApplyResult {
+            outcome: ApplyOutcome::Applied,
+            revision,
+            problems: Vec::new(),
+            shoes_message: None,
         })
     }
 
