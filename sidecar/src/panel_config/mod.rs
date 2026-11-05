@@ -1,6 +1,7 @@
 //! Config model for the apply pipeline: shared JSON shapes and the rendering
 //! of `panel.shoes.yaml` from the stored custom text.
 
+pub mod impact;
 pub mod render;
 
 use serde::{Deserialize, Serialize};

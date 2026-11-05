@@ -1,0 +1,330 @@
+//! What an apply does to the running shoes: nothing, a reload, or a restart,
+//! and which listeners a reload would drop.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use saphyr::{LoadableYamlNode, MarkedYamlOwned, ScalarOwned, YamlDataOwned};
+
+use super::render::rendered_hash;
+use super::{Impact, ImpactKind};
+
+/// Keys that shoes reads only at startup. Under any `fake_ip` mapping the
+/// first four count; the rest count on TUN entries (`device_name` or
+/// `device_fd`).
+pub const RESTART_KEYS: &[&str] = &[
+    "ipv4_range",
+    "ipv6_range",
+    "max_entries",
+    "state_file",
+    "auto_route",
+    "auto_redirect",
+    "addresses",
+    "route_address",
+    "route_exclude_address",
+    "linux",
+];
+
+const FAKE_IP_KEYS: &[&str] = &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
+const TUN_KEYS: &[&str] = &[
+    "auto_route",
+    "auto_redirect",
+    "addresses",
+    "route_address",
+    "route_exclude_address",
+    "linux",
+];
+/// Protocol types that run on QUIC/UDP or WireGuard, which a reload cannot
+/// carry over.
+const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5", "wireguard"];
+
+fn entries(text: &str) -> Vec<MarkedYamlOwned> {
+    let Ok(docs) = MarkedYamlOwned::load_from_str(text) else {
+        return Vec::new();
+    };
+    match docs.into_iter().next().map(|d| d.data) {
+        Some(YamlDataOwned::Sequence(items)) => items,
+        _ => Vec::new(),
+    }
+}
+
+fn scalar(node: &MarkedYamlOwned) -> Option<String> {
+    match &node.data {
+        YamlDataOwned::Value(ScalarOwned::String(s)) => Some(s.clone()),
+        YamlDataOwned::Value(ScalarOwned::Integer(i)) => Some(i.to_string()),
+        YamlDataOwned::Value(ScalarOwned::Boolean(b)) => Some(b.to_string()),
+        YamlDataOwned::Representation(s, ..) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn get<'a>(node: &'a MarkedYamlOwned, key: &str) -> Option<&'a MarkedYamlOwned> {
+    let YamlDataOwned::Mapping(map) = &node.data else {
+        return None;
+    };
+    map.iter()
+        .find(|(k, _)| scalar(k).as_deref() == Some(key))
+        .map(|(_, v)| v)
+}
+
+/// A stable text form of a node, for comparing values.
+fn canon(node: &MarkedYamlOwned) -> String {
+    match &node.data {
+        YamlDataOwned::Sequence(items) => {
+            let parts: Vec<String> = items.iter().map(canon).collect();
+            format!("[{}]", parts.join(","))
+        }
+        YamlDataOwned::Mapping(map) => {
+            let mut parts: Vec<String> = map
+                .iter()
+                .map(|(k, v)| format!("{}:{}", canon(k), canon(v)))
+                .collect();
+            parts.sort();
+            format!("{{{}}}", parts.join(","))
+        }
+        YamlDataOwned::Value(ScalarOwned::Null) => "~".to_string(),
+        YamlDataOwned::Value(ScalarOwned::FloatingPoint(f)) => format!("{f}"),
+        _ => format!("{:?}", scalar(node).unwrap_or_default()),
+    }
+}
+
+fn is_tun(entry: &MarkedYamlOwned) -> bool {
+    get(entry, "device_name").is_some() || get(entry, "device_fd").is_some()
+}
+
+fn label(entry: &MarkedYamlOwned, index: usize) -> String {
+    let first_address = || match &get(entry, "addresses")?.data {
+        YamlDataOwned::Sequence(items) => items.first().and_then(scalar),
+        _ => None,
+    };
+    get(entry, "name")
+        .and_then(scalar)
+        .or_else(|| get(entry, "address").and_then(scalar))
+        .or_else(first_address)
+        .or_else(|| get(entry, "device_name").and_then(scalar))
+        .unwrap_or_else(|| format!("config[{index}]"))
+}
+
+fn drops(entry: &MarkedYamlOwned) -> bool {
+    if get(entry, "transport").and_then(scalar).as_deref() == Some("quic") {
+        return true;
+    }
+    if is_tun(entry) {
+        return true;
+    }
+    let ty = get(entry, "protocol").and_then(|p| match &p.data {
+        YamlDataOwned::Mapping(_) => get(p, "type").and_then(scalar),
+        _ => scalar(p),
+    });
+    ty.is_some_and(|t| DROPPING_TYPES.contains(&t.as_str()))
+}
+
+/// Record every `fake_ip` mapping's startup-only keys, wherever it sits.
+fn walk_fake_ip(node: &MarkedYamlOwned, path: &str, out: &mut BTreeMap<String, String>) {
+    match &node.data {
+        YamlDataOwned::Mapping(map) => {
+            for (k, v) in map {
+                let name = scalar(k).unwrap_or_default();
+                let child = format!("{path}.{name}");
+                if name == "fake_ip"
+                    && let YamlDataOwned::Mapping(inner) = &v.data
+                {
+                    for (ik, iv) in inner {
+                        let key = scalar(ik).unwrap_or_default();
+                        if FAKE_IP_KEYS.contains(&key.as_str()) {
+                            out.insert(format!("{child}.{key}"), canon(iv));
+                        }
+                    }
+                }
+                walk_fake_ip(v, &child, out);
+            }
+        }
+        YamlDataOwned::Sequence(items) => {
+            for (i, v) in items.iter().enumerate() {
+                walk_fake_ip(v, &format!("{path}[{i}]"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn restart_values(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (i, entry) in entries(text).iter().enumerate() {
+        walk_fake_ip(entry, &format!("[{i}]"), &mut out);
+        if is_tun(entry) {
+            for key in TUN_KEYS {
+                if let Some(v) = get(entry, key) {
+                    out.insert(format!("[{i}].{key}"), canon(v));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn dropped_labels(text: &str, out: &mut BTreeSet<String>) {
+    for (i, entry) in entries(text).iter().enumerate() {
+        if drops(entry) {
+            out.insert(label(entry, i));
+        }
+    }
+}
+
+/// Classify a change from `old_rendered` to `new_rendered`.
+///
+/// `main_yaml` is the user's main config, whose listeners a reload would also
+/// drop. Text that does not parse counts as having no entries.
+pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact {
+    if rendered_hash(old_rendered) == rendered_hash(new_rendered) {
+        return Impact {
+            kind: ImpactKind::None,
+            dropped: Vec::new(),
+        };
+    }
+    let mut dropped = BTreeSet::new();
+    for text in [old_rendered, new_rendered, main_yaml] {
+        dropped_labels(text, &mut dropped);
+    }
+    let kind = if restart_values(old_rendered) != restart_values(new_rendered) {
+        ImpactKind::Restart
+    } else {
+        ImpactKind::Reload
+    };
+    Impact {
+        kind,
+        dropped: dropped.into_iter().collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(old: &str, new: &str) -> Impact {
+        impact(old, new, "")
+    }
+
+    const A: &str = "- address: 0.0.0.0:1080\n  protocol:\n    type: socks\n";
+    const B: &str = "- address: 0.0.0.0:1081\n  protocol:\n    type: socks\n";
+
+    #[test]
+    fn unchanged_is_none() {
+        let i = run(A, A);
+        assert_eq!(i.kind, ImpactKind::None);
+        assert!(i.dropped.is_empty());
+    }
+
+    #[test]
+    fn plain_change_is_reload_with_no_drops() {
+        let i = run(A, &format!("{A}{B}"));
+        assert_eq!(i.kind, ImpactKind::Reload);
+        assert!(i.dropped.is_empty());
+    }
+
+    #[test]
+    fn quic_listener_dropped() {
+        let q =
+            "- name: hy\n  address: 0.0.0.0:443\n  transport: quic\n  protocol:\n    type: socks\n";
+        assert_eq!(run(q, A).dropped, vec!["hy"]);
+        assert_eq!(run(A, q).dropped, vec!["hy"]);
+    }
+
+    #[test]
+    fn hysteria2_and_tuic_by_type() {
+        for ty in ["hysteria2", "hy2", "tuic", "tuicv5"] {
+            let s = format!("- name: x\n  address: 0.0.0.0:443\n  protocol:\n    type: {ty}\n");
+            assert_eq!(run(A, &s).dropped, vec!["x"], "{ty}");
+        }
+    }
+
+    #[test]
+    fn wireguard_dropped() {
+        let s = "- name: wg\n  address: 0.0.0.0:51820\n  protocol:\n    type: wireguard\n";
+        assert_eq!(run(A, s).dropped, vec!["wg"]);
+    }
+
+    #[test]
+    fn tun_dropped() {
+        let s = "- device_name: tun0\n  address: 10.0.0.1\n";
+        assert_eq!(run(A, s).dropped, vec!["10.0.0.1"]);
+        let s = "- device_name: tun0\n";
+        assert_eq!(run(A, s).dropped, vec!["tun0"]);
+        let s = "- name: t\n  device_name: tun0\n";
+        assert_eq!(run(A, s).dropped, vec!["t"]);
+    }
+
+    #[test]
+    fn label_fallback() {
+        let t = "protocol:\n    type: hy2\n";
+        let s = format!(
+            "- address: 1.1.1.1:1\n  {t}- addresses: [2.2.2.2:2]\n  {t}- device_name: tunx\n- protocol:\n    type: hy2\n"
+        );
+        assert_eq!(
+            run(A, &s).dropped,
+            vec!["1.1.1.1:1", "2.2.2.2:2", "config[3]", "tunx"]
+        );
+    }
+
+    fn fake_ip(range: &str, state: &str) -> String {
+        format!(
+            "- address: 0.0.0.0:1080\n  protocol:\n    type: socks\n  dns:\n    fake_ip:\n      ipv4_range: {range}\n      state_file: {state}\n"
+        )
+    }
+
+    #[test]
+    fn fake_ip_range_change_is_restart() {
+        let i = run(
+            &fake_ip("198.18.0.0/16", "a"),
+            &fake_ip("198.19.0.0/16", "a"),
+        );
+        assert_eq!(i.kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn fake_ip_state_file_change_is_restart() {
+        let i = run(
+            &fake_ip("198.18.0.0/16", "a"),
+            &fake_ip("198.18.0.0/16", "b"),
+        );
+        assert_eq!(i.kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn managed_tun_route_change_is_restart() {
+        let t = |r: &str| format!("- device_name: tun0\n  route_address: [{r}]\n");
+        let i = run(&t("10.0.0.0/8"), &t("10.1.0.0/16"));
+        assert_eq!(i.kind, ImpactKind::Restart);
+        assert_eq!(i.dropped, vec!["tun0"]);
+    }
+
+    #[test]
+    fn unrelated_dns_change_is_reload() {
+        let d = |b: &str| {
+            format!(
+                "- address: 0.0.0.0:1080\n  protocol:\n    type: socks\n  dns:\n    bypass_domains: [{b}]\n"
+            )
+        };
+        assert_eq!(run(&d("a.com"), &d("b.com")).kind, ImpactKind::Reload);
+    }
+
+    #[test]
+    fn route_address_on_non_tun_is_ignored() {
+        let t = |r: &str| format!("- address: 0.0.0.0:1\n  route_address: [{r}]\n");
+        assert_eq!(run(&t("a"), &t("b")).kind, ImpactKind::Reload);
+    }
+
+    #[test]
+    fn main_yaml_listeners_counted() {
+        let main = "- name: mq\n  address: 0.0.0.0:443\n  transport: quic\n- device_name: tun9\n";
+        let i = impact(A, B, main);
+        assert_eq!(i.kind, ImpactKind::Reload);
+        assert_eq!(i.dropped, vec!["mq", "tun9"]);
+    }
+
+    #[test]
+    fn unparseable_yaml_does_not_panic() {
+        let i = impact("a: [", A, "::: {");
+        assert_eq!(i.kind, ImpactKind::Reload);
+        assert!(i.dropped.is_empty());
+    }
+}
