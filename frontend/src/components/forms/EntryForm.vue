@@ -10,7 +10,7 @@
 // mode's last value) belong to one instance. Pass `fresh` for a new entry, so its blank
 // required fields wait to be touched instead of opening in red.
 //
-// Import only from lazy code: this pulls in validate.ts, and with it ajv.
+// Import only from lazy code: this pulls in validate.ts, and with it the entry validator.
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
@@ -58,7 +58,7 @@ const problems = computed<FieldProblem[]>(() => {
   const name = typeof e.name === 'string' ? e.name : ''
   const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: 'name', messageKey: 'forms.problem.nameTaken', params: { name } }] : []
   const seen = new Set<string>()
-  return [...fieldRules(e), ...validateEntry(e, root), ...names, ...ctx.locals.values()].filter((p) => {
+  return [...fieldRules(e), ...validateEntry(e), ...names, ...ctx.locals.values()].filter((p) => {
     const id = problemId(p)
     if (seen.has(id)) return false
     seen.add(id)

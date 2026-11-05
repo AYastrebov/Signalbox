@@ -219,5 +219,5 @@ Later stages get their steps in their own PRs.
 **Left to the builder:**
 
 - The overlay's exact format and file layout.
-- Which JSON-schema validator the panel uses for inline checks (it must stay out of the main bundle, like the editor). Settled in stage 1: ajv, loaded only with the lazy forms (`check:bundle` fails if it reaches the entry chunk).
+- Which JSON-schema validator the panel uses for inline checks (it must stay out of the main bundle, like the editor). Settled in stage 1: ajv, loaded only with the lazy forms (`check:bundle` fails if it reaches the entry chunk). The validator is compiled ahead of time (`tools/gen-entry-validator.mjs`, ajv's standalone code), because the hub's CSP refuses the `new Function` that ajv's runtime compile needs.
 - How problems from `shoes check` map to form fields when shoes names a nested path. Stage 1 lists them as text above the form, unmapped.
