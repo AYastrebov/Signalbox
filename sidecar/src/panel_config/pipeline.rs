@@ -513,17 +513,22 @@ impl Inner {
             },
         )
         .await?;
-        let (outcome, problems, shoes_message) = match self.attempt(&disk, &rendered, &info).await {
-            Ok(done) => done,
+        let attempted = self.attempt(&disk, &rendered, &info).await;
+        let recorded = match &attempted {
+            Ok((outcome, _, message)) => {
+                store::set_outcome(db, id, *outcome, message.clone()).await
+            }
             Err(e) => {
                 let note = format!("internal error: {e:#}");
-                let _ = store::set_outcome(db, id, Outcome::Interrupted, Some(note)).await;
-                let _ = self.finish().await;
-                return Err(ApplyError::Internal(e));
+                store::set_outcome(db, id, Outcome::Interrupted, Some(note)).await
             }
         };
-        store::set_outcome(db, id, outcome, shoes_message.clone()).await?;
-        self.finish().await?;
+        // Whatever failed above, the stored disk hash must match the file,
+        // or every later apply would be refused as drift.
+        let finished = self.finish().await;
+        let (outcome, problems, shoes_message) = attempted?;
+        recorded?;
+        finished?;
         let revision = store::get_revision(db, id).await?.map(|r| r.summary);
         Ok(ApplyResult {
             outcome: outcome.into(),
@@ -540,6 +545,14 @@ impl Inner {
         store::set_disk_hash(&self.deps.db, &rendered_hash(&disk)).await?;
         store::prune(&self.deps.db, store::KEEP_REVISIONS).await?;
         self.refresh_cache().await
+    }
+
+    /// Records the hash of the file about to be on disk, before the rename
+    /// that puts it there, so `status()` doesn't report our own swap as drift.
+    async fn expect_disk(&self, hash: &str) -> anyhow::Result<()> {
+        store::set_disk_hash(&self.deps.db, hash).await?;
+        lock(&self.cached).disk_hash = Some(hash.to_owned());
+        Ok(())
     }
 
     /// Check, swap, trigger, confirm, roll back. Returns the outcome, the
@@ -561,7 +574,8 @@ impl Inner {
         let sup = &self.deps.supervisor;
         let restart = super::impact::impact(old, rendered, &main).kind == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
-        let had_prev = self.swap(&candidate.0).await?;
+        let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
+        let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
 
         // Subscribe before triggering, so no answer is missed.
         let mut rx = sup.subscribe();
@@ -582,16 +596,16 @@ impl Inner {
                 )),
             ),
             Confirm::Rejected(msg) => {
-                self.restore(had_prev).await?;
+                self.restore(had_prev, &old_hash).await?;
                 (Outcome::Rejected, Vec::new(), Some(msg))
             }
             Confirm::SpawnFailed(msg) => {
                 // A missing binary won't start whatever the file says.
-                self.restore(had_prev).await?;
+                self.restore(had_prev, &old_hash).await?;
                 (Outcome::FailedRestored, Vec::new(), Some(msg))
             }
             Confirm::Died(msg) => {
-                self.restore(had_prev).await?;
+                self.restore(had_prev, &old_hash).await?;
                 let mut rx = sup.subscribe();
                 sup.restart_now();
                 let after = match self.await_restart(&mut rx).await? {
@@ -612,15 +626,20 @@ impl Inner {
 
     /// Moves the live file to `.prev` and the candidate into place. Returns
     /// whether there was a live file.
-    async fn swap(&self, candidate: &Path) -> anyhow::Result<bool> {
+    async fn swap(&self, candidate: &Path, new_hash: &str, old_hash: &str) -> anyhow::Result<bool> {
         let (panel, prev) = (self.path(PANEL_FILE), self.path(PREV_FILE));
+        self.expect_disk(new_hash).await?;
         let had_prev = match tokio::fs::rename(&panel, &prev).await {
             Ok(()) => true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e).context("moving panel.shoes.yaml to .prev"),
+            Err(e) => {
+                self.expect_disk(old_hash).await?;
+                return Err(e).context("moving panel.shoes.yaml to .prev");
+            }
         };
         if let Err(e) = tokio::fs::rename(candidate, &panel).await {
             if had_prev {
+                self.expect_disk(old_hash).await?;
                 let _ = tokio::fs::rename(&prev, &panel).await;
             }
             return Err(e).context("moving the candidate into place");
@@ -629,14 +648,17 @@ impl Inner {
     }
 
     /// Puts `.prev` back (or an empty config when there was no file).
-    async fn restore(&self, had_prev: bool) -> anyhow::Result<()> {
+    async fn restore(&self, had_prev: bool, old_hash: &str) -> anyhow::Result<()> {
         let panel = self.path(PANEL_FILE);
         if had_prev {
+            self.expect_disk(old_hash).await?;
             tokio::fs::rename(self.path(PREV_FILE), &panel)
                 .await
                 .context("restoring panel.shoes.yaml.prev")
         } else {
-            tokio::fs::write(&panel, render("", ""))
+            let empty = render("", "");
+            self.expect_disk(&rendered_hash(&empty)).await?;
+            tokio::fs::write(&panel, empty)
                 .await
                 .context("restoring an empty panel.shoes.yaml")
         }

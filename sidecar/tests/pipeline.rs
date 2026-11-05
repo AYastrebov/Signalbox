@@ -38,7 +38,7 @@ struct Harness {
 }
 
 impl Harness {
-    /// Starts shoes on `panel_body` and waits for it to be ready.
+    /// Starts shoes on `[]` and waits for it to be ready.
     async fn new() -> Self {
         let h = Self::with_panel("[]\n").await;
         h.wait_for("shoes ready", |h| h.sup.status().state == ShoesState::Ready)
@@ -48,13 +48,19 @@ impl Harness {
 
     /// Starts shoes on `panel_body` without waiting for anything.
     async fn with_panel(panel_body: &str) -> Self {
+        Self::with_supervisor_bin(panel_body, fake_bin()).await
+    }
+
+    /// As `with_panel`, but the supervisor runs `sup_bin` while `shoes check`
+    /// still runs the fake.
+    async fn with_supervisor_bin(panel_body: &str, sup_bin: PathBuf) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.yaml");
         let panel = dir.path().join("panel.shoes.yaml");
         std::fs::write(&main, MAIN_YAML).unwrap();
         std::fs::write(&panel, panel_body).unwrap();
         let sup = Supervisor::start_with_timing(
-            fake_bin(),
+            sup_bin,
             vec![
                 OsString::from("reloadable"),
                 main.into_os_string(),
@@ -92,6 +98,11 @@ impl Harness {
 
     fn disk(&self) -> String {
         std::fs::read_to_string(self.path("panel.shoes.yaml")).unwrap()
+    }
+
+    /// Whether the file holds `text`; false mid-swap, when it's briefly gone.
+    fn disk_is(&self, text: &str) -> bool {
+        std::fs::read_to_string(self.path("panel.shoes.yaml")).is_ok_and(|t| t == text)
     }
 
     fn hups(&self) -> String {
@@ -329,8 +340,6 @@ async fn recovers_when_shoes_is_down() {
     assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
     assert_eq!(h.disk(), render("", &custom));
     assert_eq!(h.sup.status().state, ShoesState::Ready);
-    // Reached by restarting, not by SIGHUP.
-    assert_eq!(h.hups(), "0");
 }
 
 #[tokio::test]
@@ -405,14 +414,14 @@ async fn restart_only_change_restarts() {
     let h = Harness::new().await;
     h.applied(&fake_ip("198.18.0.0/16")).await;
     let pid = h.sup.status().pid;
-    let hups = h.hups();
     let res = h.apply(&fake_ip("198.19.0.0/16")).await.unwrap();
     assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
     assert_eq!(h.disk(), render("", &fake_ip("198.19.0.0/16")));
     let status = h.sup.status();
     assert_eq!(status.state, ShoesState::Ready);
+    // A new pid is the evidence: a SIGHUP keeps the process, and the fake
+    // resets `.hups` on every start, so counting HUPs proves nothing here.
     assert_ne!(status.pid, pid, "restarted");
-    assert_eq!(h.hups(), hups, "no SIGHUP");
 }
 
 #[tokio::test]
@@ -502,4 +511,113 @@ async fn view_redacts_main_yaml() {
     let status = h.pipeline.status();
     assert_eq!(status.live_revision, Some(rev_id(&res)));
     assert_eq!(status.outcome, Some(Outcome::Applied));
+}
+
+#[tokio::test]
+async fn own_swap_is_not_drift() {
+    let h = Harness::new().await;
+    let custom = with_marker(1080, "hup-silent");
+    let silent = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move { pipeline.apply(request(&custom, None, Urgency::Now)).await })
+    };
+    let new = render("", &with_marker(1080, "hup-silent"));
+    h.wait_for("the swap", |h| h.disk_is(&new)).await;
+    // Waiting for shoes' answer now (up to the 2 s confirm timeout).
+    assert!(!silent.is_finished());
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+    let res = silent.await.unwrap().unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Unconfirmed);
+
+    let previous = h.disk();
+    let res = h.apply(&with_marker(1081, "hup-retained")).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected);
+    assert_eq!(h.disk(), previous);
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+}
+
+/// Outcome table row 4: a restart ends in a crash before `Servers ready`.
+#[tokio::test]
+async fn restart_crash_restores_and_restarts() {
+    let h = Harness::new().await;
+    let good = h.applied(&socks(1080)).await;
+    let previous = h.disk();
+    // A restart-only change, so the pipeline restarts instead of reloading,
+    // and the new child crashes on start.
+    let bad = format!("{}# fake: start-crash\n", fake_ip("198.18.0.0/16"));
+    let res = h.apply(&bad).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::FailedRestored, "{res:?}");
+    let msg = res.shoes_message.unwrap();
+    assert!(
+        msg.contains("shoes exited with code 1: shoes: fake start failure"),
+        "{msg}"
+    );
+    assert!(
+        msg.contains("restarted on the previous file: Servers ready"),
+        "{msg}"
+    );
+    assert_eq!(h.disk(), previous);
+    assert_eq!(h.sup.status().state, ShoesState::Ready);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+    assert!(!h.pipeline.status().drift);
+}
+
+/// R8: a restart whose spawn fails is `failed_restored` at once, not a
+/// confirm-timeout wait for `unconfirmed`.
+#[tokio::test]
+async fn spawn_failure_is_failed_restored_without_waiting() {
+    let missing = PathBuf::from("/nonexistent/shoes-for-pipeline-test");
+    let h = Harness::with_supervisor_bin("[]\n", missing).await;
+    h.wait_for("a failed spawn", |h| h.sup.status().last_error.is_some())
+        .await;
+    let before = h.disk();
+    let started = Instant::now();
+    let res = h.apply(&socks(1080)).await.unwrap();
+    assert!(
+        started.elapsed() < Duration::from_millis(1500),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(res.outcome, ApplyOutcome::FailedRestored, "{res:?}");
+    assert!(
+        res.shoes_message
+            .as_deref()
+            .unwrap()
+            .contains("failed to start /nonexistent/shoes-for-pipeline-test"),
+        "{res:?}"
+    );
+    assert_eq!(h.disk(), before);
+    assert_eq!(h.live_id().await, None);
+    assert!(!h.pipeline.status().drift);
+}
+
+/// R12: when recording the outcome fails, the run still reconciles the disk
+/// hash, so the next apply isn't refused as drift.
+#[tokio::test]
+async fn failed_bookkeeping_does_not_lock_out() {
+    let h = Harness::new().await;
+    let custom = with_marker(1080, "hup-silent");
+    let run = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move { pipeline.apply(request(&custom, None, Urgency::Now)).await })
+    };
+    let new = render("", &with_marker(1080, "hup-silent"));
+    h.wait_for("the swap", |h| h.disk_is(&new)).await;
+    // Break the revisions table while the run waits for shoes.
+    h.db.call(|c| c.execute_batch("ALTER TABLE config_revisions RENAME TO hidden"))
+        .await
+        .unwrap();
+    match run.await.unwrap() {
+        Err(ApplyError::Internal(_)) => {}
+        other => panic!("expected Internal, got {other:?}"),
+    }
+    h.db.call(|c| c.execute_batch("ALTER TABLE hidden RENAME TO config_revisions"))
+        .await
+        .unwrap();
+    assert!(!h.pipeline.status().drift);
+    let res = h.apply(&socks(1081)).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.disk(), render("", &socks(1081)));
 }
