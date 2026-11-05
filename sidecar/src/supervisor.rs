@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,11 +15,12 @@ use nix::unistd::Pid;
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
 const RING_CAPACITY: usize = 200;
 const TERM_GRACE: Duration = Duration::from_secs(10);
+const EVENT_CAPACITY: usize = 64;
 
 /// What a shoes output line means. Milestone 2's reload pipeline consumes this.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +46,17 @@ pub fn parse_line(line: &str) -> OutputEvent {
         return OutputEvent::ActivationFailed(rest.trim().to_string());
     }
     OutputEvent::Other
+}
+
+/// What subscribers of [`Supervisor::subscribe`] see: every recognized output
+/// line (never [`OutputEvent::Other`]) and every child exit, shutdown included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SupervisorEvent {
+    Output(OutputEvent),
+    /// The child's exit code, or `None` when a signal killed it.
+    Exited {
+        code: Option<i32>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -107,6 +120,38 @@ struct Shared {
     last_stderr: Mutex<Option<String>>,
     stop: watch::Sender<bool>,
     done: watch::Sender<bool>,
+    events: broadcast::Sender<SupervisorEvent>,
+    /// Wakes the run loop out of a backoff sleep (see `restart_now`).
+    kick: Notify,
+    /// Set by `restart_now`: respawn after the next exit without backoff and
+    /// without counting it as a failed run.
+    skip_backoff: AtomicBool,
+}
+
+impl Shared {
+    fn new() -> Self {
+        Shared {
+            status: Mutex::new(ShoesStatus {
+                state: ShoesState::Starting,
+                pid: None,
+                restarts: 0,
+                version: None,
+                last_error: None,
+            }),
+            lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
+            last_stderr: Mutex::new(None),
+            stop: watch::channel(false).0,
+            done: watch::channel(false).0,
+            events: broadcast::channel(EVENT_CAPACITY).0,
+            kick: Notify::new(),
+            skip_backoff: AtomicBool::new(false),
+        }
+    }
+
+    fn emit(&self, event: SupervisorEvent) {
+        // No subscribers is fine.
+        let _ = self.events.send(event);
+    }
 }
 
 #[derive(Clone)]
@@ -124,19 +169,7 @@ impl Supervisor {
         args: Vec<OsString>,
         timing: SupervisorTiming,
     ) -> Supervisor {
-        let shared = Arc::new(Shared {
-            status: Mutex::new(ShoesStatus {
-                state: ShoesState::Starting,
-                pid: None,
-                restarts: 0,
-                version: None,
-                last_error: None,
-            }),
-            lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
-            last_stderr: Mutex::new(None),
-            stop: watch::channel(false).0,
-            done: watch::channel(false).0,
-        });
+        let shared = Arc::new(Shared::new());
         tokio::spawn(run_loop(shared.clone(), bin, args, timing));
         Supervisor { shared }
     }
@@ -147,6 +180,37 @@ impl Supervisor {
 
     pub fn recent_lines(&self) -> Vec<String> {
         self.shared.lines.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// A fresh receiver of output events and exits from now on.
+    pub fn subscribe(&self) -> broadcast::Receiver<SupervisorEvent> {
+        self.shared.events.subscribe()
+    }
+
+    /// Asks the running shoes to reload its config (SIGHUP). The outcome
+    /// arrives on the event stream.
+    pub fn reload(&self) -> anyhow::Result<()> {
+        let pid = self
+            .status()
+            .pid
+            .ok_or_else(|| anyhow::anyhow!("shoes is not running"))?;
+        kill(Pid::from_raw(pid as i32), Signal::SIGHUP)
+            .map_err(|err| anyhow::anyhow!("signalling shoes: {err}"))
+    }
+
+    /// Restarts shoes at once: SIGTERMs a running child, or cuts a pending
+    /// backoff short. The respawn skips backoff and doesn't count as a failed
+    /// run. Does nothing once shutdown started.
+    pub fn restart_now(&self) {
+        if *self.shared.stop.borrow() {
+            return;
+        }
+        // Flag first, so the run loop sees it whichever way it gets woken.
+        self.shared.skip_backoff.store(true, Ordering::SeqCst);
+        if let Some(pid) = self.status().pid {
+            let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+        }
+        self.shared.kick.notify_waiters();
     }
 
     /// Stops the restart loop and the child (SIGTERM, then SIGKILL after 10 s).
@@ -226,8 +290,12 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
     // unwinding run_once and leaving shoes dead with no restart.
     let _ = writeln!(out, "{line}");
     push_line(shared, line);
+    let event = parse_line(line);
+    if event != OutputEvent::Other {
+        shared.emit(SupervisorEvent::Output(event.clone()));
+    }
     let mut status = shared.status.lock().unwrap();
-    match parse_line(line) {
+    match event {
         OutputEvent::Ready => {
             if status.state == ShoesState::Starting {
                 status.state = ShoesState::Ready;
@@ -281,11 +349,12 @@ async fn run_loop(
         }
         *shared.last_stderr.lock().unwrap() = None;
         match run_once(&shared, &bin, &args, &mut stop, timing).await {
-            Ok(()) => {
+            Ok(code) => {
                 // The child exited: its last stderr line is the best clue why.
                 if let Some(line) = shared.last_stderr.lock().unwrap().take() {
                     shared.status.lock().unwrap().last_error = Some(line);
                 }
+                shared.emit(SupervisorEvent::Exited { code });
             }
             Err(err) => {
                 let mut s = shared.status.lock().unwrap();
@@ -300,6 +369,14 @@ async fn run_loop(
         if *stop.borrow() {
             break;
         }
+        // Registered before the flag check, so a `restart_now` racing it
+        // either sets the flag first or wakes this.
+        let kicked = shared.kick.notified();
+        tokio::pin!(kicked);
+        kicked.as_mut().enable();
+        if shared.skip_backoff.swap(false, Ordering::SeqCst) {
+            continue;
+        }
         let delay = {
             let mut s = shared.status.lock().unwrap();
             if started.elapsed() >= timing.reset_after {
@@ -311,20 +388,24 @@ async fn run_loop(
         };
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
+            _ = &mut kicked => {
+                shared.skip_backoff.store(false, Ordering::SeqCst);
+            }
             _ = stopped(&mut stop) => {}
         }
     }
     shared.done.send_replace(true);
 }
 
-/// Runs one child to exit (or until shutdown asks it to stop).
+/// Runs one child to exit (or until shutdown asks it to stop) and returns its
+/// exit code, `None` when a signal ended it.
 async fn run_once(
     shared: &Arc<Shared>,
     bin: &PathBuf,
     args: &[OsString],
     stop: &mut watch::Receiver<bool>,
     timing: SupervisorTiming,
-) -> std::io::Result<()> {
+) -> std::io::Result<Option<i32>> {
     let mut child = Command::new(bin)
         .args(args)
         .stdin(Stdio::null())
@@ -341,14 +422,15 @@ async fn run_once(
     tokio::pin!(reset);
     let mut reset_fired = false;
     let mut exited = false;
+    let mut code = None;
 
     while !(exited && out_done && err_done) {
         tokio::select! {
             _ = stopped(stop) => {
-                terminate(&mut child).await;
+                let code = terminate(&mut child).await;
                 // Pick up anything the child printed on its way out.
                 drain(shared, &mut out, &mut err).await;
-                return Ok(());
+                return Ok(code);
             }
             line = out.next(), if !out_done => match line {
                 Some(l) => handle_line(shared, &l, false),
@@ -358,14 +440,17 @@ async fn run_once(
                 Some(l) => handle_line(shared, &l, true),
                 None => err_done = true,
             },
-            _ = child.wait(), if !exited => exited = true,
+            status = child.wait(), if !exited => {
+                exited = true;
+                code = status.ok().and_then(|s| s.code());
+            }
             _ = &mut reset, if !reset_fired => {
                 reset_fired = true;
                 shared.status.lock().unwrap().restarts = 0;
             }
         }
     }
-    Ok(())
+    Ok(code)
 }
 
 async fn drain(
@@ -384,14 +469,16 @@ async fn drain(
     .await;
 }
 
-async fn terminate(child: &mut tokio::process::Child) {
+/// Stops the child and returns its exit code (`None` when a signal ended it).
+async fn terminate(child: &mut tokio::process::Child) -> Option<i32> {
     if let Some(pid) = child.id() {
         let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
-        if tokio::time::timeout(TERM_GRACE, child.wait()).await.is_ok() {
-            return;
+        if let Ok(status) = tokio::time::timeout(TERM_GRACE, child.wait()).await {
+            return status.ok().and_then(|s| s.code());
         }
     }
     let _ = child.kill().await;
+    child.wait().await.ok().and_then(|s| s.code())
 }
 
 #[cfg(test)]
@@ -429,19 +516,7 @@ mod tests {
     }
 
     fn test_shared() -> Shared {
-        Shared {
-            status: Mutex::new(ShoesStatus {
-                state: ShoesState::Starting,
-                pid: None,
-                restarts: 0,
-                version: None,
-                last_error: None,
-            }),
-            lines: Mutex::new(VecDeque::new()),
-            last_stderr: Mutex::new(None),
-            stop: watch::channel(false).0,
-            done: watch::channel(false).0,
-        }
+        Shared::new()
     }
 
     #[test]

@@ -30,6 +30,64 @@ case "$mode" in
     echo "Servers ready"
     exec sleep 100000
     ;;
+  check)
+    # check <main> <panel>: a dry run of the candidate panel file.
+    panel="$3"
+    msg=$(sed -n 's/^# fake: check-fail //p' "$panel" | head -n 1)
+    if [ -n "$msg" ]; then
+      echo "shoes: $panel: config[0]: $msg" >&2
+      exit 1
+    fi
+    if grep -qx '# fake: check-hang' "$panel"; then
+      sleep 100000
+    fi
+    echo "Starting dry run."
+    echo "Configuration valid"
+    exit 0
+    ;;
+  reloadable)
+    # reloadable <main> <panel>: serves until SIGTERM and answers SIGHUP
+    # according to the marker in the panel file at that moment.
+    panel="$3"
+    hups=0
+    echo "$hups" > "$panel.hups"
+    has() { grep -qx "# fake: $1" "$panel"; }
+    on_hup() {
+      hups=$((hups + 1))
+      echo "$hups" > "$panel.hups"
+      if has hup-retained; then
+        echo "Reload rejected; current servers retained: fake"
+      elif has hup-restored; then
+        echo "Reload rejected; previous servers restored: fake"
+      elif has hup-fatal; then
+        echo "shoes: Reload activation failed: fake; rollback failed: fake; shutdown: ()" >&2
+        exit 1
+      elif has hup-silent; then
+        :
+      else
+        echo "Servers ready"
+      fi
+    }
+    sleeper=
+    on_term() {
+      [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+      exit 0
+    }
+    trap on_hup HUP
+    trap on_term TERM
+    if has start-crash; then
+      echo "shoes: fake start failure" >&2
+      exit 1
+    fi
+    echo "Servers ready"
+    # One process that keeps handling HUP: `wait` returns when a trap fires.
+    # The sleeper's output goes nowhere so it never holds our pipes open.
+    while :; do
+      sleep 1 >/dev/null 2>&1 &
+      sleeper=$!
+      wait "$sleeper"
+    done
+    ;;
   *)
     echo "fake-shoes: unknown FAKE_SHOES_MODE '$mode'" >&2
     exit 2

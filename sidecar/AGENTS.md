@@ -52,5 +52,5 @@ All HTTP routes live under the random `/<panel_path>/`. Anything outside it gets
 ## Testing notes
 
 - HTTP tests build the router in-process with the helpers in `tests/common/mod.rs` (`ctx`, `login`, `get`/`post`). Reuse them rather than copying them.
-- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`). Add a mode for new shoes behavior instead of depending on a real binary.
+- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`, plus `check <main> <panel>` and `reloadable <main> <panel>`, which take `# fake: …` markers in the panel file). Add a mode for new shoes behavior instead of depending on a real binary.
 - `deploy/test-install.sh` covers `install.sh` end to end: install, upgrade, purge, refusing files it didn't install, marker migration, and checksums. Run it as root in a Debian container with `SHOES_TARBALL` and `SHOES_ADMIN_TARBALL` set.
