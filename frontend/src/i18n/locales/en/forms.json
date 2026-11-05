@@ -144,8 +144,11 @@
         "pattern": "The value is not in the expected format.",
         "format": "The value is not in the expected format.",
         "const": "The value is not allowed here.",
-        "uniqueItems": "The items must be different from each other."
-      }
+        "uniqueItems": "The items must be different from each other.",
+        "anyOfTypes": "Expected one of: {types}.",
+        "anyOf": "The value does not match any accepted form."
+      },
+      "transportRequiredQuic": "{protocol} listeners need the quic transport set explicitly."
     }
   }
 }

@@ -54,6 +54,15 @@ export default defineConfig({
               // "Couldn't load the editor").
               includeDependenciesRecursively: true,
             },
+            {
+              // The protocol forms' schema validator. scripts/check-bundle.mjs fails
+              // if the entry ever imports it statically (src/forms/validate.ts is lazy).
+              name: 'ajv',
+              // Above the codemirror group, which would otherwise pull ajv (a dependency of
+              // codemirror-json-schema) into the editor chunk and make the forms load it.
+              test: /[\\/]node_modules[\\/](?:ajv|fast-deep-equal|fast-uri|json-schema-traverse|require-from-string)[\\/]/,
+              priority: 3,
+            },
           ],
         },
       },
