@@ -5,35 +5,31 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
-use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::AbortHandle;
-use tokio::time::Instant;
 
+use super::check::{Candidate, Checker, human, remove_stale_candidates};
+use super::confirm::{Confirm, await_reload, await_restart};
+use super::files::{private_file, read_or_empty};
 use super::render::{
-    CustomInfo, HEADER, MARKER, map_shoes_error, redact_main_yaml, render, rendered_hash,
-    validate_custom,
+    CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
 };
 use super::store::{self, NewRevision};
 use super::{
     ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, ImpactKind, Outcome, Problem,
-    ProblemSource, SCHEMA_VERSION,
+    SCHEMA_VERSION,
 };
 use crate::db::Db;
-use crate::supervisor::{OutputEvent, ShoesState, Supervisor, SupervisorEvent};
+use crate::supervisor::{ShoesState, Supervisor};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
 const PREV_FILE: &str = "panel.shoes.yaml.prev";
 const MAIN_FILE: &str = "main.yaml";
-const CANDIDATE_PREFIX: &str = ".panel.shoes.yaml.candidate-";
 
 pub struct PipelineDeps {
     pub db: Db,
@@ -350,35 +346,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Creates (or truncates) `path` readable by the owner only: the panel file
-/// can hold credentials.
-async fn private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
-    tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-        .await
-}
-
-async fn read_or_empty(path: &Path) -> anyhow::Result<String> {
-    match tokio::fs::read_to_string(path).await {
-        Ok(t) => Ok(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-    }
-}
-
-/// Formats a timeout for messages: "2 s", or "500 ms" below whole seconds.
-fn human(d: Duration) -> String {
-    if d.subsec_nanos() == 0 {
-        format!("{} s", d.as_secs())
-    } else {
-        format!("{} ms", d.as_millis())
-    }
-}
-
 async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
     let mut carried: Option<Job> = None;
     loop {
@@ -415,50 +382,6 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
     }
 }
 
-/// What shoes said after the trigger.
-enum Confirm {
-    Ready,
-    Rejected(String),
-    /// The reload failed and shoes exited, or a (re)started shoes died.
-    Died(String),
-    SpawnFailed(String),
-    Silent,
-}
-
-/// Kills a `shoes check` process group if the check is dropped mid-run.
-struct GroupKill(Option<Pid>);
-
-impl GroupKill {
-    fn kill(&mut self) {
-        if let Some(pgid) = self.0.take() {
-            let _ = killpg(pgid, Signal::SIGKILL);
-        }
-    }
-}
-
-impl Drop for GroupKill {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
-/// A candidate file, removed when dropped unless it was renamed into place.
-struct Candidate(PathBuf);
-
-impl Drop for Candidate {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buf).await;
-    }
-    buf
-}
-
 impl Inner {
     fn path(&self, name: &str) -> PathBuf {
         self.deps.config_dir.join(name)
@@ -468,7 +391,7 @@ impl Inner {
     /// worker takes requests.
     async fn reconcile(&self) -> anyhow::Result<()> {
         let db = &self.deps.db;
-        self.remove_stale_candidates().await?;
+        remove_stale_candidates(&self.deps.config_dir).await?;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
         // A run cut short by a restart: the file it left decides what it was.
@@ -501,24 +424,6 @@ impl Inner {
             store::set_disk_hash(db, &disk_hash).await?;
         }
         self.refresh_cache().await
-    }
-
-    /// Removes candidates a run left behind when the hub stopped mid-check.
-    async fn remove_stale_candidates(&self) -> anyhow::Result<()> {
-        let dir = &self.deps.config_dir;
-        let mut entries = tokio::fs::read_dir(dir)
-            .await
-            .with_context(|| format!("reading {}", dir.display()))?;
-        while let Some(entry) = entries.next_entry().await? {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(CANDIDATE_PREFIX)
-            {
-                let _ = tokio::fs::remove_file(entry.path()).await;
-            }
-        }
-        Ok(())
     }
 
     async fn handle(&self, work: Work) -> Reply {
@@ -620,73 +525,14 @@ impl Inner {
         rendered: &str,
         info: &CustomInfo,
     ) -> anyhow::Result<Result<Candidate, Problem>> {
-        let suffix = hex::encode(crate::accounts::random_bytes(4));
-        let candidate = Candidate(self.path(&format!("{CANDIDATE_PREFIX}{suffix}")));
-        {
-            let mut f = private_file(&candidate.0)
-                .await
-                .with_context(|| format!("writing {}", candidate.0.display()))?;
-            f.write_all(rendered.as_bytes()).await?;
-            f.sync_all().await?;
+        Checker {
+            shoes_bin: &self.deps.shoes_bin,
+            config_dir: &self.deps.config_dir,
+            main_file: &self.path(MAIN_FILE),
+            timeout: self.timing.check_timeout,
         }
-        let shoes_problem = |message: String| Problem {
-            source: ProblemSource::Shoes,
-            line: None,
-            entry: None,
-            message,
-        };
-        let mut child = match Command::new(&self.deps.shoes_bin)
-            .arg("check")
-            .arg(self.path(MAIN_FILE))
-            .arg(&candidate.0)
-            .current_dir(&self.deps.config_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .process_group(0)
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(e) => {
-                let bin = self.deps.shoes_bin.display();
-                return Ok(Err(shoes_problem(format!(
-                    "could not run {bin} check: {e}"
-                ))));
-            }
-        };
-        // Its own process group, so a timeout or a cancelled check also takes
-        // down anything it started.
-        let mut group = GroupKill(child.id().map(|pid| Pid::from_raw(pid as i32)));
-        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-        let finished = tokio::time::timeout(self.timing.check_timeout, async {
-            tokio::join!(child.wait(), read_all(stdout), read_all(stderr))
-        })
-        .await;
-        let Ok((status, stdout, stderr)) = finished else {
-            group.kill();
-            // The check itself too, should the group kill have failed.
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-            let timeout = human(self.timing.check_timeout);
-            return Ok(Err(shoes_problem(format!(
-                "shoes check timed out after {timeout}"
-            ))));
-        };
-        group.0 = None;
-        let status = status.context("waiting for shoes check")?;
-        if status.success() {
-            return Ok(Ok(candidate));
-        }
-        let mut text = String::from_utf8_lossy(&stderr).into_owned();
-        if text.trim().is_empty() {
-            text = String::from_utf8_lossy(&stdout).into_owned();
-        }
-        if text.trim().is_empty() {
-            text = format!("shoes check failed ({status})");
-        }
-        let path = candidate.0.to_string_lossy();
-        Ok(Err(map_shoes_error(&text, &path, 0, info)))
+        .run(rendered, info)
+        .await
     }
 
     /// One apply run. Every check that can refuse the request happens here,
@@ -828,10 +674,10 @@ impl Inner {
         // Subscribe before triggering, so no answer is missed.
         let mut rx = sup.subscribe();
         let confirm = if !restart && sup.reload().is_ok() {
-            self.await_reload(&mut rx).await?
+            await_reload(&mut rx, self.timing.confirm_timeout, sup).await?
         } else {
             sup.restart_now();
-            self.await_restart(&mut rx).await?
+            await_restart(&mut rx, self.timing.confirm_timeout, sup).await?
         };
         Ok(match confirm {
             Confirm::Ready => (Outcome::Applied, Vec::new(), None),
@@ -865,7 +711,7 @@ impl Inner {
                 }
                 let mut rx = sup.subscribe();
                 sup.restart_now();
-                let after = match self.await_restart(&mut rx).await? {
+                let after = match await_restart(&mut rx, self.timing.confirm_timeout, sup).await? {
                     Confirm::Ready => "Servers ready".to_string(),
                     Confirm::Silent => format!(
                         "no Servers ready within {}",
@@ -939,105 +785,6 @@ impl Inner {
         };
         write.await.context("writing panel.shoes.yaml")?;
         expected
-    }
-
-    /// Waits for shoes' answer to a SIGHUP.
-    ///
-    /// shoes' answer carries no id, so a late `Servers ready` from an earlier
-    /// reload that went unconfirmed (it took longer than the confirm timeout)
-    /// can be taken as this reload's confirmation. That is accepted: the
-    /// earlier run was already recorded as unconfirmed, shoes reloads from
-    /// the file and so reaches this file in the end, and a reload slower than
-    /// the 30 s timeout is not something shoes does in practice.
-    async fn await_reload(
-        &self,
-        rx: &mut broadcast::Receiver<SupervisorEvent>,
-    ) -> anyhow::Result<Confirm> {
-        let deadline = Instant::now() + self.timing.confirm_timeout;
-        loop {
-            let Some(event) = next_event(rx, deadline).await? else {
-                return Ok(Confirm::Silent);
-            };
-            match event {
-                SupervisorEvent::Output(OutputEvent::Ready) => return Ok(Confirm::Ready),
-                SupervisorEvent::Output(OutputEvent::RejectedRetained(m)) => {
-                    return Ok(Confirm::Rejected(format!(
-                        "Reload rejected; current servers retained: {m}"
-                    )));
-                }
-                SupervisorEvent::Output(OutputEvent::RejectedRestored(m)) => {
-                    return Ok(Confirm::Rejected(format!(
-                        "Reload rejected; previous servers restored: {m}"
-                    )));
-                }
-                // shoes exits right after this line; restore and restart at
-                // once rather than wait for the exit.
-                SupervisorEvent::Output(OutputEvent::ActivationFailed(m)) => {
-                    return Ok(Confirm::Died(format!("Reload activation failed: {m}")));
-                }
-                SupervisorEvent::Exited { code } => {
-                    return Ok(Confirm::Died(self.exit_message(code)));
-                }
-                SupervisorEvent::SpawnFailed { error } => return Ok(Confirm::SpawnFailed(error)),
-                SupervisorEvent::Output(OutputEvent::Other) | SupervisorEvent::Spawned { .. } => {}
-            }
-        }
-    }
-
-    /// Waits for a child started by `restart_now` to report ready or die.
-    /// Events before its `Spawned` belong to the child being replaced.
-    async fn await_restart(
-        &self,
-        rx: &mut broadcast::Receiver<SupervisorEvent>,
-    ) -> anyhow::Result<Confirm> {
-        let deadline = Instant::now() + self.timing.confirm_timeout;
-        let mut spawned = false;
-        loop {
-            let Some(event) = next_event(rx, deadline).await? else {
-                return Ok(Confirm::Silent);
-            };
-            match event {
-                SupervisorEvent::SpawnFailed { error } => return Ok(Confirm::SpawnFailed(error)),
-                SupervisorEvent::Spawned { .. } => spawned = true,
-                SupervisorEvent::Output(OutputEvent::Ready) if spawned => {
-                    return Ok(Confirm::Ready);
-                }
-                SupervisorEvent::Exited { code } if spawned => {
-                    return Ok(Confirm::Died(self.exit_message(code)));
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn exit_message(&self, code: Option<i32>) -> String {
-        let status = self.deps.supervisor.status();
-        let how = match code {
-            Some(code) => format!("shoes exited with code {code}"),
-            None => "shoes was killed by a signal".to_string(),
-        };
-        match status.last_error {
-            Some(err) => format!("{how}: {err}"),
-            None => how,
-        }
-    }
-}
-
-/// The next supervisor event before `deadline`, or `None` at the deadline.
-/// Lag only means missed events, so reading goes on.
-async fn next_event(
-    rx: &mut broadcast::Receiver<SupervisorEvent>,
-    deadline: Instant,
-) -> anyhow::Result<Option<SupervisorEvent>> {
-    loop {
-        match tokio::time::timeout_at(deadline, rx.recv()).await {
-            Err(_) => return Ok(None),
-            Ok(Ok(event)) => return Ok(Some(event)),
-            Ok(Err(broadcast::error::RecvError::Lagged(_))) => continue,
-            Ok(Err(broadcast::error::RecvError::Closed)) => {
-                return Err(anyhow!("the supervisor's event stream closed"));
-            }
-        }
     }
 }
 

@@ -23,7 +23,7 @@ src/
 ├── db.rs            SQLite: one connection behind a mutex, numbered migrations (migrations/*.sql, PRAGMA user_version)
 ├── accounts.rs      argon2 passwords, sessions (SHA-256 token hashes), audit log, compare-and-swap writes
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
-├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker)
+├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events), files.rs (private writes, tolerant reads)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
