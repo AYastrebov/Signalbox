@@ -40,12 +40,12 @@ export function effectiveTransport(entry: Obj): Transport {
   return TRANSPORTS.includes(explicit as Transport) ? (explicit as Transport) : 'tcp'
 }
 
-/** Hybrid-only: a set list whose every group is post-quantum hybrid (tls.rs requires_hybrid). */
+/** Hybrid-only: a set list whose every group is post-quantum hybrid (config/types/tls.rs:63-85). */
 function hybridOnly(groups: unknown): boolean {
   return Array.isArray(groups) && groups.length > 0 && groups.every((g) => typeof g === 'string' && HYBRID.has(g))
 }
 
-/** certificate_source XOR (cert AND key) (certs/mod.rs:720-740). */
+/** certificate_source XOR (cert AND key) (certificates/mod.rs:645-664). */
 function identity(base: string, o: Obj, out: FieldProblem[]) {
   const source = present(o.certificate_source) && o.certificate_source !== ''
   const cert = present(o.cert) && o.cert !== ''
@@ -61,6 +61,7 @@ const SS2022_BYTES: Record<string, number> = {
   '2022-blake3-aes-128-gcm': 16,
   '2022-blake3-aes-256-gcm': 32,
   '2022-blake3-chacha20-poly1305': 32,
+  '2022-blake3-chacha20-ietf-poly1305': 32,
 }
 
 function base64Length(s: string): number | null {
@@ -77,7 +78,7 @@ function protocol(p: unknown, base: string, out: FieldProblem[]) {
   if (!isObj(p)) return
   const type = typeof p.type === 'string' ? p.type : ''
   if (type === 'vless' && p.vision === true && !nativeEncryption(p.decryption)) {
-    // validate.rs:2076: VLESS-level vision and encryption_limits require native decryption.
+    // validate.rs:1797-1803: VLESS-level vision and encryption_limits require native decryption.
     out.push({ path: join(base, 'vision'), messageKey: msg('visionNeedsEncryption') })
   }
   if (type === 'shadowsocks' || type === 'ss') {
@@ -94,7 +95,9 @@ function protocol(p: unknown, base: string, out: FieldProblem[]) {
     const def = pick(p, 'default_tls_target', 'default_target')
     if (def) target(p[def], join(base, def), false, out)
   }
-  // Wrappers (websocket and the like) nest another protocol.
+  // Stage 1 walks only `tls` targets, Reality targets and a direct `protocol` child. The websocket
+  // targets (`targets`/`target`, aliases of `ws`) and `shadowtls_targets[].protocol` are not walked,
+  // so the rules are laxer than shoes for protocols nested there.
   if (type !== 'tls') protocol(p.protocol, join(base, 'protocol'), out)
 }
 
@@ -125,28 +128,36 @@ export function fieldRules(entry: Obj): FieldProblem[] {
   const wireguard = type === 'wireguard'
   const transport = effectiveTransport(entry)
 
-  // shoes-config-model.md §8 row 1 (server.rs:244-273): a server needs address, addresses or path.
+  // shoes-config-model.md §8 row 1 (config/types/server.rs:237-270): a server needs address, addresses or path.
   if (!wireguard && !['address', 'addresses', 'path'].some((k) => present(entry[k]))) {
     out.push({ path: 'address', messageKey: msg('addressRequired') })
   }
-  // Row 4 (validate.rs:1270-1275): udp is WireGuard only.
-  if (!wireguard && entry.transport === 'udp') out.push({ path: 'transport', messageKey: msg('udpOnlyWireguard') })
-  // shoes-protocols.md §3: Hysteria2 and TUIC force quic.
+  // Row 4 (validate.rs:1059): udp is WireGuard only. Nothing else is checked against the
+  // transport then, or one mistake would raise three problems.
+  const badUdp = !wireguard && entry.transport === 'udp'
+  if (badUdp) out.push({ path: 'transport', messageKey: msg('udpOnlyWireguard') })
+  // Hysteria2 and TUIC need an explicit quic transport (validate.rs:1755-1761). The form
+  // always writes `transport` for them; effectiveTransport still says quic so the QUIC
+  // fields show for an adopted entry that lacks it.
   const forced = type ? protocolSpec(type)?.transport : undefined
-  if (forced && present(entry.transport) && entry.transport !== forced) {
+  if (forced && !present(entry.transport)) {
+    out.push({ path: 'transport', messageKey: msg('transportRequiredQuic'), params: { protocol: type ?? '' } })
+  } else if (forced && entry.transport !== forced) {
     out.push({ path: 'transport', messageKey: msg('forcesQuic'), params: { protocol: type ?? '' } })
   }
-  // Row 5 (validate.rs:1298-1303).
-  if (present(entry.tcp_settings) && transport !== 'tcp') out.push({ path: 'tcp_settings', messageKey: msg('tcpSettingsTcpOnly') })
-  // Row 3 (validate.rs:1332-1338).
-  if (present(entry.path) && transport !== 'tcp') out.push({ path: 'path', messageKey: msg('pathTcpOnly') })
-  // Row 6 (validate.rs:1316-1330).
+  if (!badUdp) {
+    // Row 5 (validate.rs:1087).
+    if (present(entry.tcp_settings) && transport !== 'tcp') out.push({ path: 'tcp_settings', messageKey: msg('tcpSettingsTcpOnly') })
+    // Row 3 (validate.rs:1122).
+    if (present(entry.path) && transport !== 'tcp') out.push({ path: 'path', messageKey: msg('pathTcpOnly') })
+    // Row 6 (validate.rs:1094-1118).
+    if (transport === 'quic' && !isObj(entry.quic_settings)) out.push({ path: 'quic_settings', messageKey: msg('quicSettingsRequired') })
+    if (transport !== 'quic' && present(entry.quic_settings)) out.push({ path: 'quic_settings', messageKey: msg('quicSettingsRefused') })
+  }
   const quic = entry.quic_settings
-  if (transport === 'quic' && !isObj(quic)) out.push({ path: 'quic_settings', messageKey: msg('quicSettingsRequired') })
-  if (transport !== 'quic' && present(quic)) out.push({ path: 'quic_settings', messageKey: msg('quicSettingsRefused') })
-  if (isObj(quic)) {
+  if (isObj(quic) && !badUdp) {
     identity('quic_settings', quic, out)
-    // Row 21 (tls.rs:33-84): TUIC 0-RTT with hybrid-only groups.
+    // Row 21 (config/types/tls.rs:63-85, validate.rs:1067-1072): TUIC 0-RTT with hybrid-only groups.
     const p = entry.protocol
     if (isObj(p) && p.zero_rtt_handshake === true && hybridOnly(quic.key_exchange_groups)) {
       out.push({ path: 'quic_settings.key_exchange_groups', messageKey: msg('hybridZeroRtt') })
