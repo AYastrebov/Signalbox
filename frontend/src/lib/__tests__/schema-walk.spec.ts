@@ -49,6 +49,20 @@ describe('sortKeys', () => {
     expect(Object.keys(target.protocol.users[0])).toEqual(['name', 'password'])
   })
 
+  it('keeps a map in its own key order', () => {
+    const entry = { protocol: { type: 'tls', reality_targets: { 'b.example': { dest: 'x:443' }, 'a.example': { dest: 'y:443' } } } }
+    const sorted = sortKeys(entry, serverEntry, root) as { protocol: { reality_targets: object } }
+    expect(Object.keys(sorted.protocol.reality_targets)).toEqual(['b.example', 'a.example'])
+  })
+
+  it('keeps a __proto__ key in a map', () => {
+    const entry = JSON.parse('{"protocol":{"type":"tls","tls_targets":{"__proto__":{"cert":"c"},"a":{"cert":"d"}}}}')
+    const sorted = sortKeys(entry, serverEntry, root) as { protocol: { tls_targets: object } }
+    expect(Object.keys(sorted.protocol.tls_targets)).toEqual(['__proto__', 'a'])
+    expect(Object.getPrototypeOf(sorted.protocol.tls_targets)).toBe(Object.prototype)
+    expect(JSON.stringify(sorted)).toBe(JSON.stringify(entry))
+  })
+
   it('leaves scalars and arrays of scalars alone', () => {
     expect(sortKeys('x', serverEntry, root)).toBe('x')
     expect(sortKeys({ address: ['b', 'a'] }, serverEntry, root)).toEqual({ address: ['b', 'a'] })
