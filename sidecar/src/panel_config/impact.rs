@@ -318,7 +318,12 @@ mod tests {
 
     #[test]
     fn every_fake_ip_restart_key_triggers_restart() {
-        for key in FAKE_IP_RESTART_KEYS {
+        let expected = ["ipv4_range", "ipv6_range", "max_entries", "state_file"];
+        assert_eq!(
+            BTreeSet::from_iter(FAKE_IP_RESTART_KEYS.iter().copied()),
+            BTreeSet::from(expected)
+        );
+        for key in expected {
             let e =
                 |v: &str| format!("- address: 0.0.0.0:1\n  dns:\n    fake_ip:\n      {key}: {v}\n");
             assert_eq!(run(&e("one"), &e("two")).kind, ImpactKind::Restart, "{key}");
@@ -327,7 +332,19 @@ mod tests {
 
     #[test]
     fn every_tun_restart_key_triggers_restart() {
-        for key in TUN_RESTART_KEYS {
+        let expected = [
+            "auto_route",
+            "auto_redirect",
+            "addresses",
+            "route_exclude_address",
+            "route_address",
+            "linux",
+        ];
+        assert_eq!(
+            BTreeSet::from_iter(TUN_RESTART_KEYS.iter().copied()),
+            BTreeSet::from(expected)
+        );
+        for key in expected {
             let e = |v: &str| format!("- device_name: tun0\n  {key}: [{v}]\n");
             assert_eq!(run(&e("one"), &e("two")).kind, ImpactKind::Restart, "{key}");
         }
