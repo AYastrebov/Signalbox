@@ -1,7 +1,9 @@
-//! Storage for config revisions and the last-written disk hash (migration 0002).
+//! Storage for config revisions and the last-written disk hash (migrations
+//! 0002 and 0003, which added the managed rows).
 
 use rusqlite::{OptionalExtension, Row, params};
 
+use super::managed::ManagedEntry;
 use super::{Outcome, Revision, RevisionSummary};
 use crate::db::Db;
 
@@ -18,10 +20,11 @@ pub struct NewRevision {
     pub outcome: Outcome,
     pub shoes_message: Option<String>,
     pub restored_from: Option<i64>,
+    pub managed: Vec<ManagedEntry>,
 }
 
 const SUMMARY_COLS: &str = "id, created_at, actor, message, outcome, shoes_message, restored_from";
-const FULL_COLS: &str = "id, created_at, actor, message, outcome, shoes_message, restored_from, custom_yaml, rendered_yaml";
+const FULL_COLS: &str = "id, created_at, actor, message, outcome, shoes_message, restored_from, custom_yaml, rendered_yaml, managed_json";
 
 fn summary_from_row(r: &Row<'_>) -> rusqlite::Result<RevisionSummary> {
     let outcome: String = r.get(4)?;
@@ -48,16 +51,20 @@ fn full_from_row(r: &Row<'_>) -> rusqlite::Result<Revision> {
         summary: summary_from_row(r)?,
         custom_yaml: r.get(7)?,
         rendered_yaml: r.get(8)?,
+        managed: serde_json::from_str(&r.get::<_, String>(9)?).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, e.into())
+        })?,
     })
 }
 
 pub async fn insert_revision(db: &Db, new: NewRevision) -> anyhow::Result<i64> {
     let now = crate::accounts::now_secs();
+    let managed = serde_json::to_string(&new.managed)?;
     db.call(move |c| {
         c.execute(
             "INSERT INTO config_revisions (created_at, actor, message, custom_yaml, rendered_yaml, \
-             rendered_hash, outcome, shoes_message, restored_from) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             rendered_hash, outcome, shoes_message, restored_from, managed_json) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 now,
                 new.actor,
@@ -67,7 +74,8 @@ pub async fn insert_revision(db: &Db, new: NewRevision) -> anyhow::Result<i64> {
                 new.rendered_hash,
                 new.outcome.as_str(),
                 new.shoes_message,
-                new.restored_from
+                new.restored_from,
+                managed
             ],
         )?;
         Ok(c.last_insert_rowid())
@@ -214,13 +222,14 @@ mod tests {
             outcome,
             shoes_message: None,
             restored_from: None,
+            managed: Vec::new(),
         }
     }
 
     #[tokio::test]
     async fn migration_creates_tables() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 2);
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
         let n: i64 = db
             .call(|c| {
                 c.query_row(
@@ -362,5 +371,55 @@ mod tests {
         let id = insert_revision(&db, n).await.unwrap();
         let r = get_revision(&db, id).await.unwrap().unwrap();
         assert_eq!(r.custom_yaml, text);
+    }
+
+    #[tokio::test]
+    async fn managed_rows_roundtrip_in_order() {
+        let db = Db::open_in_memory().unwrap();
+        let rows = vec![
+            ManagedEntry {
+                id: 2,
+                enabled: true,
+                note: "edge".into(),
+                entry: serde_json::json!({"name": "b", "address": "0.0.0.0:443"}),
+            },
+            ManagedEntry {
+                id: 1,
+                enabled: false,
+                note: String::new(),
+                entry: serde_json::json!({"address": "0.0.0.0:444"}),
+            },
+        ];
+        let mut n = new(Outcome::Applied);
+        n.managed = rows.clone();
+        let id = insert_revision(&db, n).await.unwrap();
+        assert_eq!(get_revision(&db, id).await.unwrap().unwrap().managed, rows);
+        assert_eq!(live_revision(&db).await.unwrap().unwrap().managed, rows);
+        let mut n = new(Outcome::Pending);
+        n.managed = rows.clone();
+        insert_revision(&db, n).await.unwrap();
+        assert_eq!(pending_revisions(&db).await.unwrap()[0].managed, rows);
+    }
+
+    #[tokio::test]
+    async fn rows_without_managed_json_read_as_empty() {
+        let db = Db::open_in_memory().unwrap();
+        db.call(|c| {
+            c.execute(
+                "INSERT INTO config_revisions (created_at, actor, custom_yaml, rendered_yaml, \
+                 rendered_hash, outcome) VALUES (1, 'a', '', '', 'h', 'applied')",
+                [],
+            )
+        })
+        .await
+        .unwrap();
+        assert!(
+            get_revision(&db, 1)
+                .await
+                .unwrap()
+                .unwrap()
+                .managed
+                .is_empty()
+        );
     }
 }

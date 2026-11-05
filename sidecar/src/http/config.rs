@@ -143,7 +143,7 @@ async fn check(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     validate_custom(&body.custom_yaml).map_err(invalid)?;
-    let mut result = state.pipeline.check(&body.custom_yaml).await?;
+    let mut result = state.pipeline.check(&body.custom_yaml, None).await?;
     scrub_check(&mut result, &state.config.controller_secret);
     Ok(no_store(Json(result).into_response()))
 }
@@ -241,6 +241,8 @@ async fn put_config(
             expected_live,
             urgency: Urgency::Now,
             restored_from: None,
+            // The editor changes only the custom text.
+            managed: None,
         })
         .await;
     finish(&state, &session.username, Audit::Outcome, result).await
@@ -299,6 +301,8 @@ async fn restore(
             expected_live,
             urgency: Urgency::Now,
             restored_from: Some(id),
+            // Pre-0003 revisions read back with no rows.
+            managed: Some(rev.managed),
         })
         .await;
     finish(

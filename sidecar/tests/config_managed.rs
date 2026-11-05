@@ -1,0 +1,235 @@
+//! Revisions carry the form-managed entries next to the custom text.
+mod common;
+
+use axum::http::StatusCode;
+use common::{Ctx, ctx, get, login, post, put, text};
+use serde_json::{Value, json};
+use shoes_admin::panel_config::managed::ManagedEntry;
+use shoes_admin::panel_config::pipeline::{ApplyRequest, Urgency};
+use shoes_admin::panel_config::render::{HEADER, MARKER};
+use shoes_admin::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, store};
+
+const CONFIG: &str = "/abc123/api/v1/config";
+
+fn socks(port: u16) -> String {
+    format!("- address: 127.0.0.1:{port}\n  protocol:\n    type: socks\n")
+}
+
+fn row(id: u32, port: u16) -> ManagedEntry {
+    ManagedEntry {
+        id,
+        enabled: true,
+        note: String::new(),
+        entry: json!({ "address": format!("127.0.0.1:{port}"), "protocol": { "type": "socks" } }),
+    }
+}
+
+async fn json_of(r: axum::http::Response<axum::body::Body>) -> Value {
+    serde_json::from_str(&text(r).await).unwrap()
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+async fn apply(
+    c: &Ctx,
+    custom: &str,
+    managed: Option<Vec<ManagedEntry>>,
+    expected_live: Option<i64>,
+) -> ApplyResult {
+    c.pipeline
+        .apply(ApplyRequest {
+            custom_yaml: custom.to_string(),
+            message: "test".to_string(),
+            actor: "admin".to_string(),
+            expected_live,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed,
+        })
+        .await
+        .unwrap_or_else(|e| panic!("apply failed: {e}"))
+}
+
+fn rev_id(r: &ApplyResult) -> i64 {
+    r.revision.as_ref().expect("a revision").id
+}
+
+fn disk(c: &Ctx) -> String {
+    std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml")).unwrap()
+}
+
+async fn revision(c: &Ctx, t: &str, id: i64) -> Value {
+    let r = get(leak(format!("{CONFIG}/revisions/{id}")))
+        .cookie(t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    json_of(r).await
+}
+
+async fn revision_count(c: &Ctx) -> usize {
+    store::list_revisions(&c.db, None, 100).await.unwrap().len()
+}
+
+#[tokio::test]
+async fn editor_put_keeps_managed_rows() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let first = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    assert_eq!(first.outcome, ApplyOutcome::Applied, "{first:?}");
+    let id = rev_id(&first);
+
+    let body = json!({ "custom_yaml": socks(1081), "message": "m" }).to_string();
+    let r = put(CONFIG, &body)
+        .cookie(&t)
+        .header("if-match", &format!("\"{id}\""))
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    let next = v["revision"]["id"].as_i64().unwrap();
+    assert!(next > id);
+
+    let rev = revision(&c, &t, next).await;
+    assert_eq!(rev["managed"], json!([row(1, 1090)]));
+    assert_eq!(rev["custom_yaml"], socks(1081));
+    let file = disk(&c);
+    assert!(file.contains("# managed: 1\n"), "{file}");
+    assert!(file.contains("127.0.0.1:1090"), "{file}");
+    assert!(file.contains("127.0.0.1:1081"), "{file}");
+
+    let view = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    assert_eq!(view["managed"], json!([row(1, 1090)]));
+}
+
+#[tokio::test]
+async fn restore_brings_back_managed() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let a = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    let a = rev_id(&a);
+    let b = apply(&c, &socks(1081), Some(vec![]), Some(a)).await;
+    assert_eq!(b.outcome, ApplyOutcome::Applied, "{b:?}");
+    let b = rev_id(&b);
+    assert_eq!(revision(&c, &t, b).await["managed"], json!([]));
+
+    let r = post(leak(format!("{CONFIG}/revisions/{a}/restore")), "")
+        .cookie(&t)
+        .header("if-match", &format!("\"{b}\""))
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let restored = json_of(r).await["revision"]["id"].as_i64().unwrap();
+    let rev = revision(&c, &t, restored).await;
+    assert_eq!(rev["managed"], json!([row(1, 1090)]));
+    assert_eq!(rev["custom_yaml"], socks(1080));
+    assert_eq!(rev["restored_from"], a);
+    assert!(disk(&c).contains("# managed: 1\n"));
+}
+
+#[tokio::test]
+async fn same_desired_state_is_unchanged() {
+    let c = ctx(false).await;
+    let first = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    let id = rev_id(&first);
+    let again = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), Some(id)).await;
+    assert_eq!(again.outcome, ApplyOutcome::Unchanged, "{again:?}");
+    assert_eq!(rev_id(&again), id);
+    // `None` keeps the live rows, so the same text is unchanged too.
+    let again = apply(&c, &socks(1080), None, Some(id)).await;
+    assert_eq!(again.outcome, ApplyOutcome::Unchanged, "{again:?}");
+    assert_eq!(revision_count(&c).await, 1);
+    // Dropping the rows is a change.
+    let dropped = apply(&c, &socks(1080), Some(vec![]), Some(id)).await;
+    assert_eq!(dropped.outcome, ApplyOutcome::Applied, "{dropped:?}");
+    assert!(!disk(&c).contains("# managed:"));
+}
+
+#[tokio::test]
+async fn import_moves_everything_to_custom() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let first = apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    assert_eq!(first.outcome, ApplyOutcome::Applied, "{first:?}");
+    let path = c._dir.path().join("panel.shoes.yaml");
+    let mut file = disk(&c);
+    file.push_str("# hand edit\n");
+    std::fs::write(&path, file).unwrap();
+
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let rev = revision(&c, &t, v["revision"]["id"].as_i64().unwrap()).await;
+    assert_eq!(rev["managed"], json!([]));
+    let custom = rev["custom_yaml"].as_str().unwrap();
+    assert!(custom.contains("127.0.0.1:1090"), "{custom}");
+    assert!(custom.contains("127.0.0.1:1080"), "{custom}");
+    assert!(custom.contains("# hand edit"), "{custom}");
+    assert!(!custom.contains("# managed:"), "{custom}");
+    assert!(!disk(&c).contains("# managed:"));
+    let view = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
+    assert_eq!(view["managed"], json!([]));
+    assert_eq!(view["drift"], false);
+}
+
+/// A hand-written file with the header and marker but no managed items
+/// imports as its custom text: only the panel's lines are dropped.
+#[tokio::test]
+async fn import_of_a_marker_only_file_drops_just_the_marker() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    apply(&c, &socks(1080), None, None).await;
+    let custom = format!("# mine\n{}", socks(1082));
+    let path = c._dir.path().join("panel.shoes.yaml");
+    std::fs::write(&path, format!("{HEADER}\n{MARKER}\n{custom}")).unwrap();
+
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = json_of(r).await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let rev = revision(&c, &t, v["revision"]["id"].as_i64().unwrap()).await;
+    assert_eq!(rev["custom_yaml"], custom);
+    assert_eq!(rev["managed"], json!([]));
+}
+
+#[tokio::test]
+async fn pre_0003_revisions_have_no_rows() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let id: i64 =
+        c.db.call(|conn| {
+            conn.execute(
+                "INSERT INTO config_revisions (created_at, actor, message, custom_yaml, \
+                 rendered_yaml, rendered_hash, outcome) \
+                 VALUES (1, 'admin', 'old', 'a: 1\n', 'b: 2\n', 'h', 'rejected')",
+                [],
+            )?;
+            Ok(conn.last_insert_rowid())
+        })
+        .await
+        .unwrap();
+    let rev = store::get_revision(&c.db, id).await.unwrap().unwrap();
+    assert!(rev.managed.is_empty());
+    assert_eq!(revision(&c, &t, id).await["managed"], json!([]));
+}
+
+#[tokio::test]
+async fn check_renders_the_live_rows_unless_given() {
+    let c = ctx(false).await;
+    apply(&c, &socks(1080), Some(vec![row(1, 1090)]), None).await;
+    let same = c.pipeline.check(&socks(1080), None).await.unwrap();
+    assert!(same.ok, "{same:?}");
+    assert_eq!(same.impact.unwrap().kind, ImpactKind::None);
+    let without = c.pipeline.check(&socks(1080), Some(vec![])).await.unwrap();
+    assert!(without.ok, "{without:?}");
+    assert_ne!(without.impact.unwrap().kind, ImpactKind::None);
+}
