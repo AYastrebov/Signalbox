@@ -227,6 +227,17 @@ the view scrolls to the route hash once the data is in.
 - **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
   REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
 
+## Forms and Listeners Components (spec 27)
+
+Both load lazily with the `/listeners` route; nothing in `components/forms/` may be imported from the entry chunk.
+
+- **EntryForm** (`components/forms/`): `v-model` is the entry; `side` is `server`; `submit()` returns the problems (empty means valid) and reveals them; `fresh` marks a new entry. Remount it (`:key`) for each entry opened. Inside it, `provideForm`/`useForm` (`context.ts`) carry the schema, the problems and who shows them.
+- **SchemaField** renders a field from the schema and its overlay spec; **FieldGroup** lays out `main` fields and a "More options" disclosure; **FieldShell** is the label, help, problem and docs-link frame every control sits in. **ProtocolSection** nests TLS → targets → inner protocol as shoes nests them (**TargetsSection**/**TargetCard** for `tls_targets`, `reality_targets`, `shadowtls_targets`).
+- **Widgets:** **AddressField** (single, list, ranges, Unix path), **GenerateButton** (calls the hub generator; guarded against double clicks), **PublicKey** (derives the Reality public key through `generate/reality-public-key`), **CertificateField**, **OtherFields** (unknown keys as YAML), **ViewYaml**.
+- **Listeners page:** **ListenerList**/**ListenerRow** (source badge, layers from `listener-info.ts`, connection count, actions), **AddListenerDialog** (preset or empty protocol, routing choice), **AdoptDialog** (custom-text diff and the comment warning). `ListenersView` owns the form, the review dialog, the 412 handling and the drafts.
+- **Adding a field or protocol:** add it to `forms/registry/` (with `forms.field.*` / `forms.help.*` keys in both locales), then run the coverage test; add a rule to `forms/rules.ts` with its shoes source and a test; add a preset to `forms/presets.ts` and regenerate `sidecar/tests/fixtures/presets/` (`UPDATE_PRESET_FIXTURES=1 npx vitest run src/forms/__tests__/presets.spec.ts`).
+- **Drafts** (`useEntryDraft(key, username)`) hold secrets in plain text: scoped per hub path and user, one per row id (or `new`), cleared on save, discard and explicit sign-out, kept across a session expiry, dropped after 24 hours.
+
 ## BrandLockup (common)
 
 The mark tile plus "shoes / CONTROL PANEL", identical to the sidebar header.

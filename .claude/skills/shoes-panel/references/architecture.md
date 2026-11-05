@@ -30,7 +30,7 @@ frontend/src/
 │   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
 │
 ├── router/
-│   └── index.ts                     8 lazy routes + global guard (hub: session; direct: vault)
+│   └── index.ts                     11 lazy routes + global guard (hub: session; direct: vault)
 │
 ├── types/
 │   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
@@ -144,6 +144,8 @@ frontend/src/
     ├── ProxiesView.vue              Groups and exits (spec 19); #proxy-<name> anchors
     ├── RulesView.vue                Rules per listener (spec 19)
     ├── LogsView.vue                 Live log tail (spec 20): ?level=&q=, pause, clear, quiet-stream and process-level hints
+    ├── ConfigView.vue               Hub YAML editor (spec 26): editor, review dialog, history
+    ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -243,6 +245,29 @@ Chains resolve through the groups' current choices, innermost first.
 `mock/__tests__/server.spec.ts` pins these status codes and bodies.
 
 `mockFetch` adds a 200 ms delay to every request so loading states are visible.
+
+### Protocol forms (spec 27)
+
+Pipeline, in the order data flows:
+
+1. **Schema walker** (`lib/schema-walk.ts`): derefs and expands the generated JSON Schema (`allOf`, `oneOf`, `if`), lists a node's properties and sorts keys in schema order. The editor's completion shares it.
+2. **Registry overlay** (`forms/registry/`): labels, layout (`main` vs `more`), widgets, wrap rules and docs links per protocol, keyed by `type`. The schema stays the field authority; `coverage.spec.ts` fails on a schema property the overlay neither places nor marks `more`, and on a label missing in either locale.
+3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. ajv is lazy: `npm run check:bundle` guards the entry chunk.
+4. **`EntryForm`** (`components/forms/`): renders one server entry, keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
+5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts` or an empty protocol form; saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; drafts via `useEntryDraft`.
+
+**Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
+
+| Route | Answers |
+|---|---|
+| `GET entries` | 200 `{ live, rows }` with an `ETag` |
+| `POST entries/check` `{ entry, id? }` | 200 `{ ok, problems, impact }`; no `If-Match`; 404 unknown id; 422 non-server entry |
+| `POST entries` · `PUT entries/{id}` · `DELETE entries/{id}` · `POST entries/{id}/move` · `POST entries/adopt` · `POST entries/{id}/to-yaml` | the apply responses of `PUT config`: 200 applied or unchanged, 202 unconfirmed, 409 rejected or failed-restored, 412 stale `If-Match` (checked first), 422 invalid (a non-server entry, a position out of range, a duplicate name, a disabled row sent to `to-yaml`, an item Adopt can't take), 423 locked by drift; 404 unknown row id |
+| `POST generate/{kind}` | 200 the generated fields, always `no-store`; 422 bad arguments; 404 unknown kind; 502 shoes' output unparsable or timed out |
+
+`lib/hub-apply.ts` turns the apply responses into `ApplyResponse`. A 412 keeps the form open with the operator's values and refreshes the list (`useHubEntries` queues its writes).
+
+**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners` and `forms-adopt`, every route above with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality public key). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
 
 ## Type System
 
@@ -354,6 +379,8 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | `/proxies` | proxies | ProxiesView | — (`#proxy-<name>` scrolls to a card) |
 | `/rules` | rules | RulesView | — |
 | `/logs` | logs | LogsView | — (`?level=&q=`) |
+| `/config` | config | ConfigView | hub only, `feature: config-apply` |
+| `/listeners` | listeners | ListenersView | hub only, `feature: forms-listeners`; lazy, carries ajv |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |

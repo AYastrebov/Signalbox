@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar foundation: install, sign-in and a supervised shoes. Config editing, users and share links come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the common listener protocols. Forms for exits, routing and the other protocols, users and share links come next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -18,6 +18,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 - Connections: a live table of every open connection with its listener, rule → group → exit route, per-connection rates, totals and age. Filters and sort live in the URL; pause, a details drawer with setup notes and raw JSON, close one or close all (typed confirmation). Cards on phones; virtualized past 200 rows
 - Proxies: group cards with selector switching, URL-test health and latency tests (per member or per group, at most 8 at once), exits with live traffic; Rules: rules per listener with live hits and search
 - Logs: a live tail of shoes' log stream with a level filter, search, follow-tail, pause and wrap; addresses in a line open the matching connections
+- Listeners (hub mode): add, edit, disable, reorder and delete listeners from forms and presets for the common protocols, with generated keys; adopt a listener from the YAML editor or move it back. Mock: `VITE_MOCK_HUB=true`
 - "Test connection" in the server forms explains wrong secrets, CORS and mixed content; the sidebar badge shows stream health
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
 - Optional passphrase mode: secrets are encrypted in the browser (WebCrypto, AES-GCM) and unlocked once per session
@@ -111,11 +112,17 @@ Open the `Panel:` URL from the log, sign in as `admin` with the printed password
 
 Unless you configure your own certificate, `init` generates a self-signed one, so the browser warns on first visit. Compare the SHA-256 fingerprint in the certificate details with the `TLS SHA-256 fingerprint:` line from `init` before you accept it. The server falls back to plain HTTP only when the listen address is loopback, or when you pass `--insecure-http` to `shoes-admin init`.
 
+### Listeners
+
+In hub mode the **Listeners** page (under **Configure**) lists every listener shoes runs, whether it came from the panel, the YAML editor or `main.yaml`, with its protocol, address and live connection count. **Add listener** starts from a preset (VLESS + Reality + Vision, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5, HTTP) or an empty form for VLESS, Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP or Mixed. Keys, UUIDs and passwords are generated, and the address gets a free port. Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate, which the panel can't make: fill in the flagged field. The Reality preset borrows `www.google.com` as its target; choose a site of your own.
+
+Saving goes through the same review, check and apply as the Config page. You can disable, enable, reorder and delete listeners. **Adopt** turns a listener you wrote in the YAML editor into a form-managed one (the comments directly above it and inside it are dropped), and **Edit as YAML** moves it back. Fields a form doesn't know stay in its "Other fields" box. An unsaved form is kept in your browser for 24 hours, passwords and keys included; signing out clears it.
+
 ### Editing the config
 
-In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the protocol forms planned for later milestones won't cover. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
+In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
 
-shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from your text in the editor. Don't edit it by hand.
+shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners you manage on the Listeners page and your text in the editor. Don't edit it by hand.
 
 Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC, WireGuard and TUN listener). Then the hub:
 

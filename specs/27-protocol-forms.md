@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** draft · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** stage 1 implemented, in review (stages 2–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
@@ -27,7 +27,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 ## Anti-goals
 
-- **Losing fields.** Saving a form, adopting an entry or moving it back to YAML never drops or rewrites a field the form doesn't know. Comments are lost only inside the one item being adopted, and the dialog says so.
+- **Losing fields.** Saving a form, adopting an entry or moving it back to YAML never drops or rewrites a field the form doesn't know. Comments are lost only with the one item being adopted (the ones directly above it and inside it), and the dialog says so.
 - **A form that disagrees with shoes.** A form never writes something its own checks accept but `shoes check` will refuse for a reason the research already documents (§ "Field rules" below).
 - **Hiding shoes' limits.** Where shoes can't do something (Hysteria2 server obfuscation, UDP through a Trojan or SOCKS exit), the form says so instead of offering a switch that does nothing ([24](24-deep-integration.md) §5).
 - **Two sources of field truth.** Field names, types, enums and defaults come only from the generated JSON Schema. The panel's own metadata may add labels and layout, never a field the schema lacks.
@@ -61,7 +61,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 - **Widgets** for fields a plain input serves badly: address (single, list, ranges, Unix path), certificate picker, rules editor, user list, key-and-ID generators, the modifier toggles (Vision, H2mux, XUDP).
 - **Wrap rules:** which protocols can sit inside which wrapper, and which must be outermost or first in a chain ([24](24-deep-integration.md) §5). The picker offers only legal combinations.
 - **Presets:** named starting points that fill several layers at once.
-- **Field rules:** the cross-field checks from [research/shoes-config-model.md](research/shoes-config-model.md) §8 that apply to the kinds the stage covers, each with its source citation in a comment and a test.
+- **Field rules:** the cross-field checks from [research/shoes-config-model.md](research/shoes-config-model.md) §8 that apply to the kinds the stage covers, each with its source citation in a comment and a test. Two that bite in stage 1: VLESS-level `vision` needs native `decryption` (`validate.rs:1797-1803`), while the wrapper's `vision` lives on the TLS or Reality target, needs VLESS as the protocol immediately inside it and refuses native decryption there.
 
 **Coverage test.** For every kind and protocol a stage claims, a test walks the schema and fails on a property the overlay neither places nor marks "More options", and on a label missing in either locale. When the shoes pin moves, the regenerated schema shows exactly what the forms must catch up on.
 
@@ -125,7 +125,7 @@ Each runs with a 5 s timeout and a fixed argument list (no shell). Output that d
 **Adopt** turns one custom entry into a managed row:
 
 1. The hub parses the custom text, takes item N's value as the row, and removes exactly that item's lines from the text. Every other line, comments included, stays byte-identical.
-2. The dialog shows the custom text's diff and the entry as the form will show it, and notes that comments inside that item are dropped.
+2. The dialog shows the custom text's diff and the entry as the form will show it, and notes that the comment lines directly above the item and the comments inside it are dropped (at the top of the text, the first item takes the leading comments too).
 3. The new row goes last among the managed rows. Managed entries render before custom ones, so the entry may move ahead of custom entries, and the dialog says so. In 0.3.6 position decides no entry's routing, references or validity, only the default names of unnamed entries (below), so Adopt doesn't refuse the move. Checked in shoes `v0.3.6`:
    - `create_server_configs` (`src/config/validate.rs:127-208`) walks the merged list once, sorting each entry into a map or a list by kind. Names are keyed (client groups `:159`, rule groups `:173`, PEMs `:194`, DNS groups `:203`; a repeat is an error, never "last one wins"), and `cache_file_path` and `global_limits` may appear only once (`:138`, `:147`). References resolve after the whole list is read: client groups by topological sort (`:213`), DNS groups by bootstrap order (`:322`). So a rule can name a group defined later in the list, and moving an entry changes nothing a reference sees.
    - Servers and TUNs keep their relative order (`:177-181`), and each binds its own address. The order changes only startup sequence, not routing.
@@ -144,20 +144,20 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 
 | Route | Purpose |
 |---|---|
-| `GET entries` | Every entry from all sources: `{ id?, source: "panel" \| "custom" \| "main", index, kind, type?, name?, enabled?, note?, entry }`, in render order. Secrets in `main.yaml` entries are redacted as in M2. |
-| `POST entries/check` `{ entry, id? }` | The M2 check with this entry added or replaced: problems (mapped to field paths where shoes names one) and impact. Debounced by the panel. |
+| `GET entries` | `{ live, rows }` (`live` is the live revision id, also the `ETag`): every entry from all sources as `{ id?, source: "panel" \| "custom" \| "main", index, kind, type?, name?, enabled?, note?, entry }`, in render order; an item JSON can't hold, or whose anchors libyaml would read differently, has `kind: "unknown"` and a null `entry`. Secrets in `main.yaml` entries are redacted as in M2. `no-store`. |
+| `POST entries/check` `{ entry, id? }` | The M2 check with this entry added or replaced: problems and impact. The panel calls it once, when the operator presses Save, and lists shoes' problems above the form (they aren't mapped to fields). Takes no `If-Match` (it changes nothing); 404 for an unknown `id`, 422 for a non-server entry. |
 | `POST entries` `{ entry, note?, position?, message? }` | Add and apply. |
 | `PUT entries/{id}` `{ entry, note?, enabled?, message? }` | Replace and apply. |
 | `DELETE entries/{id}` | Remove and apply. |
 | `POST entries/{id}/move` `{ position }` | Reorder and apply. |
 | `POST entries/adopt` `{ index, message? }` · `POST entries/{id}/to-yaml` `{ message? }` | As above. |
-| `POST generate/{kind}` | Generators. |
+| `POST generate/{kind}` | Generators (below): 422 for bad arguments, 404 for an unknown kind, 502 when shoes' output doesn't parse or times out; every response is `no-store`. |
 
 A mutation whose `If-Match` isn't the live revision is a 412 before any id or index is looked up; an unknown row id is a 404. A `position` out of range is a 422: for an add it must be at most the number of rows, and for a move less than it. In stage 1 every entry sent or adopted must be a server entry, otherwise it's a 422 ("Forms for … entries come in a later stage"). A new row's id is the largest live id plus one, from 1. `POST entries/check` checks a disabled row as if it were enabled. Without a `message`, the revision gets one naming the entry: "Add listener edge", "Disable listener edge", "Adopt entry 2" for an unnamed one. Private keys never go into it. `DELETE` and `to-yaml` take an optional body.
 
 `GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422). `GET config` also returns the live revision's `managed` rows, and `GET config/revisions/{id}` returns that revision's. `PUT config` changes only the custom text and keeps the live rows; a restore brings back the restored revision's rows with its text; a drift import moves everything in the file, managed items included, into the custom text.
 
-`/status` gains a feature flag per stage (`forms-listeners`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-adopt`), so a newer panel against an older hub hides what the hub can't do.
+`/status` gains feature flags, so a newer panel against an older hub hides what the hub can't do. Stage 1 adds `forms-listeners` (the Listeners page and the entries and generate routes) and `forms-adopt` (Adopt and Edit as YAML); later stages add `forms-server-all`, `forms-exits` and `forms-routing` as they ship.
 
 ## Storage
 
@@ -177,21 +177,25 @@ One tracking issue for M3 and one PR per stage, each leaving master shippable. A
 
 ## Acceptance criteria
 
-- [ ] Stage 1's presets each produce a listener that `shoes check` accepts and real clients connect to on the test VPS: VLESS + Reality + Vision, Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022, AnyTLS.
-- [ ] A form save, an Adopt and an Edit as YAML each record one revision; restoring the revision before it brings back both the managed rows and the custom text.
-- [ ] Adopting an entry keeps every other line of the custom text byte-identical, and the adopted entry's fields round-trip: Adopt then Edit as YAML yields an equivalent entry.
-- [ ] An unknown field on an adopted entry survives a form save.
-- [ ] An unchanged form save is a no-op (no revision, no reload).
-- [ ] A name defined twice within one kind (or twice among control names) across managed, custom and `main.yaml` is refused with the panel's own message; the same name in different kinds is accepted, as in shoes.
-- [ ] Every form is usable at 375 px in both languages, meets the accessibility floor, and the coverage test passes for the stage's kinds.
-- [ ] Generated private keys never appear in logs, the audit log or revision summaries.
-- [ ] Each stage: `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle`, and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (with `SHOES_BIN` for the e2e) pass.
+Ticked boxes are met by stage 1 and say how they are checked.
+
+- [ ] Stage 1's presets each produce a listener that `shoes check` accepts and real clients connect to on the test VPS: VLESS + Reality + Vision, Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022, AnyTLS. *`shoes check` half is met: `presets_pass_shoes_check` (`sidecar/tests/e2e_config.rs`, against the pinned shoes, with a throwaway certificate filled into the presets that come without one) runs all eight fixtures that `frontend/src/forms/__tests__/presets.spec.ts` writes. Real clients on the VPS haven't been tried; that is step 6.*
+- [x] A form save, an Adopt and an Edit as YAML each record one revision; restoring the revision before it brings back both the managed rows and the custom text. *`add_edit_disable_delete` and `adopt_then_to_yaml_records_two_revisions` (`sidecar/tests/entries.rs`), `restore_brings_back_managed` (`sidecar/tests/config_managed.rs`).*
+- [x] Adopting an entry keeps every other line of the custom text byte-identical, and the adopted entry's fields round-trip: Adopt then Edit as YAML yields an equivalent entry. *`adopt_keeps_neighbours_comments`, `adopt_then_to_yaml_round_trips` and `adopt_then_to_yaml_keeps_shoes_values` in `sidecar/src/panel_config/adopt.rs`.*
+- [x] An unknown field on an adopted entry survives a form save. *`keeps an unknown key untouched when another field changes` and `keeps unknown keys on a target and on the protocol inside it` (`EntryForm.spec.ts`).*
+- [x] An unchanged form save is a no-op (no revision, no reload). *`unchanged_save_is_a_no_op` (`sidecar/tests/entries.rs`), `same_desired_state_is_unchanged` (`sidecar/tests/config_managed.rs`).*
+- [x] A name defined twice within one kind (or twice among control names) across managed, custom and `main.yaml` is refused with the panel's own message; the same name in different kinds is accepted, as in shoes. *Unit tests in `sidecar/src/panel_config/names.rs`, `apply_refuses_duplicate_name` and `check_reports_a_name_clash_without_running_shoes_check` (`sidecar/tests/config_managed.rs`), `check_reports_a_clash_and_passes_a_good_entry` (`sidecar/tests/entries.rs`).*
+- [ ] Every form is usable at 375 px in both languages, meets the accessibility floor, and the coverage test passes for the stage's kinds. *The coverage test (`forms/registry/__tests__/coverage.spec.ts`) and the English and Russian key checks pass, but nobody has checked 375 px or the accessibility floor in a browser yet; the design pass (step 6) does.*
+- [x] Generated private keys never appear in logs, the audit log or revision summaries. *`keys_never_logged`, `errors_are_no_store_too` and `reality_public_key_422s_never_echo_the_key` (`sidecar/tests/generate.rs`); a default revision message names only the listener.*
+- [ ] Each stage: `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle`, and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (with `SHOES_BIN` for the e2e) pass. *Re-run on the final commit of the PR, after the design pass.*
 
 ## Implementation steps (stage 1)
 
+Steps 1–5 are done; step 6 is open.
+
 1. Sidecar: migration `0003`, managed rows in the store, deterministic rendering, revisions with `managed_json` and restore, the name check.
 2. Sidecar: the entries routes on the existing pipeline, Adopt and Edit as YAML on the custom text with saphyr spans, the generators, the feature flags.
-3. Panel: `mock/hub.ts` gains entries and generators (the mock stays the first backend), and a `useHubEntries` composable.
+3. Panel: `mock/hub.ts` gains entries and generators (the mock stays the first backend; it mirrors the hub's checks, name clashes, status codes and feature flags, and `# mock:` lines still trigger the apply failures), and a `useHubEntries` composable.
 4. Panel: the registry overlay, the coverage test, the form framework, the address and generator widgets.
 5. Panel: the Listeners page, the stage-1 protocol forms and presets, Adopt and Edit as YAML.
 6. Design pass, then the VPS check of the acceptance criteria.
@@ -215,5 +219,5 @@ Later stages get their steps in their own PRs.
 **Left to the builder:**
 
 - The overlay's exact format and file layout.
-- Which JSON-schema validator the panel uses for inline checks (it must stay out of the main bundle, like the editor).
-- How problems from `shoes check` map to form fields when shoes names a nested path.
+- Which JSON-schema validator the panel uses for inline checks (it must stay out of the main bundle, like the editor). Settled in stage 1: ajv, loaded only with the lazy forms (`check:bundle` fails if it reaches the entry chunk).
+- How problems from `shoes check` map to form fields when shoes names a nested path. Stage 1 lists them as text above the form, unmapped.
