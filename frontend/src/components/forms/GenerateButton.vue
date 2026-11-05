@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Asks the hub for a generated key or ID (POST generate/{kind}) and hands the fields back.
-// The values are never logged; a failure shows the hub's own message.
-import { shallowRef } from 'vue'
+// The values are never logged; a failure shows the hub's own message. When the field already
+// holds a value, the button first asks to replace it inline, so a working key isn't lost to a
+// stray tap. It stays focusable while busy (aria-disabled), and a click then does nothing.
+import { nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import type { GenerateKind } from '../../types/hub'
@@ -12,6 +14,8 @@ const props = defineProps<{
   label: string
   body?: object
   disabled?: boolean
+  /** The field has a value the result would replace: confirm first. */
+  replaces?: boolean
 }>()
 const emit = defineEmits<{ generated: [Record<string, string>] }>()
 
@@ -19,9 +23,12 @@ const { t } = useI18n()
 const { generate } = useHubEntries()
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
+const confirming = shallowRef(false)
+const button = shallowRef<HTMLButtonElement | null>(null)
+const cancelButton = shallowRef<HTMLButtonElement | null>(null)
 
 async function run() {
-  if (busy.value) return
+  if (busy.value || props.disabled) return
   busy.value = true
   error.value = null
   try {
@@ -32,24 +39,63 @@ async function run() {
     busy.value = false
   }
 }
+
+async function click() {
+  if (busy.value || props.disabled) return
+  if (!props.replaces) return run()
+  confirming.value = true
+  await nextTick()
+  cancelButton.value?.focus()
+}
+
+async function settle(replace: boolean) {
+  confirming.value = false
+  await nextTick()
+  button.value?.focus()
+  if (replace) await run()
+}
 </script>
 
 <template>
   <button
+    v-if="!confirming"
+    ref="button"
     type="button"
     class="ui-btn ui-btn--tinted"
     data-generate
-    :disabled="disabled || busy"
+    :aria-disabled="disabled || busy ? 'true' : undefined"
     :aria-busy="busy"
     :aria-label="t('forms.generate.labelled', { field: label })"
-    @click="run"
+    @click="click"
   >
     {{ busy ? t('forms.generate.busy') : t('forms.generate.action') }}
   </button>
-  <p class="generate-error" data-generate-error aria-live="polite">{{ error }}</p>
+  <div v-else class="generate-confirm" role="group" :aria-label="t('forms.generate.confirmLabelled', { field: label })" data-generate-confirm>
+    <span class="generate-confirm-text">{{ t('forms.generate.confirm') }}</span>
+    <button type="button" class="ui-btn ui-btn--destructive ui-btn--small" data-generate-replace @click="settle(true)">
+      {{ t('forms.generate.replace') }}
+    </button>
+    <button ref="cancelButton" type="button" class="ui-btn ui-btn--small" data-generate-cancel @click="settle(false)">
+      {{ t('forms.generate.cancel') }}
+    </button>
+  </div>
+  <p v-if="error" class="generate-error" data-generate-error role="status">{{ error }}</p>
 </template>
 
 <style scoped>
+.generate-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+}
+
+.generate-confirm-text {
+  font-size: 0.8rem;
+  color: var(--warning);
+}
+
 .generate-error {
   flex-basis: 100%;
   margin: 0;

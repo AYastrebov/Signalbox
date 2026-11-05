@@ -163,9 +163,7 @@
     "control": {
       "clear": "Not set",
       "show": "Show",
-      "hide": "Hide",
       "showLabelled": "Show {field}",
-      "hideLabelled": "Hide {field}",
       "on": "On",
       "off": "Off",
       "default": "default",
@@ -181,7 +179,13 @@
       "busy": "Generating…",
       "labelled": "Generate {field}",
       "failed": "The hub couldn't generate a value.",
-      "companion": "Give clients this half:"
+      "companion": "Give clients this half:",
+      "confirm": "Replace the current value?",
+      "confirmLabelled": "Replace {field}?",
+      "replace": "Replace",
+      "cancel": "Cancel",
+      "copyCompanion": "Copy the value for clients",
+      "shownOnce": "Shown once: copy it now."
     },
     "publicKey": {
       "label": "Public key",
@@ -191,7 +195,8 @@
       "copyFailed": "Couldn't copy. Select the key and copy it by hand.",
       "pending": "Deriving the public key…",
       "failed": "The hub couldn't derive the public key.",
-      "help": "Clients need this key. The entry stores only the private key; this one is derived from it."
+      "help": "Clients need this key. The entry stores only the private key; this one is derived from it.",
+      "ready": "Public key ready."
     },
     "certificate": {
       "mode": "How the certificate is given",
@@ -224,7 +229,8 @@
     "other": {
       "label": "Other fields",
       "help": "Fields this form doesn't show, as YAML. They're saved with the entry.",
-      "placeholder": "key: value"
+      "placeholder": "key: value",
+      "ignored": "{keys} is already a field in this form, so the YAML value was ignored. | {keys} are already fields in this form, so their YAML values were ignored."
     }
   }
 }
