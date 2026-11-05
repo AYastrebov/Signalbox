@@ -1,6 +1,7 @@
+import { shallowRef } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from './locales/en'
-import { DEFAULT_LOCALE, type LocaleCode } from './registry'
+import { DEFAULT_LOCALE, detectLocale, type LocaleCode } from './registry'
 
 export type MessageSchema = typeof en
 
@@ -41,11 +42,33 @@ export async function loadLocale(code: LocaleCode): Promise<void> {
   loaded.add(code)
 }
 
-/** Loads the locale if needed, then switches every `t()` and `lang` attribute to it. */
-export async function setLocale(code: LocaleCode): Promise<void> {
+// Each call takes a ticket; only the newest one applies. Picking Russian then
+// English before the Russian chunk arrives must end in English.
+let latest = 0
+
+/**
+ * Loads the locale if needed, then switches every `t()` and `lang` attribute
+ * to it. Resolves `false` when a newer call superseded this one. Rejects if
+ * the locale's files fail to load; the current locale stays.
+ */
+export async function setLocale(code: LocaleCode): Promise<boolean> {
+  const ticket = ++latest
   await loadLocale(code)
+  if (ticket !== latest) return false
   i18n.global.locale.value = code
   if (typeof document !== 'undefined') document.documentElement.lang = code
+  return true
+}
+
+/**
+ * The browser's preferred panel language, kept current by `languagechange`.
+ * One listener for the app's lifetime, shared by every reader.
+ */
+export const browserLocale = shallowRef<LocaleCode>(detectLocale())
+if (typeof window !== 'undefined') {
+  window.addEventListener('languagechange', () => {
+    browserLocale.value = detectLocale()
+  })
 }
 
 /** The active locale, for code outside components (formatters). Reactive. */

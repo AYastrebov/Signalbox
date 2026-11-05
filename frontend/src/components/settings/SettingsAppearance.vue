@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { LOCALES, detectLocale, type LocaleSetting } from '../../i18n/registry'
+import { LOCALES, type LocaleSetting } from '../../i18n/registry'
+import { browserLocale } from '../../i18n'
 import { useSettingsStore } from '../../stores/settings'
 import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
@@ -12,7 +13,7 @@ const settings = useSettingsStore()
 const { theme, dateFormat, byteUnits, probeUrl, locale } = storeToRefs(settings)
 
 // "Automatic (Русский)": the browser's pick, named in its own language.
-const autoName = computed(() => LOCALES.find((l) => l.code === detectLocale())?.name ?? '')
+const autoName = computed(() => LOCALES.find((l) => l.code === browserLocale.value)?.name ?? '')
 
 const saved = ref<Record<string, number | null>>({
   locale: null,
