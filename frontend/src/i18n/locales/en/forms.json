@@ -114,6 +114,38 @@
       "vlessVision": "Vision inside VLESS itself. It needs native encryption.",
       "xudp": "UDP over VLESS. On by default.",
       "zeroRttHandshake": "Faster reconnects, but replayable. It does not work with hybrid-only key exchange groups."
+    },
+    "problem": {
+      "addressRequired": "A listener needs a listen address or a Unix socket path.",
+      "udpOnlyWireguard": "UDP transport is only for WireGuard listeners.",
+      "forcesQuic": "{protocol} listeners always use the quic transport.",
+      "tcpSettingsTcpOnly": "TCP settings only apply to a tcp listener.",
+      "pathTcpOnly": "A Unix socket path only works with the tcp transport.",
+      "quicSettingsRequired": "A QUIC listener needs QUIC settings with a certificate.",
+      "quicSettingsRefused": "QUIC settings only apply to a quic listener.",
+      "identityBoth": "Use a certificate source or a certificate with its key, not both.",
+      "identityMissing": "Choose a certificate source, or give a certificate and its key.",
+      "identityPartial": "A certificate and its key go together. This one is missing.",
+      "hybridVision": "Hybrid-only key exchange groups cannot be used with Vision.",
+      "hybridZeroRtt": "Hybrid-only key exchange groups cannot be used with 0-RTT.",
+      "visionNeedsEncryption": "Vision inside VLESS needs native encryption. Otherwise turn Vision on for the TLS or Reality target.",
+      "visionNeedsVless": "Vision needs VLESS as the protocol directly inside.",
+      "visionOuterWithEncryption": "With native VLESS encryption, turn Vision on for VLESS, not for the TLS or Reality target.",
+      "ss2022Key": "A Shadowsocks 2022 password is a base64 key of exactly {bytes} bytes for this cipher.",
+      "required": "This field is required.",
+      "otherNotMapping": "The extra fields must be a YAML mapping of keys and values.",
+      "schema": {
+        "unknownKey": "shoes does not know the field \"{key}\".",
+        "enum": "Pick one of: {allowed}.",
+        "type": "Expected a value of type {type}.",
+        "minItems": "Add at least one item.",
+        "minimum": "The value is too small.",
+        "maximum": "The value is too large.",
+        "pattern": "The value is not in the expected format.",
+        "format": "The value is not in the expected format.",
+        "const": "The value is not allowed here.",
+        "uniqueItems": "The items must be different from each other."
+      }
     }
   }
 }
