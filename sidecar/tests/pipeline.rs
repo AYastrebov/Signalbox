@@ -872,6 +872,8 @@ async fn import_that_dies(h: &Harness, edit: &str) {
         .unwrap();
     assert_eq!(failed.custom_yaml, format!("{}{edit}", socks(1080)));
     assert_eq!(failed.summary.outcome, Outcome::FailedRestored);
+    // The hand edit is in History; a `.prev` holding it would only mislead.
+    assert!(!h.path("panel.shoes.yaml.prev").exists());
     // Applying works again.
     h.applied(&socks(1081)).await;
 }
@@ -888,6 +890,56 @@ async fn resolve_drift_import_restart_crash_restarts_on_live() {
     // A restart-only change, so the import restarts shoes, which then crashes.
     let edit = "- address: 127.0.0.1:1090\n  protocol:\n    type: socks\n  dns:\n    fake_ip:\n      ipv4_range: 198.18.0.0/16\n# fake: start-crash\n";
     import_that_dies(&h, edit).await;
+}
+
+/// As `import_that_dies`, on a fresh install: no revision went live, so the
+/// rollback restarts shoes on the empty file, not on the hand edit.
+async fn first_import_that_dies(edit: &str) {
+    let h = Harness::new().await;
+    assert_eq!(h.live_id().await, None);
+    std::fs::write(h.path("panel.shoes.yaml"), edit).unwrap();
+    assert!(h.pipeline.status().drift);
+    let pid = h.sup.status().pid;
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::FailedRestored, "{res:?}");
+    let msg = res.shoes_message.as_deref().unwrap();
+    assert!(
+        msg.contains("restarted on the empty configuration: Servers ready"),
+        "{msg}"
+    );
+    assert_eq!(h.disk(), render("", ""));
+    assert_eq!(mode_of(&h.path("panel.shoes.yaml")), 0o600);
+    assert!(!h.path("panel.shoes.yaml.prev").exists());
+    let status = h.sup.status();
+    assert_eq!(status.state, ShoesState::Ready);
+    assert_ne!(status.pid, pid, "a new shoes");
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+    assert_eq!(h.live_id().await, None);
+    let failed = store::get_revision(&h.db, rev_id(&res))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.custom_yaml, edit, "the hand edit is kept in History");
+    h.applied(&socks(1081)).await;
+}
+
+#[tokio::test]
+async fn first_import_fatal_reload_restarts_on_empty() {
+    first_import_that_dies(&with_marker(1080, "hup-fatal")).await;
+}
+
+#[tokio::test]
+async fn first_import_restart_crash_restarts_on_empty() {
+    first_import_that_dies(&format!(
+        "{}# fake: start-crash\n",
+        fake_ip("198.18.0.0/16")
+    ))
+    .await;
 }
 
 #[tokio::test]
