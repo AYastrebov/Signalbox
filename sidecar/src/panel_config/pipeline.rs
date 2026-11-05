@@ -355,10 +355,12 @@ fn strip_rendered(disk: &str) -> String {
         let bare = line.trim_end_matches(['\n', '\r']);
         if !marker_seen && bare == MARKER {
             marker_seen = true;
-        } else if !marker_seen && is_managed_comment(bare) {
-        } else {
-            out.push_str(line);
+            continue;
         }
+        if !marker_seen && is_managed_comment(bare) {
+            continue;
+        }
+        out.push_str(line);
     }
     if out.trim() == "[]" {
         String::new()
