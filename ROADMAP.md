@@ -9,7 +9,7 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 | Phase | Backend | shoes changes |
 |---|---|---|
 | 1 · Observe & steer | upstream shoes' built-in Clash-compatible controller (`clash_api_address` entry): reads, selector switching, latency tests | none |
-| 2 · Manage & configure | **shoes-admin** sidecar ([24](specs/24-deep-integration.md)): runs shoes as a supervised child (`--no-reload`), serves the panel with sign-in, proxies the controller; next it owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions and applies with SIGHUP | none |
+| 2 · Manage & configure | **shoes-admin** sidecar ([24](specs/24-deep-integration.md)): runs shoes as a supervised child (`--no-reload`), serves the panel with sign-in, proxies the controller; owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions and applies with SIGHUP | none |
 | 3 · Users, sharing & fleet | shoes-admin; users, limits, share links, then one hub managing agents on other hosts | none planned; upstream PRs only if a goal can't be met otherwise ([24](specs/24-deep-integration.md) §10) |
 
 ## Already implemented
@@ -29,6 +29,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **English and Russian:** vue-i18n with typed keys, locale detection and a switcher, localised numbers and units, Onest for Cyrillic, and lint plus tests in CI that fail on untranslated text or missing keys: [08](specs/08-i18n.md).
 - **Logs:** a live tail of `/logs` with a level filter, search, follow-tail, pause, wrap and clear; addresses link into Connections, and a quiet stream or a level shoes doesn't log explains `RUST_LOG`: [20](specs/20-logs.md).
 
+- **Apply pipeline and YAML editor (M2):** shoes-admin renders `panel.shoes.yaml`, checks it with `shoes check`, swaps it, reloads shoes with SIGHUP and confirms from shoes' output, rolling back on failure; batching, revisions with restore and drift handling. The Config view is a CodeMirror YAML editor with completion from a shoes v0.3.6 schema, a review diff with the reload impact, problems with line jumps and History: [26](specs/26-apply-pipeline.md), [#57](https://github.com/AYastrebov/shoes-panel/issues/57).
+
 ## Phase 1 — Observe & steer (P1, no shoes changes)
 
 #### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
@@ -36,10 +38,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 ## Phase 2 and 3 — Manage with shoes-admin (P1)
 
-[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestone 1 shipped as [25](specs/25-sidecar-foundation.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
-
-#### M2. Apply pipeline and YAML editor · **L** · [spec](specs/26-apply-pipeline.md)
-Render `panel.shoes.yaml`, check it with `shoes check`, swap, SIGHUP, confirm from shoes' output, roll back on failure; batching and revisions. The YAML editor with schema autocomplete (UI from [21](specs/21-config-editor.md)).
+[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
 #### M3. Protocol forms · **XL** · spec to write
 A schema registry and forms for every protocol shoes supports, server sides first, then client sides, then groups, rules, DNS, TUN, certificates and global settings; Adopt for entries written by hand.
@@ -64,6 +63,6 @@ Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to b
 
 ## Cross-cutting notes
 
-- Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Served by shoes-admin (hub mode), the same views read through the hub's controller proxy, with no CORS setup. Write features arrive with M2 and are feature-detected through `/api/v1/status`.
+- Phase 1 works with stock upstream shoes (tested with 0.3.6); the config needs a `clash_api_address` entry with a secret and the panel origin in `cors_origins`. Served by shoes-admin (hub mode), the same views read through the hub's controller proxy, with no CORS setup. Write features (the Config view since M2) are feature-detected through `/api/v1/status`.
 - Views share the stream and rate plumbing from 16–18: `useStream` (tested), `utils/rates.ts`, `useConnectionRates`, `useLatestGeneration`, `RouteBreadcrumbs` and deep links into Connections (`?inbound=&group=&exit=&q=`).
 - Mobile shoes clients (iOS/Android FFI) are unaffected: upstream rejects controller entries in FFI builds, and the sidecar is a separate process.

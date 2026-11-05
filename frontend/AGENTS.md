@@ -28,6 +28,8 @@ Hub mode only exists in production builds served by `shoes-admin`, which writes 
 
 `lib/app-mode.ts` → `getAppMode()` returns `'hub'` or `'direct'`; mock builds are direct unless `VITE_MOCK_HUB=true` (`VITE_MOCK_HUB=true npm run dev`), which fakes the hub's `/auth`, `/status` and `/config` routes in `mock/hub.ts` (sign in as admin/admin). Controller calls still use the controller mock.
 
+The Config view (`views/ConfigView.vue`, `components/config/`) is the hub's YAML editor. It shows up only in hub mode when `/status` lists the `config-apply` feature, and its routes live in `lib/hub-api.ts`. CodeMirror is lazy-loaded, so keep it out of the main bundle. With `VITE_MOCK_HUB=true`, `mock/hub.ts` also keeps in-memory revisions and simulates every apply outcome: magic lines in the custom YAML trigger the failure modes (`# mock: reject`, `# mock: silent`, `# mock: drift`, `# mock: invalid`, a repeated `name:` or `type: sock`; the list is at the top of `mock/hub.ts`).
+
 | | Direct | Hub |
 |---|---|---|
 | Sign-in | optional passphrase vault (`stores/auth`), `/welcome`, `/unlock` | cookie session (`stores/session`), `/login` |

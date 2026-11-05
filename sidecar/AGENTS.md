@@ -23,6 +23,7 @@ src/
 ├── db.rs            SQLite: one connection behind a mutex, numbered migrations (migrations/*.sql, PRAGMA user_version)
 ├── accounts.rs      argon2 passwords, sessions (SHA-256 token hashes), audit log, compare-and-swap writes
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
+├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text), store.rs (revisions, drift hash), impact.rs (reload or restart), pipeline.rs (the worker)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
@@ -46,11 +47,13 @@ All HTTP routes live under the random `/<panel_path>/`. Anything outside it gets
 - **Supervisor output goes through `writeln!`, with errors ignored** (`println!` panics on EPIPE). New log line formats from shoes belong in `parse_line`, with a test.
 - **The rust-embed folder is `../frontend/dist`, relative to Cargo.toml.** Never write `$CARGO_MANIFEST_DIR/...`: without the `interpolate-folder-path` feature it's taken literally and the binary silently embeds nothing. Release builds refuse to start without `index.html`.
 - **Use rustls with the `ring` provider only.** Keep `default-features = false` on crates that would pull in aws-lc.
+- **One pipeline worker owns `panel.shoes.yaml`.** Nothing else writes it (the file is rendered, never edited). The worker checks a candidate in the config dir, swaps with two renames, reloads and records a revision, and applies never run concurrently. New callers go through `Pipeline::apply`.
 - **Timing in tests:** use `SupervisorTiming::scaled` and generous bounds (CI runners are slow). Never assert an exact elapsed time.
 - **Shell around the sidecar** (`deploy/install.sh`, `deploy/*.sh`, `tools/*.sh`) is POSIX `sh` and must pass `shellcheck`.
 
 ## Testing notes
 
 - HTTP tests build the router in-process with the helpers in `tests/common/mod.rs` (`ctx`, `login`, `get`/`post`). Reuse them rather than copying them.
-- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`, plus `check <main> <panel>` and `reloadable <main> <panel>`, which take `# fake: …` markers in the panel file). Add a mode for new shoes behavior instead of depending on a real binary.
+- Supervisor tests drive `tests/fixtures/fake-shoes.sh` through modes (`ready`, `crash`, `readyinfo`, `badutf8`, plus `check <main> <panel>`, which fails on a `# fake: check-fail <message>` or hangs on `# fake: check-hang`, and `reloadable <main> <panel>`, which answers SIGHUP by marker: `hup-retained`, `hup-restored`, `hup-fatal`, `hup-silent`, otherwise `Servers ready`). Add a mode for new shoes behavior instead of depending on a real binary.
+- `tests/e2e_config.rs` runs the pipeline against a real shoes when `SHOES_BIN` is set (CI pins v0.3.6); it skips otherwise.
 - `deploy/test-install.sh` covers `install.sh` end to end: install, upgrade, purge, refusing files it didn't install, marker migration, and checksums. Run it as root in a Debian container with `SHOES_TARBALL` and `SHOES_ADMIN_TARBALL` set.

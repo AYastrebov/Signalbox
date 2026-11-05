@@ -1,6 +1,6 @@
 # Spec 26 — Apply pipeline and YAML editor
 
-**Status:** draft, awaiting approval · **Priority:** P1 · **Difficulty:** L · **Depends on:** [25](25-sidecar-foundation.md) (shipped in v0.1.0)
+**Status:** implemented · **Priority:** P1 · **Difficulty:** L · **Depends on:** [25](25-sidecar-foundation.md) (shipped in v0.1.0)
 
 Milestone 2 of [24-deep-integration.md](24-deep-integration.md) (§4, §12). It replaces [21](21-config-editor.md), whose editor UI ideas it keeps. shoes behavior it relies on: [research/shoes-runtime.md](research/shoes-runtime.md) (CLI, reload, output lines).
 
