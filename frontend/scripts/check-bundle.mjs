@@ -65,6 +65,26 @@ const walkAll = (key) => {
 walkAll(entryKey)
 if (!codemirror.some(([key]) => reachable.has(key))) fail('the codemirror chunk is not reachable from the entry at all.')
 
+// A static import cycle between two chunks lets one evaluate before the other
+// has defined what it imports (v0.3.0: `codemirror` ↔ `YamlEditor` left the
+// loglevel wrapper undefined and the editor failed to load). Fail on any cycle.
+const state = new Map() // key → 'open' | 'done'
+const cycleFrom = (key, path) => {
+  if (state.get(key) === 'done') return null
+  if (state.get(key) === 'open') return [...path.slice(path.indexOf(key)), key]
+  state.set(key, 'open')
+  for (const dep of manifest[key].imports ?? []) {
+    const found = cycleFrom(dep, [...path, key])
+    if (found) return found
+  }
+  state.set(key, 'done')
+  return null
+}
+for (const key of Object.keys(manifest)) {
+  const cycle = cycleFrom(key, [])
+  if (cycle) fail(`static import cycle between chunks: ${cycle.map((k) => manifest[k].file).join(' → ')}. Check codeSplitting groups in vite.config.ts.`)
+}
+
 const size = gzipBytes(entry.file)
 const delta = size - baseline
 const sign = delta >= 0 ? '+' : ''

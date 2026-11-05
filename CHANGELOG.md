@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The Config page's editor failed to load in production builds ("Couldn't load the editor"): the `codemirror` chunk and the `YamlEditor` chunk imported each other, so `codemirror-json-schema`'s `loglevel` wrapper was undefined when the chunk ran. The `codemirror` chunk now takes its dependencies, the preload helper keeps a chunk of its own, and `check-bundle` fails on any static import cycle between chunks.
+
 ## [0.3.0] — 2026-11-05
 
 Milestone 2: shoes-admin applies config changes through a checked, confirmed, revisioned pipeline, and the panel gets a YAML editor for them.
