@@ -150,7 +150,9 @@
       },
       "transportRequiredQuic": "Для входов {protocol} нужно явно указать транспорт quic.",
       "yamlSyntax": "YAML не разбирается: {message}",
-      "nameTaken": "Имя {name} уже занято другой записью."
+      "nameTaken": "Имя {name} уже занято другой записью.",
+      "yamlUnsafeInteger": "Число {value} слишком большое, его не сохранить точно. Если это строка, возьмите её в кавычки: \"{value}\".",
+      "yamlNonFinite": "У значения {value} нет записи в JSON, его не сохранить. Если это строка, возьмите её в кавычки."
     },
     "more": "Дополнительно",
     "docs": "Документация",
@@ -158,6 +160,7 @@
     "protocolInner": "Протокол внутри",
     "protocolPick": "Выберите протокол",
     "protocolUnsupported": "Формы для {type} на этом этапе нет. Его поля остаются в блоке YAML ниже.",
+    "protocolYamlOnly": "{type} (только YAML)",
     "viewYaml": "Показать YAML",
     "otherProblems": "Другие ошибки",
     "control": {

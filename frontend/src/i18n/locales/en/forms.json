@@ -150,7 +150,9 @@
       },
       "transportRequiredQuic": "{protocol} listeners need the quic transport set explicitly.",
       "yamlSyntax": "The YAML doesn't parse: {message}",
-      "nameTaken": "Another entry is already named {name}."
+      "nameTaken": "Another entry is already named {name}.",
+      "yamlUnsafeInteger": "{value} is too large a number to keep exactly. If it is a string, quote it: \"{value}\".",
+      "yamlNonFinite": "{value} has no JSON form, so it can't be saved. Quote it if it is a string."
     },
     "more": "More options",
     "docs": "Docs",
@@ -158,6 +160,7 @@
     "protocolInner": "Protocol inside",
     "protocolPick": "Pick a protocol",
     "protocolUnsupported": "This stage has no form for {type}. Its fields stay in the YAML block below.",
+    "protocolYamlOnly": "{type} (YAML only)",
     "viewYaml": "View YAML",
     "otherProblems": "Other problems",
     "control": {

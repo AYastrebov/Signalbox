@@ -1,7 +1,7 @@
 // Validates an entry against the generated JSON Schema. Import this only from lazy forms
 // code: ajv is large and must stay out of the entry chunk (npm run check:bundle).
 import Ajv2020, { type ErrorObject, type ValidateFunction } from 'ajv/dist/2020'
-import type { FieldProblem } from './rules'
+import { problemId, type FieldProblem } from './rules'
 
 const compiled = new WeakMap<object, ValidateFunction>()
 let compileCount = 0
@@ -97,7 +97,7 @@ export function validateEntry(entry: unknown, schema: object): FieldProblem[] {
   const out: FieldProblem[] = []
   for (const p of [...errors.filter((e) => !drop.has(e)).map(problem), ...extra]) {
     if (!p) continue
-    const id = `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
+    const id = problemId(p)
     if (!seen.has(id)) {
       seen.add(id)
       out.push(p)

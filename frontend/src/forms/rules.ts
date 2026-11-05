@@ -15,6 +15,9 @@ export interface FieldProblem {
   params?: Record<string, string | number>
 }
 
+/** A problem's identity, for dropping duplicates and comparing problems across renders. */
+export const problemId = (p: FieldProblem) => `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
+
 type Obj = Record<string, unknown>
 export type Transport = 'tcp' | 'quic' | 'udp'
 

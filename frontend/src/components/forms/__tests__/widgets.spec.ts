@@ -240,3 +240,68 @@ describe('PublicKey', () => {
     vi.useRealTimers()
   })
 })
+
+describe('AddressField, carrying the current value', () => {
+  function mountFollowing(props: Record<string, unknown>) {
+    const wrapper = mount(AddressField, { props: { addressKey: 'address', address: undefined, path: undefined, usedPorts: [], ...props } })
+    const follow = async () => {
+      const v = wrapper.emitted('update')!.at(-1)![0] as { address: unknown; path: unknown }
+      await wrapper.setProps({ address: v.address, path: v.path })
+      return v
+    }
+    return { wrapper, follow }
+  }
+
+  it('carries the edited list into Address, and back', async () => {
+    const { wrapper, follow } = mountFollowing({ address: '0.0.0.0:443' })
+    await wrapper.get('[data-mode="list"]').trigger('click')
+    await follow()
+    await wrapper.findAll('[data-address-item] input')[0].setValue('0.0.0.0:8443')
+    await follow()
+    await wrapper.get('[data-address-add]').trigger('click')
+    await follow()
+    await wrapper.findAll('[data-address-item] input')[1].setValue('[::]:8443')
+    await follow()
+    await wrapper.get('[data-mode="single"]').trigger('click')
+    expect((await follow()).address).toBe('0.0.0.0:8443')
+    // Back to Several with the first item unchanged: the extra item comes back.
+    await wrapper.get('[data-mode="list"]').trigger('click')
+    expect((await follow()).address).toEqual(['0.0.0.0:8443', '[::]:8443'])
+    // Edited in Address, the list starts from the new value.
+    await wrapper.get('[data-mode="single"]').trigger('click')
+    await follow()
+    await wrapper.get('input[type="text"]').setValue('0.0.0.0:9000')
+    await follow()
+    await wrapper.get('[data-mode="list"]').trigger('click')
+    expect((await follow()).address).toEqual(['0.0.0.0:9000'])
+  })
+
+  it('writes the first typed address of a new entry, never an empty one', async () => {
+    const { wrapper, follow } = mountFollowing({})
+    await wrapper.get('[data-mode="list"]').trigger('click')
+    await follow()
+    await wrapper.findAll('[data-address-item] input')[0].setValue('')
+    await follow()
+    await wrapper.get('[data-address-add]').trigger('click')
+    await follow()
+    await wrapper.findAll('[data-address-item] input')[1].setValue('0.0.0.0:1')
+    await follow()
+    await wrapper.get('[data-mode="single"]').trigger('click')
+    expect((await follow()).address).toBe('0.0.0.0:1')
+  })
+})
+
+describe('GenerateButton, live region', () => {
+  it('announces a failure through a region that exists before the error', async () => {
+    const wrapper = mount(GenerateButton, { props: { kind: 'uuid', label: 'User ID' } })
+    const region = wrapper.get('[data-generate-error]')
+    expect(region.attributes('aria-live')).toBe('polite')
+    expect(region.classes()).toContain('visually-hidden')
+    generate.mockRejectedValueOnce(new ApiRequestError('boom', 502))
+    await wrapper.get('[data-generate]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-generate-error]').element).toBe(region.element)
+    expect(region.text()).toBe('boom')
+    expect(region.classes()).not.toContain('visually-hidden')
+  })
+})

@@ -47,17 +47,29 @@ const warning = computed(() => (clashes.value.length ? t('forms.address.portUsed
 function write(address: string | string[] | undefined, path: string | undefined) {
   emit('update', { address, path })
 }
-// Each mode's last value, so trying "Unix socket" and coming back keeps the typed address.
+// What a mode switch carries: the current value first (a list's first non-empty item for
+// Address, the address as a one-item list for Several). Each mode's last value is a fallback
+// only: coming back from a Unix path, or the extra items of a list whose first item is still
+// the address. Per instance, so a page remounts the form for each entry.
 const memory: { single?: string; list?: string[]; path?: string } = {}
 function setMode(next: Mode) {
   if (next === mode.value) return
+  const filled = list.value.filter((a) => a.trim() !== '')
   if (mode.value === 'path') memory.path = typeof props.path === 'string' ? props.path : ''
   else if (mode.value === 'list') memory.list = list.value
   else memory.single = list.value[0] ?? ''
-  const first = list.value[0] ?? memory.single ?? memory.list?.[0] ?? ''
-  if (next === 'path') write(undefined, memory.path ?? '')
-  else if (next === 'list') write(memory.list ?? (list.value.length ? list.value : [first]), undefined)
-  else write(memory.single ?? first, undefined)
+  const current = mode.value === 'path' ? undefined : filled[0]
+  if (next === 'path') {
+    write(undefined, memory.path ?? '')
+  } else if (next === 'list') {
+    const remembered = memory.list?.filter((a) => a.trim() !== '')
+    const first = current ?? memory.single ?? remembered?.[0]
+    if (remembered?.length && (first === undefined || remembered[0] === first)) write(memory.list!, undefined)
+    else write(first ? [first] : [''], undefined)
+  } else {
+    const first = current ?? (mode.value === 'path' ? (memory.single || memory.list?.find((a) => a.trim() !== '')) : undefined)
+    write(first || undefined, undefined)
+  }
 }
 const setItem = (i: number, v: string) => write(list.value.map((x, j) => (j === i ? v : x)), undefined)
 const removeItem = (i: number) => {
@@ -130,7 +142,7 @@ const help = computed(() => (mode.value === 'path' ? t('forms.help.path') : t('f
           </button>
         </div>
         <div class="form-row">
-          <button type="button" class="ui-btn" @click="write([...list, ''], undefined)">{{ t('forms.control.add') }}</button>
+          <button type="button" class="ui-btn" data-address-add @click="write([...list, ''], undefined)">{{ t('forms.control.add') }}</button>
         </div>
       </template>
 
