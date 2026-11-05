@@ -86,7 +86,11 @@ fn canon(node: &MarkedYamlOwned) -> String {
             (Some(Value::Null), _) => "~".to_string(),
             (Some(v), _) => v.to_string(),
             // Readable to shoes but not to JSON (`.inf`): compare the text.
-            (None, YamlDataOwned::Representation(v, ..)) => format!("raw:{v}"),
+            (None, YamlDataOwned::Representation(v, _, tag)) => match tag {
+                Some(tag) => format!("raw:{tag} {v}"),
+                None => format!("raw:{v}"),
+            },
+            (None, YamlDataOwned::Tagged(tag, inner)) => format!("{tag} {}", canon(inner)),
             (None, _) => "~".to_string(),
         },
     }
@@ -281,6 +285,13 @@ mod tests {
 
     /// Values read as shoes reads them: `0123` keeps its text, so it's a
     /// label of its own and differs from `123`.
+    #[test]
+    fn tag_only_change_is_a_change() {
+        let tun = |v: &str| format!("- device_name: tun0\n  linux:\n    mark: {v}\n");
+        assert_eq!(run(&tun("!a x"), &tun("!b x")).kind, ImpactKind::Restart);
+        assert_eq!(run(&tun("!a x"), &tun("!a x # c")).kind, ImpactKind::Reload);
+    }
+
     #[test]
     fn leading_zero_values_keep_their_text() {
         let s = "- name: 0123\n  address: 0.0.0.0:443\n  protocol:\n    type: hysteria2\n";

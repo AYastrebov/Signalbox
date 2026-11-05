@@ -4,7 +4,7 @@
 use saphyr::YamlOwned;
 use serde_json::Value;
 
-use super::managed::{load_yaml, render_item, yaml_to_json};
+use super::managed::{anchor_names, load_yaml, odd_anchor, render_item, yaml_to_json};
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
@@ -30,6 +30,20 @@ pub fn take_item(custom: &str, index: usize) -> Result<(String, Value), Vec<Prob
     let (Some(&dash), Some(&last)) = (info.item_lines.get(index), info.item_ends.get(index)) else {
         return Err(refuse(format!("There is no custom entry {index}")));
     };
+    let item_text: String = text
+        .split_inclusive('\n')
+        .skip(dash as usize - 1)
+        .take((last + 1 - dash) as usize)
+        .collect();
+    if let Some(name) = odd_anchor(&item_text) {
+        let mut p = refuse(format!(
+            "Custom entry {index} uses the anchor name {name}, which shoes reads differently; \
+             anchor names may only use letters, digits, '-' and '_'"
+        ));
+        p[0].line = Some(dash);
+        p[0].entry = Some(index as u32);
+        return Err(p);
+    }
     let docs = load_yaml(text).map_err(|e| refuse(e.to_string()))?;
     let item = match docs.first() {
         Some(YamlOwned::Sequence(items)) => items.get(index),
@@ -64,8 +78,11 @@ pub fn take_item(custom: &str, index: usize) -> Result<(String, Value), Vec<Prob
             .filter(|(i, _)| (from..=last).contains(&(*i as u32 + 1)))
             .map(|(_, l)| l)
             .collect();
-        let used = names(&out, '*');
-        let message = match names(&removed, '&').into_iter().find(|a| used.contains(a)) {
+        let used = anchor_names(&out, '*');
+        let message = match anchor_names(&removed, '&')
+            .into_iter()
+            .find(|a| used.contains(a))
+        {
             Some(anchor) => format!(
                 "Custom entry {index} defines an anchor (&{anchor}) that other entries use; remove the alias first"
             ),
@@ -100,47 +117,6 @@ fn items_of(text: &str) -> Option<Vec<YamlOwned>> {
         [YamlOwned::Sequence(items)] => Some(items.clone()),
         _ => None,
     }
-}
-
-/// Anchor (`&`) or alias (`*`) names in the text, found lexically: outside
-/// comments and quotes, where a token starts.
-fn names(text: &str, sigil: char) -> Vec<String> {
-    let mut found = Vec::new();
-    for line in text.lines() {
-        let mut quote: Option<char> = None;
-        let mut prev = ' ';
-        let mut chars = line.chars().peekable();
-        while let Some(c) = chars.next() {
-            if let Some(q) = quote {
-                if c == q {
-                    quote = None;
-                }
-                prev = c;
-                continue;
-            }
-            let at_start = prev.is_whitespace() || "[{,".contains(prev);
-            match c {
-                '#' if prev.is_whitespace() => break,
-                '"' | '\'' if at_start || prev == ':' => quote = Some(c),
-                c if c == sigil && at_start => {
-                    let mut name = String::new();
-                    while let Some(&n) = chars.peek() {
-                        if n.is_whitespace() || ",[]{}".contains(n) {
-                            break;
-                        }
-                        name.push(n);
-                        chars.next();
-                    }
-                    if !name.is_empty() {
-                        found.push(name);
-                    }
-                }
-                _ => {}
-            }
-            prev = c;
-        }
-    }
-    found
 }
 
 /// Appends `render_item(entry)` to the custom text, after a newline if the
@@ -277,6 +253,18 @@ mod tests {
             let after = take_item(&format!("{out}- z: 0\n"), 0).unwrap().1;
             assert_eq!(before, after, "{text:?}");
         }
+    }
+
+    #[test]
+    fn take_item_refuses_odd_anchor_names() {
+        // saphyr reads `&b:x` as the anchor `b:x` and a null; libyaml, which
+        // shoes uses, as the anchor `b` and the string ":x".
+        let p = take_item("- k: &b:x\n  a: 1\n", 0).unwrap_err();
+        assert!(p[0].message.contains("&b:x"), "{p:?}");
+        let p = take_item("- &b?x {p: 1}\n- c: *b?x\n", 1).unwrap_err();
+        assert!(p[0].message.contains("*b?x"), "{p:?}");
+        // Another item's odd anchor doesn't block this one.
+        assert!(take_item("- k: &b:x\n- c: 1\n", 1).is_ok());
     }
 
     #[test]
