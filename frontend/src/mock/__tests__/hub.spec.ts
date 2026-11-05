@@ -114,13 +114,13 @@ describe('mock hub config', () => {
     expect(await live()).toBe('"0"')
   })
 
-  it('a duplicate name is 409 check_failed on the repeated line', async () => {
+  it('a duplicate name is the hub 422 name check: no revision, line of the repeat', async () => {
     const res = await put('- name: a\n- name: b\n- name: a\n', '"0"')
-    expect(res.status).toBe(409)
-    expect(res.body.outcome).toBe('check_failed')
+    expect(res.status).toBe(422)
     expect(res.body.problems).toEqual([
-      { source: 'shoes', line: 3, entry: null, message: "duplicate name 'a'" },
+      { source: 'rules', line: 3, entry: null, message: 'name `a` is already defined by the custom entry at line 1' },
     ])
+    expect(await live()).toBe('"0"')
   })
 
   it('type: sock is an unknown protocol type', async () => {

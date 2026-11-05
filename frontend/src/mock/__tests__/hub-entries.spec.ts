@@ -259,3 +259,81 @@ describe('mock hub generators', () => {
     expect((await gen('uuid')).headers.get('Cache-Control')).toBe('no-store')
   })
 })
+
+describe('mock hub entries: review fixes', () => {
+  const dashOnly = '# about it\n# more\n-\n  address: 0.0.0.0:1\n  protocol:\n    type: socks\n  name: x\n# other\n- address: 0.0.0.0:2\n  protocol:\n    type: socks\n  name: y\n'
+  async function seed(text: string) {
+    const cfg = await call('/config')
+    const res = await send('PUT', '/config', { custom_yaml: text }, cfg.headers.get('ETag'))
+    expect(res.status).toBe(200)
+  }
+
+  it('answers 428 without If-Match on every mutating entries route', async () => {
+    await add(server('edge'))
+    for (const [method, path] of [
+      ['POST', '/entries'], ['PUT', '/entries/1'], ['DELETE', '/entries/1'],
+      ['POST', '/entries/1/move'], ['POST', '/entries/adopt'], ['POST', '/entries/1/to-yaml'],
+    ]) {
+      expect((await send(method, path, { entry: server('q'), position: 0, index: 0 }, null)).status).toBe(428)
+    }
+  })
+
+  it('answers 423 on an entries route while the file has drifted', async () => {
+    await seed('# mock: drift\n- address: 0.0.0.0:1\n  protocol: {type: socks}\n')
+    await call('/config') // the next GET reports the drift
+    const res = await add(server('edge'))
+    expect(res.status).toBe(423)
+  })
+
+  it('adopts a dash-only item from its dash line with the comment block above', async () => {
+    await seed(dashOnly)
+    const res = await send('POST', '/entries/adopt', { index: 0 }, await live())
+    expect(res.status).toBe(200)
+    const cfg = (await call('/config')).body
+    expect(cfg.custom_yaml).toBe('# other\n- address: 0.0.0.0:2\n  protocol:\n    type: socks\n  name: y\n')
+    expect(cfg.managed[0].entry.name).toBe('x')
+  })
+
+  it('reports a dash-only item as line of the dash', async () => {
+    await seed(dashOnly)
+    expect((await rows()).find((r) => r.source === 'custom')).toMatchObject({ index: 0, name: 'x' })
+  })
+
+  it('adopt errors use the hub body shape', async () => {
+    await seed('- just a string\n')
+    const bad = await send('POST', '/entries/adopt', { index: 0 }, await live())
+    expect(bad.status).toBe(422)
+    expect(bad.body.message).toBe('Invalid configuration')
+    expect(bad.body.problems[0]).toMatchObject({ source: 'rules', line: 1, entry: 0 })
+    expect(bad.body.problems[0].message).toContain("Custom entry 0 can't be adopted")
+    const gone = await send('POST', '/entries/adopt', { index: 4 }, await live())
+    expect(gone.body).toEqual({
+      message: 'Invalid configuration',
+      problems: [{ source: 'rules', line: null, entry: null, message: 'There is no custom entry 4' }],
+    })
+  })
+
+  it('adopt then to-yaml round-trips the entry', async () => {
+    await seed(dashOnly)
+    const before = (await rows()).find((r) => r.source === 'custom')!.entry
+    await send('POST', '/entries/adopt', { index: 0 }, await live())
+    await send('POST', '/entries/1/to-yaml', undefined, await live())
+    const custom = (await rows()).filter((r) => r.source === 'custom')
+    expect(custom.map((r) => r.name)).toEqual(['y', 'x'])
+    expect(custom[1].entry).toEqual(before)
+  })
+
+  it('reports custom-against-custom and custom-against-main clashes in the hub 422', async () => {
+    const cfg = await call('/config')
+    const res = await send('PUT', '/config', { custom_yaml: '- name: a\n- name: a\n' }, cfg.headers.get('ETag'))
+    expect(res.status).toBe(422)
+    expect(res.body.problems[0]).toMatchObject({ source: 'rules', line: 2, message: 'name `a` is already defined by the custom entry at line 1' })
+  })
+
+  it('check reports a clash with a custom entry, on the custom line', async () => {
+    await seed('- name: taken\n  address: 0.0.0.0:1\n  protocol: {type: socks}\n')
+    const res = await send('POST', '/entries/check', { entry: server('taken', 3) }, null)
+    expect(res.body.ok).toBe(false)
+    expect(res.body.problems[0]).toMatchObject({ source: 'rules', line: 1, message: 'name `taken` is already defined by panel entry 1' })
+  })
+})
