@@ -51,7 +51,7 @@ describe('useHubEntries', () => {
     expect(callsTo('/entries/1', 'PUT')[0][1].headers['If-Match']).toBe('"1"')
   })
 
-  it('surfaces 412, 422 and 404', async () => {
+  it('reloads after a 412 so a retry carries the new If-Match', async () => {
     const e = useHubEntries()
     await e.load()
     await e.add(server('edge'))
@@ -61,11 +61,62 @@ describe('useHubEntries', () => {
     const stale = await e.add(server('late', 5))
     expect(stale.status).toBe(412)
     expect(stale.live).toBe(2)
+    expect(e.view.value?.live).toBe(2)
+    const retry = await e.add(server('late', 5))
+    expect(retry.status).toBe(200)
+    expect(callsTo('/entries', 'POST').at(-1)![1].headers['If-Match']).toBe('"2"')
+  })
+
+  it('surfaces 422 and 404 and reloads after them', async () => {
+    const e = useHubEntries()
     await e.load()
+    await e.add(server('edge'))
+    const before = callsTo('/entries', 'GET').length
     const dup = await e.add(server('edge', 6))
     expect(dup.status).toBe(422)
     expect(dup.problems?.[0].message).toContain('panel entry 1')
+    expect(callsTo('/entries', 'GET').length).toBe(before + 1)
     await expect(e.replace(99, server('q'))).rejects.toMatchObject({ status: 404 })
+    expect(callsTo('/entries', 'GET').length).toBe(before + 2)
+  })
+
+  it('serialises writes: the second waits for the first and its reload', async () => {
+    const e = useHubEntries()
+    await e.load()
+    const [a, b] = await Promise.all([e.add(server('a', 1)), e.add(server('b', 2))])
+    expect(a.status).toBe(200)
+    expect(b.status).toBe(200)
+    const posts = callsTo('/entries', 'POST').map(([, i]) => i.headers['If-Match'])
+    expect(posts).toEqual(['"0"', '"1"'])
+    expect(e.view.value?.live).toBe(2)
+  })
+
+  it('keeps the newest load and loading until it ends', async () => {
+    const e = useHubEntries()
+    const gates: Array<(r: Response) => void> = []
+    hub.fetch.mockImplementation(() => new Promise<Response>((resolve) => gates.push(resolve)))
+    const first = e.load()
+    const second = e.load()
+    const view = (live: number) => json(200, { live, rows: [] })
+    gates[1](view(2))
+    await second
+    expect(e.view.value?.live).toBe(2)
+    expect(e.loading.value).toBe(false)
+    // The older answer arrives late and is dropped.
+    gates[0](view(1))
+    await first
+    expect(e.view.value?.live).toBe(2)
+
+    gates.length = 0
+    const older = e.load()
+    const newer = e.load()
+    gates[0](view(3))
+    await older
+    expect(e.loading.value).toBe(true)
+    gates[1](view(4))
+    await newer
+    expect(e.loading.value).toBe(false)
+    expect(e.view.value?.live).toBe(4)
   })
 
   it('remove, move, adopt and toYaml reload and report', async () => {
