@@ -3,6 +3,7 @@
 
 mod check;
 mod confirm;
+mod disk;
 mod files;
 pub mod impact;
 pub mod pipeline;
