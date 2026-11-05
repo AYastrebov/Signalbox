@@ -216,6 +216,16 @@ async fn reload_when_not_running_errs() {
     assert_eq!(err.to_string(), "shoes is not running");
 }
 
+/// Skips events until the first `Spawned`, as the apply pipeline does after
+/// `restart_now`, and returns its pid.
+async fn until_spawned(rx: &mut broadcast::Receiver<SupervisorEvent>) -> u32 {
+    loop {
+        if let SupervisorEvent::Spawned { pid } = recv(rx).await {
+            return pid;
+        }
+    }
+}
+
 #[tokio::test]
 async fn restart_now_skips_backoff() {
     let unit = Duration::from_millis(50);
@@ -227,20 +237,23 @@ async fn restart_now_skips_backoff() {
     let mut rx = f.sup.subscribe();
     let called = Instant::now();
     f.sup.restart_now();
-    assert!(matches!(
+    // In backoff there is no old child, so the very next event is the spawn.
+    let pid = match recv(&mut rx).await {
+        SupervisorEvent::Spawned { pid } => pid,
+        other => panic!("unexpected event {other:?}"),
+    };
+    assert_eq!(
         recv(&mut rx).await,
         SupervisorEvent::Output(OutputEvent::Ready)
-    ));
+    );
     assert!(
         called.elapsed() < unit * 3,
         "respawn took {:?}",
         called.elapsed()
     );
-    assert_eq!(
-        f.sup.status().restarts,
-        restarts,
-        "not counted as a failure"
-    );
+    let status = f.sup.status();
+    assert_eq!(status.pid, Some(pid));
+    assert_eq!(status.restarts, restarts, "not counted as a failure");
     f.sup.shutdown().await;
 }
 
@@ -251,19 +264,77 @@ async fn restart_now_restarts_running_child() {
     let old_pid = f.sup.status().pid.expect("pid");
     let mut rx = f.sup.subscribe();
     f.sup.restart_now();
-    assert!(matches!(
-        recv(&mut rx).await,
-        SupervisorEvent::Exited { .. }
-    ));
-    assert!(matches!(
+    // The old child's Exited comes before the new Spawned and is skipped.
+    let new_pid = until_spawned(&mut rx).await;
+    assert_ne!(new_pid, old_pid);
+    assert_eq!(
         recv(&mut rx).await,
         SupervisorEvent::Output(OutputEvent::Ready)
-    ));
+    );
+    // No Exited after the new child's Spawned: it stays up.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), rx.recv())
+            .await
+            .is_err(),
+        "unexpected event after the restart"
+    );
     let status = f.sup.status();
-    assert_ne!(status.pid, Some(old_pid));
-    assert!(status.pid.is_some());
+    assert_eq!(status.pid, Some(new_pid));
     assert_eq!(status.restarts, 0, "not counted as a failure");
     assert!(kill(Pid::from_raw(old_pid as i32), None).is_err());
+    f.sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn missing_binary_emits_spawn_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let sup = Supervisor::start_with_timing(
+        dir.path().join("no-such-shoes"),
+        Vec::new(),
+        SupervisorTiming::scaled(Duration::from_millis(50)),
+    );
+    let mut rx = sup.subscribe();
+    match recv(&mut rx).await {
+        SupervisorEvent::SpawnFailed { error } => {
+            assert!(error.starts_with("failed to start "), "{error}")
+        }
+        other => panic!("unexpected event {other:?}"),
+    }
+    let status = sup.status();
+    assert_eq!(status.state, ShoesState::Exited);
+    assert!(status.last_error.unwrap().starts_with("failed to start "));
+    sup.shutdown().await;
+}
+
+/// Each event is sent only once `status()` reflects it.
+#[tokio::test]
+async fn status_is_current_when_events_arrive() {
+    let f = Reloadable::start("# panel\n# fake: hup-fatal\n");
+    // start() reads `--version` before the first spawn, so this subscription
+    // normally sees the first run from its start; the checks hold either way.
+    let mut rx = f.sup.subscribe();
+    if !matches!(f.sup.status().state, ShoesState::Starting) {
+        // Too late for the first Ready: provoke the exit check only.
+        f.sup.reload().unwrap();
+    }
+    loop {
+        let event = recv(&mut rx).await;
+        let status = f.sup.status();
+        match event {
+            SupervisorEvent::Spawned { pid } => assert_eq!(status.pid, Some(pid)),
+            SupervisorEvent::Output(OutputEvent::Ready) => {
+                assert_eq!(status.state, ShoesState::Ready);
+                f.sup.reload().unwrap();
+            }
+            SupervisorEvent::Exited { code } => {
+                assert_eq!(code, Some(1));
+                assert!(status.pid.is_none());
+                assert_eq!(status.state, ShoesState::Exited);
+                break;
+            }
+            _ => {}
+        }
+    }
     f.sup.shutdown().await;
 }
 

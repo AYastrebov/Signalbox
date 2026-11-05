@@ -48,10 +48,28 @@ pub fn parse_line(line: &str) -> OutputEvent {
     OutputEvent::Other
 }
 
-/// What subscribers of [`Supervisor::subscribe`] see: every recognized output
-/// line (never [`OutputEvent::Other`]) and every child exit, shutdown included.
+/// What subscribers of [`Supervisor::subscribe`] see: every spawn (or failed
+/// spawn), every recognized output line (never [`OutputEvent::Other`]) and
+/// every child exit, shutdown included.
+///
+/// Each event is sent only after [`Supervisor::status`] reflects it, so a
+/// subscriber may read the status right after receiving one.
+///
+/// After [`Supervisor::restart_now`], ignore everything before the first
+/// `Spawned` that follows the call: until then the events (an `Exited` of the
+/// old child, say) belong to the run being replaced. An `Exited` after that
+/// `Spawned` means the new child died.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SupervisorEvent {
+    /// A new child started; its pid is already in the status.
+    Spawned {
+        pid: u32,
+    },
+    /// Starting the child failed (missing binary, say). The run loop backs
+    /// off and retries as after a crash.
+    SpawnFailed {
+        error: String,
+    },
     Output(OutputEvent),
     /// The child's exit code, or `None` when a signal killed it.
     Exited {
@@ -205,10 +223,16 @@ impl Supervisor {
         if *self.shared.stop.borrow() {
             return;
         }
-        // Flag first, so the run loop sees it whichever way it gets woken.
-        self.shared.skip_backoff.store(true, Ordering::SeqCst);
-        if let Some(pid) = self.status().pid {
-            let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+        {
+            // Under the status lock, against run_once recording a new pid:
+            // either this sees the pid and stops that child, or the child
+            // starts after this call and recording its pid clears the flag.
+            let status = self.shared.status.lock().unwrap();
+            // Flag first, so the run loop sees it whichever way it gets woken.
+            self.shared.skip_backoff.store(true, Ordering::SeqCst);
+            if let Some(pid) = status.pid {
+                let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+            }
         }
         self.shared.kick.notify_waiters();
     }
@@ -291,9 +315,15 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
     let _ = writeln!(out, "{line}");
     push_line(shared, line);
     let event = parse_line(line);
+    update_status(shared, line, &event, is_stderr);
+    // After the status update (lock released), so subscribers never read a
+    // status older than the event.
     if event != OutputEvent::Other {
-        shared.emit(SupervisorEvent::Output(event.clone()));
+        shared.emit(SupervisorEvent::Output(event));
     }
+}
+
+fn update_status(shared: &Shared, line: &str, event: &OutputEvent, is_stderr: bool) {
     let mut status = shared.status.lock().unwrap();
     match event {
         OutputEvent::Ready => {
@@ -348,24 +378,26 @@ async fn run_loop(
             s.state = ShoesState::Starting;
         }
         *shared.last_stderr.lock().unwrap() = None;
-        match run_once(&shared, &bin, &args, &mut stop, timing).await {
+        let event = match run_once(&shared, &bin, &args, &mut stop, timing).await {
             Ok(code) => {
                 // The child exited: its last stderr line is the best clue why.
                 if let Some(line) = shared.last_stderr.lock().unwrap().take() {
                     shared.status.lock().unwrap().last_error = Some(line);
                 }
-                shared.emit(SupervisorEvent::Exited { code });
+                SupervisorEvent::Exited { code }
             }
             Err(err) => {
-                let mut s = shared.status.lock().unwrap();
-                s.last_error = Some(format!("failed to start {}: {err}", bin.display()));
+                let error = format!("failed to start {}: {err}", bin.display());
+                shared.status.lock().unwrap().last_error = Some(error.clone());
+                SupervisorEvent::SpawnFailed { error }
             }
-        }
+        };
         {
             let mut s = shared.status.lock().unwrap();
             s.state = ShoesState::Exited;
             s.pid = None;
         }
+        shared.emit(event);
         if *stop.borrow() {
             break;
         }
@@ -413,7 +445,17 @@ async fn run_once(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    shared.status.lock().unwrap().pid = child.id();
+    let pid = child.id();
+    {
+        let mut status = shared.status.lock().unwrap();
+        status.pid = pid;
+        // This child started after any pending restart_now, so it already
+        // is the fresh start that call asked for.
+        shared.skip_backoff.store(false, Ordering::SeqCst);
+    }
+    if let Some(pid) = pid {
+        shared.emit(SupervisorEvent::Spawned { pid });
+    }
 
     let mut out = LineReader::new(child.stdout.take().expect("piped"));
     let mut err = LineReader::new(child.stderr.take().expect("piped"));
