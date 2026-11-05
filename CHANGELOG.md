@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-11-05
+
 ### Fixed
 - The Config page's editor failed to load in production builds ("Couldn't load the editor"): the `codemirror` chunk and the `YamlEditor` chunk imported each other, so `codemirror-json-schema`'s `loglevel` wrapper was undefined when the chunk ran. The `codemirror` chunk now takes its dependencies, the preload helper keeps a chunk of its own, and `check-bundle` fails on any static import cycle between chunks.
 
@@ -106,7 +108,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.0...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AYastrebov/shoes-panel/releases/tag/v0.1.0
