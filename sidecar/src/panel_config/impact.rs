@@ -138,7 +138,11 @@ fn walk_fake_ip(node: &MarkedYamlOwned, path: &str, out: &mut BTreeMap<String, S
 /// its device, any other by its `name`, `address` or `dns_group`. `None`
 /// when it has none, and the entry is keyed by its index.
 fn identity(entry: &MarkedYamlOwned) -> Option<String> {
-    let field = |key: &str| get(entry, key).and_then(scalar).map(|v| format!("{key}={v}"));
+    let field = |key: &str| {
+        get(entry, key)
+            .and_then(scalar)
+            .map(|v| format!("{key}={v}"))
+    };
     if is_tun(entry) {
         field("device_name").or_else(|| field("device_fd"))
     } else {

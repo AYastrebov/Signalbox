@@ -14,7 +14,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 use super::check::{Candidate, Checker, human, remove_stale_candidates};
-use super::confirm::{Confirm, await_reload, await_restart};
+use super::confirm::{Confirm, await_reload, await_restart, exit_message};
 use super::files::{private_file, read_or_empty};
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
@@ -674,10 +674,10 @@ impl Inner {
         // Subscribe before triggering, so no answer is missed.
         let mut rx = sup.subscribe();
         let confirm = if !restart && sup.reload().is_ok() {
-            await_reload(&mut rx, self.timing.confirm_timeout, sup).await?
+            let exit = |code| exit_message(sup, code);
+            await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?
         } else {
-            sup.restart_now();
-            await_restart(&mut rx, self.timing.confirm_timeout, sup).await?
+            self.restart().await?
         };
         Ok(match confirm {
             Confirm::Ready => (Outcome::Applied, Vec::new(), None),
@@ -709,9 +709,7 @@ impl Inner {
                 } else {
                     self.restore(had_prev, &old_hash).await?;
                 }
-                let mut rx = sup.subscribe();
-                sup.restart_now();
-                let after = match await_restart(&mut rx, self.timing.confirm_timeout, sup).await? {
+                let after = match self.restart().await? {
                     Confirm::Ready => "Servers ready".to_string(),
                     Confirm::Silent => format!(
                         "no Servers ready within {}",
@@ -730,6 +728,16 @@ impl Inner {
                 (Outcome::FailedRestored, Vec::new(), Some(msg))
             }
         })
+    }
+
+    /// Restarts shoes and waits for the new child's answer.
+    async fn restart(&self) -> anyhow::Result<Confirm> {
+        let sup = &self.deps.supervisor;
+        // Subscribe first, so no answer is missed.
+        let mut rx = sup.subscribe();
+        let killed = sup.restart_now();
+        let exit = |code| exit_message(sup, code);
+        await_restart(&mut rx, self.timing.confirm_timeout, killed, &exit).await
     }
 
     /// Moves the live file to `.prev` and the candidate into place. Returns
