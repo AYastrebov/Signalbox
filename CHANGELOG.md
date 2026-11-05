@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-11-05
+
 ### Fixed
 - The Config editor's schema autocomplete offered nothing for the first key of an entry or a nested block, and nothing for values such as a protocol's `type` or `transport` (#66). The panel now resolves completions against the schema itself: keys for half-typed lines, enum and boolean values, and a protocol's own keys once its `type` is set. Accepting a key with suggested values opens them.
 - Enter after a bare `key:` in the Config editor now indents the next line under the key (it stayed level with the key).
@@ -112,7 +114,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.1.0...v0.2.0
