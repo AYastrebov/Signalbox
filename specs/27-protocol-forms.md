@@ -79,7 +79,7 @@ Every change goes through the M2 pipeline (`shoes check`, swap, SIGHUP, confirm,
 
 **Saving** opens M2's review dialog: the rendered diff, the reload impact (which QUIC, WireGuard and TUN listeners drop), an optional message, Apply. One click applies one change; the batch window from M2 isn't used for form saves.
 
-**Drafts.** An unsaved form survives a reload in the browser (per-viewer storage, as the editor's draft does), so a long form isn't lost on a flaky link.
+**Drafts.** An unsaved form survives a reload in the browser (per-viewer storage, as the editor's draft does), so a long form isn't lost on a flaky link. A row's draft is keyed by the row id and records the row it was made from; if the row has changed since, the form offers the draft instead of applying it. Drafts hold secrets in plain text, so they are scoped to the signed-in user, dropped when their row is gone, and cleared on sign-out and on a confirmed session expiry.
 
 ## Pages
 
@@ -100,7 +100,8 @@ Each list shows every entry of its kinds from all three sources, labelled **Pane
 1. Pick a preset or a protocol. Presets in stage 1: VLESS + Reality + Vision, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5, HTTP.
 2. The address, prefilled with a free port. The form warns when the port is taken by another listener in any source.
 3. The protocol's fields, with keys and IDs generated on open, so the defaults form a working listener.
-4. Routing: everything direct (the default) or an existing rule group.
+   Presets behind TLS or QUIC (Hysteria2, TUIC, Trojan + TLS, AnyTLS) can't make a certificate: they come without an identity (`cert` and `key`, or `certificate_source`), and the form opens with that field flagged until the operator fills it. Stage 1 presets name their listener (`hysteria2`, `trojan`, …, made unique), so its controller name doesn't depend on its position; passwords are generated UUIDs, and SOCKS5 and HTTP get a username and password rather than run open. Trojan + TLS and AnyTLS use `default_tls_target`, so any server name reaches them. VLESS + Reality + Vision borrows `www.google.com` as its Reality target (server name and `dest: www.google.com:443`) so it works as generated; the form opens with a note to choose a `dest` site of one's own, and that the server name and `dest` change together.
+4. Routing: everything direct (the default, no `rules` key) or an existing policy rule group, written `rules: [name]`. Groups of rule-set files aren't offered: shoes uses them only through a mask.
 5. Review and apply.
 
 ## Generators

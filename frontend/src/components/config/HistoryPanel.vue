@@ -8,7 +8,7 @@ import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
 import { useSettingsStore } from '../../stores/settings'
 import { formatSince } from '../../utils/format'
-import type { Impact, Revision, RevisionSummary } from '../../types/hub'
+import type { Impact, ManagedEntry, Revision, RevisionSummary } from '../../types/hub'
 
 const PAGE_SIZE = 25
 
@@ -100,13 +100,61 @@ async function fetchRevision(id: number): Promise<Revision | null> {
   }
 }
 
+/** The panel entries a revision added, changed and removed, against the revision before it. */
+interface EntryChanges {
+  added: string[]
+  changed: string[]
+  removed: string[]
+}
+/** `unavailable`: the previous revision couldn't be loaded, so there is nothing to compare with. */
+const entryChanges = shallowRef<EntryChanges | 'unavailable' | null>(null)
+
+/**
+ * How the Listeners page names a row: its `name`; else, while it is rendered, the controller's
+ * default (`inbound-N`, `tun-N`, N its 1-based position among the rendered items); else `#id`.
+ */
+function entryLabel(rev: Revision, r: ManagedEntry): string {
+  if (typeof r.entry.name === 'string' && r.entry.name) return r.entry.name
+  const at = r.enabled ? (rev.rendered_yaml ?? '').indexOf(`# managed: ${r.id}\n`) : -1
+  if (at < 0) return `#${r.id}`
+  const before = (rev.rendered_yaml.slice(0, at).match(/^-(\s|$)/gm) ?? []).length
+  return `${'device_name' in r.entry || 'device_fd' in r.entry ? 'tun' : 'inbound'}-${before + 1}`
+}
+
+function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | null {
+  const before = prev?.managed ?? []
+  const after = rev.managed ?? []
+  const old = new Map(before.map((r) => [r.id, r]))
+  const now = new Set(after.map((r) => r.id))
+  const out: EntryChanges = {
+    added: after.filter((r) => !old.has(r.id)).map((r) => entryLabel(rev, r)),
+    changed: after
+      .filter((r) => {
+        const o = old.get(r.id)
+        return o && (o.enabled !== r.enabled || o.note !== r.note || JSON.stringify(o.entry) !== JSON.stringify(r.entry))
+      })
+      .map((r) => entryLabel(rev, r)),
+    removed: before.filter((r) => !now.has(r.id)).map((r) => entryLabel(prev!, r)),
+  }
+  return out.added.length || out.changed.length || out.removed.length ? out : null
+}
+
 async function toggleView(id: number) {
   if (viewing.value?.id === id) {
     viewing.value = null
     return
   }
-  const rev = await fetchRevision(id)
-  if (!gone && rev) viewing.value = rev
+  // The revision before it: the next row down, or the id before when the page ends here.
+  // Revision 1 has none, so everything in it is new.
+  const at = rows.value.findIndex((r) => r.id === id)
+  const prevId = rows.value[at + 1]?.id ?? (id > 1 ? id - 1 : null)
+  const [rev, prev] = await Promise.all([
+    fetchRevision(id),
+    prevId === null ? null : api.revision(prevId).catch(() => 'unavailable' as const),
+  ])
+  if (gone || !rev) return
+  entryChanges.value = prev === 'unavailable' || (prevId !== null && !prev) ? 'unavailable' : compareManaged(prev, rev)
+  viewing.value = rev
 }
 
 // ── Diff and restore share one dialog ──
@@ -244,6 +292,12 @@ defineExpose({ refresh: loadFirst })
 
         <div v-if="viewing?.id === r.id" class="viewer" data-test="history-text">
           <p class="viewer-note">{{ t('config.history.viewing', { id: r.id }) }}</p>
+          <p v-if="entryChanges === 'unavailable'" class="viewer-note" data-test="history-entries-unavailable">{{ t('config.history.entriesUnavailable') }}</p>
+          <ul v-else-if="entryChanges" class="viewer-entries" data-test="history-entries" :aria-label="t('config.history.entries')">
+            <li v-for="kind in (['added', 'changed', 'removed'] as const)" v-show="entryChanges[kind].length" :key="kind">
+              {{ t(`config.history.entry.${kind}`, { list: entryChanges[kind].join(', ') }, entryChanges[kind].length) }}
+            </li>
+          </ul>
           <pre class="viewer-pre" tabindex="0" :aria-label="t('config.history.viewing', { id: r.id })">{{ viewing.custom_yaml }}</pre>
         </div>
       </li>
@@ -297,6 +351,15 @@ defineExpose({ refresh: loadFirst })
   color: var(--text-secondary);
   font-size: 0.85rem;
   line-height: 1.5;
+}
+
+.viewer-entries {
+  margin: 0 0 8px;
+  padding-left: 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .state-error {

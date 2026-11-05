@@ -53,7 +53,8 @@ export interface Generators {
 
 /** What a preset must avoid: ports and control names other entries already use, in any source. */
 export interface PresetContext {
-  usedPorts: number[]
+  /** Ports and inclusive port ranges (`[20000, 20010]`). */
+  usedPorts: Array<number | [number, number]>
   existingNames: string[]
 }
 
@@ -66,5 +67,7 @@ export interface Preset {
    * (`cert` and `key`, or `certificate_source`), and the form opens with that field flagged.
    */
   certificate?: boolean
+  /** A note the form shows when it opens from this preset (an i18n key). */
+  noteKey?: string
   build(gen: Generators, ctx: PresetContext): Promise<Record<string, unknown>>
 }

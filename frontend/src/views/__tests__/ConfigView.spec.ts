@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { CheckResult, ConfigView as HubConfigView } from '../../types/hub'
 import { clearDraft, loadDraft, saveDraft } from '../../lib/config-draft'
+import { useSessionStore } from '../../stores/session'
 
 const LIVE_ID = 7
 const LIVE_TEXT = '- address: 0.0.0.0:8388\n  protocol:\n    type: shadowsocks\n    name: main\n'
@@ -122,6 +123,12 @@ afterEach(() => {
 })
 
 describe('ConfigView', () => {
+  it('links to the Listeners page when the hub offers forms', async () => {
+    expect((await mountView()).find('[data-test="manage-listeners"]').exists()).toBe(false)
+    useSessionStore().features = ['config-apply', 'forms-listeners']
+    expect((await mountView()).find('[data-test="manage-listeners"]').exists()).toBe(true)
+  })
+
   it('loads the live custom text into an editable editor', async () => {
     const w = await mountView()
     const editor = w.find('.editor-stub')

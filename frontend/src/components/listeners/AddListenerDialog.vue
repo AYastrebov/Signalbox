@@ -1,0 +1,243 @@
+<script setup lang="ts">
+// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset or an empty
+// protocol form, and the routing (everything direct, or a rule group). It builds the entry,
+// keys included, and hands it to the page, whose form does the address and the fields.
+import { computed, nextTick, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
+import { protocolSpec, SERVER_PROTOCOLS, type Generators } from '../../forms/registry'
+
+const props = defineProps<{
+  open: boolean
+  generators: Generators
+  /** Policy rule groups from every source, by name. */
+  ruleGroups: string[]
+  /** Every port and range in use, in any source (the controller's included). */
+  usedPorts: PortUse[]
+  existingNames: string[]
+}>()
+/** What the form needs to know about where the entry came from. */
+export interface AddedFrom {
+  certificate: boolean
+  noteKey?: string
+}
+const emit = defineEmits<{ create: [entry: Record<string, unknown>, from: AddedFrom]; close: [] }>()
+const { t } = useI18n()
+
+/** The wrapper only (TLS) has no empty form of its own. */
+const PROTOCOLS = SERVER_PROTOCOLS.filter((p) => p.type !== 'tls')
+
+const start = shallowRef<string>(`preset:${PRESETS[0].id}`)
+/** `''` is everything direct. */
+const route = shallowRef('')
+const busy = shallowRef(false)
+const error = shallowRef<string | null>(null)
+const dialog = shallowRef<HTMLDialogElement | null>(null)
+const heading = shallowRef<HTMLElement | null>(null)
+
+watch(
+  () => props.open,
+  async (open) => {
+    const el = dialog.value
+    if (!el) return
+    if (open) {
+      error.value = null
+      busy.value = false
+      if (!el.open) {
+        if (typeof el.showModal === 'function') el.showModal()
+        else el.setAttribute('open', '')
+      }
+      await nextTick()
+      heading.value?.focus()
+    } else if (el.open) {
+      if (typeof el.close === 'function') el.close()
+      else el.removeAttribute('open')
+    }
+  },
+  { flush: 'post' },
+)
+
+const ctx = computed(() => ({ usedPorts: props.usedPorts, existingNames: props.existingNames }))
+
+async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFrom }> {
+  const [kind, id] = start.value.split(':')
+  if (kind === 'preset') {
+    const preset = PRESETS.find((p) => p.id === id)!
+    return { entry: await preset.build(props.generators, ctx.value), from: { certificate: !!preset.certificate, noteKey: preset.noteKey } }
+  }
+  const spec = protocolSpec(id)!
+  return {
+    entry: {
+      name: freeName(spec.type, props.existingNames),
+      address: `0.0.0.0:${freePort(props.usedPorts)}`,
+      ...(spec.transport === 'quic' ? { transport: 'quic', quic_settings: {} } : {}),
+      protocol: { type: spec.type },
+    },
+    from: { certificate: false },
+  }
+}
+
+async function next() {
+  busy.value = true
+  error.value = null
+  try {
+    const { entry, from } = await build()
+    // A rule group by name, as a `rules` list (shoes-config-model.md §5); direct is no `rules` key.
+    emit('create', route.value ? { ...entry, rules: [route.value] } : entry, from)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+function onCancel(e: Event) {
+  e.preventDefault()
+  if (!busy.value) emit('close')
+}
+</script>
+
+<template>
+  <dialog ref="dialog" class="add-dialog" aria-labelledby="add-title" :aria-busy="busy" @cancel="onCancel" @close="open && emit('close')">
+    <form v-if="open" class="add" @submit.prevent="next">
+      <h2 id="add-title" ref="heading" class="add-title" tabindex="-1">{{ t('listeners.addDialog.title') }}</h2>
+
+      <fieldset class="add-group">
+        <legend class="add-legend">{{ t('listeners.addDialog.start') }}</legend>
+        <p class="add-sub">{{ t('listeners.addDialog.presets') }}</p>
+        <label v-for="p in PRESETS" :key="p.id" class="add-option">
+          <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`preset:${p.id}`" :data-test="`preset-${p.id}`" />
+          <span>{{ t(p.titleKey) }}</span>
+        </label>
+        <p class="add-sub">{{ t('listeners.addDialog.protocols') }}</p>
+        <label v-for="p in PROTOCOLS" :key="p.type" class="add-option">
+          <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`protocol:${p.type}`" :data-test="`protocol-${p.type}`" />
+          <span>{{ t(p.titleKey) }}</span>
+        </label>
+      </fieldset>
+
+      <fieldset class="add-group">
+        <legend class="add-legend">{{ t('listeners.addDialog.routing') }}</legend>
+        <label class="add-option">
+          <input v-model="route" class="add-radio" type="radio" name="add-route" value="" data-test="route-direct" />
+          <span>{{ t('listeners.addDialog.direct') }}</span>
+        </label>
+        <label v-for="g in ruleGroups" :key="g" class="add-option">
+          <input v-model="route" class="add-radio" type="radio" name="add-route" :value="g" :data-test="`route-${g}`" />
+          <span>{{ t('listeners.addDialog.group', { name: g }) }}</span>
+        </label>
+      </fieldset>
+
+      <p v-if="error" class="add-error" role="alert" data-test="add-error">{{ t('listeners.addDialog.failed', { message: error }) }}</p>
+      <p class="add-live" role="status" aria-live="polite">{{ busy ? t('listeners.addDialog.generating') : '' }}</p>
+
+      <div class="add-actions">
+        <button type="button" class="ui-btn" :disabled="busy" data-test="add-cancel" @click="emit('close')">{{ t('listeners.addDialog.cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="add-next">{{ t('listeners.addDialog.next') }}</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.add-dialog {
+  --btn-bg: var(--bg-elevated);
+  margin: auto;
+  width: min(92vw, 32rem);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.add-dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.add-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.add-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.add-legend {
+  padding: 0 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.add-sub {
+  margin: 8px 0 2px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.add-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.add-radio {
+  accent-color: var(--accent);
+}
+
+.add-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.82rem;
+}
+
+.add-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .add-option {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .add {
+    padding: 16px;
+  }
+}
+</style>

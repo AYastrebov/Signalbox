@@ -21,10 +21,10 @@ export function useHubEntries(): {
   check(entry: object, id?: number): Promise<CheckResult>
   add(entry: object, opts?: { note?: string; position?: number; message?: string }): Promise<ApplyResponse>
   replace(id: number, entry: object, opts?: { note?: string; enabled?: boolean; message?: string }): Promise<ApplyResponse>
-  remove(id: number): Promise<ApplyResponse>
-  move(id: number, position: number): Promise<ApplyResponse>
-  adopt(index: number): Promise<ApplyResponse>
-  toYaml(id: number): Promise<ApplyResponse>
+  remove(id: number, message?: string): Promise<ApplyResponse>
+  move(id: number, position: number, message?: string): Promise<ApplyResponse>
+  adopt(index: number, message?: string): Promise<ApplyResponse>
+  toYaml(id: number, message?: string): Promise<ApplyResponse>
   generate(kind: GenerateKind, body?: object): Promise<Record<string, string>>
 } {
   const view = shallowRef<EntriesView | null>(null)
@@ -84,10 +84,13 @@ export function useHubEntries(): {
   const add: ReturnType<typeof useHubEntries>['add'] = (entry, opts = {}) => write('POST', '/entries', { entry, ...opts })
   const replace: ReturnType<typeof useHubEntries>['replace'] = (id, entry, opts = {}) =>
     write('PUT', `/entries/${id}`, { entry, ...opts })
-  const remove = (id: number) => write('DELETE', `/entries/${id}`)
-  const move = (id: number, position: number) => write('POST', `/entries/${id}/move`, { position })
-  const adopt = (index: number) => write('POST', '/entries/adopt', { index })
-  const toYaml = (id: number) => write('POST', `/entries/${id}/to-yaml`)
+  // An empty message leaves the hub's default ("Delete listener edge"); DELETE and to-yaml then send no body.
+  const msg = (message?: string) => (message ? { message } : {})
+  const optional = (message?: string) => (message ? { message } : undefined)
+  const remove = (id: number, message?: string) => write('DELETE', `/entries/${id}`, optional(message))
+  const move = (id: number, position: number, message?: string) => write('POST', `/entries/${id}/move`, { position, ...msg(message) })
+  const adopt = (index: number, message?: string) => write('POST', '/entries/adopt', { index, ...msg(message) })
+  const toYaml = (id: number, message?: string) => write('POST', `/entries/${id}/to-yaml`, optional(message))
 
   async function generate(kind: GenerateKind, body?: object): Promise<Record<string, string>> {
     return expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))

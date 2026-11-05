@@ -36,6 +36,8 @@ interface NavItem {
   match: readonly string[]
   /** Hub feature that must be on offer for the item to show. */
   feature?: string
+  /** The nav group it heads or belongs to (desk only shows the heading). */
+  group?: 'configure'
 }
 
 const allNavItems: readonly NavItem[] = [
@@ -44,13 +46,25 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'proxies' }, label: 'nav.proxies', icon: 'proxies', match: ['proxies'] },
   { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
   { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
-  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply' },
+  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
+  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'] },
 ]
 
 const navItems = computed(() =>
   allNavItems.filter((item) => !item.feature || (hub && session.features.includes(item.feature))),
 )
+
+/** Runs of items: a group's items sit in one labelled `role="group"` box. */
+const sections = computed(() => {
+  const out: { key: string; group?: string; items: { item: NavItem; i: number }[] }[] = []
+  navItems.value.forEach((item, i) => {
+    const last = out[out.length - 1]
+    if (last && last.group === item.group) last.items.push({ item, i })
+    else out.push({ key: item.group ?? `items-${i}`, group: item.group, items: [{ item, i }] })
+  })
+  return out
+})
 
 const activeIndex = computed(() => {
   const name = route.name?.toString() ?? ''
@@ -97,52 +111,65 @@ const themeLabel = computed(() => {
     </div>
 
     <nav class="sidebar-nav">
-      <RouterLink
-        v-for="(item, i) in navItems"
-        :key="item.label"
-        :to="item.to"
-        class="nav-item"
-        :class="{ active: activeIndex === i }"
-        :aria-label="t(item.label)"
+      <div
+        v-for="s in sections"
+        :key="s.key"
+        :class="s.group ? 'nav-group-box' : 'nav-section'"
+        :role="s.group ? 'group' : undefined"
+        :aria-labelledby="s.group ? `nav-group-${s.group}` : undefined"
       >
-        <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-          <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-          <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-          <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'connections'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <path d="M2 5h9.5M2 5l2.5-2.5M2 5l2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M16 13H6.5M16 13l-2.5-2.5M16 13l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M11.5 5c1.5 0 2 1 2 2v1M6.5 13c-1.5 0-2-1-2-2v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'proxies'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="3.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-          <circle cx="14.5" cy="3.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-          <circle cx="14.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-          <circle cx="14.5" cy="14.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M5.5 9h7M5.2 8l7.4-3.6M5.2 10l7.4 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'rules'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <path d="M2 4h3M2 9h3M2 14h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          <path d="M8 4h8M8 9h6M8 14h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'logs'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <rect x="1.5" y="2" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M4.5 6.5l2 1.75-2 1.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M8.5 10.5h5M4.5 13h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-        </svg>
-        <span class="nav-label">{{ t(item.label) }}</span>
-        <span v-if="activeIndex === i" class="nav-indicator" />
-      </RouterLink>
+        <p v-if="s.group" :id="`nav-group-${s.group}`" class="nav-group">{{ t(`nav.${s.group}`) }}</p>
+        <RouterLink
+          v-for="{ item, i } in s.items"
+          :key="item.label"
+          :to="item.to"
+          class="nav-item"
+          :class="{ active: activeIndex === i }"
+          :aria-label="t(item.label)"
+        >
+          <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'connections'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M2 5h9.5M2 5l2.5-2.5M2 5l2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M16 13H6.5M16 13l-2.5-2.5M16 13l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M11.5 5c1.5 0 2 1 2 2v1M6.5 13c-1.5 0-2-1-2-2v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'proxies'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <circle cx="3.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="14.5" cy="3.5" r="2" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="14.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="14.5" cy="14.5" r="2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M5.5 9h7M5.2 8l7.4-3.6M5.2 10l7.4 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'rules'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M2 4h3M2 9h3M2 14h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M8 4h8M8 9h6M8 14h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'logs'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <rect x="1.5" y="2" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M4.5 6.5l2 1.75-2 1.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8.5 10.5h5M4.5 13h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'listeners'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <circle cx="4" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M6.5 9H16M12.5 5.5L16 9l-3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <span class="nav-label">{{ t(item.label) }}</span>
+          <span v-if="activeIndex === i" class="nav-indicator" />
+        </RouterLink>
+      </div>
     </nav>
 
     <div class="sidebar-footer">
@@ -277,6 +304,26 @@ const themeLabel = computed(() => {
 
 .nav-icon {
   flex-shrink: 0;
+}
+
+/* Plain runs add no box; a group is a column (a row in the phone's top bar) with its heading. */
+.nav-section {
+  display: contents;
+}
+
+.nav-group-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A group heading for the desk sidebar; the phone's top bar has no room for it. */
+.nav-group {
+  margin: 12px 12px 2px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
 .nav-indicator {
@@ -452,8 +499,15 @@ const themeLabel = computed(() => {
     flex-shrink: 0;
   }
 
-  .nav-indicator {
+  .nav-indicator,
+  .nav-group {
     display: none;
+  }
+
+  .nav-group-box {
+    flex-direction: row;
+    flex-shrink: 0;
+    gap: inherit;
   }
 
   .sidebar-footer {

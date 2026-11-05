@@ -1,0 +1,407 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { EntriesView } from '../../types/hub'
+
+const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
+
+const frame = shallowRef<{ connections: { metadata: { inboundName: string } }[] } | null>(null)
+vi.mock('../../composables/streams', () => ({ useConnections: () => ({ state: frame }) }))
+
+// CodeMirror's diff can't lay out in jsdom.
+vi.mock('../../components/config/DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
+
+import { mockHubFetch, resetMockHub } from '../../mock/hub'
+import { useSessionStore } from '../../stores/session'
+import { useEntryDraft } from '../../composables/useEntryDraft'
+import ListenersView from '../ListenersView.vue'
+
+enableAutoUnmount(afterEach)
+
+type W = VueWrapper
+const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
+const rowsOf = (w: W) => w.findAll('[data-test="listener-row"]')
+const rowNamed = (w: W, name: string) => rowsOf(w).find((r) => r.find('.listener-name').text() === name)!
+
+/** A write from someone else, straight to the mock hub. */
+async function hubWrite(path: string, method: string, body: unknown) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  return mockHubFetch(path, { method, headers: { 'If-Match': `"${live}"`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+const socks = (name: string, port: number) => ({ name, address: `0.0.0.0:${port}`, protocol: { type: 'socks', username: 'u', password: 'p' } })
+
+async function settle() {
+  for (let i = 0; i < 6; i++) await flushPromises()
+}
+
+async function mountView(features = ['forms-listeners', 'forms-adopt']) {
+  useSessionStore().features = features
+  useSessionStore().username = 'admin'
+  const w = mount(ListenersView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+  await settle()
+  return w
+}
+
+/** Confirms the open review dialog and waits for the hub. */
+async function confirmReview(w: W) {
+  expect(w.find('.review-dialog [data-test="confirm"]').exists()).toBe(true)
+  await w.find('.review-dialog [data-test="confirm"]').trigger('click')
+  await settle()
+}
+
+async function addFromPreset(w: W, preset: string, route = 'route-direct') {
+  await $(w, 'add-listener').trigger('click')
+  await settle()
+  await $(w, `preset-${preset}`).setValue(true)
+  await $(w, route).setValue(true)
+  await w.find('.add').trigger('submit')
+  await settle()
+}
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  resetMockHub()
+  localStorage.clear()
+  frame.value = null
+  hub.fetch.mockReset()
+  hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
+  await mockHubFetch('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('ListenersView', () => {
+  it('lists panel, YAML editor and main.yaml rows with labels, layers and connections', async () => {
+    await hubWrite('/entries', 'POST', {
+      entry: {
+        name: 'edge',
+        address: '0.0.0.0:443',
+        protocol: {
+          type: 'tls',
+          reality_targets: { 'www.example.com': { dest: 'www.example.com:443', private_key: `${'A'.repeat(42)}A`, short_ids: ['00'], vision: true, protocol: { type: 'vless', user_id: 'x' } } },
+        },
+      },
+    })
+    // main.yaml holds only the controller in the mock: add a read-only listener there.
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      const res = await mockHubFetch(p, i)
+      if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+      const view = (await res.json()) as EntriesView
+      view.rows.push({ source: 'main', index: 1, kind: 'server', type: 'socks', name: 'ops', entry: socks('ops', 1080) })
+      return new Response(JSON.stringify(view), { status: 200 })
+    })
+    frame.value = { connections: [{ metadata: { inboundName: 'edge' } }, { metadata: { inboundName: 'edge' } }] }
+    const w = await mountView()
+    const rows = rowsOf(w)
+    // Render order: main.yaml, panel, YAML editor.
+    expect(rows.map((r) => r.get('[data-test="listener-source"]').text())).toEqual(['main.yaml', 'Panel', 'YAML editor'])
+    expect(rowNamed(w, 'edge').get('[data-test="listener-layers"]').text()).toBe('VLESS · Reality · Vision')
+    expect(rowNamed(w, 'edge').text()).toContain('2 connections')
+    expect(rows[0].text()).toContain('Read-only')
+    expect(rows[0].find('button').exists()).toBe(false)
+    // The unnamed custom listener shows its default controller name (the controller, ops and edge come first: fourth).
+    expect(rows[2].text()).toContain('inbound-4')
+    expect(rows[2].find('[data-test="action-adopt"]').exists()).toBe(true)
+  })
+
+  it('shows an entry JSON cannot hold without Adopt', async () => {
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      const res = await mockHubFetch(p, i)
+      if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+      const view = (await res.json()) as EntriesView
+      view.rows.push({ source: 'custom', index: 1, kind: 'unknown', entry: null })
+      return new Response(JSON.stringify(view), { status: 200 })
+    })
+    const w = await mountView()
+    const odd = rowsOf(w).find((r) => r.text().includes("can't read"))!
+    expect(odd.find('[data-test="action-adopt"]').exists()).toBe(false)
+  })
+
+  it('adds from a preset through the review dialog, then shows the row', async () => {
+    const w = await mountView()
+    await addFromPreset(w, 'socks5')
+    expect($(w, 'listener-form').exists()).toBe(true)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add socks5')
+    await confirmReview(w)
+    expect($(w, 'listener-form').exists()).toBe(false)
+    const row = rowNamed(w, 'socks5')
+    expect(row.get('[data-test="listener-source"]').text()).toBe('Panel')
+    const sent = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST')
+    const entry = JSON.parse(sent[0][1].body).entry
+    // Sorted in schema order, on the first free port, direct (no rules).
+    expect(Object.keys(entry)).toEqual(['name', 'address', 'protocol'])
+    expect(entry.address).toBe('0.0.0.0:20000')
+    expect(entry.rules).toBeUndefined()
+    // The draft went with the save.
+    expect(useEntryDraft('new').load()).toBeNull()
+  })
+
+  it('offers existing policy rule groups from GET entries as routing', async () => {
+    const yaml = `- rule_group: streaming\n  rules:\n    - masks: example.com\n      action: allow\n- rule_group: files\n  rules:\n    - geo.srs\n`
+    await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: yaml }) })
+    const w = await mountView()
+    await $(w, 'add-listener').trigger('click')
+    await settle()
+    expect($(w, 'route-streaming').exists()).toBe(true)
+    // A group of rule-set files is used through a mask, never by name.
+    expect($(w, 'route-files').exists()).toBe(false)
+    await $(w, 'preset-http').setValue(true)
+    await $(w, 'route-streaming').setValue(true)
+    await w.find('.add').trigger('submit')
+    await settle()
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    const sent = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST')
+    expect(JSON.parse(sent[0][1].body).entry.rules).toEqual(['streaming'])
+  })
+
+  it('opens a certificate preset with the identity flagged and refuses to save it', async () => {
+    const w = await mountView()
+    await addFromPreset(w, 'trojan-tls')
+    expect($(w, 'form-certificate').exists()).toBe(true)
+    expect(w.find('[data-test="listener-form"] [aria-invalid="true"]').exists()).toBe(true)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-dialog .review').exists()).toBe(false)
+    expect(hub.fetch.mock.calls.some(([p]) => p === '/entries/check')).toBe(false)
+  })
+
+  it('disables, enables, moves and deletes through the review dialog', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 1001) })
+    await hubWrite('/entries', 'POST', { entry: socks('b', 1002) })
+    const w = await mountView()
+    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Disable a')
+    await confirmReview(w)
+    expect(rowNamed(w, 'a').find('[data-test="listener-disabled"]').exists()).toBe(true)
+    // A disabled row can't go to YAML: the button says why.
+    const toYaml = rowNamed(w, 'a').get('[data-test="action-to-yaml"]')
+    expect(toYaml.attributes('disabled')).toBeDefined()
+    expect(rowNamed(w, 'a').get('[data-test="to-yaml-hint"]').text()).toContain('Enable it first')
+
+    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(rowNamed(w, 'a').find('[data-test="listener-disabled"]').exists()).toBe(false)
+
+    await rowNamed(w, 'b').get('[data-test="action-up"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Move b')
+    await confirmReview(w)
+    const panel = () => rowsOf(w).filter((r) => r.get('[data-test="listener-source"]').text() === 'Panel').map((r) => r.get('.listener-name').text())
+    expect(panel()).toEqual(['b', 'a'])
+
+    await rowNamed(w, 'a').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete a')
+    await confirmReview(w)
+    expect(panel()).toHaveLength(1)
+    const revs = (await (await mockHubFetch('/config/revisions')).json()) as { message: string }[]
+    expect(revs.map((r) => r.message).slice(0, 4)).toEqual(['Delete listener a', 'Move listener b', 'Enable listener a', 'Disable listener a'])
+  })
+
+  it('adopts with the custom diff and the comments note, then sends it back with Edit as YAML', async () => {
+    const w = await mountView()
+    const custom = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')!
+    await custom.get('[data-test="action-adopt"]').trigger('click')
+    await settle()
+    const dialog = w.get('.review-dialog')
+    // The hub removes them: a panel entry has nowhere to keep comments.
+    expect(dialog.get('[data-test="adopt-comments"]').text()).toContain('removed from the YAML text')
+    // The first item: the comments at the top of the text are removed too.
+    expect(dialog.get('[data-test="adopt-comments"]').text()).toContain('top of the YAML are removed')
+    // Unnamed: its default name follows its position.
+    expect(dialog.get('[data-test="adopt-unnamed"]').text()).toContain('inbound-2')
+    // The custom diff: the comment and the item leave the custom text.
+    const diff = dialog.get('.diff-stub').text()
+    const [before, after] = diff.split('=>')
+    expect(before).toContain('# Custom entries')
+    expect(after).not.toContain('# Custom entries')
+    expect(after).toContain('# managed: 1')
+    await confirmReview(w)
+    const adopted = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'Panel')!
+    expect(adopted.text()).toContain('Shadowsocks')
+    expect(rowsOf(w).some((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')).toBe(false)
+    // Unnamed: its form opens, to give it a name.
+    expect($(w, 'listener-form').exists()).toBe(true)
+    await $(w, 'form-close').trigger('click')
+    await settle()
+
+    await rowsOf(w)[0].get('[data-test="action-to-yaml"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toContain('to the YAML editor')
+    await confirmReview(w)
+    expect(rowsOf(w).map((r) => r.get('[data-test="listener-source"]').text())).toEqual(['YAML editor'])
+  })
+
+  it('keeps the form on 412', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const name = w.get('[data-test="listener-form"] [data-field="name"] input')
+    await name.setValue('edge-2')
+    // Someone else applies meanwhile.
+    await hubWrite('/entries', 'POST', { entry: socks('other', 1002) })
+
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    // The form stays open with the operator's values and says someone else applied.
+    expect($(w, 'listener-form').exists()).toBe(true)
+    expect((w.get('[data-test="listener-form"] [data-field="name"] input').element as HTMLInputElement).value).toBe('edge-2')
+    expect($(w, 'form-stale').text()).toContain('revision 2')
+    expect(w.find('.review-dialog .review').exists()).toBe(false)
+    // The list reloads on request.
+    await $(w, 'form-reload').trigger('click')
+    await settle()
+    expect(rowNamed(w, 'other')).toBeDefined()
+
+    // The next save uses the fresh revision.
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect($(w, 'listener-form').exists()).toBe(false)
+    expect(rowNamed(w, 'edge-2')).toBeDefined()
+    const puts = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries/1' && i?.method === 'PUT')
+    expect(puts.map(([, i]) => i.headers['If-Match'])).toEqual(['"1"', '"2"'])
+  })
+
+  it('keeps an unsaved edit as a draft, restores it and clears it on discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-test="listener-form"] [data-field="name"] input').setValue('edge-draft')
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'form-draft').exists()).toBe(true)
+    expect((w.get('[data-test="listener-form"] [data-field="name"] input').element as HTMLInputElement).value).toBe('edge-draft')
+    await $(w, 'form-discard').trigger('click')
+    await settle()
+    expect(useEntryDraft('1', 'admin').load()).toBeNull()
+  })
+
+  it("survives a 412 and a page reload, and offers a draft whose row changed since", async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-test="listener-form"] [data-field="name"] input').setValue('mine')
+    // Someone else edits this very row, then the save is a 412.
+    await hubWrite('/entries/1', 'PUT', { entry: socks('theirs', 1001) })
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect($(w, 'form-stale').text()).toContain('This listener was changed too')
+    w.unmount()
+
+    // A reload finds the draft under the row id, and doesn't apply it over their change.
+    const again = await mountView()
+    await rowNamed(again, 'theirs').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const input = () => (again.get('[data-test="listener-form"] [data-field="name"] input').element as HTMLInputElement).value
+    expect($(again, 'form-draft-conflict').exists()).toBe(true)
+    expect(input()).toBe('theirs')
+    await $(again, 'use-draft').trigger('click')
+    await settle()
+    expect(input()).toBe('mine')
+    expect($(again, 'form-draft-conflict').exists()).toBe(false)
+    // Kept, now based on the row as it is: the next open restores it silently.
+    await $(again, 'form-close').trigger('click')
+    await settle()
+    await rowNamed(again, 'theirs').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(again, 'form-draft-conflict').exists()).toBe(false)
+    expect($(again, 'form-draft').exists()).toBe(true)
+    expect(input()).toBe('mine')
+  })
+
+  it('drops a conflicting draft on request', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    useEntryDraft('1', 'admin').save({ base: { live: 0, entry: socks('old', 1) }, entry: socks('mine', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await $(w, 'drop-draft').trigger('click')
+    await settle()
+    expect(useEntryDraft('1', 'admin').load()).toBeNull()
+  })
+
+  it("drops drafts whose row is gone when the list loads, and never shows another user's", async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    useEntryDraft('9', 'admin').save({ base: null, entry: { password: 'secret' } })
+    useEntryDraft('1', 'admin').save({ base: { live: 1, entry: socks('edge', 1001) }, entry: socks('edge-x', 1001) })
+    useEntryDraft('new', 'bob').save({ base: null, entry: socks('bobs', 1) })
+    const w = await mountView()
+    expect(useEntryDraft('9', 'admin').load()).toBeNull()
+    expect(useEntryDraft('1', 'admin').load()).not.toBeNull()
+    expect($(w, 'new-draft').exists()).toBe(false)
+  })
+
+  it('moves focus to the form heading on open and back to the opener on close', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    await hubWrite('/entries', 'POST', { entry: socks('gone', 1002) })
+    const w = await mountView()
+    const edit = rowNamed(w, 'edge').get('[data-test="action-edit"]')
+    ;(edit.element as HTMLElement).focus()
+    await edit.trigger('click')
+    await settle()
+    expect(document.activeElement?.id).toBe('listener-form-title')
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(rowNamed(w, 'edge').get('[data-test="action-edit"]').element)
+
+    // Add listener gets focus back after a new listener's form closes.
+    await addFromPreset(w, 'http')
+    expect(document.activeElement?.id).toBe('listener-form-title')
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe($(w, 'add-listener').element)
+
+    // Deleted while its form is open: the form closes and focus goes to the list heading.
+    const gone = rowNamed(w, 'gone').get('[data-test="action-edit"]')
+    ;(gone.element as HTMLElement).focus()
+    await gone.trigger('click')
+    await settle()
+    await rowNamed(w, 'gone').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect($(w, 'listener-form').exists()).toBe(false)
+    expect(document.activeElement?.classList.contains('card-title')).toBe(true)
+  })
+
+  it('counts a port range whole, and notes the borrowed Reality dest', async () => {
+    await hubWrite('/entries', 'POST', { entry: { name: 'wide', address: '0.0.0.0:10000-30000', protocol: { type: 'socks' } } })
+    const w = await mountView()
+    await addFromPreset(w, 'vless-reality-vision')
+    expect($(w, 'form-preset-note').text()).toContain('www.google.com')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    const sent = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST')
+    expect(JSON.parse(sent[0][1].body).entry.address).toBe('0.0.0.0:30001')
+  })
+
+  it('is a lazy route behind forms-listeners', async () => {
+    const { default: router } = await import('../../router')
+    const route = router.getRoutes().find((r) => r.name === 'listeners')!
+    expect(route.path).toBe('/listeners')
+    expect(route.meta.feature).toBe('forms-listeners')
+    expect(typeof route.components?.default).toBe('function')
+  })
+})

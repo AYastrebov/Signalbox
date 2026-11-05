@@ -1,0 +1,57 @@
+// The items of the editor's custom text, located the way the hub's span-keeping parser
+// locates them (specs/27-protocol-forms.md, "Which lines go"): each item's lines, plus the
+// comment and blank lines directly above it. The mock hub cuts with it; the Listeners page
+// uses it to preview what Adopt does to the custom text. The hub stays the authority.
+import { LineCounter, isMap, isSeq, parseDocument } from 'yaml'
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+export interface CustomItem {
+  /** `null` when JSON can't hold the item. */
+  entry: Record<string, unknown> | null
+  /** The line of the item's `-`. */
+  line: number
+  /** Offsets of the lines the hub removes when adopting: the comment block above, the item itself. */
+  from: number
+  to: number
+}
+
+/** The items of the custom text, as the hub's span-keeping parser sees them. */
+export function customItems(text: string): CustomItem[] {
+  const lineCounter = new LineCounter()
+  const doc = parseDocument(text, { lineCounter })
+  if (doc.errors.length || !isSeq(doc.contents)) return []
+  const items: CustomItem[] = []
+  for (const node of doc.contents.items) {
+    const range = (node as { range?: [number, number, number] | null }).range ?? [0, 0, 0]
+    const json = (node as { toJSON(): unknown }).toJSON()
+    // The item's `-` line: a dash-only item starts its value on a later line.
+    let dash = text.lastIndexOf('\n', range[0] - 1) + 1
+    while (dash > 0 && !/^-(\s|$)/.test(text.slice(dash, dash + 2))) {
+      dash = text.lastIndexOf('\n', dash - 2) + 1
+    }
+    const nl = text.indexOf('\n', Math.max(range[1] - 1, range[0]))
+    const to = nl < 0 ? text.length : nl + 1
+    // Back over the comment and blank lines directly above, down to the previous item's last line.
+    const floor = items.length ? items[items.length - 1].to : 0
+    let from = dash
+    while (from > floor) {
+      const prev = text.lastIndexOf('\n', from - 2) + 1
+      if (prev < floor || !/^\s*(#.*)?$/.test(text.slice(prev, from - 1))) break
+      from = prev
+    }
+    items.push({
+      entry: isMap(node) && isObject(json) ? json : null,
+      line: lineCounter.linePos(dash).line,
+      from,
+      to,
+    })
+  }
+  return items
+}
+
+/** The custom text without item `index` and the comments directly above it; null when there is no such item. */
+export function cutItem(text: string, index: number): string | null {
+  const item = customItems(text)[index]
+  return item ? text.slice(0, item.from) + text.slice(item.to) : null
+}
