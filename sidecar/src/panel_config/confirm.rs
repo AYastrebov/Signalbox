@@ -6,6 +6,7 @@ use anyhow::anyhow;
 use tokio::sync::broadcast;
 use tokio::time::Instant;
 
+use super::Outcome;
 use crate::supervisor::{OutputEvent, Supervisor, SupervisorEvent};
 
 /// What shoes said after the trigger.
@@ -109,6 +110,40 @@ pub(super) async fn await_restart(
     }
 }
 
+/// An earlier silent run's late answer, from its kept event stream: what is
+/// buffered, then what arrives before `deadline`. `Servers ready` makes it
+/// `applied`, a rejection `rejected`; anything else (a restart, an exit,
+/// nothing by the deadline) is no answer.
+pub(super) async fn late_answer(
+    rx: &mut broadcast::Receiver<SupervisorEvent>,
+    deadline: Instant,
+) -> Option<(Outcome, String)> {
+    loop {
+        // A past deadline still yields what's already buffered.
+        let Ok(Some(event)) = next_event(rx, deadline).await else {
+            return None;
+        };
+        return Some(match event {
+            SupervisorEvent::Output(OutputEvent::Ready) => (
+                Outcome::Applied,
+                "shoes confirmed this change after the confirm timeout".to_owned(),
+            ),
+            SupervisorEvent::Output(OutputEvent::RejectedRetained(m)) => (
+                Outcome::Rejected,
+                format!("Reload rejected after the confirm timeout; current servers retained: {m}"),
+            ),
+            SupervisorEvent::Output(OutputEvent::RejectedRestored(m)) => (
+                Outcome::Rejected,
+                format!(
+                    "Reload rejected after the confirm timeout; previous servers restored: {m}"
+                ),
+            ),
+            SupervisorEvent::Output(OutputEvent::Other) => continue,
+            _ => return None,
+        });
+    }
+}
+
 /// The next supervisor event before `deadline`, or `None` at the deadline.
 /// Lag only means missed events, so reading goes on.
 pub(super) async fn next_event(
@@ -171,6 +206,39 @@ mod tests {
         assert!(
             matches!(got, Confirm::Died(ref m) if m == "exited Some(1)"),
             "{got:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn late_answer_takes_what_is_buffered() {
+        let (tx, mut rx) = broadcast::channel(16);
+        tx.send(SupervisorEvent::Output(OutputEvent::Other))
+            .unwrap();
+        tx.send(SupervisorEvent::Output(OutputEvent::Ready))
+            .unwrap();
+        let got = late_answer(&mut rx, Instant::now()).await;
+        assert!(matches!(got, Some((Outcome::Applied, _))), "{got:?}");
+        tx.send(SupervisorEvent::Output(OutputEvent::RejectedRetained(
+            "x".into(),
+        )))
+        .unwrap();
+        let got = late_answer(&mut rx, Instant::now()).await;
+        assert!(
+            matches!(got, Some((Outcome::Rejected, ref m)) if m.ends_with(": x")),
+            "{got:?}"
+        );
+        // A restart in between: the old reload's answer won't come.
+        tx.send(SupervisorEvent::Spawned { pid: 9 }).unwrap();
+        tx.send(SupervisorEvent::Output(OutputEvent::Ready))
+            .unwrap();
+        assert!(late_answer(&mut rx, Instant::now()).await.is_none());
+        assert!(
+            late_answer(&mut rx, Instant::now()).await.is_some(),
+            "only one taken"
+        );
+        assert!(
+            late_answer(&mut rx, Instant::now()).await.is_none(),
+            "nothing buffered"
         );
     }
 }

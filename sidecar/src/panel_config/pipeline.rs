@@ -5,7 +5,6 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -16,7 +15,8 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use super::check::{Candidate, Checker, human, remove_stale_candidates};
-use super::confirm::{Confirm, await_reload, await_restart, exit_message, next_event};
+use super::confirm::{Confirm, await_reload, await_restart, exit_message, late_answer};
+use super::disk::DiskState;
 use super::files::{private_file, read_or_empty};
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
@@ -27,7 +27,7 @@ use super::{
     SCHEMA_VERSION,
 };
 use crate::db::Db;
-use crate::supervisor::{OutputEvent, ShoesState, Supervisor, SupervisorEvent};
+use crate::supervisor::{ShoesState, Supervisor, SupervisorEvent};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
 const PREV_FILE: &str = "panel.shoes.yaml.prev";
@@ -175,23 +175,6 @@ struct Job {
     reply: oneshot::Sender<Reply>,
 }
 
-/// What `status()` needs without touching the database or the disk.
-#[derive(Default)]
-struct Cached {
-    /// The hash of the file as the hub last wrote it (or took it as the
-    /// baseline). Kept here first, then in the database; when a database
-    /// write fails this copy is the true one, and `unpersisted` is set.
-    expected: Option<String>,
-    unpersisted: bool,
-    /// The hash of the file as last read or written, `None` when it couldn't
-    /// be read.
-    seen: Option<String>,
-    /// Bumped on every update of `seen` by the worker, so a background read
-    /// that raced it is dropped.
-    seen_gen: u64,
-    live: Option<(i64, Outcome)>,
-}
-
 /// The event stream of a run that ended silent, whose answer may still come.
 struct Outstanding {
     /// The revision that answer would settle; `None` after a rollback
@@ -204,10 +187,9 @@ struct Inner {
     deps: PipelineDeps,
     outstanding: Mutex<Option<Outstanding>>,
     timing: PipelineTiming,
-    cached: Mutex<Cached>,
-    /// Set while the worker runs a job: it then owns `seen`, and the
-    /// background poll leaves it alone (the file is briefly gone mid-swap).
-    in_run: AtomicBool,
+    disk: DiskState,
+    /// The live revision and its outcome, for `status()`.
+    live: Mutex<Option<(i64, Outcome)>>,
     check_permit: Semaphore,
     check_current: Mutex<Option<AbortHandle>>,
 }
@@ -221,12 +203,13 @@ pub struct Pipeline {
 impl Pipeline {
     /// Reconciles the stored state with the disk, then starts the worker.
     pub async fn start(deps: PipelineDeps, timing: PipelineTiming) -> anyhow::Result<Pipeline> {
+        let disk = DiskState::new(deps.config_dir.join(PANEL_FILE));
         let inner = Arc::new(Inner {
             deps,
             timing,
-            cached: Mutex::new(Cached::default()),
+            disk,
+            live: Mutex::new(None),
             outstanding: Mutex::new(None),
-            in_run: AtomicBool::new(false),
             check_permit: Semaphore::new(1),
             check_current: Mutex::new(None),
         });
@@ -293,14 +276,11 @@ impl Pipeline {
     pub async fn view(&self) -> anyhow::Result<ConfigView> {
         let inner = &self.inner;
         let live = store::live_revision(&inner.deps.db).await?;
-        let generation = inner.seen_generation();
+        let generation = inner.disk.generation();
         let disk = read_or_empty(&inner.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
-        inner.offer_seen(generation, Some(disk_hash.clone()));
-        let drift = lock(&inner.cached)
-            .expected
-            .as_ref()
-            .is_some_and(|h| *h != disk_hash);
+        inner.disk.offer(generation, Some(disk_hash.clone()));
+        let drift = inner.disk.expected().is_some_and(|h| h != disk_hash);
         let main_yaml = redact_main_yaml(&read_or_empty(&inner.path(MAIN_FILE)).await?);
         let (live, custom_yaml, rendered_yaml) = match live {
             Some(r) => (Some(r.summary), r.custom_yaml, r.rendered_yaml),
@@ -320,13 +300,8 @@ impl Pipeline {
     /// Answers from memory: the disk is looked at every `disk_poll` (and by
     /// `view()` and every run), so a hand edit shows within a poll.
     pub fn status(&self) -> ConfigStatus {
-        let c = lock(&self.inner.cached);
-        let live = c.live;
-        let drift = c
-            .expected
-            .as_ref()
-            .is_some_and(|h| c.seen.as_ref() != Some(h));
-        drop(c);
+        let live = *lock(&self.inner.live);
+        let drift = self.inner.disk.drift();
         ConfigStatus {
             live_revision: live.map(|(id, _)| id),
             outcome: live.map(|(_, o)| o),
@@ -400,7 +375,7 @@ async fn poll_disk(inner: Weak<Inner>) {
     loop {
         tokio::time::sleep(every).await;
         let Some(inner) = inner.upgrade() else { return };
-        inner.poll_once().await;
+        inner.disk.poll().await;
     }
 }
 
@@ -481,19 +456,19 @@ impl Inner {
         if import || !pending.is_empty() || store::disk_hash(db).await?.is_none() {
             store::set_disk_hash(db, &disk_hash).await?;
         }
-        lock(&self.cached).expected = store::disk_hash(db).await?;
-        self.saw_disk(&disk_hash);
+        self.disk.load_expected(store::disk_hash(db).await?);
+        self.disk.saw(&disk_hash);
         self.refresh_live().await
     }
 
     async fn handle(&self, work: Work) -> Reply {
-        self.in_run.store(true, Ordering::SeqCst);
-        self.persist_expected().await;
+        self.disk.set_in_run(true);
+        self.disk.persist(&self.deps.db).await;
         let reply = match work {
             Work::Apply(req) => self.run(req, RunMode::Normal).await,
             Work::Resolve { how, actor } => self.resolve(how, &actor).await,
         };
-        self.in_run.store(false, Ordering::SeqCst);
+        self.disk.set_in_run(false);
         reply
     }
 
@@ -531,94 +506,11 @@ impl Inner {
         let _ = last.reply.send(result);
     }
 
-    fn seen_generation(&self) -> u64 {
-        lock(&self.cached).seen_gen
-    }
-
-    /// The worker read or wrote the file: `hash` is what's on disk.
-    fn saw_disk(&self, hash: &str) {
-        let mut c = lock(&self.cached);
-        c.seen = Some(hash.to_owned());
-        c.seen_gen += 1;
-    }
-
-    /// A read made outside the worker. Dropped when a run is in progress or
-    /// the worker updated `seen` since `generation`, as the read may be stale.
-    fn offer_seen(&self, generation: u64, hash: Option<String>) {
-        let mut c = lock(&self.cached);
-        if !self.in_run.load(Ordering::SeqCst) && c.seen_gen == generation {
-            c.seen = hash;
-        }
-    }
-
-    /// Reads the file's hash off the async threads and offers it.
-    async fn poll_once(&self) {
-        if self.in_run.load(Ordering::SeqCst) {
-            return;
-        }
-        let generation = self.seen_generation();
-        let path = self.path(PANEL_FILE);
-        let read = tokio::task::spawn_blocking(move || match std::fs::read_to_string(&path) {
-            Ok(t) => Some(rendered_hash(&t)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(rendered_hash("")),
-            Err(_) => None,
-        })
-        .await;
-        if let Ok(hash) = read {
-            self.offer_seen(generation, hash);
-        }
-    }
-
-    /// Records `hash` as the file the hub wrote: in memory at once, then in
-    /// the database, retried once. Should that fail, memory keeps the true
-    /// hash (so the hub's own file isn't drift) and the next run persists it.
-    async fn record_expected(&self, hash: &str) -> anyhow::Result<()> {
-        {
-            let mut c = lock(&self.cached);
-            c.expected = Some(hash.to_owned());
-            c.unpersisted = true;
-        }
-        let db = &self.deps.db;
-        let written = match store::set_disk_hash(db, hash).await {
-            Ok(()) => Ok(()),
-            Err(_) => store::set_disk_hash(db, hash).await,
-        };
-        match written {
-            Ok(()) => {
-                let mut c = lock(&self.cached);
-                if c.expected.as_deref() == Some(hash) {
-                    c.unpersisted = false;
-                }
-                Ok(())
-            }
-            Err(e) => {
-                eprintln!("recording the panel.shoes.yaml hash failed: {e:#}");
-                Err(e)
-            }
-        }
-    }
-
-    /// Best effort: writes a hash a failed database write left in memory only.
-    async fn persist_expected(&self) {
-        let pending = {
-            let c = lock(&self.cached);
-            c.unpersisted.then(|| c.expected.clone()).flatten()
-        };
-        if let Some(hash) = pending {
-            let _ = self.record_expected(&hash).await;
-        }
-    }
-
-    /// The hash the hub last wrote, as `status()` compares against.
-    fn expected_hash(&self) -> Option<String> {
-        lock(&self.cached).expected.clone()
-    }
-
     async fn resolve(&self, how: DriftResolution, actor: &str) -> Reply {
         let db = &self.deps.db;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
-        self.saw_disk(&rendered_hash(&disk));
-        if self.expected_hash() == Some(rendered_hash(&disk)) {
+        self.disk.saw(&rendered_hash(&disk));
+        if self.disk.expected() == Some(rendered_hash(&disk)) {
             return Err(ApplyError::NoDrift);
         }
         match how {
@@ -656,7 +548,7 @@ impl Inner {
         let live = store::live_revision(&self.deps.db)
             .await?
             .map(|r| (r.summary.id, r.summary.outcome));
-        lock(&self.cached).live = live;
+        *lock(&self.live) = live;
         Ok(())
     }
 
@@ -722,8 +614,8 @@ impl Inner {
         let db = &self.deps.db;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
-        self.saw_disk(&disk_hash);
-        let stored_hash = self.expected_hash();
+        self.disk.saw(&disk_hash);
+        let stored_hash = self.disk.expected();
         let drifted = stored_hash.as_ref().is_some_and(|h| *h != disk_hash);
         if mode == RunMode::Normal && drifted {
             return Err(ApplyError::Drift);
@@ -820,7 +712,7 @@ impl Inner {
     /// Puts back the stored hash of the file as the panel last wrote it, so a
     /// hand edit still on disk keeps showing as drift.
     async fn keep_drift(&self, stored: &str) -> anyhow::Result<()> {
-        self.record_expected(stored).await?;
+        self.disk.record_expected(&self.deps.db, stored).await?;
         self.refresh_live().await
     }
 
@@ -829,8 +721,8 @@ impl Inner {
     async fn finish(&self) -> anyhow::Result<()> {
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let hash = rendered_hash(&disk);
-        self.saw_disk(&hash);
-        self.record_expected(&hash).await?;
+        self.disk.saw(&hash);
+        self.disk.record_expected(&self.deps.db, &hash).await?;
         store::prune(&self.deps.db, store::KEEP_REVISIONS).await?;
         self.refresh_live().await
     }
@@ -840,8 +732,8 @@ impl Inner {
     /// Memory is updated even when the database write fails (see
     /// `record_expected`), so a rollback is never reported as drift.
     async fn expect_disk(&self, hash: &str) -> anyhow::Result<()> {
-        self.saw_disk(hash);
-        self.record_expected(hash).await
+        self.disk.saw(hash);
+        self.disk.record_expected(&self.deps.db, hash).await
     }
 
     /// Check, swap, trigger, confirm, roll back. `old` is the file on disk,
@@ -983,38 +875,7 @@ impl Inner {
             Duration::ZERO
         };
         let deadline = Instant::now() + grace;
-        let verdict = loop {
-            // A past deadline still yields what's already buffered.
-            let Ok(Some(event)) = next_event(&mut late.rx, deadline).await else {
-                break None;
-            };
-            match event {
-                SupervisorEvent::Output(OutputEvent::Ready) => {
-                    break Some((
-                        Outcome::Applied,
-                        "shoes confirmed this change after the confirm timeout".to_owned(),
-                    ));
-                }
-                SupervisorEvent::Output(OutputEvent::RejectedRetained(m)) => {
-                    break Some((
-                        Outcome::Rejected,
-                        format!(
-                            "Reload rejected after the confirm timeout; current servers retained: {m}"
-                        ),
-                    ));
-                }
-                SupervisorEvent::Output(OutputEvent::RejectedRestored(m)) => {
-                    break Some((
-                        Outcome::Rejected,
-                        format!(
-                            "Reload rejected after the confirm timeout; previous servers restored: {m}"
-                        ),
-                    ));
-                }
-                SupervisorEvent::Output(OutputEvent::Other) => {}
-                _ => break None,
-            }
-        };
+        let verdict = late_answer(&mut late.rx, deadline).await;
         if let (Some(id), Some((outcome, message))) = (late.revision, verdict) {
             if let Err(e) = store::set_outcome(&self.deps.db, id, outcome, Some(message)).await {
                 eprintln!("recording the late answer for revision {id} failed: {e:#}");
