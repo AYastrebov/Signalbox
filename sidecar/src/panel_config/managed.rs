@@ -138,9 +138,9 @@ fn is_plain_safe(s: &str) -> bool {
     let Some(first) = chars.next() else {
         return false;
     };
-    let first_ok = first.is_ascii_alphanumeric() || "_./+@-".contains(first);
+    let first_ok = first.is_ascii_alphanumeric() || "_./+-".contains(first);
     let rest_ok = chars.all(|c| c.is_ascii_alphanumeric() || "_./+@:-".contains(c));
-    if !(first_ok && rest_ok) || s == "-" || s.ends_with(':') || s.contains(": ") {
+    if !(first_ok && rest_ok) || s == "-" || s.ends_with(':') {
         return false;
     }
     !(is_reserved_word(s) || looks_numeric(s) || looks_like_date(s))
@@ -286,6 +286,8 @@ mod tests {
             "!t",
             "|",
             ">",
+            "@x",
+            "`x",
             "TRUE",
             "0x1F",
             "1_000",
@@ -370,5 +372,12 @@ mod tests {
         );
         assert_eq!(entry_kind(&json!({"clash_api_path": "p"})), "clash_api");
         assert_eq!(entry_kind(&json!({"client_group": "c"})), "client_group");
+        assert_eq!(entry_kind(&json!({"cache_file_path": "p"})), "cache_file");
+        assert_eq!(entry_kind(&json!({"global_limits": {}})), "global_limits");
+        assert_eq!(
+            entry_kind(&json!({"certificate_source": "s"})),
+            "certificate_source"
+        );
+        assert_eq!(entry_kind(&json!({"dns_group": "d"})), "dns_group");
     }
 }
