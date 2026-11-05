@@ -2,7 +2,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -103,19 +102,14 @@ async fn bad_arguments_are_422_and_unknown_kinds_404() {
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }
 
+/// A symlink to the fake named `shoes-<mode>`, which the fake reads as its
+/// mode. Nothing is written, so no open write descriptor can leak into a
+/// concurrent fork and make the exec fail with ETXTBSY.
 fn script(dir: &std::path::Path, mode: &str) -> std::path::PathBuf {
     let fake =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
     let p = dir.join(format!("shoes-{mode}"));
-    std::fs::write(
-        &p,
-        format!(
-            "#!/bin/sh\nFAKE_SHOES_MODE={mode} exec {} \"$@\"\n",
-            fake.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(fake, &p).unwrap();
     p
 }
 
