@@ -7,14 +7,15 @@ import { useI18n } from 'vue-i18n'
 import { basicSetup, EditorView } from 'codemirror'
 import { Compartment, EditorState, StateEffect } from '@codemirror/state'
 import { hoverTooltip, tooltips, type ViewUpdate } from '@codemirror/view'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, indentService, syntaxHighlighting } from '@codemirror/language'
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint'
-import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete'
+import { insertCompletionText, pickedCompletion, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { yaml, yamlLanguage } from '@codemirror/lang-yaml'
 import { tags } from '@lezer/highlight'
 import { handleRefresh, stateExtensions, updateSchema } from 'codemirror-json-schema'
-import { yamlCompletion, yamlSchemaHover, yamlSchemaLinter } from 'codemirror-json-schema/yaml'
+import { yamlSchemaHover, yamlSchemaLinter } from 'codemirror-json-schema/yaml'
 import { nameReferenceAt } from '../../lib/config-names'
+import { schemaCompletionAt } from '../../lib/schema-completion'
 import { problemDiagnostics } from './problem-diagnostics'
 import type { Problem } from '../../types/hub'
 
@@ -39,10 +40,11 @@ const host = shallowRef<HTMLElement | null>(null)
 let view: EditorView | null = null
 const editable = new Compartment()
 
-// The linters and the name completion read these; the watchers below keep
+// The linters and the completions read these; the watchers below keep
 // them current and ask CodeMirror to look again.
 let problems: Problem[] = props.problems
 let names: string[] = props.names
+let schema: object | null = props.schema
 
 /** Dispatched when new problems arrive, so the problems linter runs again. */
 const problemsChanged = StateEffect.define<null>()
@@ -57,14 +59,55 @@ const schemaLint = yamlSchemaLinter()
 const schemaDiagnostics = (v: EditorView): Diagnostic[] =>
   schemaLint(v).map((d) => ({ ...d, severity: 'warning' }))
 
+// Enough context to find the parent keys without reading the whole file.
+const CONTEXT_LINES = 200
+
+/** The lines around the cursor's, and the cursor's index among them. */
+function linesAround(ctx: CompletionContext, below: number) {
+  const line = ctx.state.doc.lineAt(ctx.pos)
+  const first = Math.max(1, line.number - CONTEXT_LINES)
+  const last = Math.min(ctx.state.doc.lines, line.number + below)
+  const lines: string[] = []
+  for (let n = first; n <= last; n++) lines.push(ctx.state.doc.line(n).text)
+  return { lines, index: line.number - first, col: ctx.pos - line.from }
+}
+
+/** Inserts `text`, then opens the value suggestions (an applied completion doesn't count as typing). */
+const applyThenSuggest =
+  (text: string) => (v: EditorView, completion: Completion, from: number, to: number) => {
+    v.dispatch({
+      ...insertCompletionText(v.state, text, from, to),
+      annotations: pickedCompletion.of(completion),
+    })
+    startCompletion(v)
+  }
+
+// Keys and values from the schema (codemirror-json-schema's own completion
+// misses first keys and values behind a $ref: #66). Keys on an empty line
+// wait for Ctrl+Space; values show as soon as `key: ` is typed.
+function schemaCompletion(ctx: CompletionContext): CompletionResult | null {
+  if (!schema) return null
+  const { lines, index, col } = linesAround(ctx, CONTEXT_LINES)
+  const found = schemaCompletionAt(lines, index, col, schema)
+  if (!found?.options.length || (!found.typed && !found.value && !ctx.explicit)) return null
+  return {
+    from: ctx.pos - found.typed.length,
+    options: found.options.map((o) => ({
+      label: o.label,
+      apply: o.opensValues ? applyThenSuggest(o.apply) : o.apply,
+      type: o.kind === 'key' ? 'property' : 'enum',
+      detail: o.detail,
+      info: o.info,
+      boost: o.boost,
+    })),
+    validFor: /^[\w.+-]*$/,
+  }
+}
+
 function nameCompletion(ctx: CompletionContext): CompletionResult | null {
   if (!names.length) return null
-  const line = ctx.state.doc.lineAt(ctx.pos)
-  // Enough context to find a list's parent key without reading the whole file.
-  const first = Math.max(1, line.number - 200)
-  const lines: string[] = []
-  for (let n = first; n <= line.number; n++) lines.push(ctx.state.doc.line(n).text)
-  const ref = nameReferenceAt(lines, lines.length - 1, ctx.pos - line.from)
+  const { lines, index, col } = linesAround(ctx, 0)
+  const ref = nameReferenceAt(lines, index, col)
   if (!ref) return null
   return {
     from: ctx.pos - ref.typed.length,
@@ -72,6 +115,17 @@ function nameCompletion(ctx: CompletionContext): CompletionResult | null {
     validFor: /^[\w.-]*$/,
   }
 }
+
+// lang-yaml keeps the indentation after a bare `key:`, so Enter left the next
+// line beside the key instead of under it (and completion offered the outer
+// mapping's keys there). Nest one unit deeper; anything else is lang-yaml's.
+// (`undefined` hands over to lang-yaml; `null` would mean "no indentation".)
+const nestAfterKey = indentService.of((cx, pos) => {
+  const line = cx.lineAt(pos, -1)
+  const before = line.text.slice(0, pos - line.from)
+  if (!/^\s*(?:-\s+)*(?:[\w.-]+|"[^"]*"|'[^']*'):\s*(?:#.*)?$/.test(before)) return undefined
+  return /^(\s*(?:-\s+)*)/.exec(before)![1].length + cx.unit
+})
 
 const editableState = (readonly: boolean) => [EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly)]
 
@@ -202,6 +256,7 @@ onMounted(() => {
       extensions: [
         basicSetup,
         yaml(),
+        nestAfterKey,
         theme,
         // The card clips its overflow; tooltips go on the body, with the theme.
         tooltips({ parent: document.body }),
@@ -209,7 +264,7 @@ onMounted(() => {
         editable.of(editableState(props.readonly)),
         EditorView.contentAttributes.of({ 'aria-label': t('config.editor.label') }),
         stateExtensions((props.schema ?? undefined) as Schema),
-        yamlLanguage.data.of({ autocomplete: yamlCompletion() }),
+        yamlLanguage.data.of({ autocomplete: schemaCompletion }),
         yamlLanguage.data.of({ autocomplete: nameCompletion }),
         hoverTooltip(yamlSchemaHover()),
         linter(schemaDiagnostics, { needsRefresh: handleRefresh, delay: LINT_DELAY_MS }),
@@ -244,8 +299,9 @@ watch(
 
 watch(
   () => props.schema,
-  (schema) => {
-    if (view) updateSchema(view, (schema ?? undefined) as Schema)
+  (next) => {
+    schema = next
+    if (view) updateSchema(view, (next ?? undefined) as Schema)
   },
 )
 
