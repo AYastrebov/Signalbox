@@ -97,3 +97,35 @@ describe('entryToYaml quotes what shoes would read as another type', () => {
     for (const s of ['0X1F', '1_000', 'nUll', 'inf', 'edge']) expect(parseEntryYaml(entryToYaml({ v: s }))).toEqual({ v: s })
   })
 })
+
+describe('parseEntryYaml, round 3', () => {
+  const key = (fn: () => unknown) => {
+    try {
+      fn()
+    } catch (e) {
+      return e instanceof EntryYamlError ? e.messageKey : 'other error'
+    }
+    return 'no error'
+  }
+
+  it.each(['1e999', '-1e999', '+1.5e400'])('refuses %s, which overflows to infinity', (source) => {
+    expect(key(() => parseEntryYaml(`timeout: ${source}`))).toBe('forms.problem.yamlNonFinite')
+  })
+
+  it('honours !!str on a plain scalar', () => {
+    expect(parseEntryYaml('a: !!str true\nb: !!str 0x1F\nc: !!str\nd: !<tag:yaml.org,2002:str> 5')).toEqual({ a: 'true', b: '0x1F', c: '', d: '5' })
+  })
+
+  it.each(['a: !!int 5', 'a: !!bool true', 'a: !!float 1', 'a: !custom x', 'a: !!binary aGk=', 'a: !!seq [1]', 'a: !!map {b: 1}'])('refuses the tag in %s', (text) => {
+    expect(key(() => parseEntryYaml(text))).toBe('forms.problem.yamlTag')
+  })
+
+  it('refuses a complex key', () => {
+    expect(key(() => parseEntryYaml('? [1, 2]\n: a'))).toBe('forms.problem.yamlComplexKey')
+    expect(key(() => parseEntryYaml('{a: 1}: b'))).toBe('forms.problem.yamlComplexKey')
+  })
+
+  it('keeps a null-looking key as its text', () => {
+    expect(parseEntryYaml('null: a\n~: b\nNULL: c\ntrue: d\n1: e')).toEqual({ null: 'a', '~': 'b', NULL: 'c', true: 'd', 1: 'e' })
+  })
+})

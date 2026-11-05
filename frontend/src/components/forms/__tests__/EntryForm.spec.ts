@@ -483,3 +483,13 @@ describe('EntryForm, YAML values shoes reads differently', () => {
     expect(wrapper.emitted('update:modelValue')?.length ?? 0).toBe(before)
   })
 })
+
+describe('ProtocolSection, a type not allowed at its depth', () => {
+  it('says so in the picker', () => {
+    const entry = realityEntry()
+    ;((entry.protocol as Entry).reality_targets as Record<string, Entry>)['www.example.com'].protocol = { type: 'hysteria2', password: 'p' }
+    const wrapper = mountForm(entry)
+    const option = wrapper.get(`${field('protocol.reality_targets.www.example.com.protocol.type')} option[value="hysteria2"]`)
+    expect(option.text()).toBe('Hysteria2 (not allowed here)')
+  })
+})

@@ -305,3 +305,45 @@ describe('GenerateButton, live region', () => {
     expect(region.classes()).not.toContain('visually-hidden')
   })
 })
+
+describe('AddressField, coming back from a Unix path', () => {
+  function mountFollowing(props: Record<string, unknown>) {
+    const wrapper = mount(AddressField, { props: { addressKey: 'address', address: undefined, path: undefined, usedPorts: [], ...props } })
+    const follow = async () => {
+      const v = wrapper.emitted('update')!.at(-1)![0] as { address: unknown; path: unknown }
+      await wrapper.setProps({ address: v.address, path: v.path })
+      return v
+    }
+    const toList = async (items: string[]) => {
+      await wrapper.get('[data-mode="list"]').trigger('click')
+      await follow()
+      for (let i = 0; i < items.length; i++) {
+        if (i > 0) {
+          await wrapper.get('[data-address-add]').trigger('click')
+          await follow()
+        }
+        await wrapper.findAll('[data-address-item] input')[i].setValue(items[i])
+        await follow()
+      }
+    }
+    return { wrapper, follow, toList }
+  }
+
+  it('restores the list typed before the path', async () => {
+    const { wrapper, follow, toList } = mountFollowing({ address: 'a' })
+    await toList(['x', 'y'])
+    await wrapper.get('[data-mode="path"]').trigger('click')
+    await follow()
+    await wrapper.get('[data-mode="list"]').trigger('click')
+    expect((await follow()).address).toEqual(['x', 'y'])
+  })
+
+  it("restores the list's first address when going from the path to Address", async () => {
+    const { wrapper, follow, toList } = mountFollowing({ address: 'a' })
+    await toList(['x', 'y'])
+    await wrapper.get('[data-mode="path"]').trigger('click')
+    await follow()
+    await wrapper.get('[data-mode="single"]').trigger('click')
+    expect((await follow()).address).toBe('x')
+  })
+})
