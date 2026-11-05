@@ -7,17 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- Design system recorded in `DESIGN.md` ("The Patch Board") with an Impeccable sidecar; product context in `PRODUCT.md`.
-- Fonts are bundled (Fontsource: Outfit variable, IBM Plex Mono 400/500/600) instead of loaded from Google Fonts. The panel makes no third-party requests, and the hub's CSP is now `font-src 'self'` with Google removed from `style-src`.
-- Root font size is a percentage, so the browser's text-size setting applies.
+## [0.2.0] — 2026-11-05
 
-### Fixed
-- Top bar on phones and tablets: since Logs made it six items, the first one could be pushed out of reach on tablets and the last one sat under the theme button on phones. Up to 768 px the bar now shows icons only (labels stay as `aria-label`), and all six fit at 375 px.
-- Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#865e13) and red (#bb2f3c), with a slightly deeper olive accent (#48740e); all three keep 4.5:1 on the hover fill. Muted text in hovered, focused and selected Connections rows lifts to the secondary grey. Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
-- Touch targets: Settings controls, Rules chips and titles, Proxies names and phone nav items are at least 44 px on touch screens, including touch laptops (`pointer: coarse`).
-- Reduced motion: card and view entrances fade without sliding, live dots stop pulsing, and the details drawer fades instead of sliding.
-- Rules: live hits are marked with a dot in the Now column instead of a row stripe.
+Phase 1 of the panel is complete: Connections, the route-flow dashboard, Proxies, Rules and Logs, in English and Russian, after a design and accessibility pass.
 
 ### Added
 - English and Russian (spec 08). The panel follows the browser's language until you pick one in Settings → Appearance; the choice is remembered and applies before the first paint. Numbers, sizes and durations are localised (`1,5 МиБ`, `2 ч 5 мин`). Onest draws Cyrillic beside Outfit. Built on vue-i18n 11 with typed keys; `npm run lint` (new, in CI with the frontend tests) fails on untranslated text in templates, unknown keys or a key missing in either language.
@@ -32,7 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints (spec 16).
 - The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
 
+### Changed
+- Design system recorded in `DESIGN.md` ("The Patch Board") with an Impeccable sidecar; product context in `PRODUCT.md`.
+- Fonts are bundled (Fontsource: Outfit variable, IBM Plex Mono 400/500/600) instead of loaded from Google Fonts. The panel makes no third-party requests, and the hub's CSP is now `font-src 'self'` with Google removed from `style-src`.
+- Root font size is a percentage, so the browser's text-size setting applies.
+
 ### Fixed
+- Top bar on phones and tablets: since Logs made it six items, the first one could be pushed out of reach on tablets and the last one sat under the theme button on phones. Up to 768 px the bar now shows icons only (labels stay as `aria-label`), and all six fit at 375 px.
+- Contrast: muted text now passes WCAG AA in both themes (#7f857e dark, #6a6f65 light), and the light theme has its own amber (#865e13) and red (#bb2f3c), with a slightly deeper olive accent (#48740e); all three keep 4.5:1 on the hover fill. Muted text in hovered, focused and selected Connections rows lifts to the secondary grey. Error banners and danger buttons use opaque tints that keep red text at 4.5:1 or better.
+- Touch targets: Settings controls, Rules chips and titles, Proxies names and phone nav items are at least 44 px on touch screens, including touch laptops (`pointer: coarse`).
+- Reduced motion: card and view entrances fade without sliding, live dots stop pulsing, and the details drawer fades instead of sliding.
+- Rules: live hits are marked with a dot in the Now column instead of a row stripe.
 - Settings → Servers in passphrase mode: editing a server filled the form with the encrypted secret, so saving sealed the ciphertext again and broke the server. Adding a server stored its secret unencrypted. The form now shows the decrypted secret, and adds are sealed.
 - The page no longer widens past the viewport when its content is wider (`.main-content` gets `min-width: 0`). Below 540 px, nav items show icons only, so three items fit in the top bar.
 - A stream closed with code 1009 (frame over shoes' 32 MiB limit) stops with an explanation instead of retrying.
@@ -78,5 +80,6 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AYastrebov/shoes-panel/releases/tag/v0.1.0
