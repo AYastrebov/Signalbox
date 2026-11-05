@@ -853,7 +853,16 @@ impl Inner {
                 (Outcome::FailedRestored, Vec::new(), Some(msg))
             }
             Confirm::Died(msg) => {
-                self.restore(had_prev, &old_hash).await?;
+                // shoes is down and restarts on whatever is on disk. Over a
+                // hand edit, `.prev` holds that edit, which shoes never ran:
+                // restart on what it was running instead. The edit is kept
+                // as this run's revision text.
+                let over_drift = old != running;
+                if over_drift {
+                    self.write_panel(running).await?;
+                } else {
+                    self.restore(had_prev, &old_hash).await?;
+                }
                 let mut rx = sup.subscribe();
                 sup.restart_now();
                 let after = match self.await_restart(&mut rx).await? {
@@ -866,7 +875,12 @@ impl Inner {
                         format!("shoes failed again: {e}")
                     }
                 };
-                let msg = format!("{msg}; restarted on the previous file: {after}");
+                let previous = if over_drift {
+                    "the live revision"
+                } else {
+                    "the previous file"
+                };
+                let msg = format!("{msg}; restarted on {previous}: {after}");
                 (Outcome::FailedRestored, Vec::new(), Some(msg))
             }
         })
@@ -909,16 +923,22 @@ impl Inner {
                 .context("restoring panel.shoes.yaml.prev")?;
             expected
         } else {
-            let empty = render("", "");
-            let expected = self.expect_disk(&rendered_hash(&empty)).await;
-            let write = async {
-                let mut f = private_file(&panel).await?;
-                f.write_all(empty.as_bytes()).await?;
-                f.sync_all().await
-            };
-            write.await.context("restoring an empty panel.shoes.yaml")?;
-            expected
+            self.write_panel(&render("", "")).await
         }
+    }
+
+    /// Writes `text` as `panel.shoes.yaml` (0600), recording its hash first
+    /// so `status()` doesn't see the write as drift. A failed hash write
+    /// doesn't stop the file write.
+    async fn write_panel(&self, text: &str) -> anyhow::Result<()> {
+        let expected = self.expect_disk(&rendered_hash(text)).await;
+        let write = async {
+            let mut f = private_file(&self.path(PANEL_FILE)).await?;
+            f.write_all(text.as_bytes()).await?;
+            f.sync_all().await
+        };
+        write.await.context("writing panel.shoes.yaml")?;
+        expected
     }
 
     /// Waits for shoes' answer to a SIGHUP.

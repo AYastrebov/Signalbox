@@ -159,9 +159,9 @@ struct PutBody {
 enum Audit {
     /// `config_<outcome>`.
     Outcome,
-    /// `config_restored` when applied, otherwise as `Outcome`.
-    Restore,
-    Fixed(&'static str),
+    /// This action when applied, otherwise as `Outcome` (restores and drift
+    /// resolutions).
+    OnApplied(&'static str),
 }
 
 async fn finish(
@@ -195,8 +195,7 @@ async fn finish(
     scrub_apply(&mut res, &state.config.controller_secret);
     let action = match (audit, res.outcome) {
         (_, ApplyOutcome::Unchanged) => None,
-        (Audit::Fixed(a), _) => Some(a),
-        (Audit::Restore, ApplyOutcome::Applied) => Some("config_restored"),
+        (Audit::OnApplied(a), ApplyOutcome::Applied) => Some(a),
         (_, ApplyOutcome::Applied) => Some("config_applied"),
         (_, ApplyOutcome::Unconfirmed) => Some("config_unconfirmed"),
         (_, ApplyOutcome::Rejected) => Some("config_rejected"),
@@ -301,7 +300,13 @@ async fn restore(
             restored_from: Some(id),
         })
         .await;
-    finish(&state, &session.username, Audit::Restore, result).await
+    finish(
+        &state,
+        &session.username,
+        Audit::OnApplied("config_restored"),
+        result,
+    )
+    .await
 }
 
 async fn resolve(
@@ -311,7 +316,7 @@ async fn resolve(
     action: &'static str,
 ) -> Result<Response, ApiError> {
     let result = state.pipeline.resolve_drift(how, &session.username).await;
-    finish(&state, &session.username, Audit::Fixed(action), result).await
+    finish(&state, &session.username, Audit::OnApplied(action), result).await
 }
 
 async fn drift_import(

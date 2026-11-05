@@ -224,6 +224,35 @@ async fn drift_import_applies_or_is_422() {
     let v = json_of(get(CONFIG).cookie(&t).send(&c.app).await).await;
     assert_eq!(v["drift"], false);
     assert_eq!(v["custom_yaml"], socks(1081));
+    // A resolution that didn't take is audited by its outcome.
+    std::fs::write(&path, format!("{}# fake: check-fail no\n", socks(1082))).unwrap();
+    let r = post("/abc123/api/v1/config/drift/import", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let r = post("/abc123/api/v1/config/drift/overwrite", "")
+        .cookie(&t)
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let rows: Vec<String> =
+        c.db.call(|conn| {
+            let mut st = conn
+                .prepare("SELECT action FROM audit_log WHERE action LIKE 'config_%' ORDER BY id")?;
+            st.query_map([], |r| r.get(0))?.collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "config_applied",
+            "config_drift_import",
+            "config_check_failed",
+            "config_drift_overwrite",
+        ]
+    );
 }
 
 #[tokio::test]

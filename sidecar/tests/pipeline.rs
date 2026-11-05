@@ -839,6 +839,57 @@ async fn resolve_drift_import_rejected_keeps_drift() {
     assert!(h.pipeline.status().drift);
 }
 
+/// Checks a hand-edited import that killed shoes: the rollback restarts it on
+/// the live revision, not on the edit it never ran.
+async fn import_that_dies(h: &Harness, edit: &str) {
+    let good = h.applied(&socks(1080)).await;
+    let live_rendered = h.disk();
+    let mut edited = h.disk();
+    edited.push_str(edit);
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    let pid = h.sup.status().pid;
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::FailedRestored, "{res:?}");
+    let msg = res.shoes_message.as_deref().unwrap();
+    assert!(
+        msg.contains("restarted on the live revision: Servers ready"),
+        "{msg}"
+    );
+    assert_eq!(h.disk(), live_rendered);
+    let status = h.sup.status();
+    assert_eq!(status.state, ShoesState::Ready);
+    assert_ne!(status.pid, pid, "a new shoes");
+    assert!(!h.pipeline.status().drift);
+    assert!(!h.pipeline.view().await.unwrap().drift);
+    assert_eq!(h.live_id().await, Some(rev_id(&good)));
+    let failed = store::get_revision(&h.db, rev_id(&res))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.custom_yaml, format!("{}{edit}", socks(1080)));
+    assert_eq!(failed.summary.outcome, Outcome::FailedRestored);
+    // Applying works again.
+    h.applied(&socks(1081)).await;
+}
+
+#[tokio::test]
+async fn resolve_drift_import_fatal_reload_restarts_on_live() {
+    let h = Harness::new().await;
+    import_that_dies(&h, "# fake: hup-fatal\n").await;
+}
+
+#[tokio::test]
+async fn resolve_drift_import_restart_crash_restarts_on_live() {
+    let h = Harness::new().await;
+    // A restart-only change, so the import restarts shoes, which then crashes.
+    let edit = "- address: 127.0.0.1:1090\n  protocol:\n    type: socks\n  dns:\n    fake_ip:\n      ipv4_range: 198.18.0.0/16\n# fake: start-crash\n";
+    import_that_dies(&h, edit).await;
+}
+
 #[tokio::test]
 async fn resolve_drift_import_invalid_is_invalid() {
     let h = Harness::new().await;
