@@ -35,11 +35,12 @@ pub(super) fn exit_message(sup: &Supervisor, code: Option<i32>) -> String {
 /// Waits up to `timeout` for shoes' answer to a SIGHUP.
 ///
 /// shoes' answer carries no id, so a late `Servers ready` from an earlier
-/// reload that went unconfirmed (it took longer than the confirm timeout)
-/// can be taken as this reload's confirmation. That is accepted: the
-/// earlier run was already recorded as unconfirmed, shoes reloads from
-/// the file and so reaches this file in the end, and a reload slower than
-/// the 30 s timeout is not something shoes does in practice.
+/// reload that went unconfirmed could pass for this reload's. The pipeline
+/// keeps a silent run's event stream for that reason, and before its next
+/// SIGHUP waits up to `late_confirm_grace` for the late answer, which then
+/// settles the earlier revision (see `Inner::settle_outstanding`). Only
+/// then does it signal and call this, so what this sees is this reload's
+/// answer, unless shoes answers later still than the grace window.
 pub(super) async fn await_reload(
     rx: &mut broadcast::Receiver<SupervisorEvent>,
     timeout: Duration,

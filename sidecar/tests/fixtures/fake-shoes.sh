@@ -67,10 +67,20 @@ case "$mode" in
     hups=0
     echo "$hups" > "$panel.hups"
     has() { grep -qx "# fake: $1" "$panel"; }
+    late=
     on_hup() {
       hups=$((hups + 1))
       echo "$hups" > "$panel.hups"
-      if has hup-retained; then
+      delay=$(sed -n 's/^# fake: hup-late //p' "$panel" | head -n 1)
+      if [ -n "$delay" ]; then
+        # Answers after <delay> seconds, from the background, so this shell
+        # keeps handling signals meanwhile.
+        (
+          sleep "$delay" >/dev/null 2>&1
+          echo "Servers ready"
+        ) &
+        late=$!
+      elif has hup-retained; then
         echo "Reload rejected; current servers retained: fake"
       elif has hup-slow-retained; then
         # Time for a test to break something before the answer.
@@ -90,6 +100,7 @@ case "$mode" in
     sleeper=
     on_term() {
       [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+      [ -n "$late" ] && kill "$late" 2>/dev/null
       exit 0
     }
     trap on_hup HUP
