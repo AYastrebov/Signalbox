@@ -9,7 +9,7 @@ use nix::sys::signal::kill;
 use nix::unistd::Pid;
 use shoes_admin::db::Db;
 use shoes_admin::panel_config::pipeline::{
-    ApplyError, ApplyRequest, Pipeline, PipelineDeps, PipelineTiming, Urgency,
+    ApplyError, ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
 use shoes_admin::panel_config::render::render;
 use shoes_admin::panel_config::store;
@@ -54,6 +54,15 @@ impl Harness {
     /// As `with_panel`, but the supervisor runs `sup_bin` while `shoes check`
     /// still runs the fake.
     async fn with_supervisor_bin(panel_body: &str, sup_bin: PathBuf) -> Self {
+        Self::build(panel_body, sup_bin, Vec::new()).await
+    }
+
+    /// As `with_panel`, with `seed` revisions in the database before start.
+    async fn with_seed(panel_body: &str, seed: Vec<store::NewRevision>) -> Self {
+        Self::build(panel_body, fake_bin(), seed).await
+    }
+
+    async fn build(panel_body: &str, sup_bin: PathBuf, seed: Vec<store::NewRevision>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.yaml");
         let panel = dir.path().join("panel.shoes.yaml");
@@ -69,6 +78,9 @@ impl Harness {
             SupervisorTiming::scaled(Duration::from_millis(50)),
         );
         let db = Db::open_in_memory().unwrap();
+        for rev in seed {
+            store::insert_revision(&db, rev).await.unwrap();
+        }
         let pipeline = Pipeline::start(
             PipelineDeps {
                 db: db.clone(),
@@ -620,4 +632,162 @@ async fn failed_bookkeeping_does_not_lock_out() {
     let res = h.apply(&socks(1081)).await.unwrap();
     assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
     assert_eq!(h.disk(), render("", &socks(1081)));
+}
+
+fn seeded(custom: &str, outcome: Outcome) -> store::NewRevision {
+    let rendered = render("", custom);
+    store::NewRevision {
+        actor: "admin".into(),
+        message: "seed".into(),
+        custom_yaml: custom.into(),
+        rendered_hash: shoes_admin::panel_config::render::rendered_hash(&rendered),
+        rendered_yaml: rendered,
+        outcome,
+        shoes_message: None,
+        restored_from: None,
+    }
+}
+
+#[tokio::test]
+async fn fresh_install_no_revision_no_drift() {
+    let h = Harness::new().await;
+    assert_eq!(h.revision_count().await, 0);
+    assert!(!h.pipeline.status().drift);
+    assert_eq!(h.live_id().await, None);
+}
+
+#[tokio::test]
+async fn hand_edited_file_imported() {
+    let text = format!("# my listener\n{}", socks(1080));
+    let h = Harness::with_panel(&text).await;
+    assert_eq!(h.revision_count().await, 1);
+    let rev = store::live_revision(&h.db).await.unwrap().unwrap();
+    assert_eq!(rev.summary.message, "Imported from disk");
+    assert_eq!(rev.summary.outcome, Outcome::Applied);
+    assert_eq!(rev.custom_yaml, text);
+    assert_eq!(rev.rendered_yaml, text);
+    assert_eq!(h.disk(), text);
+    assert!(!h.pipeline.status().drift);
+    assert_eq!(h.pipeline.status().live_revision, Some(rev.summary.id));
+    h.wait_for("shoes ready", |h| h.sup.status().state == ShoesState::Ready)
+        .await;
+    // The first apply wraps the imported text with the panel's header.
+    let res = h.applied(&text).await;
+    assert_eq!(h.disk(), render("", &text));
+    assert_eq!(rev_id(&res), 2);
+}
+
+#[tokio::test]
+async fn edit_on_disk_is_drift_and_blocks_apply() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let mut edited = h.disk();
+    edited.push_str("# hand edit\n");
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    assert!(h.pipeline.status().drift);
+    assert!(h.pipeline.view().await.unwrap().drift);
+    assert!(matches!(
+        h.apply(&socks(1081)).await,
+        Err(ApplyError::Drift)
+    ));
+    assert_eq!(h.disk(), edited);
+    assert_eq!(h.revision_count().await, 1);
+}
+
+#[tokio::test]
+async fn resolve_drift_import() {
+    let h = Harness::new().await;
+    h.applied(&socks(1080)).await;
+    let mut edited = h.disk();
+    edited.push_str("# hand edit\n");
+    std::fs::write(h.path("panel.shoes.yaml"), &edited).unwrap();
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Import, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied);
+    let rev = store::get_revision(&h.db, rev_id(&res))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rev.custom_yaml, edited);
+    assert_eq!(rev.rendered_yaml, edited);
+    assert_eq!(h.live_id().await, Some(rev_id(&res)));
+    assert!(!h.pipeline.status().drift);
+    assert_eq!(h.disk(), edited);
+    assert_eq!(h.hups(), "1");
+    // No drift left to resolve.
+    assert!(matches!(
+        h.pipeline
+            .resolve_drift(DriftResolution::Import, "admin")
+            .await,
+        Err(ApplyError::NoDrift)
+    ));
+}
+
+#[tokio::test]
+async fn resolve_drift_overwrite() {
+    let h = Harness::new().await;
+    let custom = socks(1080);
+    h.applied(&custom).await;
+    std::fs::write(h.path("panel.shoes.yaml"), "# something else\n[]\n").unwrap();
+    assert!(h.pipeline.status().drift);
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Overwrite, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.disk(), render("", &custom));
+    assert!(!h.pipeline.status().drift);
+    assert_eq!(h.live_id().await, Some(rev_id(&res)));
+    assert_eq!(h.hups(), "2");
+    assert!(matches!(
+        h.pipeline
+            .resolve_drift(DriftResolution::Overwrite, "admin")
+            .await,
+        Err(ApplyError::NoDrift)
+    ));
+}
+
+#[tokio::test]
+async fn resolve_drift_overwrite_without_live_applies_empty() {
+    let h = Harness::new().await;
+    std::fs::write(h.path("panel.shoes.yaml"), "[]\n# edited\n").unwrap();
+    // No revision existed at start, so the stored hash is of the old `[]`.
+    assert!(h.pipeline.status().drift);
+    let res = h
+        .pipeline
+        .resolve_drift(DriftResolution::Overwrite, "admin")
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert_eq!(h.disk(), render("", ""));
+}
+
+#[tokio::test]
+async fn pending_matching_disk_becomes_unconfirmed() {
+    let custom = socks(1080);
+    let h = Harness::with_seed(
+        &render("", &custom),
+        vec![seeded(&custom, Outcome::Pending)],
+    )
+    .await;
+    let rev = store::live_revision(&h.db).await.unwrap().unwrap();
+    assert_eq!(rev.summary.outcome, Outcome::Unconfirmed);
+    assert_eq!(h.pipeline.status().outcome, Some(Outcome::Unconfirmed));
+    assert!(!h.pipeline.status().drift);
+    assert_eq!(h.revision_count().await, 1);
+}
+
+#[tokio::test]
+async fn pending_not_matching_becomes_interrupted() {
+    let h = Harness::with_seed("[]\n", vec![seeded(&socks(1080), Outcome::Pending)]).await;
+    assert_eq!(h.live_id().await, None);
+    let revs = store::list_revisions(&h.db, None, 10).await.unwrap();
+    assert_eq!(revs.len(), 1);
+    assert_eq!(revs[0].outcome, Outcome::Interrupted);
+    assert!(!h.pipeline.status().drift);
+    assert!(store::pending_revisions(&h.db).await.unwrap().is_empty());
 }

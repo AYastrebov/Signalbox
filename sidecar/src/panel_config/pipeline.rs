@@ -89,6 +89,8 @@ pub enum ApplyError {
     Invalid(Vec<Problem>),
     /// The file on disk was changed by hand; resolve that first.
     Drift,
+    /// There is no drift to resolve.
+    NoDrift,
     Internal(anyhow::Error),
 }
 
@@ -98,6 +100,7 @@ impl fmt::Display for ApplyError {
             ApplyError::Stale { live } => write!(f, "stale edit; the live revision is {live:?}"),
             ApplyError::Invalid(p) => write!(f, "invalid custom text ({} problems)", p.len()),
             ApplyError::Drift => f.write_str("panel.shoes.yaml was changed on disk"),
+            ApplyError::NoDrift => f.write_str("panel.shoes.yaml has not drifted"),
             ApplyError::Internal(e) => write!(f, "{e:#}"),
         }
     }
@@ -120,12 +123,36 @@ fn dup(r: &Reply) -> Reply {
         Err(ApplyError::Stale { live }) => Err(ApplyError::Stale { live: *live }),
         Err(ApplyError::Invalid(p)) => Err(ApplyError::Invalid(p.clone())),
         Err(ApplyError::Drift) => Err(ApplyError::Drift),
+        Err(ApplyError::NoDrift) => Err(ApplyError::NoDrift),
         Err(ApplyError::Internal(e)) => Err(ApplyError::Internal(anyhow!("{e:#}"))),
     }
 }
 
+/// How to settle a hand-edited `panel.shoes.yaml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriftResolution {
+    /// Keep the file: record it as a new revision.
+    Import,
+    /// Discard the edit: apply the live revision again.
+    Overwrite,
+}
+
+enum Work {
+    Apply(ApplyRequest),
+    Resolve { how: DriftResolution, actor: String },
+}
+
+impl Work {
+    fn urgency(&self) -> Urgency {
+        match self {
+            Work::Apply(req) => req.urgency,
+            Work::Resolve { .. } => Urgency::Now,
+        }
+    }
+}
+
 struct Job {
-    req: ApplyRequest,
+    work: Work,
     reply: oneshot::Sender<Reply>,
 }
 
@@ -188,9 +215,27 @@ impl Pipeline {
 
     /// Queues an apply and waits for the outcome of the run that included it.
     pub async fn apply(&self, req: ApplyRequest) -> Result<ApplyResult, ApplyError> {
+        self.submit(Work::Apply(req)).await
+    }
+
+    /// Settles a hand edit of the file. Runs in the worker, so it is
+    /// serialised with applies. Errs with `NoDrift` when nothing drifted.
+    pub async fn resolve_drift(
+        &self,
+        how: DriftResolution,
+        actor: &str,
+    ) -> Result<ApplyResult, ApplyError> {
+        self.submit(Work::Resolve {
+            how,
+            actor: actor.to_owned(),
+        })
+        .await
+    }
+
+    async fn submit(&self, work: Work) -> Reply {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(Job { req, reply })
+            .send(Job { work, reply })
             .map_err(|_| anyhow!("the apply worker stopped"))?;
         rx.await
             .map_err(|_| anyhow!("the apply worker stopped mid-run"))?
@@ -240,6 +285,20 @@ impl Pipeline {
     }
 }
 
+/// A revision that holds the disk text as it is.
+fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
+    NewRevision {
+        actor: actor.to_owned(),
+        message: message.to_owned(),
+        custom_yaml: disk.to_owned(),
+        rendered_yaml: disk.to_owned(),
+        rendered_hash: rendered_hash(disk),
+        outcome: Outcome::Applied,
+        shoes_message: None,
+        restored_from: None,
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -271,8 +330,8 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
                 None => return,
             },
         };
-        if job.req.urgency == Urgency::Now {
-            let _ = job.reply.send(inner.run(job.req).await);
+        if job.work.urgency() == Urgency::Now {
+            let _ = job.reply.send(inner.handle(job.work).await);
             continue;
         }
         // Batched: collect until the window passes quietly. A `Now` request
@@ -280,7 +339,7 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
         let mut batch = vec![job];
         loop {
             match tokio::time::timeout(inner.timing.batch_window, rx.recv()).await {
-                Ok(Some(next)) if next.req.urgency == Urgency::Batched => batch.push(next),
+                Ok(Some(next)) if next.work.urgency() == Urgency::Batched => batch.push(next),
                 Ok(Some(next)) => {
                     carried = Some(next);
                     break;
@@ -289,7 +348,7 @@ async fn worker(inner: Arc<Inner>, mut rx: mpsc::UnboundedReceiver<Job>) {
             }
         }
         let Some(last) = batch.pop() else { continue };
-        let result = inner.run(last.req).await;
+        let result = inner.handle(last.work).await;
         for job in batch {
             let _ = job.reply.send(dup(&result));
         }
@@ -350,11 +409,84 @@ impl Inner {
     /// worker takes requests.
     async fn reconcile(&self) -> anyhow::Result<()> {
         let db = &self.deps.db;
-        if store::disk_hash(db).await?.is_none() {
-            let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
-            store::set_disk_hash(db, &rendered_hash(&disk)).await?;
+        let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
+        let disk_hash = rendered_hash(&disk);
+        // A run cut short by a restart: the file it left decides what it was.
+        let pending = store::pending_revisions(db).await?;
+        for rev in &pending {
+            let (outcome, note) = if rendered_hash(&rev.rendered_yaml) == disk_hash {
+                (
+                    Outcome::Unconfirmed,
+                    "the hub restarted before shoes confirmed this change; it may be running the file",
+                )
+            } else {
+                (
+                    Outcome::Interrupted,
+                    "the hub restarted during this apply; the file on disk is not this revision",
+                )
+            };
+            store::set_outcome(db, rev.summary.id, outcome, Some(note.to_owned())).await?;
+        }
+        // Hand edits made before the first start are kept as revision 1,
+        // whatever they contain.
+        let none_yet = store::list_revisions(db, None, 1).await?.is_empty();
+        if none_yet && !matches!(disk.trim(), "" | "[]") {
+            store::insert_revision(db, imported(&disk, "system", "Imported from disk")).await?;
+        }
+        // After a cut-short run the stored hash may be the one it was about
+        // to write; otherwise it is kept, so edits made while the hub was
+        // down still show as drift.
+        if !pending.is_empty() || store::disk_hash(db).await?.is_none() {
+            store::set_disk_hash(db, &disk_hash).await?;
         }
         self.refresh_cache().await
+    }
+
+    async fn handle(&self, work: Work) -> Reply {
+        match work {
+            Work::Apply(req) => self.run(req, false).await,
+            Work::Resolve { how, actor } => self.resolve(how, &actor).await,
+        }
+    }
+
+    async fn resolve(&self, how: DriftResolution, actor: &str) -> Reply {
+        let db = &self.deps.db;
+        let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
+        if store::disk_hash(db).await? == Some(rendered_hash(&disk)) {
+            return Err(ApplyError::NoDrift);
+        }
+        match how {
+            DriftResolution::Import => {
+                let id = store::insert_revision(
+                    db,
+                    imported(&disk, actor, "Imported from disk after a hand edit"),
+                )
+                .await?;
+                self.finish().await?;
+                let revision = store::get_revision(db, id).await?.map(|r| r.summary);
+                Ok(ApplyResult {
+                    outcome: ApplyOutcome::Applied,
+                    revision,
+                    problems: Vec::new(),
+                    shoes_message: None,
+                })
+            }
+            DriftResolution::Overwrite => {
+                let live = store::live_revision(db).await?;
+                let req = ApplyRequest {
+                    custom_yaml: live
+                        .as_ref()
+                        .map(|r| r.custom_yaml.clone())
+                        .unwrap_or_default(),
+                    message: "Overwrote a hand edit".to_owned(),
+                    actor: actor.to_owned(),
+                    expected_live: live.map(|r| r.summary.id),
+                    urgency: Urgency::Now,
+                    restored_from: None,
+                };
+                self.run(req, true).await
+            }
+        }
     }
 
     async fn refresh_cache(&self) -> anyhow::Result<()> {
@@ -476,11 +608,11 @@ impl Inner {
 
     /// One apply run. Every check that can refuse the request happens here,
     /// in the worker, so it sees the state left by the previous run.
-    async fn run(&self, req: ApplyRequest) -> Reply {
+    async fn run(&self, req: ApplyRequest, ignore_drift: bool) -> Reply {
         let db = &self.deps.db;
         let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
         let disk_hash = rendered_hash(&disk);
-        if store::disk_hash(db).await?.is_some_and(|h| h != disk_hash) {
+        if !ignore_drift && store::disk_hash(db).await?.is_some_and(|h| h != disk_hash) {
             return Err(ApplyError::Drift);
         }
         let live = store::live_revision(db).await?;
@@ -492,6 +624,10 @@ impl Inner {
         let rendered = render("", &req.custom_yaml);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash {
+            if ignore_drift {
+                // The file already is what the live revision renders.
+                self.finish().await?;
+            }
             return Ok(ApplyResult {
                 outcome: ApplyOutcome::Unchanged,
                 revision: live.map(|r| r.summary),

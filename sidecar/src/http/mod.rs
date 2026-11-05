@@ -21,6 +21,7 @@ use axum::routing::{any, get};
 use crate::config::AdminConfig;
 use crate::db::Db;
 use crate::error::ApiError;
+use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 
 pub use auth::{LoginLimiter, Session};
@@ -32,6 +33,7 @@ pub struct AppState {
     pub config: Arc<AdminConfig>,
     pub db: Db,
     pub supervisor: Supervisor,
+    pub pipeline: Pipeline,
     pub login_limiter: Arc<LoginLimiter>,
     pub http: HttpClient,
     /// How often an open stream (WebSocket relay, streamed REST body)

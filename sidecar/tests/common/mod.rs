@@ -15,7 +15,8 @@ use shoes_admin::accounts;
 use shoes_admin::config::AdminConfig;
 use shoes_admin::db::Db;
 use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
-use shoes_admin::supervisor::Supervisor;
+use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
+use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
 use tower::ServiceExt;
 
 pub const PW: &str = "correct-horse-battery";
@@ -43,10 +44,19 @@ pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
 pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
+    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
+    let main_yaml = dir.path().join("main.yaml");
+    let panel_yaml = dir.path().join("panel.shoes.yaml");
+    std::fs::write(
+        &main_yaml,
+        format!("- clash_api_address: \"{controller_addr}\"\n  secret: \"{SECRET}\"\n"),
+    )
+    .unwrap();
+    std::fs::write(&panel_yaml, "[]\n").unwrap();
     let config = AdminConfig {
         data_dir: dir.path().into(),
         config_dir: dir.path().into(),
-        shoes_bin: "/nonexistent".into(),
+        shoes_bin: fake.clone(),
         listen: if tls { "0.0.0.0:8443" } else { "127.0.0.1:0" }
             .parse()
             .unwrap(),
@@ -57,15 +67,39 @@ pub async fn ctx_opts(tls: bool, controller_addr: SocketAddr, recheck: Duration)
         controller_addr,
         controller_secret: SECRET.into(),
         ui_dir: None,
+        apply_batch_window_ms: 300,
     };
-    let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
     let db = Db::open_in_memory().unwrap();
     accounts::create_account(&db, "admin", PW).await.unwrap();
-    let supervisor = Supervisor::start(fake, vec![OsString::from("ready")]);
+    let supervisor = Supervisor::start_with_timing(
+        fake.clone(),
+        vec![
+            OsString::from("reloadable"),
+            main_yaml.into_os_string(),
+            panel_yaml.into_os_string(),
+        ],
+        SupervisorTiming::scaled(Duration::from_millis(50)),
+    );
+    let pipeline = Pipeline::start(
+        PipelineDeps {
+            db: db.clone(),
+            supervisor: supervisor.clone(),
+            shoes_bin: fake,
+            config_dir: dir.path().to_path_buf(),
+        },
+        PipelineTiming {
+            check_timeout: Duration::from_secs(2),
+            confirm_timeout: Duration::from_secs(2),
+            batch_window: Duration::from_millis(300),
+        },
+    )
+    .await
+    .unwrap();
     let state = AppState {
         config: Arc::new(config),
         db: db.clone(),
         supervisor: supervisor.clone(),
+        pipeline,
         login_limiter: Arc::new(LoginLimiter::default()),
         http: shoes_admin::http::controller_client(),
         session_recheck: recheck,
