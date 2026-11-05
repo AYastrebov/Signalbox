@@ -33,6 +33,29 @@ const yaml = computed(() => entryToYaml(sortKeys(props.entry, { $ref: '#/$defs/s
   cursor: pointer;
 }
 
+/* The marker the flex summary lost: a chevron that turns down when open. */
+.view-yaml-summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s;
+}
+
+.view-yaml[open] > .view-yaml-summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-yaml-summary::before {
+    transition: none;
+  }
+}
+
 .view-yaml-summary:hover {
   color: var(--text-primary);
 }

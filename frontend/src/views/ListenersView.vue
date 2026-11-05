@@ -558,7 +558,7 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
         </div>
 
         <p v-if="stale" class="form-banner form-banner--warn" role="alert" data-test="form-stale">
-          <span>{{ t('listeners.form.stale', { id: stale.live ?? '?' }) }}<template v-if="stale.rowChanged"> {{ t('listeners.form.staleRow') }}</template></span>
+          <span>{{ stale.rowChanged ? `${t('listeners.form.stale', { id: stale.live ?? '?' })} ${t('listeners.form.staleRow')}` : t('listeners.form.stale', { id: stale.live ?? '?' }) }}</span>
           <button type="button" class="ui-btn ui-btn--small" data-test="form-reload" @click="reloadAll">{{ t('listeners.form.reload') }}</button>
         </p>
         <div v-if="refused.length" class="form-banner form-banner--danger" role="alert" data-test="form-refused">
@@ -593,6 +593,10 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           :fresh="editing.fresh"
         />
         </div>
+        <!-- A long form's end: Save again, so it isn't a scroll back to the top away. -->
+        <div class="form-foot">
+          <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save-end" @click="save">{{ t('listeners.form.save') }}</button>
+        </div>
       </section>
     </div>
 
@@ -606,12 +610,12 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
       @close="addOpen = false"
     />
 
+    <!-- Both stay mounted: a dialog mounted already open never runs showModal. -->
     <AdoptDialog
-      v-if="pending?.kind === 'adopt'"
-      :open="review.open.value"
-      :title="pending.title"
-      :base="pending.base"
-      :next="pending.next"
+      :open="review.open.value && pending?.kind === 'adopt'"
+      :title="pending?.title ?? ''"
+      :base="pending?.base ?? ''"
+      :next="pending?.next ?? ''"
       :phase="review.phase.value"
       :outcome="review.outcome.value"
       :error="review.error.value"
@@ -623,8 +627,7 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
       @load-live="loadLive"
     />
     <ReviewDialog
-      v-else
-      :open="review.open.value"
+      :open="review.open.value && pending?.kind !== 'adopt'"
       :title="pending?.title ?? null"
       :base="pending?.base ?? ''"
       :next="pending?.next ?? ''"
@@ -750,6 +753,13 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
   background: var(--danger-tint);
   border-color: var(--danger-border);
   color: var(--danger);
+}
+
+.form-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .form-body--held {

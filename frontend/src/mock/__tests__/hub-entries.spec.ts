@@ -253,7 +253,11 @@ describe('mock hub generators', () => {
     expect(ok.status).toBe(200)
     expect(ok.body.public_key).toMatch(b64url(32))
     expect(ok.body.public_key).toHaveLength(43)
-    for (const private_key of ['not base64!', 'AAAA', 'A'.repeat(44), '']) {
+    // Any key the keypair route makes derives: 32 bytes end on one of 16 characters, not 4.
+    for (const private_key of ['8', 'c', 'E', '4'].map((tail) => `${'A'.repeat(42)}${tail}`)) {
+      expect((await gen('reality-public-key', { private_key })).status).toBe(200)
+    }
+    for (const private_key of ['not base64!', 'AAAA', 'A'.repeat(44), `${'A'.repeat(42)}B`, '']) {
       const bad = await gen('reality-public-key', { private_key })
       expect(bad.status).toBe(422)
       expect(JSON.stringify(bad.body)).not.toContain('not base64')

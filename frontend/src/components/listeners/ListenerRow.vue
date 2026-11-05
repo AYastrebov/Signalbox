@@ -176,4 +176,11 @@ const hintId = computed(() => `listener-hint-${props.item.key.replace(/[^a-z0-9]
   font-size: 0.74rem;
   color: var(--text-muted);
 }
+
+/* A phone's card already insets the list: the rows give back some width. */
+@media (max-width: 480px) {
+  .listener {
+    padding: 12px 8px;
+  }
+}
 </style>

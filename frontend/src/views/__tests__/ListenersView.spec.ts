@@ -221,7 +221,7 @@ describe('ListenersView', () => {
     // The hub removes them: a panel entry has nowhere to keep comments.
     expect(dialog.get('[data-test="adopt-comments"]').text()).toContain('removed from the YAML text')
     // The first item: the comments at the top of the text are removed too.
-    expect(dialog.get('[data-test="adopt-comments"]').text()).toContain('top of the YAML are removed')
+    expect(dialog.get('[data-test="adopt-comments"]').text()).toContain("keep them. It is the first entry, so the comments at the top of the YAML are removed")
     // Unnamed: its default name follows its position.
     expect(dialog.get('[data-test="adopt-unnamed"]').text()).toContain('inbound-2')
     // The custom diff: the comment and the item leave the custom text.
@@ -244,6 +244,24 @@ describe('ListenersView', () => {
     expect(w.find('.review-title').text()).toContain('to the YAML editor')
     await confirmReview(w)
     expect(rowsOf(w).map((r) => r.get('[data-test="listener-source"]').text())).toEqual(['YAML editor'])
+  })
+
+  it('opens the adopt dialog, and a row review after it', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    const isOpen = () => w.findAll('dialog.review-dialog').filter((d) => (d.element as HTMLDialogElement).open).map((d) => d.find('.review-title').text())
+    const custom = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')!
+    await custom.get('[data-test="action-adopt"]').trigger('click')
+    await settle()
+    expect(isOpen()).toEqual([expect.stringContaining('Adopt')])
+    // Behind a panel row, its default name doesn't change: the note says so instead of "X becomes X".
+    expect(w.get('[data-test="adopt-unnamed"]').text()).toContain('which adopting keeps')
+    await w.get('dialog.review-dialog[open] [data-test="cancel"]').trigger('click')
+    await settle()
+    expect(isOpen()).toEqual([])
+    await rowNamed(w, 'edge').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(isOpen()).toEqual([expect.stringContaining('Disable edge')])
   })
 
   it('keeps the form on 412', async () => {
@@ -307,7 +325,7 @@ describe('ListenersView', () => {
     await $(w, 'form-save').trigger('click')
     await settle()
     await confirmReview(w)
-    expect($(w, 'form-stale').text()).toContain('This listener was changed too')
+    expect($(w, 'form-stale').text()).toContain('over it. This listener was changed too')
     w.unmount()
 
     // A reload finds the draft under the row id, and doesn't apply it over their change.
@@ -344,6 +362,8 @@ describe('ListenersView', () => {
     expect(body.attributes('inert')).toBeDefined()
     expect(body.attributes('aria-describedby')).toBe('form-draft-conflict')
     expect($(w, 'form-save').attributes('disabled')).toBeDefined()
+    // The Save at the form's end waits for the same choice.
+    expect($(w, 'form-save-end').attributes('disabled')).toBeDefined()
     await $(w, 'form-save').trigger('click')
     await settle()
     expect(w.find('.review-dialog .review').exists()).toBe(false)
@@ -352,6 +372,7 @@ describe('ListenersView', () => {
     await settle()
     expect(w.get('[data-test="form-body"]').attributes('inert')).toBeUndefined()
     expect($(w, 'form-save').attributes('disabled')).toBeUndefined()
+    expect($(w, 'form-save-end').attributes('disabled')).toBeUndefined()
   })
 
   it('returns focus only when the review dialog closes, after an unconfirmed save', async () => {

@@ -167,7 +167,8 @@
     "viewYaml": "Показать YAML",
     "otherProblems": "Другие ошибки",
     "control": {
-      "clear": "Не задано",
+      "clear": "Сбросить",
+      "clearLabelled": "Сбросить: {field}",
       "show": "Показать",
       "showLabelled": "Показать: {field}",
       "on": "Вкл.",
