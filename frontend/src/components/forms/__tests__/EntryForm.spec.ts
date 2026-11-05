@@ -229,3 +229,176 @@ describe('EntryForm', () => {
     expect(last(wrapper)!.extra).toBe(1)
   })
 })
+
+describe('EntryForm, keeping data', () => {
+  const pickType = (wrapper: ReturnType<typeof mountForm>, type: string, at = 'protocol.type') => wrapper.get(`${field(at)} select`).setValue(type)
+
+  it('keeps a transport and QUIC settings the entry already had across protocol switches', async () => {
+    const quic = { cert: 'c.pem', key: 'k.pem', zzz: 1 }
+    const wrapper = mountForm({ address: '0.0.0.0:443', transport: 'quic', quic_settings: quic, protocol: { type: 'vless', user_id: 'u' } })
+    await pickType(wrapper, 'hysteria2')
+    expect(last(wrapper)!.quic_settings).toEqual(quic)
+    await pickType(wrapper, 'vless')
+    const out = last(wrapper)!
+    expect(out.transport).toBe('quic')
+    expect(out.quic_settings).toEqual(quic)
+  })
+
+  it('keeps a transport the operator set before a QUIC protocol forced its own', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:443', transport: 'tcp', protocol: { type: 'socks' } })
+    await pickType(wrapper, 'tuic')
+    expect(last(wrapper)!.transport).toBe('quic')
+    await pickType(wrapper, 'socks')
+    expect(last(wrapper)!.transport).toBe('tcp')
+    expect(last(wrapper)!.quic_settings).toBeUndefined()
+  })
+
+  it('brings QUIC settings typed for a QUIC protocol back when switching back to one', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:443', protocol: { type: 'socks' } })
+    await pickType(wrapper, 'hysteria2')
+    await wrapper.get(`${field('quic_settings.cert')} input`).setValue('c.pem')
+    await pickType(wrapper, 'socks')
+    expect(last(wrapper)!.quic_settings).toBeUndefined()
+    await pickType(wrapper, 'hysteria2')
+    expect(last(wrapper)!.quic_settings).toEqual({ cert: 'c.pem' })
+  })
+
+  it('brings a protocol body back after switching away and back', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'trojan', password: 'p', extra: 1 } })
+    await pickType(wrapper, 'socks')
+    expect(last(wrapper)!.protocol).toEqual({ type: 'socks' })
+    await pickType(wrapper, 'trojan')
+    expect(last(wrapper)!.protocol).toEqual({ type: 'trojan', password: 'p', extra: 1 })
+  })
+
+  it('keeps unknown keys on a target and on the protocol inside it', async () => {
+    const entry = realityEntry()
+    const target = ((entry.protocol as Entry).reality_targets as Record<string, Entry>)['www.example.com']
+    target.future_target = 'x'
+    ;(target.protocol as Entry).future_inner = { a: 1 }
+    const wrapper = mountForm(entry)
+    const other = (name: string) => (wrapper.get(`[data-other="${name}"] textarea`).element as HTMLTextAreaElement).value
+    expect(other('reality-target')).toContain('future_target')
+    expect(other('protocol.reality_targets.www.example.com.protocol')).toContain('future_inner')
+    await wrapper.get(`${field('protocol.reality_targets.www.example.com.dest')} input`).setValue('other.example.com:443')
+    const t = ((last(wrapper)!.protocol as Entry).reality_targets as Record<string, Entry>)['www.example.com']
+    expect(t.future_target).toBe('x')
+    expect((t.protocol as Entry).future_inner).toEqual({ a: 1 })
+  })
+
+  it('round-trips a field edited as YAML', async () => {
+    const rules = [{ masks: '0.0.0.0/0', action: 'allow' }]
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' }, rules })
+    await wrapper.get(`${field('name')} input`).setValue('s')
+    expect(last(wrapper)!.rules).toEqual(rules)
+    const area = wrapper.get(`${field('rules')} textarea`)
+    expect((area.element as HTMLTextAreaElement).value).toContain('masks: 0.0.0.0/0')
+    await area.setValue('- masks: 10.0.0.0/8\n  action: block')
+    expect(last(wrapper)!.rules).toEqual([{ masks: '10.0.0.0/8', action: 'block' }])
+  })
+
+  it('moves focus to the first invalid field on submit', async () => {
+    const wrapper = mountForm({ protocol: { type: 'socks' } })
+    ;(wrapper.vm as unknown as { submit(): unknown[] }).submit()
+    await flushPromises()
+    const active = document.activeElement as HTMLElement
+    expect(active.getAttribute('aria-invalid')).toBe('true')
+    expect(active.closest('[data-field]')?.getAttribute('data-field')).toBe('address')
+  })
+})
+
+describe('EntryForm, Generate', () => {
+  it('asks before replacing a Reality private key', async () => {
+    const wrapper = mountForm(realityEntry())
+    const at = field('protocol.reality_targets.www.example.com.private_key')
+    await wrapper.get(`${at} [data-generate]`).trigger('click')
+    expect(generate).not.toHaveBeenCalledWith('reality-keypair', undefined)
+    expect(wrapper.find(`${at} [data-generate-confirm]`).exists()).toBe(true)
+    await wrapper.get(`${at} [data-generate-cancel]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(`${at} [data-generate-confirm]`).exists()).toBe(false)
+    expect(generate).not.toHaveBeenCalledWith('reality-keypair', undefined)
+
+    await wrapper.get(`${at} [data-generate]`).trigger('click')
+    await wrapper.get(`${at} [data-generate-replace]`).trigger('click')
+    await flushPromises()
+    expect(generate).toHaveBeenCalledWith('reality-keypair', undefined)
+    const t = ((last(wrapper)!.protocol as Entry).reality_targets as Record<string, Entry>)['www.example.com']
+    expect(t.private_key).toBe(`${'B'.repeat(42)}A`)
+  })
+
+  it('generates at once into an empty field, and offers to copy the half clients need', async () => {
+    generate.mockResolvedValue({ decryption: 'dec', encryption: 'enc' })
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'vless', user_id: 'u' } })
+    const at = field('protocol.decryption')
+    await wrapper.get(`${at} [data-generate]`).trigger('click')
+    await flushPromises()
+    expect((last(wrapper)!.protocol as Entry).decryption).toBe('dec')
+    const companion = wrapper.get(`${at} [data-companion]`)
+    expect(companion.get('code').text()).toBe('enc')
+    expect(companion.find('button').exists()).toBe(true)
+  })
+})
+
+describe('EntryForm, targets', () => {
+  function twoTargets() {
+    const entry = realityEntry()
+    const targets = (entry.protocol as Entry).reality_targets as Record<string, Entry>
+    targets['b.example.com'] = { ...targets['www.example.com'], dest: 'b.example.com:443' }
+    return entry
+  }
+  const nameInputs = (w: ReturnType<typeof mountForm>) => w.findAll('[data-target-name] input')
+
+  it('refuses an empty name and a name another target has, and keeps the old key', async () => {
+    const wrapper = mountForm(twoTargets())
+    const before = wrapper.emitted('update:modelValue')?.length ?? 0
+    await nameInputs(wrapper)[0].setValue('')
+    await nameInputs(wrapper)[0].trigger('change')
+    expect(wrapper.findAll('[data-target-name]')[0].get('.field-problem').text()).toBe('Enter a server name.')
+    await nameInputs(wrapper)[0].setValue('b.example.com')
+    await nameInputs(wrapper)[0].trigger('change')
+    expect(wrapper.findAll('[data-target-name]')[0].get('.field-problem').text()).toContain('b.example.com')
+    expect(wrapper.emitted('update:modelValue')?.length ?? 0).toBe(before)
+  })
+
+  it('renames to a name with dots and still matches its problems', async () => {
+    const wrapper = mountForm(twoTargets())
+    await nameInputs(wrapper)[1].setValue('x.y.example.com')
+    await nameInputs(wrapper)[1].trigger('change')
+    const targets = (last(wrapper)!.protocol as Entry).reality_targets as Record<string, Entry>
+    expect(Object.keys(targets)).toEqual(['www.example.com', 'x.y.example.com'])
+    await wrapper.get(`${field('protocol.reality_targets.x.y.example.com.dest')} input`).setValue('')
+    expect(wrapper.get(`${field('protocol.reality_targets.x.y.example.com.dest')} .field-problem`).text()).toBe('This field is required.')
+  })
+
+  it("deletes a target, and the next card keeps its own state", async () => {
+    const wrapper = mountForm(twoTargets())
+    // Card 0 gets a rename error, which is card-local state.
+    await nameInputs(wrapper)[0].setValue('b.example.com')
+    await nameInputs(wrapper)[0].trigger('change')
+    expect(wrapper.findAll('[data-target-name]')[0].find('.field-problem').exists()).toBe(true)
+    await wrapper.findAll('[data-target]')[0].get('.ui-btn--danger').trigger('click')
+    const targets = (last(wrapper)!.protocol as Entry).reality_targets as Record<string, Entry>
+    expect(Object.keys(targets)).toEqual(['b.example.com'])
+    const cards = wrapper.findAll('[data-target]')
+    expect(cards).toHaveLength(1)
+    expect((nameInputs(wrapper)[0].element as HTMLInputElement).value).toBe('b.example.com')
+    expect(cards[0].get('[data-target-name]').find('.field-problem').exists()).toBe(false)
+    // Card 0's rename error left with card 0: it no longer blocks the form.
+    const problems = wrapper.emitted('problems')!.at(-1)![0] as { messageKey: string }[]
+    expect(problems.map((p) => p.messageKey)).not.toContain('forms.target.nameTaken')
+  })
+
+  it("doesn't flag a new target's empty fields until they're touched or the form is submitted", async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:443', protocol: { type: 'tls' } })
+    const add = wrapper.get('[data-targets="reality"]')
+    await add.get('.targets-add input').setValue('n.example.com')
+    await add.get('.targets-add .ui-btn').trigger('click')
+    const dest = field('protocol.reality_targets.n.example.com.dest')
+    expect(wrapper.find(dest).exists()).toBe(true)
+    expect(wrapper.find(`${dest} .field-problem`).exists()).toBe(false)
+    ;(wrapper.vm as unknown as { submit(): unknown[] }).submit()
+    await flushPromises()
+    expect(wrapper.get(`${dest} .field-problem`).text()).toBe('This field is required.')
+  })
+})

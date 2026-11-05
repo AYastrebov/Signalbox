@@ -16,10 +16,11 @@ export function splitKnown(entry: Obj, known: Set<string>): { known: Obj; other:
 
 /**
  * Adds the keys of the "other fields" YAML to the form's values. A key the form has keeps the
- * form's value (pass `known` with its aliases, as for `splitKnown`). `error` is the YAML parser's message for bad syntax, or the message key
- * `forms.problem.otherNotMapping` when the text isn't a mapping.
+ * form's value (pass `known` with its aliases, as for `splitKnown`); such keys are listed in
+ * `ignored` so the form can say so. `error` is the YAML parser's message for bad syntax, or
+ * the message key `forms.problem.otherNotMapping` when the text isn't a mapping.
  */
-export function mergeOther(known: Obj, otherYaml: string): { entry: Obj } | { error: string } {
+export function mergeOther(known: Obj, otherYaml: string): { entry: Obj; ignored?: string[] } | { error: string } {
   let doc: unknown
   try {
     doc = parse(otherYaml)
@@ -28,13 +29,18 @@ export function mergeOther(known: Obj, otherYaml: string): { entry: Obj } | { er
   }
   if (doc === null || doc === undefined) return { entry: { ...known } }
   if (typeof doc !== 'object' || Array.isArray(doc)) return { error: 'forms.problem.otherNotMapping' }
-  return { entry: orderFirst(known, doc as Obj) }
+  const ignored = Object.keys(doc).filter((k) => Object.hasOwn(known, k))
+  const entry = orderFirst(known, doc as Obj)
+  return ignored.length ? { entry, ignored } : { entry }
 }
 
 // Form keys first, then the YAML's extra keys, so the entry reads the way the form wrote it.
+// Own keys only: `constructor` or `toString` in the YAML are keys like any other.
 function orderFirst(known: Obj, other: Obj): Obj {
   const out: Obj = { ...known }
-  for (const [k, v] of Object.entries(other)) if (!(k in known)) out[k] = v
+  for (const [k, v] of Object.entries(other)) {
+    if (!Object.hasOwn(known, k)) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true })
+  }
   return out
 }
 

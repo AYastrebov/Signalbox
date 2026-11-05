@@ -47,12 +47,17 @@ const warning = computed(() => (clashes.value.length ? t('forms.address.portUsed
 function write(address: string | string[] | undefined, path: string | undefined) {
   emit('update', { address, path })
 }
+// Each mode's last value, so trying "Unix socket" and coming back keeps the typed address.
+const memory: { single?: string; list?: string[]; path?: string } = {}
 function setMode(next: Mode) {
   if (next === mode.value) return
-  const first = list.value[0] ?? ''
-  if (next === 'path') write(undefined, '')
-  else if (next === 'list') write(list.value.length ? list.value : [first], undefined)
-  else write(first, undefined)
+  if (mode.value === 'path') memory.path = typeof props.path === 'string' ? props.path : ''
+  else if (mode.value === 'list') memory.list = list.value
+  else memory.single = list.value[0] ?? ''
+  const first = list.value[0] ?? memory.single ?? memory.list?.[0] ?? ''
+  if (next === 'path') write(undefined, memory.path ?? '')
+  else if (next === 'list') write(memory.list ?? (list.value.length ? list.value : [first]), undefined)
+  else write(memory.single ?? first, undefined)
 }
 const setItem = (i: number, v: string) => write(list.value.map((x, j) => (j === i ? v : x)), undefined)
 const removeItem = (i: number) => {
@@ -68,7 +73,8 @@ const help = computed(() => (mode.value === 'path' ? t('forms.help.path') : t('f
     :path="pathOf([addressKey])"
     :label="label"
     :help="help"
-    :problems="problems.at()"
+    :problems="problems.shown()"
+    @touch="problems.touch()"
     :submitted="problems.submitted.value"
     :warning="warning"
     group

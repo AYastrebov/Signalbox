@@ -39,9 +39,14 @@ const fields = computed(() => spec.value?.fields[form.side] ?? [])
 const typePath = computed(() => pathOf([...props.segments, 'type']))
 const typeProblems = useProblems(() => [typePath.value, pathOf(props.segments)])
 
+// Each type's last body, so switching away and back within the session loses nothing. In
+// memory only: the entry holds just the current type's body.
+const bodies = new Map<string, Obj>()
 function pick(next: string) {
+  if (!next || next === selected.value) return
+  if (selected.value) bodies.set(selected.value, obj.value)
   // A new type starts from an empty body: the old fields rarely mean the same thing.
-  if (next && next !== selected.value) emit('update', { type: next })
+  emit('update', bodies.get(next) ?? { type: next })
 }
 
 const setKey = (key: string, v: unknown) => emit('update', withKey(obj.value, key, v))
@@ -58,7 +63,8 @@ const rest = computed(() => {
       :path="typePath"
       :label="depth > 0 ? t('forms.protocolInner') : t('forms.field.protocol')"
       :help="spec ? undefined : type ? t('forms.protocolUnsupported', { type }) : undefined"
-      :problems="typeProblems.at()"
+      :problems="typeProblems.shown()"
+      @touch="typeProblems.touch()"
       :submitted="typeProblems.submitted.value"
     >
       <template #default="{ id, describedby, invalid }">

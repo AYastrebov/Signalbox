@@ -357,7 +357,8 @@ html {
   outline-offset: 2px;
 }
 
-.ui-btn:disabled {
+.ui-btn:disabled,
+.ui-btn[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }

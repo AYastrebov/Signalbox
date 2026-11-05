@@ -27,7 +27,11 @@ describe('mergeOther', () => {
     expect(mergeOther({}, 'just text')).toHaveProperty('error')
   })
   it('prefers the form value for a key both have', () => {
-    expect(mergeOther({ name: 'form' }, 'name: yaml\nsniff: true')).toEqual({ entry: { name: 'form', sniff: true } })
+    expect(mergeOther({ name: 'form' }, 'name: yaml\nsniff: true')).toEqual({ entry: { name: 'form', sniff: true }, ignored: ['name'] })
+  })
+  it('keeps keys named like Object.prototype members', () => {
+    const out = mergeOther({ name: 'a' }, 'constructor: 1\ntoString: x')
+    expect(out).toEqual({ entry: { name: 'a', constructor: 1, toString: 'x' } })
   })
 })
 
