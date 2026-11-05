@@ -1,6 +1,9 @@
 //! Config model for the apply pipeline: shared JSON shapes and the rendering
 //! of `panel.shoes.yaml` from the stored custom text.
 
+mod check;
+mod confirm;
+mod files;
 pub mod impact;
 pub mod pipeline;
 pub mod render;
