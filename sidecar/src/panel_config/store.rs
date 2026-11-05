@@ -401,25 +401,30 @@ mod tests {
         assert_eq!(pending_revisions(&db).await.unwrap()[0].managed, rows);
     }
 
+    /// A database made before 0003 upgrades with its revisions intact, and
+    /// they read back with no managed rows.
     #[tokio::test]
-    async fn rows_without_managed_json_read_as_empty() {
-        let db = Db::open_in_memory().unwrap();
-        db.call(|c| {
+    async fn upgrade_from_0002_reads_no_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("admin.db");
+        {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.execute_batch(include_str!("../../migrations/0001_init.sql"))
+                .unwrap();
+            c.execute_batch(include_str!("../../migrations/0002_config.sql"))
+                .unwrap();
+            c.pragma_update(None, "user_version", 2).unwrap();
             c.execute(
                 "INSERT INTO config_revisions (created_at, actor, custom_yaml, rendered_yaml, \
-                 rendered_hash, outcome) VALUES (1, 'a', '', '', 'h', 'applied')",
+                 rendered_hash, outcome) VALUES (1, 'a', 'x: 1\n', '', 'h', 'applied')",
                 [],
             )
-        })
-        .await
-        .unwrap();
-        assert!(
-            get_revision(&db, 1)
-                .await
-                .unwrap()
-                .unwrap()
-                .managed
-                .is_empty()
-        );
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
+        let rev = get_revision(&db, 1).await.unwrap().unwrap();
+        assert_eq!(rev.custom_yaml, "x: 1\n");
+        assert!(rev.managed.is_empty());
     }
 }
