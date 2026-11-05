@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::Router;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -15,7 +15,9 @@ use crate::accounts;
 use crate::error::ApiError;
 use crate::panel_config::pipeline::{ApplyError, ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
-use crate::panel_config::{ApplyOutcome, ApplyResult, Problem, store};
+use crate::panel_config::{
+    ApplyOutcome, ApplyResult, CheckResult, Problem, Revision, RevisionSummary, store,
+};
 
 /// The embedded JSON Schema; Task 8 swaps this for `include_str!`.
 const SCHEMA: &str = "{}";
@@ -40,6 +42,52 @@ fn no_store(mut res: Response) -> Response {
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
+}
+
+const REDACTED: &str = "••••••";
+
+/// Replaces the controller secret in text that came from shoes (its stderr can
+/// quote `main.yaml`).
+fn scrub(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        text.to_owned()
+    } else {
+        text.replace(secret, REDACTED)
+    }
+}
+
+fn scrub_summary(s: &mut RevisionSummary, secret: &str) {
+    if let Some(m) = &mut s.shoes_message {
+        *m = scrub(m, secret);
+    }
+}
+
+fn scrub_problems(p: &mut [Problem], secret: &str) {
+    for p in p {
+        p.message = scrub(&p.message, secret);
+    }
+}
+
+fn scrub_apply(r: &mut ApplyResult, secret: &str) {
+    if let Some(m) = &mut r.shoes_message {
+        *m = scrub(m, secret);
+    }
+    if let Some(rev) = &mut r.revision {
+        scrub_summary(rev, secret);
+    }
+    scrub_problems(&mut r.problems, secret);
+}
+
+fn scrub_check(r: &mut CheckResult, secret: &str) {
+    scrub_problems(&mut r.problems, secret);
+}
+
+fn scrub_revision(r: &mut Revision, secret: &str) {
+    scrub_summary(&mut r.summary, secret);
+}
+
+fn bad_request(e: impl std::fmt::Display) -> ApiError {
+    ApiError::BadRequest(format!("Invalid request: {e}"))
 }
 
 fn json_body<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
@@ -74,10 +122,9 @@ async fn get_config(_s: Session, State(state): State<AppState>) -> Result<Respon
     let view = state.pipeline.view().await?;
     let etag = format!("\"{}\"", view.live.as_ref().map_or(0, |l| l.id));
     let mut res = Json(view).into_response();
-    res.headers_mut().insert(
-        header::ETAG,
-        HeaderValue::from_str(&etag).expect("digits and quotes"),
-    );
+    if let Ok(v) = HeaderValue::from_str(&etag) {
+        res.headers_mut().insert(header::ETAG, v);
+    }
     Ok(no_store(res))
 }
 
@@ -93,7 +140,8 @@ async fn check(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     validate_custom(&body.custom_yaml).map_err(invalid)?;
-    let result = state.pipeline.check(&body.custom_yaml).await?;
+    let mut result = state.pipeline.check(&body.custom_yaml).await?;
+    scrub_check(&mut result, &state.config.controller_secret);
     Ok(no_store(Json(result).into_response()))
 }
 
@@ -117,7 +165,7 @@ async fn finish(
     audit: Audit,
     result: Result<ApplyResult, ApplyError>,
 ) -> Result<Response, ApiError> {
-    let res = match result {
+    let mut res = match result {
         Ok(r) => r,
         Err(ApplyError::Stale { live }) => {
             let msg = match live {
@@ -139,6 +187,7 @@ async fn finish(
         }
         Err(ApplyError::Internal(e)) => return Err(ApiError::Internal(e)),
     };
+    scrub_apply(&mut res, &state.config.controller_secret);
     let action = match (audit, res.outcome) {
         (_, ApplyOutcome::Unchanged) => None,
         (Audit::Fixed(a), _) => Some(a),
@@ -154,7 +203,12 @@ async fn finish(
             Some(r) => format!("rev={}", r.id),
             None => "rev=none".to_string(),
         };
-        accounts::audit(&state.db, actor, action, &detail, accounts::now_secs()).await?;
+        // The apply has committed; a failed audit row must not turn it into a 500.
+        if let Err(e) =
+            accounts::audit(&state.db, actor, action, &detail, accounts::now_secs()).await
+        {
+            eprintln!("audit write failed for {action}: {e:#}");
+        }
     }
     let status = match res.outcome {
         ApplyOutcome::Applied | ApplyOutcome::Unchanged => StatusCode::OK,
@@ -195,29 +249,37 @@ struct ListQuery {
 async fn list_revisions(
     _s: Session,
     State(state): State<AppState>,
-    Query(q): Query<ListQuery>,
+    q: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    let list = store::list_revisions(&state.db, q.before, q.limit.unwrap_or(DEFAULT_LIMIT)).await?;
+    let Query(q) = q.map_err(bad_request)?;
+    let mut list =
+        store::list_revisions(&state.db, q.before, q.limit.unwrap_or(DEFAULT_LIMIT)).await?;
+    for r in &mut list {
+        scrub_summary(r, &state.config.controller_secret);
+    }
     Ok(no_store(Json(list).into_response()))
 }
 
 async fn get_revision(
     _s: Session,
     State(state): State<AppState>,
-    Path(id): Path<i64>,
+    id: Result<Path<i64>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    let rev = store::get_revision(&state.db, id)
+    let Path(id) = id.map_err(bad_request)?;
+    let mut rev = store::get_revision(&state.db, id)
         .await?
         .ok_or(ApiError::ApiNotFound)?;
+    scrub_revision(&mut rev, &state.config.controller_secret);
     Ok(no_store(Json(rev).into_response()))
 }
 
 async fn restore(
     session: Session,
     State(state): State<AppState>,
-    Path(id): Path<i64>,
+    id: Result<Path<i64>, PathRejection>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    let Path(id) = id.map_err(bad_request)?;
     let expected_live = if_match(&headers)?;
     let rev = store::get_revision(&state.db, id)
         .await?

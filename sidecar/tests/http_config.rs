@@ -329,3 +329,71 @@ async fn audit_row_written_on_apply() {
         vec![("admin".into(), "config_applied".into(), format!("rev={id}"))]
     );
 }
+
+#[tokio::test]
+async fn shoes_messages_never_carry_the_controller_secret() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!(
+        "{}# fake: check-fail bad near {}\n",
+        socks(1080),
+        common::SECRET
+    );
+    let (s, v) = put_cfg(&c, &t, &custom, "\"0\"").await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let shoes = format!("{} {}", v["shoes_message"], v["problems"]);
+    assert!(!shoes.contains(common::SECRET), "{shoes}");
+    assert!(shoes.contains("••••••"), "{shoes}");
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let uri: &'static str = Box::leak(format!("{CONFIG}/revisions/{id}").into_boxed_str());
+    for uri in [uri, "/abc123/api/v1/config/revisions"] {
+        // The user's own custom text may hold anything; only shoes' output is scrubbed.
+        let v = json_of(get(uri).cookie(&t).send(&c.app).await).await;
+        let msg = v.get("shoes_message").unwrap_or(&v[0]["shoes_message"]);
+        assert!(msg.as_str().unwrap().contains("••••••"), "{v}");
+        assert!(!msg.as_str().unwrap().contains(common::SECRET), "{v}");
+    }
+    let r = post(
+        "/abc123/api/v1/config/check",
+        &json!({ "custom_yaml": custom }).to_string(),
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    let body = text(r).await;
+    assert!(!body.contains(common::SECRET), "{body}");
+    assert!(body.contains("••••••"), "{body}");
+}
+
+#[tokio::test]
+async fn bad_path_and_query_are_json_400() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    for uri in [
+        "/abc123/api/v1/config/revisions/abc",
+        "/abc123/api/v1/config/revisions?limit=x",
+    ] {
+        let r = get(uri).cookie(&t).send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{uri}");
+        assert!(json_of(r).await["message"].is_string());
+    }
+    let r = post("/abc123/api/v1/config/revisions/abc/restore", "")
+        .cookie(&t)
+        .header("if-match", "\"0\"")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert!(json_of(r).await["message"].is_string());
+}
+
+#[tokio::test]
+async fn failed_audit_write_does_not_fail_the_apply() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    c.db.call(|conn| conn.execute("DROP TABLE audit_log", []))
+        .await
+        .unwrap();
+    let (s, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["outcome"], "applied");
+}
