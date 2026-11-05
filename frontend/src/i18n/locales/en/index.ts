@@ -14,6 +14,7 @@ import logs from './logs.json'
 import settings from './settings.json'
 import config from './config.json'
 import errors from './errors.json'
+import forms from './forms.json'
 
 export default {
   ...common,
@@ -28,4 +29,5 @@ export default {
   ...settings,
   ...config,
   ...errors,
+  ...forms,
 }
