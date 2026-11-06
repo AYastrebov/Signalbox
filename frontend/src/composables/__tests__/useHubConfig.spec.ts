@@ -131,6 +131,18 @@ describe('useHubConfig', () => {
     expect(none).toMatchObject({ status: 409, message: 'No drift' })
   })
 
+  it('reload sends If-Match and makes no revision', async () => {
+    const c = useHubConfig()
+    await c.load()
+    await c.apply('- a: 1\n')
+    const res = await c.reload()
+    expect(res.status).toBe(200)
+    expect(res.result).toMatchObject({ outcome: 'applied', revision: { id: 1 } })
+    expect(await c.revisions()).toHaveLength(1)
+    const call = hub.fetch.mock.calls.find(([p]) => p === '/config/reload')!
+    expect(new Headers(call[1]?.headers).get('If-Match')).toBe('"1"')
+  })
+
   it('schema is fetched once', async () => {
     vi.resetModules()
     const { useHubConfig: fresh } = await import('../useHubConfig')

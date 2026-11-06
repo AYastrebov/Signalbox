@@ -29,7 +29,8 @@ import {
   type Side,
 } from '../../forms/registry'
 import { effectiveTransport, fieldRules, tunRules, type FieldProblem } from '../../forms/rules'
-import { validateEntry, type EntryKind } from '../../forms/validate'
+import { validateEntry } from '../../forms/validate'
+import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
@@ -83,8 +84,7 @@ const groupFields = computed(() => {
 const fields = computed(() =>
   group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
 )
-const SCHEMA = { server: 'serverEntry', tun: 'tunEntry', client_group: 'clientGroupEntry' } as const
-const parts = computed(() => expand({ $ref: `#/$defs/${SCHEMA[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
+const parts = computed(() => expand({ $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
 const specOf = (key: string) => fields.value.find((f) => f.key === key)!
 const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))

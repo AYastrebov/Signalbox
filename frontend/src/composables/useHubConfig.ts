@@ -33,6 +33,7 @@ export function useHubConfig(): {
   revision(id: number): Promise<Revision>
   restore(id: number): Promise<ApplyResponse>
   resolveDrift(how: 'import' | 'overwrite'): Promise<ApplyResponse>
+  reload(): Promise<ApplyResponse>
   schema(): Promise<object>
 } {
   const view = shallowRef<ConfigView | null>(null)
@@ -98,6 +99,11 @@ export function useHubConfig(): {
     return settle(await hubFetch(`/config/drift/${how}`, { method: 'POST' }))
   }
 
+  /** Reloads shoes on the live file, for files it reads that the hub doesn't write (rule sets, PEM paths). No new revision. */
+  async function reload(): Promise<ApplyResponse> {
+    return settle(await hubFetch('/config/reload', { method: 'POST', headers: ifMatch() }))
+  }
+
   function schema(): Promise<object> {
     schemaCache ??= hubFetch('/config/schema')
       .then((res) => expectJson<object>(res))
@@ -108,5 +114,5 @@ export function useHubConfig(): {
     return schemaCache
   }
 
-  return { view, etag, loading, error, load, check, apply, revisions, revision, restore, resolveDrift, schema }
+  return { view, etag, loading, error, load, check, apply, revisions, revision, restore, resolveDrift, reload, schema }
 }

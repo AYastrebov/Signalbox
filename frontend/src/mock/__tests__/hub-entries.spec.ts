@@ -116,11 +116,86 @@ describe('mock hub entries: mutations', () => {
     expect(clash.body.problems[0].message).toContain('panel entry 1')
   })
 
-  it('refuses a non-server kind', async () => {
-    const res = await add({ rule_group: 'g', rules: [] })
+  it('refuses the controller entry: it lives in main.yaml', async () => {
+    const res = await add({ clash_api_address: '127.0.0.1:9090', secret: 's' })
     expect(res.status).toBe(422)
-    expect(res.body.message).toBe('Forms for rule_group entries come in a later stage')
-    expect((await send('POST', '/entries/check', { entry: { rule_group: 'r' } }, null)).status).toBe(422)
+    expect(res.body.message).toBe('The controller is defined in main.yaml')
+    expect((await send('POST', '/entries/check', { entry: { clash_api_path: '/x' } }, null)).status).toBe(422)
+  })
+
+  it('accepts stage 4 kinds and names their revisions', async () => {
+    const status = await call('/status')
+    expect(status.body.features).toEqual(expect.arrayContaining(['forms-routing', 'forms-certificates', 'forms-global']))
+    expect(status.body.dirs).toEqual({ config: '/etc/shoes', data: '/var/lib/shoes-admin' })
+    const history = async () => (await call('/config/revisions')).body.map((r: { message: string }) => r.message)
+    const entries: Array<[object, string]> = [
+      [{ rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, 'rule group web'],
+      [{ dns_group: 'resolvers', dns_servers: ['1.1.1.1'] }, 'DNS group resolvers'],
+      [{ certificate_source: 'main', type: 'files', cert: 'a.pem', key: 'b.pem' }, 'certificate main'],
+      [{ pem: 'ca', path: 'ca.pem' }, 'PEM ca'],
+      [{ global_limits: { max_connections: 100 } }, 'global limits'],
+      [{ cache_file_path: 'cache.json' }, 'selection cache'],
+    ]
+    for (const [entry, label] of entries) {
+      const res = await add(entry)
+      expect(res.status, label).toBe(200)
+      expect(res.body.revision.message).toBe(`Add ${label}`)
+    }
+    const list = (await rows()).filter((r) => r.source === 'panel')
+    expect(list.map((r) => r.kind)).toEqual(['rule_group', 'dns_group', 'certificate_source', 'pem', 'global_limits', 'cache_file'])
+    expect(list.map((r) => r.name)).toEqual(['web', 'resolvers', 'main', 'ca', undefined, undefined])
+    const limits = list[4]
+    await send('PUT', `/entries/${limits.id}`, { entry: { global_limits: { max_connections: 5 } } }, await live())
+    await send('PUT', `/entries/${limits.id}`, { entry: { global_limits: { max_connections: 5 } }, enabled: false }, await live())
+    await send('POST', `/entries/${list[0].id}/move`, { position: 3 }, await live())
+    await send('POST', `/entries/${list[3].id}/to-yaml`, {}, await live())
+    await send('DELETE', `/entries/${list[5].id}`, undefined, await live())
+    expect((await history()).slice(0, 5)).toEqual([
+      'Delete selection cache',
+      'Move PEM ca to YAML',
+      'Move rule group web',
+      'Disable global limits',
+      'Edit global limits',
+    ])
+    expect((await send('POST', '/entries/check', { entry: { pem: 'x', data: 'd' } }, null)).status).toBe(200)
+  })
+
+  it('refuses a second global_limits', async () => {
+    expect((await add({ global_limits: { max_connections: 1 } })).status).toBe(200)
+    const again = await add({ global_limits: { max_connections: 2 } })
+    expect(again.status).toBe(422)
+    expect(again.body.problems[0].message).toBe('global_limits is already defined by panel entry 1; shoes allows one')
+    // In the YAML editor's text, too.
+    const cfg = await call('/config')
+    const custom = await send('PUT', '/config', { custom_yaml: '- global_limits:\n    max_streams: 3\n' }, cfg.headers.get('ETag'))
+    expect(custom.status).toBe(422)
+    expect(custom.body.problems[0]).toMatchObject({ line: 1, message: 'global_limits is already defined by panel entry 1; shoes allows one' })
+    const check = await send('POST', '/entries/check', { entry: { global_limits: null } }, null)
+    expect(check.body.problems[0].message).toBe('global_limits is already defined by panel entry 1; shoes allows one')
+    // Editing the one there is is fine.
+    expect((await send('POST', '/entries/check', { entry: { global_limits: null }, id: 1 }, null)).body.ok).toBe(true)
+  })
+
+  it('refuses a cache_file_path the custom YAML already has (the panel row renders first)', async () => {
+    const cfg = await call('/config')
+    expect((await send('PUT', '/config', { custom_yaml: '- cache_file_path: a.json\n' }, cfg.headers.get('ETag'))).status).toBe(200)
+    const again = await add({ cache_file_path: 'b.json' })
+    expect(again.status).toBe(422)
+    expect(again.body.problems[0]).toMatchObject({ line: 1, message: 'cache_file_path is already defined by panel entry 1; shoes allows one' })
+  })
+
+  it('cache path change is a restart', async () => {
+    const check = (entry: object, id?: number) => send('POST', '/entries/check', { entry, id }, null)
+    expect((await check({ cache_file_path: 'a.json' })).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect((await add({ cache_file_path: 'a.json' })).status).toBe(200)
+    expect((await check({ cache_file_path: 'a.json' }, 1)).body.impact).toEqual({ kind: 'reload', dropped: [] })
+    expect((await check({ cache_file_path: 'b.json' }, 1)).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect((await check(server('edge'))).body.impact).toEqual({ kind: 'reload', dropped: [] })
+    // The editor's check sees it too: adding one in the custom text is a restart.
+    resetMockHub()
+    await call('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+    const editor = await send('POST', '/config/check', { custom_yaml: '- cache_file_path: c.json\n' }, null)
+    expect(editor.body.impact).toEqual({ kind: 'restart', dropped: [] })
   })
 
   it('accepts client groups and names their revisions', async () => {
@@ -352,6 +427,20 @@ describe('mock hub generators', () => {
     expect((await gen('vless-encryption', { rtt: '1rtt', lifetime: '0s' })).status).toBe(200)
   })
 
+  it("reads an ACME directory's terms of service", async () => {
+    const ok = await gen('acme-terms', { directory_url: 'https://acme-v02.api.letsencrypt.org/directory' })
+    expect(ok.status).toBe(200)
+    expect(ok.body.terms_of_service).toMatch(/^https:\/\/letsencrypt\.org\/documents\/LE-SA-.+\.pdf$/)
+    expect(ok.headers.get('Cache-Control')).toBe('no-store')
+    const http = await gen('acme-terms', { directory_url: 'http://acme.example/directory' })
+    expect(http.status).toBe(422)
+    expect(http.body.message).toBe('the ACME directory URL must be https: http://acme.example/directory')
+    expect((await gen('acme-terms', {})).status).toBe(422)
+    const down = await gen('acme-terms', { directory_url: 'https://unreachable.example' })
+    expect(down.status).toBe(502)
+    expect(down.body.message).toMatch(/^couldn't connect to unreachable\.example/)
+  })
+
   it('answers 404 for an unknown kind and sets no-store', async () => {
     expect((await gen('nope')).status).toBe(404)
     expect((await gen('uuid')).headers.get('Cache-Control')).toBe('no-store')
@@ -433,5 +522,34 @@ describe('mock hub entries: review fixes', () => {
     const res = await send('POST', '/entries/check', { entry: server('taken', 3) }, null)
     expect(res.body.ok).toBe(false)
     expect(res.body.problems[0]).toMatchObject({ source: 'rules', line: 1, message: 'name `taken` is already defined by panel entry 1' })
+  })
+})
+
+describe('mock hub config/reload', () => {
+  const reload = (ifMatch: string | null) => send('POST', '/config/reload', undefined, ifMatch)
+
+  it('needs If-Match, refuses a stale one, and makes no revision', async () => {
+    expect((await reload(null)).status).toBe(428)
+    expect((await add(server('edge'))).status).toBe(200)
+    expect((await reload('"0"')).status).toBe(412)
+    const before = (await call('/config/revisions')).body.length
+    const res = await reload(await live())
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ outcome: 'applied', revision: { id: 1, message: 'Add listener edge' }, problems: [], shoes_message: null })
+    expect((await call('/config/revisions')).body).toHaveLength(before)
+    expect(await live()).toBe('"1"')
+  })
+
+  it('reloads with no live revision yet', async () => {
+    const res = await reload('"0"')
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ outcome: 'applied', revision: null })
+  })
+
+  it('refuses while the file drifted', async () => {
+    const cfg = await call('/config')
+    await send('PUT', '/config', { custom_yaml: '# mock: drift\n' }, cfg.headers.get('ETag'))
+    await call('/config')
+    expect((await reload(await live())).status).toBe(423)
   })
 })

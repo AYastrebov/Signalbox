@@ -4,13 +4,22 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { CheckResult, EntriesView, GenerateKind } from '../types/hub'
+import type { AcmeTerms, CheckResult, EntriesView, GenerateKind } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json', ...headers },
   body: JSON.stringify(body),
 })
+
+/**
+ * The hub's generators. The field generators answer strings; `acme-terms` reads an ACME
+ * directory's terms of service, `null` when the directory names none (a 502 when it can't be read).
+ */
+export interface Generate {
+  (kind: 'acme-terms', body: { directory_url: string }): Promise<AcmeTerms>
+  (kind: GenerateKind, body?: object): Promise<Record<string, string>>
+}
 
 /** Client for the hub's /entries and /generate routes. State is per instance. */
 export function useHubEntries(): {
@@ -25,7 +34,7 @@ export function useHubEntries(): {
   move(id: number, position: number, message?: string): Promise<ApplyResponse>
   adopt(index: number, message?: string): Promise<ApplyResponse>
   toYaml(id: number, message?: string): Promise<ApplyResponse>
-  generate(kind: GenerateKind, body?: object): Promise<Record<string, string>>
+  generate: Generate
 } {
   const view = shallowRef<EntriesView | null>(null)
   const loading = shallowRef(false)
@@ -92,9 +101,8 @@ export function useHubEntries(): {
   const adopt = (index: number, message?: string) => write('POST', '/entries/adopt', { index, ...msg(message) })
   const toYaml = (id: number, message?: string) => write('POST', `/entries/${id}/to-yaml`, optional(message))
 
-  async function generate(kind: GenerateKind, body?: object): Promise<Record<string, string>> {
-    return expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))
-  }
+  const generate = (async (kind: GenerateKind | 'acme-terms', body?: object) =>
+    expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))) as Generate
 
   return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate }
 }

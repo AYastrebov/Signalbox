@@ -119,3 +119,14 @@ export type GenerateKind =
   | 'wireguard-keypair'
   | 'wireguard-public-key'
   | 'short-id'
+
+/** `POST generate/acme-terms` (sidecar/src/acme_terms.rs): the directory's `meta.termsOfService`, if it has one. */
+export interface AcmeTerms {
+  terms_of_service: string | null
+}
+
+/** Where the hub keeps shoes' config and its own data (`/status` `dirs`, sidecar/src/http/status.rs); absolute paths. */
+export interface HubDirs {
+  config: string
+  data: string
+}

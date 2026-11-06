@@ -157,12 +157,19 @@ describe('useHubEntries', () => {
     expect((await e.check(server('fresh'))).ok).toBe(true)
     expect((await e.check({ protocol: { type: 'sock' } })).ok).toBe(false)
     expect(callsTo('/entries', 'GET').length).toBe(before)
-    await expect(e.check({ rule_group: 'g' })).rejects.toMatchObject({ status: 422 })
+    await expect(e.check({ clash_api_address: '127.0.0.1:9090' })).rejects.toMatchObject({ status: 422 })
   })
 
   it('generate returns the body or throws the hub message', async () => {
     const e = useHubEntries()
     expect((await e.generate('uuid')).uuid).toMatch(/^[0-9a-f-]{36}$/)
     await expect(e.generate('ss2022-password', { cipher: 'bad' })).rejects.toBeInstanceOf(ApiRequestError)
+  })
+
+  it("generate('acme-terms') returns the terms URL, or throws the fetch failure", async () => {
+    const e = useHubEntries()
+    const { terms_of_service } = await e.generate('acme-terms', { directory_url: 'https://acme-v02.api.letsencrypt.org/directory' })
+    expect(terms_of_service).toMatch(/^https:\/\/letsencrypt\.org\//)
+    await expect(e.generate('acme-terms', { directory_url: 'https://unreachable.example' })).rejects.toMatchObject({ status: 502 })
   })
 })

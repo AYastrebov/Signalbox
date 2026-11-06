@@ -1,5 +1,5 @@
 import { hubApiBase } from './app-mode'
-import type { ConfigStatus } from '../types/hub'
+import type { ConfigStatus, HubDirs } from '../types/hub'
 import { ApiRequestError } from './api-error'
 
 export interface HubStatus {
@@ -14,6 +14,8 @@ export interface HubStatus {
   }
   features: string[]
   config?: ConfigStatus
+  /** Relative PEM and cache paths resolve against `dirs.config`, where shoes runs. */
+  dirs?: HubDirs
 }
 
 /**

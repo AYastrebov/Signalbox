@@ -5,12 +5,32 @@
 // gen:validator`) from the pinned schema the hub serves. ajv's runtime compiler runs the
 // code it generates with `new Function`, which the hub's CSP refuses.
 import type { ErrorObject } from 'ajv'
-import { validateClientGroupEntry, validateServerEntry, validateTunEntry } from './entry-validator.generated'
+import {
+  validateCacheFileEntry,
+  validateCertificateSourceEntry,
+  validateClientGroupEntry,
+  validateDnsGroupEntry,
+  validateGlobalLimitsEntry,
+  validatePemEntry,
+  validateRuleGroupEntry,
+  validateServerEntry,
+  validateTunEntry,
+} from './entry-validator.generated'
+import type { EntryKind } from './entry-kinds'
 import { problemId, type FieldProblem } from './rules'
 
-/** The entry kinds a form validates: a listener (`$defs/serverEntry`), a TUN (`$defs/tunEntry`) or an exit (`$defs/clientGroupEntry`). */
-export type EntryKind = 'server' | 'tun' | 'client_group'
-const VALIDATORS = { server: validateServerEntry, tun: validateTunEntry, client_group: validateClientGroupEntry }
+export type { EntryKind }
+const VALIDATORS: Record<EntryKind, typeof validateServerEntry> = {
+  server: validateServerEntry,
+  tun: validateTunEntry,
+  client_group: validateClientGroupEntry,
+  rule_group: validateRuleGroupEntry,
+  dns_group: validateDnsGroupEntry,
+  certificate_source: validateCertificateSourceEntry,
+  pem: validatePemEntry,
+  global_limits: validateGlobalLimitsEntry,
+  cache_file: validateCacheFileEntry,
+}
 
 /** `/protocol/reality_targets/x.example.com/dest` to `protocol.reality_targets.x.example.com.dest`. */
 function pathOf(pointer: string): string {
@@ -78,7 +98,7 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
   return { drop, extra }
 }
 
-/** Schema problems for one server or TUN entry, as field paths. Empty means the schema accepts it. */
+/** Schema problems for one entry of `kind`, as field paths. Empty means the schema accepts it. */
 export function validateEntry(entry: unknown, kind: EntryKind = 'server'): FieldProblem[] {
   const validate = VALIDATORS[kind]
   if (validate(entry)) return []
