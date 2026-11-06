@@ -2,6 +2,8 @@
 // on a free port, with keys and IDs from the hub's generators. Each satisfies the field rules,
 // except that a preset behind TLS or QUIC has no certificate: the panel can't make one, so the
 // identity is left for the operator and the form opens with it flagged (`certificate: true`).
+// The identity's widget (IdentityChoice) opens such a preset on the certificate source picker
+// when a source exists, and on the certificate and key otherwise.
 // sidecar/tests/fixtures/presets/ holds what each builds; the sidecar runs `shoes check` on it.
 import type { Generators, Preset, PresetContext } from './registry/types'
 

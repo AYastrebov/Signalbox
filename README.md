@@ -20,6 +20,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 - Logs: a live tail of shoes' log stream with a level filter, search, follow-tail, pause and wrap; addresses in a line open the matching connections
 - Listeners (hub mode): add, edit, disable, reorder and delete listeners from forms and presets for the common protocols, with generated keys; adopt a listener from the YAML editor or move it back. Mock: `VITE_MOCK_HUB=true`
 - Routing (hub mode): rule groups (rules, or rule-set files on the hub's disk) and DNS groups (blank or from the Cloudflare, Google, Quad9 and fake IP presets), with the entries that use each; **Reload shoes** reads replaced rule-set files again
+- Certificates (hub mode): certificate sources (a certificate and key on disk, or ACME with Let's Encrypt and its terms fetched for you) and PEMs, with the listeners that use each; TLS targets and QUIC listeners pick a source or a certificate and key, with PEM names offered
 - "Test connection" in the server forms explains wrong secrets, CORS and mixed content; the sidebar badge shows stream health
 - Multi-server registry: add several controllers and switch between them. Live streams reconnect to the new server on switch.
 - Optional passphrase mode: secrets are encrypted in the browser (WebCrypto, AES-GCM) and unlocked once per session
@@ -123,7 +124,7 @@ Saving goes through the same review, check and apply as the Config page. You can
 
 In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
 
-shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits and groups you manage on the Listeners, Exits and Routing pages and your text in the editor. Don't edit it by hand.
+shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing and Certificates pages and your text in the editor. Don't edit it by hand.
 
 Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC, WireGuard and TUN listener). Then the hub:
 

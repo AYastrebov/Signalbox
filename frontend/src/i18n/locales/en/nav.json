@@ -9,6 +9,7 @@
     "listeners": "Listeners",
     "exits": "Exits",
     "routing": "Routing",
+    "certificates": "Certificates",
     "configure": "Configure",
     "more": "More",
     "current": "{label}: {page} is open",

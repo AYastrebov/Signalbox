@@ -729,7 +729,11 @@
       "addTls": "Add TLS target",
       "shadowtls": "ShadowTLS · {name}",
       "serverNameShadowtlsHelp": "The name clients send (SNI): the site whose handshake this target borrows.",
-      "addShadowtls": "Add ShadowTLS target"
+      "addShadowtls": "Add ShadowTLS target",
+      "default": "TLS · any other server name",
+      "removeDefault": "Remove the default target",
+      "defaultHelp": "A target for server names no other target answers.",
+      "addDefault": "Add a default target"
     },
     "other": {
       "label": "Other fields",
@@ -884,7 +888,8 @@
     },
     "acmeDirectoryName": {
       "letsencrypt": "Let's Encrypt",
-      "staging": "Let's Encrypt staging"
+      "staging": "Let's Encrypt staging",
+      "other": "Other"
     },
     "ruleGroup": {
       "type": "Type",
@@ -977,6 +982,53 @@
       "custom": "Custom",
       "onHelp": "Fake addresses from 198.18.0.0/15, up to 65536 names.",
       "customHelp": "Changing a range, the maximum or the state file restarts shoes when applied."
+    },
+    "identity": {
+      "legend": "Certificate",
+      "mode": "Identity from",
+      "source": "A certificate source",
+      "files": "A certificate and key",
+      "both": "Both (shoes refuses this)",
+      "sourceHelp": "A certificate source from the Certificates page: files on disk, or ACME that issues and renews.",
+      "filesHelp": "A certificate and its key, each a PEM name, a file path or the PEM text.",
+      "bothHelp": "This entry has a certificate source and a certificate with its key. Pick one; the other is kept until you save.",
+      "pick": "Choose a source",
+      "unknown": "{name} (not defined)",
+      "acmeOption": "{name} · ACME: {domains}",
+      "acmeBare": "{name} · ACME",
+      "filesOption": "{name} · Files",
+      "noSources": "No certificate sources yet.",
+      "manage": "Manage certificates"
+    },
+    "acme": {
+      "filesHelp": "Files on the hub's machine, or certificates shoes gets and renews through ACME. shoes picks up replaced files on its own.",
+      "directoryUrl": "Directory URL",
+      "stateKeep": "shoes keeps this directory's state for the old CA and domains, and shoes check refuses it now. Use a new directory, such as one next to {dir}.",
+      "stateNew": "The CA or domains changed, so the state moves to {dir}: shoes refuses the old state in {old}. A new certificate is issued there; the old directory stays on disk.",
+      "tlsAlpnHelp": "The CA checks over TLS on port 443: a TCP TLS listener must use this source for every domain.",
+      "challengePick": "Pick a challenge",
+      "termsFailed": "The hub couldn't read the directory.",
+      "termsIdle": "Give the directory to see its terms.",
+      "termsLoading": "Reading the directory's terms…",
+      "termsLink": "The CA's terms: {link}",
+      "termsNone": "This directory names no terms of service.",
+      "termsError": "The hub couldn't read the terms:",
+      "termsPaste": "Terms URL, from the CA's site",
+      "termsStale": "The entry accepts {url}, which isn't the directory's current terms. Issuance fails until you accept these.",
+      "termsAccept": "I accept these terms",
+      "termsRetry": "Read the terms again"
+    },
+    "pem": {
+      "mode": "Holds",
+      "path": "A file path",
+      "data": "The PEM text",
+      "pathHelp": "shoes reads the file on the hub's machine.",
+      "dataHelp": "The text is kept in the config. A private key here is a secret.",
+      "resolved": "shoes reads {path}",
+      "hide": "Hide",
+      "hideLabelled": "Hide the PEM text",
+      "showLabelled": "Show the PEM text",
+      "yamlHidden": "(PEM text, hidden)"
     }
   }
 }

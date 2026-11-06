@@ -5,7 +5,8 @@ export type TargetKind = 'tls' | 'reality' | 'shadowtls'
 <script setup lang="ts">
 // One TLS, Reality or ShadowTLS target: its server name (the map key, which is what the client
 // sends as SNI), its own fields, then the protocol nested inside it. Reality targets also show
-// the public key of their private key; ShadowTLS targets nest their handshake.
+// the public key of their private key; ShadowTLS targets nest their handshake. With `fallback`,
+// it's the TLS container's default target (`default_tls_target`), which has no server name.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siblingsOf, type Obj } from '../../forms/field-shape'
@@ -26,6 +27,8 @@ const props = defineProps<{
   taken: string[]
   segments: string[]
   depth: number
+  /** The default target: no server name, and its segments end at its own key. */
+  fallback?: boolean
 }>()
 const emit = defineEmits<{ update: [Obj]; rename: [string]; remove: [] }>()
 const { t } = useI18n()
@@ -37,10 +40,10 @@ const KINDS = {
   shadowtls: { fields: SHADOWTLS_TARGET_FIELDS, schema: 'shadowTlsServerTarget', legend: 'forms.target.shadowtls', docs: SHADOWTLS_DOCS, custom: ['protocol', 'handshake'] },
 } as const
 const meta = computed(() => KINDS[props.kind])
-const segments = computed(() => [...props.segments, props.serverName])
+const segments = computed(() => (props.fallback ? props.segments : [...props.segments, props.serverName]))
 const fields = computed(() => meta.value.fields)
 const parts = computed(() => expand({ $ref: `#/$defs/${meta.value.schema}` }, siblingsOf(props.value), form.root))
-const legend = computed(() => t(meta.value.legend, { name: props.serverName }))
+const legend = computed(() => (props.fallback ? t('forms.target.default') : t(meta.value.legend, { name: props.serverName })))
 const helpKey = computed(() => (props.kind === 'tls' ? 'forms.target.serverNameHelp' : props.kind === 'reality' ? 'forms.target.serverNameRealityHelp' : 'forms.target.serverNameShadowtlsHelp'))
 
 // The name is applied on change, and only when it's a new, non-empty name.
@@ -76,10 +79,11 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
 </script>
 
 <template>
-  <fieldset class="target" :data-target="serverName">
+  <fieldset class="target" :data-target="fallback ? undefined : serverName" :data-target-default="fallback ? '' : undefined">
     <legend class="target-legend">{{ legend }}</legend>
     <div class="target-head">
       <FieldShell
+        v-if="!fallback"
         class="target-name"
         data-target-name
         :path="pathOf(segments)"
@@ -108,7 +112,7 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
         <a v-if="meta.docs" class="ui-btn ui-btn--ghost ui-btn--small" :href="meta.docs" target="_blank" rel="noopener noreferrer">
           {{ t('forms.docs') }}
         </a>
-        <button type="button" class="ui-btn ui-btn--danger ui-btn--small" :aria-label="t('forms.target.removeLabelled', { name: serverName })" @click="emit('remove')">
+        <button type="button" class="ui-btn ui-btn--danger ui-btn--small" :aria-label="fallback ? t('forms.target.removeDefault') : t('forms.target.removeLabelled', { name: serverName })" @click="emit('remove')">
           {{ t('forms.target.remove') }}
         </button>
       </div>

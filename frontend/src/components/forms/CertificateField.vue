@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // A certificate or key: a pem entry name or a file path on one line, or inline PEM pasted
-// into a block. shoes reads all three from the same string (certificates/mod.rs).
+// into a block. shoes reads all three from the same string (certificates/mod.rs). In reference
+// mode the PEM entries' names, from every source, are offered as suggestions: shoes looks a
+// value up among them before reading it as a path (certificates/mod.rs:638-643 at v0.3.6).
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps<{ id: string; value: string; describedby?: string; invalid: boolean }>()
+const props = defineProps<{ id: string; value: string; describedby?: string; invalid: boolean; pems?: string[] }>()
 const emit = defineEmits<{ update: [string] }>()
 const { t } = useI18n()
 
@@ -28,6 +30,7 @@ const mode = computed(() => chosen.value ?? (looksInline(props.value) ? 'pem' : 
     class="form-input"
     type="text"
     :value="value"
+    :list="pems?.length ? `${id}-pems` : undefined"
     :aria-describedby="describedby"
     :aria-invalid="invalid"
     autocomplete="off"
@@ -35,6 +38,9 @@ const mode = computed(() => chosen.value ?? (looksInline(props.value) ? 'pem' : 
     spellcheck="false"
     @input="emit('update', ($event.target as HTMLInputElement).value)"
   />
+  <datalist v-if="mode === 'ref' && pems?.length" :id="`${id}-pems`">
+    <option v-for="p in pems" :key="p" :value="p" />
+  </datalist>
   <textarea
     v-else
     :id="id"

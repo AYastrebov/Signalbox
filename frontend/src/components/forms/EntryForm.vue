@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server, TUN, client group, rule group or DNS group entry (specs/27-protocol-forms.md,
+// The form for one server, TUN, client group, rule group, DNS group, certificate source or PEM entry (specs/27-protocol-forms.md,
 // "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
@@ -16,6 +16,7 @@ import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules } from '../../forms/exit-rules'
+import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { dnsGroupRules, dnsGroupWarnings, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
@@ -37,12 +38,14 @@ import { validateEntry } from '../../forms/validate'
 import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
+import CertificateSourceForm from './CertificateSourceForm.vue'
 import DnsServersSection from './DnsServersSection.vue'
 import FakeIpSection from './FakeIpSection.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import MembersSection from './MembersSection.vue'
+import PemForm from './PemForm.vue'
 import ProtocolSection from './ProtocolSection.vue'
 import RouteChoice, { routeProblems } from './RouteChoice.vue'
 import RulesSection from './RulesSection.vue'
@@ -64,7 +67,7 @@ const props = defineProps<{
   ruleGroups?: Map<string, Obj>
   /** Every DNS group by name, from every source, this one's previous version excluded. */
   dnsGroups?: Map<string, Obj>
-  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group or a DNS group. */
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source or a PEM. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
@@ -72,6 +75,12 @@ const props = defineProps<{
   tuns?: Map<string, Obj>
   /** The hub's dirs (`/status`), where relative paths resolve. */
   dirs?: HubDirs | null
+  /** Every certificate source by name, from every source, this one's previous version excluded: what an identity can name. */
+  certificateSources?: Map<string, Obj>
+  /** Every PEM entry's name, from every source (this one's previous name excluded). */
+  pems?: string[]
+  /** Every server entry, from every source: an ACME source is checked against their addresses and targets. */
+  servers?: Obj[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
@@ -83,6 +92,9 @@ const ctx = provideForm(root, props.side, {
   clientGroups: props.clientGroups,
   tuns: props.tuns,
   dirs: props.dirs,
+  certificateSources: props.certificateSources,
+  pems: props.pems,
+  servers: props.servers,
 })
 const formEl = shallowRef<HTMLFormElement | null>(null)
 
@@ -96,6 +108,8 @@ const tun = computed(() => props.kind === 'tun')
 const group = computed(() => props.kind === 'client_group')
 const ruleGroup = computed(() => props.kind === 'rule_group')
 const dnsGroup = computed(() => props.kind === 'dns_group')
+const certSource = computed(() => props.kind === 'certificate_source')
+const pem = computed(() => props.kind === 'pem')
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -118,6 +132,11 @@ const problems = computed<FieldProblem[]>(() => {
   if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
   // A DNS group's name is only unique among DNS groups, which the hub's name check covers.
   if (dnsGroup.value) return dedupe([...dnsGroupRules(e, routing()), ...validateEntry(e, 'dns_group'), ...ctx.locals.values()])
+  if (certSource.value) {
+    const certs = { sources: ctx.certificateSources ?? new Map(), servers: ctx.servers, pems: ctx.pems }
+    return dedupe([...certSourceRules(e, certs), ...acmeRules(e, certs), ...validateEntry(e, 'certificate_source'), ...ctx.locals.values()])
+  }
+  if (pem.value) return dedupe([...pemRules(e), ...validateEntry(e, 'pem'), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
@@ -127,7 +146,7 @@ const problems = computed<FieldProblem[]>(() => {
     ? [...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...validateEntry(e, 'client_group')]
     : tun.value
       ? [...tunRules(e), ...route, ...validateEntry(e, 'tun')]
-      : [...fieldRules(e), ...route, ...validateEntry(e)]
+      : [...fieldRules(e, { sources: ctx.certificateSources ?? undefined }), ...route, ...validateEntry(e)]
   return dedupe([...rules, ...names, ...ctx.locals.values()])
 })
 function dedupe(list: FieldProblem[]): FieldProblem[] {
@@ -313,7 +332,9 @@ defineExpose({ submit })
       {{ t('forms.tun.intro') }}
       <a class="entry-docs-link touch-target" :href="TUN_DOCS" target="_blank" rel="noopener noreferrer">{{ t('forms.tun.docs') }}</a>
     </p>
-    <FieldGroup v-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['dns_servers', 'fake_ip']" @update="update">
+    <CertificateSourceForm v-if="certSource" :value="entry" :parts="parts" :fresh="!!fresh" @update="update" />
+    <PemForm v-else-if="pem" :value="entry" :parts="parts" @update="update" />
+    <FieldGroup v-else-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['dns_servers', 'fake_ip']" @update="update">
       <template #field-dns_servers="{ fieldKey }">
         <DnsServersSection :value="entry[fieldKey]" :segments="[fieldKey]" :own="dnsGroupName" @update="update(withKey(entry, fieldKey, $event))" />
       </template>
@@ -473,7 +494,7 @@ defineExpose({ submit })
       </ul>
     </div>
 
-    <ViewYaml :entry="entry" :root="root" />
+    <ViewYaml :entry="entry" :root="root" :kind="kind" />
   </form>
 </template>
 
