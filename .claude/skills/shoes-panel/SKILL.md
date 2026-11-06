@@ -59,7 +59,7 @@ frontend/src/
 │   ├── exits/               Exits page parts: list, rows, add dialog, exit-info
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
-├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, exit-rules, presets, entry-yaml
+├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, exit-rules, stage 4's routing/certificate/global rules and masks, presets, entry-yaml
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            runtime-config, vault, migrations
 ├── mock/                    Mock controller (data.ts + server.ts) and mock hub (hub.ts, VITE_MOCK_HUB)
