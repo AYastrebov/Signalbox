@@ -5,7 +5,7 @@ import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
 import { customItems, cutItem } from '../forms/custom-items'
-import type { EntryKind } from '../forms/validate'
+import { ENTRY_DEFS, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
 import type { ApplyResponse, useHubConfig } from './useHubConfig'
@@ -37,7 +37,6 @@ export interface Pending {
   done?(): void | Promise<void>
 }
 
-const SCHEMA_DEFS: Record<EntryKind, string> = { server: 'serverEntry', tun: 'tunEntry', client_group: 'clientGroupEntry' }
 
 /** What review and apply need of the page. */
 export interface EntriesReviewContext {
@@ -112,7 +111,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   }
 
   const sorted = (entry: Obj, kind: EntryKind) =>
-    schema.value ? (sortKeys(entry, { $ref: `#/$defs/${SCHEMA_DEFS[kind]}` }, schema.value as Schema) as Obj) : entry
+    schema.value ? (sortKeys(entry, { $ref: `#/$defs/${ENTRY_DEFS[kind]}` }, schema.value as Schema) as Obj) : entry
 
   async function save() {
     const e = editing.value

@@ -14,7 +14,7 @@ import type {
 } from '../types/hub'
 
 // An in-memory stand-in for the hub's own API (/auth, /status, /config,
-// /entries, /generate), for
+// /config/reload, /entries, /generate), for
 // `VITE_MOCK=true VITE_MOCK_HUB=true npm run dev` and tests. Statuses and
 // bodies mirror sidecar/src/http/config.rs, entries.rs and generate.rs. Controller calls are not served
 // here; they keep using the controller mock (mock/server.ts).
@@ -37,6 +37,9 @@ import type {
 // name that two entries define, or `type: sock` in a managed entry, fail as
 // the hub's name check and `shoes check` do, and so does a reference to a
 // client group no rendered entry defines (shoes' "references unknown group").
+// A second `global_limits` or `cache_file_path` in any source is the name
+// check's "shoes allows one", and a check that adds, changes or removes the
+// selection cache's path reports a restart.
 
 const SECRET_MASK = '••••••'
 const MAIN_YAML = `- clash_api_address: "127.0.0.1:19090"
@@ -275,8 +278,19 @@ function status() {
     admin_version: 'mock',
     mode: 'hub',
     shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.6', last_error: null },
-    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt', 'forms-server-all', 'forms-exits'],
+    features: [
+      'controller-proxy',
+      'config-apply',
+      'forms-listeners',
+      'forms-adopt',
+      'forms-server-all',
+      'forms-exits',
+      'forms-routing',
+      'forms-certificates',
+      'forms-global',
+    ],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
+    dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
   }
 }
 
@@ -322,9 +336,10 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     return json(200, {
       ok: problems.length === 0,
       problems,
-      impact: problems.length ? null : { kind: 'reload', dropped: [] },
+      impact: problems.length ? null : impact(liveManaged(), yaml),
     })
   }
+  if (route === '/config/reload' && method === 'POST') return reload(init)
   if (route === '/config/revisions' && method === 'GET') {
     const before = Number(url.searchParams.get('before')) || Infinity
     const limit = Number(url.searchParams.get('limit')) || 50
@@ -370,6 +385,26 @@ function stale(): Response {
     ? 'Someone changed the configuration while you were editing'
     : `Someone applied revision ${id} while you were editing`
   return json(412, { message, live: id })
+}
+
+/**
+ * Reloads shoes on the live file with no new revision (config.rs `reload`): If-Match
+ * first, then drift, then a stale revision. The answer carries the live revision.
+ */
+function reload(init: RequestInit): Response {
+  const m = ifMatch(init)
+  if (!m.ok) return m.res
+  if (state.drift) return json(423, { message: 'panel.shoes.yaml was changed outside the panel' })
+  if (m.id !== state.liveId) return stale()
+  const current = live()
+  const silent = hasMarker(state.customYaml, 'silent')
+  const result: ApplyResult = {
+    outcome: silent ? 'unconfirmed' : 'applied',
+    revision: current ? summary(current) : null,
+    problems: [],
+    shoes_message: silent ? 'shoes did not confirm the reload within 10s' : null,
+  }
+  return json(silent ? 202 : 200, result)
 }
 
 /** What the mock pretends the hand edit on disk is. */
@@ -426,7 +461,15 @@ const NAMESPACES: Record<string, [string, string]> = {
   pem: ['pem', 'pem'],
   dns_group: ['dns_group', 'dns group'],
   certificate_source: ['certificate_source', 'certificate source'],
+  global_limits: ['global_limits', 'global_limits'],
+  cache_file_path: ['cache_file_path', 'cache_file_path'],
 }
+
+/**
+ * The entries shoes allows once across all files (validate.rs:138, :147 at v0.3.6). As in
+ * names.rs `SINGLETONS`, the key stands in for the name, so a second one clashes.
+ */
+const SINGLETONS = ['global_limits', 'cache_file_path']
 
 /** The keys whose values hold inline clients: chains, pools, group members, hops (names.rs `inline_client_names`). */
 const CLIENT_KEYS = new Set(['client_proxies', 'client_proxy', 'client_chains', 'client_chain', 'dest_client_chain', 'peer_client_chain', 'chain', 'pool'])
@@ -456,6 +499,9 @@ const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: st
         ...NAME_KEYS.flatMap((k) =>
           typeof entry[k] === 'string' ? [{ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: entry[k] as string, key: k }] : [],
         ),
+        ...SINGLETONS.filter((k) => k in entry)
+          .slice(0, 1)
+          .map((k) => ({ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: k, key: k })),
         ...inlineClientNames(entry).map((name) => ({ ns: 'control', label: 'name', name, key: 'client' })),
       ]
     : []
@@ -494,7 +540,9 @@ function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
           source: 'rules',
           line: def.place.kind === 'custom' ? def.place.line : other.kind === 'custom' ? other.line : null,
           entry: null,
-          message: `${label} \`${name}\` is already defined by ${other.text}`,
+          message: SINGLETONS.includes(key)
+            ? `${label} is already defined by ${other.text}; shoes allows one`
+            : `${label} \`${name}\` is already defined by ${other.text}`,
         })
       }
     }
@@ -561,21 +609,35 @@ const refuse = (message: string, line: number | null = null, entry: number | nul
 
 const unprocessable = (message: string) => json(422, { message })
 
-/** Stage 3 has forms for server entries, TUNs and client groups (exits), as the hub's require_listener. */
-function requireServer(entry: unknown): Response | null {
+/** The kinds forms edit, through stage 4 (entries.rs `require_form_kind`). */
+const FORM_KINDS = new Set(['server', 'tun', 'client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem', 'global_limits', 'cache_file'])
+
+/** Refuses an entry no form edits; the controller entry stays the installer's, in main.yaml. */
+function requireFormKind(entry: unknown): Response | null {
   if (!isObject(entry)) return unprocessable('The entry must be a JSON object')
   const kind = entryKind(entry)
-  return kind === 'server' || kind === 'tun' || kind === 'client_group' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
+  if (FORM_KINDS.has(kind)) return null
+  if (kind === 'clash_api') return unprocessable('The controller is defined in main.yaml')
+  return unprocessable(`Forms for ${kind} entries come in a later stage`)
 }
 
 const kindOf = (entry: unknown) => (isObject(entry) ? entryKind(entry) : 'server')
-/** The noun and name key of an entry in revision messages (entries.rs `label`). */
-const nounOf = (entry: unknown): [string, string] => {
-  const kind = kindOf(entry)
-  return kind === 'tun' ? ['TUN', 'name'] : kind === 'client_group' ? ['exit', 'client_group'] : ['listener', 'name']
+/** The noun and name key of an entry in revision messages (entries.rs `noun`); a singleton has no name key. */
+const NOUNS: Record<string, [string, string | null]> = {
+  tun: ['TUN', 'name'],
+  client_group: ['exit', 'client_group'],
+  rule_group: ['rule group', 'rule_group'],
+  dns_group: ['DNS group', 'dns_group'],
+  certificate_source: ['certificate', 'certificate_source'],
+  pem: ['PEM', 'pem'],
+  global_limits: ['global limits', null],
+  cache_file: ['selection cache', null],
 }
+const nounOf = (entry: unknown): [string, string | null] => NOUNS[kindOf(entry)] ?? ['listener', 'name']
+/** A named entry by kind and name, a singleton by its kind, otherwise `fallback` (entries.rs `label`). */
 const label = (entry: unknown, fallback: string) => {
   const [noun, key] = nounOf(entry)
+  if (key === null) return noun
   const name = isObject(entry) && typeof entry[key] === 'string' ? (entry[key] as string) : null
   return name === null ? fallback : `${noun} ${name}`
 }
@@ -620,7 +682,7 @@ function mutateEntries(init: RequestInit, run: EntryMutation): Response {
 }
 
 function addEntry({ b, rows, custom }: EntryCtx) {
-  const refused = requireServer(b.entry)
+  const refused = requireFormKind(b.entry)
   if (refused) return refused
   const position = b.position ?? rows.length
   if (!Number.isInteger(position) || position < 0 || position > rows.length) {
@@ -632,7 +694,7 @@ function addEntry({ b, rows, custom }: EntryCtx) {
 }
 
 function replaceEntry({ b, rows, custom }: EntryCtx, id: number) {
-  const refused = requireServer(b.entry)
+  const refused = requireFormKind(b.entry)
   if (refused) return refused
   const row = rows.find((r) => r.id === id)
   if (!row) return json(404, { message: 'Not found' })
@@ -675,7 +737,7 @@ function adoptEntry({ b, rows, custom }: EntryCtx) {
   if (!item.entry) {
     return refuse(`Custom entry ${index} can't be adopted: it is not a mapping JSON can hold`, item.line, index)
   }
-  const refused = requireServer(item.entry)
+  const refused = requireFormKind(item.entry)
   if (refused) return refused
   rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: item.entry })
   return {
@@ -700,7 +762,7 @@ function entryToYaml({ b, rows, custom }: EntryCtx, id: number) {
 
 function checkEntry(init: RequestInit): Response {
   const b = body<{ entry?: unknown; id?: number }>(init)
-  const refused = requireServer(b.entry)
+  const refused = requireFormKind(b.entry)
   if (refused) return refused
   const rows = [...liveManaged()]
   if (b.id !== undefined) {
@@ -715,9 +777,29 @@ function checkEntry(init: RequestInit): Response {
   const result: CheckResult = {
     ok: problems.length === 0,
     problems,
-    impact: problems.length ? null : { kind: 'reload', dropped: [] },
+    impact: problems.length ? null : impact(rows, state.customYaml),
   }
   return json(200, result)
+}
+
+/** The rendered config's `cache_file_path`, as JSON; null without one. */
+function cachePath(managed: ManagedEntry[], custom: string): string | null {
+  const entries = [
+    ...managed.filter((r) => r.enabled).map((r) => r.entry),
+    ...[...customItems(custom), ...customItems(MAIN_YAML)].flatMap((i) => (i.entry ? [i.entry] : [])),
+  ]
+  const hit = entries.find((e) => 'cache_file_path' in e)
+  return hit ? JSON.stringify(hit.cache_file_path) : null
+}
+
+/**
+ * What applying the candidate would do to the running shoes. The mock knows one restart
+ * (impact.rs): adding, changing or removing `cache_file_path`, which shoes refuses to
+ * reload (src/control/runtime.rs:195-200 at v0.3.6). Everything else is a reload.
+ */
+function impact(managed: ManagedEntry[], custom: string): CheckResult['impact'] {
+  const restart = cachePath(managed, custom) !== cachePath(liveManaged(), state.customYaml)
+  return { kind: restart ? 'restart' : 'reload', dropped: [] }
 }
 
 // ---- Generators ------------------------------------------------------------
@@ -822,6 +904,16 @@ function generateRoute(kind: string, init: RequestInit): Response {
         decryption: `${prefix}.${mode}.${lifetime}.${b64url(randomBytes(32))}`,
         encryption: `${prefix}.${mode}.${rtt}.${b64url(randomBytes(32))}`,
       })
+    }
+    case 'acme-terms': {
+      // Not a shoes generator: the hub reads the directory's `meta.termsOfService` (acme_terms.rs).
+      const url = typeof o.directory_url === 'string' ? o.directory_url : ''
+      if (!/^[a-z][a-z0-9+.-]*:\/\/[^/\s]+/i.test(url)) return reply(422, { message: `not a URL: ${url}` })
+      if (!/^https:\/\//i.test(url)) return reply(422, { message: `the ACME directory URL must be https: ${url}` })
+      if (/^https:\/\/unreachable\.example(?:[:/]|$)/i.test(url)) {
+        return reply(502, { message: "couldn't connect to unreachable.example: failed to lookup address information" })
+      }
+      return reply(200, { terms_of_service: 'https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf' })
     }
     default:
       return reply(404, { message: 'Not found' })

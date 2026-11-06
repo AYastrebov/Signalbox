@@ -9,7 +9,19 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import Ajv2020, { type ErrorObject } from 'ajv/dist/2020'
 import { parse } from 'yaml'
-import { validateClientGroupEntry, validateServerEntry, validateTunEntry } from '../entry-validator.generated'
+import {
+  validateCacheFileEntry,
+  validateCertificateSourceEntry,
+  validateClientGroupEntry,
+  validateDnsGroupEntry,
+  validateGlobalLimitsEntry,
+  validatePemEntry,
+  validateRuleGroupEntry,
+  validateServerEntry,
+  validateTunEntry,
+} from '../entry-validator.generated'
+import * as generatedModule from '../entry-validator.generated'
+import { ENTRY_DEFS } from '../entry-kinds'
 
 const root = join(import.meta.dirname, '../../../..')
 const generated = join(root, 'frontend/src/forms/entry-validator.generated.js')
@@ -29,6 +41,13 @@ describe('entry-validator.generated.js', () => {
       expect(readFileSync(out, 'utf8') === readFileSync(generated, 'utf8'), 'the generated validator is stale: run `npm run gen:validator` in frontend/').toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('exports a validator for every form kind', () => {
+    for (const def of Object.values(ENTRY_DEFS)) {
+      const name = `validate${def[0].toUpperCase()}${def.slice(1)}`
+      expect(typeof (generatedModule as Record<string, unknown>)[name], name).toBe('function')
     }
   })
 
@@ -104,6 +123,56 @@ describe('entry-validator.generated.js', () => {
     for (const entry of groups) {
       expect(validateClientGroupEntry(entry)).toBe(runtime(entry))
       expect(shape(validateClientGroupEntry.errors)).toEqual(shape(runtime.errors))
+    }
+  })
+
+  // Stage 4's kinds: a valid and an invalid sample each (at least), against the runtime compile.
+  it.each([
+    ['ruleGroupEntry', validateRuleGroupEntry, [
+      { rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] },
+      { rule_group: 'files', rules: ['geo.srs', { path: 'ads.srs' }] },
+      { rule_group: 'web' },
+      { rule_group: 'web', rules: [{ masks: 5, action: 'maybe' }] },
+    ]],
+    ['dnsGroupEntry', validateDnsGroupEntry, [
+      { dns_group: 'd', dns_servers: ['1.1.1.1', 'https://dns.example/dns-query'] },
+      { dns_group: 'fake', dns_server: 'system', fake_ip: true },
+      { dns_group: 'd' },
+      { dns_group: 'd', dns_servers: [], bogus: 1 },
+    ]],
+    ['certificateSourceEntry', validateCertificateSourceEntry, [
+      { certificate_source: 'main', type: 'files', cert: 'a.pem', key: 'b.pem' },
+      { certificate_source: 'le', type: 'acme', domains: ['a.example'], accept_terms_of_service: true },
+      { certificate_source: 'bad name!', type: 'files', cert: 'a', key: 'b' },
+      { certificate_source: 'x', type: 'carrier' },
+    ]],
+    ['pemEntry', validatePemEntry, [
+      { pem: 'ca', path: 'ca.pem' },
+      { pem: 'ca', data: '-----BEGIN CERTIFICATE-----' },
+      { pem: 'ca' },
+      { pem: 'ca', path: 'a', data: 'b' },
+    ]],
+    ['globalLimitsEntry', validateGlobalLimitsEntry, [
+      { global_limits: { max_connections: 100, max_connections_per_ip: 10 } },
+      { global_limits: null },
+      { global_limits: { max_connections: 0 } },
+      { global_limits: { bogus: 1 } },
+    ]],
+    ['cacheFileEntry', validateCacheFileEntry, [
+      { cache_file_path: 'cache.json' },
+      { cache_file_path: '' },
+      { cache_file_path: 'c', clash_api_address: '127.0.0.1:9090' },
+      {},
+    ]],
+  ] as const)('validates %s as a runtime ajv compile does', (def, validate, samples) => {
+    const ajv = new Ajv2020({ strict: false, allErrors: true })
+    ajv.addSchema(schema, 'shoes')
+    const runtime = ajv.getSchema(`shoes#/$defs/${def}`)!
+    expect(validate(samples[0])).toBe(true)
+    expect(validate(samples[samples.length - 1])).toBe(false)
+    for (const entry of [...samples, null, 'x', []]) {
+      expect(validate(entry)).toBe(runtime(entry))
+      expect(shape(validate.errors)).toEqual(shape(runtime.errors))
     }
   })
 })

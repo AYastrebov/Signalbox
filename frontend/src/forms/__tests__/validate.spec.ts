@@ -8,6 +8,20 @@ describe('validateEntry', () => {
     const problems = validateEntry({ client_group: 'a' }, 'client_group')
     expect(problems.some((p) => p.path === 'client_proxies' && p.messageKey === 'forms.problem.required')).toBe(true)
   })
+  it('reports a missing rules on a rule group at path rules', () => {
+    const problems = validateEntry({ rule_group: 'web' }, 'rule_group')
+    expect(problems.some((p) => p.path === 'rules' && p.messageKey === 'forms.problem.required')).toBe(true)
+    expect(validateEntry({ rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, 'rule_group')).toEqual([])
+  })
+  it('validates each stage 4 kind against its own def', () => {
+    expect(validateEntry({ dns_group: 'd', dns_servers: ['1.1.1.1'] }, 'dns_group')).toEqual([])
+    expect(validateEntry({ certificate_source: 'c', type: 'files', cert: 'a', key: 'b' }, 'certificate_source')).toEqual([])
+    expect(validateEntry({ pem: 'p', path: 'p.pem' }, 'pem')).toEqual([])
+    expect(validateEntry({ global_limits: { max_connections: 10 } }, 'global_limits')).toEqual([])
+    expect(validateEntry({ cache_file_path: 'cache.json' }, 'cache_file')).toEqual([])
+    expect(validateEntry({ cache_file_path: 'cache.json', bogus: 1 }, 'cache_file').some((p) => p.path === 'bogus')).toBe(true)
+    expect(validateEntry({ global_limits: { max_connections: 0 } }, 'global_limits').some((p) => p.path === 'global_limits.max_connections')).toBe(true)
+  })
   it('accepts a good server entry', () => {
     expect(validateEntry(good)).toEqual([])
   })
