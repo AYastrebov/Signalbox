@@ -22,6 +22,12 @@ const TUN_RESTART_KEYS: &[&str] = &[
     "route_exclude_address",
     "linux",
 ];
+/// The selection cache's entry key. shoes refuses a reload that adds, changes
+/// or removes it: "controller listeners, credentials, origins, and
+/// cache_file_path require a restart" (src/control/runtime.rs:195-200 at
+/// v0.3.6), and "enabling controller or cache_file_path requires a restart"
+/// (src/process.rs:80-86). It's a singleton, so it needs no identity.
+const CACHE_FILE_KEY: &str = "cache_file_path";
 /// Protocol types that run on QUIC/UDP or WireGuard, which a reload cannot
 /// carry over.
 const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5", "wireguard"];
@@ -191,6 +197,9 @@ fn restart_values(text: &str) -> BTreeMap<String, String> {
             _ => format!("[{i}]"),
         };
         walk_fake_ip(entry, &key, &mut out);
+        if let Some(v) = get(entry, CACHE_FILE_KEY) {
+            out.insert(format!("[{CACHE_FILE_KEY}]"), canon(v));
+        }
         if is_tun(entry) {
             for name in TUN_RESTART_KEYS {
                 if let Some(v) = get(entry, name) {
@@ -361,6 +370,49 @@ mod tests {
             &fake_ip("198.18.0.0/16", "b"),
         );
         assert_eq!(i.kind, ImpactKind::Restart);
+    }
+
+    const SOCKS: &str = "- address: 0.0.0.0:1080\n  protocol:\n    type: socks\n";
+
+    fn with_cache(path: &str) -> String {
+        format!("{SOCKS}- cache_file_path: {path}\n")
+    }
+
+    #[test]
+    fn cache_file_path_change_is_restart() {
+        let i = run(&with_cache("/tmp/a.json"), &with_cache("/tmp/b.json"));
+        assert_eq!(i.kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn cache_file_path_added_is_restart() {
+        assert_eq!(
+            run(SOCKS, &with_cache("/tmp/a.json")).kind,
+            ImpactKind::Restart
+        );
+    }
+
+    #[test]
+    fn cache_file_path_removed_is_restart() {
+        assert_eq!(
+            run(&with_cache("/tmp/a.json"), SOCKS).kind,
+            ImpactKind::Restart
+        );
+    }
+
+    #[test]
+    fn cache_file_path_moved_is_not_a_restart() {
+        let moved = format!("- cache_file_path: /tmp/a.json\n{SOCKS}");
+        assert_eq!(
+            run(&with_cache("/tmp/a.json"), &moved).kind,
+            ImpactKind::Reload
+        );
+    }
+
+    #[test]
+    fn global_limits_change_is_reload() {
+        let l = |n: u32| format!("{SOCKS}- global_limits:\n    max_connections: {n}\n");
+        assert_eq!(run(&l(100), &l(200)).kind, ImpactKind::Reload);
     }
 
     #[test]
