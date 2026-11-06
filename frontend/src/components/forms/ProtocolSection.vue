@@ -106,10 +106,10 @@ const rest = computed(() => {
       :submitted="typeProblems.submitted.value"
     >
       <template #default="{ id, describedby, invalid }">
-        <div class="form-row">
+        <div class="form-row protocol-picker">
           <select
             :id="id"
-            class="form-input"
+            class="form-input protocol-select"
             :value="selected"
             :aria-describedby="describedby"
             :aria-invalid="invalid"
@@ -189,6 +189,12 @@ const rest = computed(() => {
 </template>
 
 <style scoped>
+/* The picker keeps room for its longest name ("TLS, Reality and ShadowTLS"); on a phone the
+   docs link wraps below it instead of squeezing the name. */
+.form-row.protocol-picker > .form-input.protocol-select {
+  flex: 1 1 16rem;
+}
+
 .protocol {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
