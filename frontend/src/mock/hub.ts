@@ -273,7 +273,7 @@ function status() {
     admin_version: 'mock',
     mode: 'hub',
     shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.6', last_error: null },
-    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt', 'forms-server-all'],
+    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt', 'forms-server-all', 'forms-exits'],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
   }
 }
@@ -426,12 +426,36 @@ const NAMESPACES: Record<string, [string, string]> = {
   certificate_source: ['certificate_source', 'certificate source'],
 }
 
-/** The (namespace, label, name) triples an entry defines. */
-const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: string }> =>
+/** The keys whose values hold inline clients: chains, pools, group members, hops (names.rs `inline_client_names`). */
+const CLIENT_KEYS = new Set(['client_proxies', 'client_proxy', 'client_chains', 'client_chain', 'dest_client_chain', 'peer_client_chain', 'chain', 'pool'])
+
+/**
+ * The explicit `name` of every inline client nested in an entry (names.rs `inline_client_names`,
+ * in the control namespace). A client is an object with a `protocol` inside one of CLIENT_KEYS;
+ * a string hop is a group reference and names nothing. Rules with `action: block` hold none.
+ */
+function inlineClientNames(value: unknown, inChain = false, out: string[] = []): string[] {
+  if (Array.isArray(value)) value.forEach((v) => inlineClientNames(v, inChain, out))
+  else if (isObject(value) && value.action !== 'block') {
+    if (inChain && 'protocol' in value && !('chain' in value) && !('pool' in value)) {
+      if (isObject(value.protocol)) inlineClientNames(value.protocol.peer_client_chain, true, out)
+      if (typeof value.name === 'string') out.push(value.name)
+    } else {
+      for (const [k, v] of Object.entries(value)) inlineClientNames(v, CLIENT_KEYS.has(k), out)
+    }
+  }
+  return out
+}
+
+/** The (namespace, label, name) triples an entry defines; `inline` marks a nested client's name. */
+const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: string; key: string }> =>
   isObject(entry)
-    ? NAME_KEYS.flatMap((k) =>
-        typeof entry[k] === 'string' ? [{ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: entry[k] as string }] : [],
-      )
+    ? [
+        ...NAME_KEYS.flatMap((k) =>
+          typeof entry[k] === 'string' ? [{ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: entry[k] as string, key: k }] : [],
+        ),
+        ...inlineClientNames(entry).map((name) => ({ ns: 'control', label: 'name', name, key: 'client' })),
+      ]
     : []
 
 /** Every name two entries both define in one namespace, worded as the hub's (names.rs `name_clashes`); main-against-main is skipped. */
@@ -445,14 +469,19 @@ function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
   const first = new Map<string, Place>()
   const out: Problem[] = []
   for (const def of defs) {
-    const seen = new Set<string>()
-    for (const { ns, label, name } of def.names) {
+    // An item's own names of different keys aren't a clash (it is one kind); a nested client repeating any of its names is.
+    const seen = new Map<string, string[]>()
+    for (const { ns, label, name, key } of def.names) {
       const id = `${ns}\0${name}`
-      if (seen.has(id)) continue
-      seen.add(id)
+      const keys = seen.get(id) ?? []
+      if (keys.some((k) => k !== key && k !== 'client' && key !== 'client')) continue
+      seen.set(id, [...keys, key])
       const other = first.get(id)
       if (!other) first.set(id, def.place)
-      else if (!(other.kind === 'main' && def.place.kind === 'main')) {
+      else if (other.kind === 'main' && def.place.kind === 'main') continue
+      else if (other === def.place) {
+        out.push({ source: 'rules', line: def.place.line, entry: null, message: `${label} \`${name}\` is defined more than once in ${other.text}` })
+      } else {
         out.push({
           source: 'rules',
           line: def.place.kind === 'custom' ? def.place.line : other.kind === 'custom' ? other.line : null,
@@ -500,17 +529,23 @@ const refuse = (message: string, line: number | null = null, entry: number | nul
 
 const unprocessable = (message: string) => json(422, { message })
 
-/** Stage 2 has forms for server entries and TUNs, as the hub's require_listener. */
+/** Stage 3 has forms for server entries, TUNs and client groups (exits), as the hub's require_listener. */
 function requireServer(entry: unknown): Response | null {
   if (!isObject(entry)) return unprocessable('The entry must be a JSON object')
   const kind = entryKind(entry)
-  return kind === 'server' || kind === 'tun' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
+  return kind === 'server' || kind === 'tun' || kind === 'client_group' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
 }
 
-const isTun = (entry: unknown) => isObject(entry) && entryKind(entry) === 'tun'
+const kindOf = (entry: unknown) => (isObject(entry) ? entryKind(entry) : 'server')
+/** The noun and name key of an entry in revision messages (entries.rs `label`). */
+const nounOf = (entry: unknown): [string, string] => {
+  const kind = kindOf(entry)
+  return kind === 'tun' ? ['TUN', 'name'] : kind === 'client_group' ? ['exit', 'client_group'] : ['listener', 'name']
+}
 const label = (entry: unknown, fallback: string) => {
-  const name = isObject(entry) && typeof entry.name === 'string' ? entry.name : null
-  return name === null ? fallback : `${isTun(entry) ? 'TUN' : 'listener'} ${name}`
+  const [noun, key] = nounOf(entry)
+  const name = isObject(entry) && typeof entry[key] === 'string' ? (entry[key] as string) : null
+  return name === null ? fallback : `${noun} ${name}`
 }
 
 const messageOr = (given: unknown, fallback: string) => (typeof given === 'string' && given.trim() ? given : fallback)
@@ -559,7 +594,7 @@ function addEntry({ b, rows, custom }: EntryCtx) {
   if (!Number.isInteger(position) || position < 0 || position > rows.length) {
     return unprocessable(`Position ${position} is out of range (0 to ${rows.length})`)
   }
-  const message = messageOr(b.message, `Add ${label(b.entry, isTun(b.entry) ? 'TUN' : 'listener')}`)
+  const message = messageOr(b.message, `Add ${label(b.entry, nounOf(b.entry)[0])}`)
   rows.splice(position, 0, { id: nextRowId(rows), enabled: true, note: b.note ?? '', entry: b.entry })
   return { rows, custom, message }
 }

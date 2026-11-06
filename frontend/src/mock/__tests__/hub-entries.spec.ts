@@ -117,10 +117,41 @@ describe('mock hub entries: mutations', () => {
   })
 
   it('refuses a non-server kind', async () => {
-    const res = await add({ client_group: 'g', client_proxies: [] })
+    const res = await add({ rule_group: 'g', rules: [] })
     expect(res.status).toBe(422)
-    expect(res.body.message).toBe('Forms for client_group entries come in a later stage')
+    expect(res.body.message).toBe('Forms for rule_group entries come in a later stage')
     expect((await send('POST', '/entries/check', { entry: { rule_group: 'r' } }, null)).status).toBe(422)
+  })
+
+  it('accepts client groups and names their revisions', async () => {
+    const status = await call('/status')
+    expect(status.body.features).toContain('forms-exits')
+    const group = { client_group: 'nl', client_proxies: [{ address: 'a:1', protocol: { type: 'socks' } }] }
+    expect((await add(group)).status).toBe(200)
+    const history = async () => (await call('/config/revisions')).body
+    expect(JSON.stringify(await history())).toContain('Add exit nl')
+    const id = (await rows())[0].id
+    await send('PUT', `/entries/${id}`, { entry: { ...group, client_proxies: [] } }, await live())
+    expect(JSON.stringify(await history())).toContain('Edit exit nl')
+    await send('PUT', `/entries/${id}`, { entry: { ...group, client_proxies: [] }, enabled: false }, await live())
+    expect(JSON.stringify(await history())).toContain('Disable exit nl')
+    expect((await send('POST', '/entries/check', { entry: group }, null)).status).toBe(200)
+  })
+
+  it('refuses an inline client named like a listener, or like another client of its item', async () => {
+    await add(server('edge'))
+    const hop = (name: string) => ({ name, address: 'a:1', protocol: { type: 'socks' } })
+    const clash = await add({ client_group: 'g', client_proxies: [hop('edge')] })
+    expect(clash.status).toBe(422)
+    expect(clash.body.problems[0].message).toBe('name `edge` is already defined by panel entry 1')
+    const twice = await add({ client_group: 'g2', client_proxies: [hop('x'), { chain: [hop('x')] }] })
+    expect(twice.status).toBe(422)
+    expect(twice.body.problems[0].message).toBe('name `x` is defined more than once in panel entry 2')
+    const own = await add({ client_group: 'g3', client_proxies: [hop('g3')] })
+    expect(own.status).toBe(422)
+    // a block rule's clients, and a string hop, claim nothing
+    const quiet = await add({ ...server('s2', 9), rules: [{ action: 'block', client_chain: hop('edge') }, { client_chain: ['edge'] }] })
+    expect(quiet.status).toBe(200)
   })
 
   it('replaces, disables and reports 404 for an unknown id', async () => {

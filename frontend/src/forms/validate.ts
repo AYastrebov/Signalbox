@@ -5,12 +5,12 @@
 // gen:validator`) from the pinned schema the hub serves. ajv's runtime compiler runs the
 // code it generates with `new Function`, which the hub's CSP refuses.
 import type { ErrorObject } from 'ajv'
-import { validateServerEntry, validateTunEntry } from './entry-validator.generated'
+import { validateClientGroupEntry, validateServerEntry, validateTunEntry } from './entry-validator.generated'
 import { problemId, type FieldProblem } from './rules'
 
-/** The entry kinds a form validates: a listener (`$defs/serverEntry`) or a TUN (`$defs/tunEntry`). */
-export type EntryKind = 'server' | 'tun'
-const VALIDATORS = { server: validateServerEntry, tun: validateTunEntry }
+/** The entry kinds a form validates: a listener (`$defs/serverEntry`), a TUN (`$defs/tunEntry`) or an exit (`$defs/clientGroupEntry`). */
+export type EntryKind = 'server' | 'tun' | 'client_group'
+const VALIDATORS = { server: validateServerEntry, tun: validateTunEntry, client_group: validateClientGroupEntry }
 
 /** `/protocol/reality_targets/x.example.com/dest` to `protocol.reality_targets.x.example.com.dest`. */
 function pathOf(pointer: string): string {
