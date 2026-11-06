@@ -11,3 +11,6 @@ export declare const validateServerEntry: Validator
 
 /** ajv's validator for `#/$defs/tunEntry`, compiled ahead of time. */
 export declare const validateTunEntry: Validator
+
+/** ajv's validator for `#/$defs/clientGroupEntry`, compiled ahead of time. */
+export declare const validateClientGroupEntry: Validator
