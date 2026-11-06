@@ -1,6 +1,7 @@
 // Cross-field rules a form enforces up front, from specs/research/shoes-config-model.md §8
 // (the table is cited per rule) and shoes-protocols.md. The JSON Schema covers shapes; these
 // are the checks it can't express. Every rule treats an alias as its canonical key.
+import { identityRules } from './certificate-rules'
 import { protocolSpec } from './registry'
 
 /**
@@ -48,15 +49,8 @@ function hybridOnly(groups: unknown): boolean {
   return Array.isArray(groups) && groups.length > 0 && groups.every((g) => typeof g === 'string' && HYBRID.has(g))
 }
 
-/** certificate_source XOR (cert AND key) (certificates/mod.rs:645-664). */
-function identity(base: string, o: Obj, out: FieldProblem[]) {
-  const source = present(o.certificate_source) && o.certificate_source !== ''
-  const cert = present(o.cert) && o.cert !== ''
-  const key = present(o.key) && o.key !== ''
-  if (source && (cert || key)) out.push({ path: join(base, 'certificate_source'), messageKey: msg('identityBoth') })
-  else if (!source && !cert && !key) out.push({ path: join(base, 'certificate_source'), messageKey: msg('identityMissing') })
-  else if (!source && cert !== key) out.push({ path: join(base, cert ? 'key' : 'cert'), messageKey: msg('identityPartial') })
-}
+/** certificate_source XOR (cert AND key) (certificates/mod.rs:660-683). */
+const identity = (base: string, o: Obj, out: FieldProblem[]) => out.push(...identityRules(o, base))
 
 const nativeEncryption = (v: unknown) => typeof v === 'string' && v !== '' && v !== 'none'
 

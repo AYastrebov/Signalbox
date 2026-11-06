@@ -1,0 +1,620 @@
+// Cross-field rules for stage 4's routing kinds: rule groups (policies and rule-set files) and
+// DNS groups (specs/27-protocol-forms.md, "Stage 4", Routing). Each rule cites where shoes v0.3.6
+// refuses the case, by path under src/. Like rules.ts, these are the checks the JSON Schema
+// can't express, and an alias counts as its canonical key (`rule`, `mask`, `client_chain`,
+// `client_proxy`, `dns_server`).
+import { chainRules, expandGroup } from './exit-rules'
+import { DNS_PROTOCOLS, RULE_SOURCE_FORMATS } from './registry'
+import type { DnsProtocol } from './registry/types'
+import type { FieldProblem } from './rules'
+
+type Obj = Record<string, unknown>
+
+/** Every entry the routing rules look across, from all sources, by name. */
+export interface RoutingContext {
+  /** Every rule group; the edited one may be in it under its old or new name. */
+  ruleGroups: Map<string, Obj>
+  /** Every DNS group; the edited one may be in it under its old or new name. */
+  dnsGroups: Map<string, Obj>
+  /** Every client group, for the chain checks. */
+  clientGroups: Map<string, Obj>
+  /** Every TUN entry, for the fake IP overlap. */
+  tuns: Map<string, Obj>
+}
+
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const present = (v: unknown) => v !== undefined && v !== null
+const pick = (o: Obj, ...names: string[]) => names.find((n) => n in o)
+const join = (...parts: string[]) => parts.filter((p) => p !== '').join('.')
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
+const msg = (key: string) => `forms.problem.${key}`
+
+// ---------------------------------------------------------------------------------------------
+// Addresses
+
+export interface Ip {
+  v6: boolean
+  n: bigint
+}
+
+/** An IPv4 or IPv6 literal (brackets allowed), with IPv4-mapped IPv6 read as IPv4 (`to_canonical`). */
+export function parseIp(text: string): Ip | null {
+  const s = text.trim().replace(/^\[(.*)\]$/, '$1')
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s)
+  if (v4) {
+    const parts = v4.slice(1).map(Number)
+    if (parts.some((p) => p > 255)) return null
+    return { v6: false, n: parts.reduce((a, p) => (a << 8n) | BigInt(p), 0n) }
+  }
+  if (!s.includes(':') || !/^[0-9a-fA-F:.]+$/.test(s)) return null
+  let body = s
+  const tail = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(body)
+  if (tail) {
+    const ip = parseIp(tail[1])
+    if (!ip) return null
+    body = `${body.slice(0, tail.index)}${(ip.n >> 16n).toString(16)}:${(ip.n & 0xffffn).toString(16)}`
+  }
+  const halves = body.split('::')
+  if (halves.length > 2) return null
+  const groups = (h: string) => (h === '' ? [] : h.split(':'))
+  const head = groups(halves[0])
+  const rest = halves.length === 2 ? groups(halves[1]) : []
+  const fill = 8 - head.length - rest.length
+  if ((halves.length === 1 && fill !== 0) || fill < 0) return null
+  const all = [...head, ...Array<string>(fill).fill('0'), ...rest]
+  if (all.some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return null
+  return { v6: true, n: all.reduce((a, g) => (a << 16n) | BigInt(parseInt(g, 16)), 0n) }
+}
+
+const bits = (ip: Ip) => (ip.v6 ? 128n : 32n)
+/** An IPv4-mapped IPv6 address as IPv4. */
+const canonical = (ip: Ip): Ip => (ip.v6 && ip.n >> 32n === 0xffffn ? { v6: false, n: ip.n & 0xffffffffn } : ip)
+
+interface Net extends Ip {
+  prefix: bigint
+}
+
+/** `a.b.c.d/len` or `v6/len`, without IPv4-mapped folding; null if it doesn't parse. */
+function parseCidr(text: string): Net | null {
+  const m = /^([^/]+)\/(\d{1,3})$/.exec(text.trim())
+  if (!m) return null
+  const s = m[1].replace(/^\[(.*)\]$/, '$1')
+  const ip = parseIp(s)
+  if (!ip) return null
+  const prefix = BigInt(Number(m[2]))
+  if (prefix > bits(ip)) return null
+  return { ...ip, prefix }
+}
+
+const shift = (net: Net) => bits(net) - net.prefix
+const contains = (net: Net, ip: Ip) => net.v6 === ip.v6 && ip.n >> shift(net) === net.n >> shift(net)
+
+/** A legacy mask that is an IP, a CIDR or an `ip:port`. */
+function ipMask(s: string): boolean {
+  const t = s.trim()
+  if (parseCidr(t) || parseIp(t)) return true
+  const bracket = /^\[(.+)\]:\d+$/.exec(t)
+  if (bracket) return !!parseIp(bracket[1])
+  const port = /^(.+):\d+$/.exec(t)
+  return !!port && !port[1].includes(':') && !!parseIp(port[1])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule groups
+
+/** shoes' built-in policy groups (src/rule_set/mod.rs:166-170). */
+const BUILT_IN_GROUPS: readonly string[] = ['allow-all-direct', 'block-all']
+
+/** An item of a rule group that is a rule-set file: a string or a mapping with `path` (groups.rs:466-472). */
+const isSourceItem = (v: unknown) => typeof v === 'string' || (isObj(v) && 'path' in v)
+
+/** A group of rule-set files, not policies (groups.rs:445-497). */
+const isSourceGroup = (entry: Obj | undefined) => {
+  if (!entry) return false
+  const key = pick(entry, 'rules', 'rule')
+  const items = asList(key ? entry[key] : undefined)
+  return items.length > 0 && items.every(isSourceItem)
+}
+
+const STRING_KEYS = new Set(['domain', 'domain_suffix', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex', 'ip_cidr'])
+const MAX_STRING_BYTES = 64 * 1024
+const encoder = new TextEncoder()
+
+/** compile.rs:61-68: "rule strings must be ASCII and at most 64 KiB". */
+function ruleString(s: string, path: string, out: FieldProblem[]) {
+  const ascii = [...s].every((ch) => ch.charCodeAt(0) < 128)
+  if (!ascii || encoder.encode(s).length > MAX_STRING_BYTES) out.push({ path, messageKey: msg('rule.ruleString') })
+}
+
+/** A port range shoes takes: `start:end`, 1 <= start <= end <= 65535 (compile.rs:132-148). */
+function portRange(s: unknown): boolean {
+  const m = typeof s === 'string' ? /^(\d{1,5}):(\d{1,5})$/.exec(s) : null
+  if (!m) return false
+  const [a, b] = [Number(m[1]), Number(m[2])]
+  return a >= 1 && b <= 65535 && a <= b
+}
+
+/** The checks for one mask value at `path`, through `all`, `any`, `not` and lists. */
+function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
+  if (typeof value === 'string') {
+    ruleString(value, path, out)
+    // compile.rs:283-293: "legacy wildcard mask … is unsupported; use subdomains or domain_pattern".
+    if (!ipMask(value) && (value.startsWith('.') || value.includes('*'))) out.push({ path, messageKey: msg('rule.legacyWildcard') })
+    return
+  }
+  if (Array.isArray(value)) {
+    // rules/config.rs:20-22: "masks cannot be empty".
+    if (value.length === 0) out.push({ path, messageKey: msg('rule.matchEmpty') })
+    value.forEach((v, i) => maskRules(v, join(path, String(i)), ctx, own, out))
+    return
+  }
+  if (!isObj(value)) return
+  if ('path' in value) {
+    out.push(...ruleSourceRules(value, path))
+    return
+  }
+  const keys = Object.keys(value)
+  if (keys.length !== 1) return
+  const key = keys[0]
+  const v = value[key]
+  const at = join(path, key)
+  if (key === 'all' || key === 'any') {
+    // config.rs:62-65: "all/any requires at least one predicate".
+    if (Array.isArray(v) && v.length === 0) out.push({ path: at, messageKey: msg('rule.matchEmpty') })
+    else if (Array.isArray(v)) v.forEach((c, i) => maskRules(c, join(at, String(i)), ctx, own, out))
+  } else if (key === 'not') maskRules(v, at, ctx, own, out)
+  // compile.rs:79-82: "any_destination must be true".
+  else if (key === 'any_destination' && v === false) out.push({ path: at, messageKey: msg('rule.anyDestination') })
+  else if (key === 'rule_group' && typeof v === 'string') {
+    // compile.rs:155-167: a mask names a group of files; a policy group is refused, so is an unknown one.
+    const target = v === own.rule_group ? own : ctx.ruleGroups.get(v)
+    if (BUILT_IN_GROUPS.includes(v) || (target && !isSourceGroup(target))) out.push({ path: at, messageKey: msg('rule.groupNotSource'), params: { name: v } })
+    else if (!target) out.push({ path: at, messageKey: msg('rule.unknownGroup'), params: { name: v } })
+  } else if (key === 'destination_port' && Array.isArray(v)) {
+    // compile.rs:118-121: "typed destination ports must be 1-65535".
+    v.forEach((p, i) => {
+      if (p === 0) out.push({ path: join(at, String(i)), messageKey: msg('rule.port') })
+    })
+  } else if (key === 'destination_port_range' && Array.isArray(v)) {
+    v.forEach((s, i) => {
+      if (!portRange(s)) out.push({ path: join(at, String(i)), messageKey: msg('rule.portRange') })
+    })
+  } else if (STRING_KEYS.has(key) && Array.isArray(v)) {
+    v.forEach((s, i) => {
+      if (typeof s === 'string') ruleString(s, join(at, String(i)), out)
+    })
+  }
+}
+
+/** Whether a mask has an IP condition: `ip_cidr`, or a legacy IP mask, at any depth. */
+function hasIp(value: unknown): boolean {
+  if (typeof value === 'string') return ipMask(value)
+  if (Array.isArray(value)) return value.some(hasIp)
+  if (!isObj(value) || 'path' in value) return false
+  return Object.entries(value).some(([k, v]) => (k === 'ip_cidr' ? asList(v).length > 0 : k === 'all' || k === 'any' || k === 'not' ? hasIp(v) : false))
+}
+
+/** `host` or `host:port` (NetLocation::from_str with a default port, address.rs). */
+function hostPort(s: unknown): boolean {
+  if (typeof s !== 'string' || s.trim() === '') return false
+  const t = s.trim()
+  const portOk = (p: string | undefined) => p === undefined || (/^\d{1,5}$/.test(p) && Number(p) <= 65535)
+  const bracket = /^\[([^\]]+)\](?::([^:]*))?$/.exec(t)
+  if (bracket) return !!parseIp(bracket[1]) && portOk(bracket[2])
+  if ((t.match(/:/g) ?? []).length > 1) return !!parseIp(t)
+  const [host, port] = t.split(':')
+  return /^[A-Za-z0-9._-]+$/.test(host) && portOk(port)
+}
+
+/** The hops of one chain value: a name, a list of hops, `{chain: [...]}` or an inline client. */
+function chainHops(value: unknown): { hops: unknown[]; base: string } {
+  if (Array.isArray(value)) return { hops: value, base: '' }
+  if (isObj(value) && 'chain' in value) return { hops: asList(value.chain), base: 'chain' }
+  return { hops: [value], base: '' }
+}
+
+/** chainRules for a chain value at `path`; a lone name's or client's problems sit on the value itself. */
+function chainProblems(value: unknown, groups: Map<string, Obj>, path: string): FieldProblem[] {
+  const { hops, base } = chainHops(value)
+  const at = join(path, base)
+  const single = !Array.isArray(value) && base === ''
+  return chainRules(hops, groups, at).map((p) => (single && (p.path === `${at}.0` || p.path.startsWith(`${at}.0.`)) ? { ...p, path: path + p.path.slice(`${at}.0`.length) } : p))
+}
+
+/** The checks for one rule object (src/config/types/rules.rs:228-330). */
+function policyRules(rule: Obj, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
+  const mk = pick(rule, 'masks', 'mask')
+  // The schema requires a mask; the form drops it when no condition is left (rules/config.rs:20-22).
+  if (!mk || !present(rule[mk])) out.push({ path: join(path, mk ?? 'masks'), messageKey: msg('rule.matchEmpty') })
+  else maskRules(rule[mk], join(path, mk), ctx, own, out)
+  // rules.rs:259-263: a block rule's chain and override_address are never parsed.
+  if (rule.action === 'block') return
+  if ('override_address' in rule && rule.override_address !== null && !hostPort(rule.override_address)) {
+    // rules.rs:264-273: "invalid override_address … expected format like 'host:port' or 'host'".
+    out.push({ path: join(path, 'override_address'), messageKey: msg('rule.overrideAddress') })
+  }
+  const proxies = pick(rule, 'client_proxies', 'client_proxy')
+  const chains = pick(rule, 'client_chains', 'client_chain')
+  const filled = (k: string | undefined) => !!k && present(rule[k]) && !(Array.isArray(rule[k]) && (rule[k] as unknown[]).length === 0)
+  if (filled(proxies) && filled(chains)) {
+    // rules.rs:276-286: "cannot specify both 'client_proxies' and 'client_chains'/'client_chain'".
+    out.push({ path: join(path, proxies as string), messageKey: msg('rule.proxiesAndChains') })
+    return
+  }
+  // client_chains and client_chain read the same (rules.rs:242-247).
+  if (chains && present(rule[chains])) out.push(...chainProblems(rule[chains], ctx.clientGroups, join(path, chains)))
+  else if (proxies && filled(proxies)) {
+    // rules.rs:288-307: the deprecated proxies are one hop, a pool when several.
+    const list = asList(rule[proxies])
+    const at = join(path, proxies)
+    const hop = list.length === 1 ? list[0] : { pool: list }
+    out.push(...chainRules([hop], ctx.clientGroups, at).map((p) => ({ ...p, path: p.path.replace(new RegExp(`^${at.replace(/\./g, '\\.')}\\.0(\\.pool)?`), at) })))
+  }
+}
+
+/** The policy rules of a rule group, with their paths; none for a group of files. */
+function groupItems(entry: Obj): { key: string; items: unknown[]; at: (i: number) => string } {
+  const key = pick(entry, 'rules', 'rule') ?? 'rules'
+  const value = entry[key]
+  return { key, items: asList(value), at: (i) => (Array.isArray(value) ? join(key, String(i)) : key) }
+}
+
+/**
+ * The checks for one `rule_group` entry: the name, the group's kind by its items, each rule's
+ * Match, action and chain, and each rule-set file. `ctx` holds every group from all sources.
+ */
+export function ruleGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] {
+  const out: FieldProblem[] = []
+  const name = entry.rule_group
+  // rule_set/mod.rs:166-180: "duplicate or empty rule group name", the built-ins included.
+  if (name === '') out.push({ path: 'rule_group', messageKey: msg('required') })
+  else if (typeof name === 'string' && BUILT_IN_GROUPS.includes(name)) out.push({ path: 'rule_group', messageKey: msg('rule.nameBuiltIn') })
+  const { key, items, at } = groupItems(entry)
+  // groups.rs:456-458: "rule group cannot be empty".
+  if (items.length === 0) {
+    out.push({ path: key, messageKey: msg('rule.groupEmpty') })
+    return out
+  }
+  const sources = items.filter(isSourceItem).length
+  // groups.rs:479-483: "rule group cannot mix policies with file sources".
+  if (sources > 0 && sources < items.length) {
+    out.push({ path: key, messageKey: msg('rule.groupMixed') })
+    return out
+  }
+  items.forEach((item, i) => {
+    if (sources > 0) out.push(...ruleSourceRules(item, at(i)))
+    else if (isObj(item)) policyRules(item, at(i), ctx, entry, out)
+  })
+  return out
+}
+
+/**
+ * What shoes only warns about in a rule group: a block rule whose IP conditions don't resolve
+ * can let traffic fall through (types/rules.rs:50-56).
+ */
+export function ruleGroupWarnings(entry: Obj): FieldProblem[] {
+  const { items, at } = groupItems(entry)
+  if (items.some(isSourceItem)) return []
+  const out: FieldProblem[] = []
+  items.forEach((rule, i) => {
+    if (!isObj(rule) || rule.action !== 'block' || rule.no_resolve !== true) return
+    const mk = pick(rule, 'masks', 'mask')
+    if (mk && hasIp(rule[mk])) out.push({ path: join(at(i), 'no_resolve'), messageKey: msg('rule.blockNoResolve') })
+  })
+  return out
+}
+
+/**
+ * The checks for one rule-set file at `path`: a path string, or `{path, format, behavior, code,
+ * attributes}` (src/rule_set/mod.rs:40-51). A string's problems sit on the string itself.
+ */
+export function ruleSourceRules(source: unknown, path: string): FieldProblem[] {
+  const out: FieldProblem[] = []
+  const o: Obj = typeof source === 'string' ? { path: source } : isObj(source) ? source : {}
+  const at = (k: string) => (typeof source === 'string' ? path : join(path, k))
+  const file = typeof o.path === 'string' ? o.path : ''
+  if (file === '') {
+    out.push({ path: at('path'), messageKey: msg('required') })
+    return out
+  }
+  const ext = /\.([^./\\]+)$/.exec(file)?.[1].toLowerCase() ?? ''
+  const written = typeof o.format === 'string' ? o.format : undefined
+  // mod.rs:93-117: magic bytes, then the extension; a .dat never detects.
+  if (!written && ext === 'dat') {
+    out.push({ path: at('format'), messageKey: msg('rule.sourceDetect') })
+    return out
+  }
+  const f = RULE_SOURCE_FORMATS.find((x) => (written ? x.format === written : x.extensions.includes(ext)))
+  if (!f) return out
+  const behavior = o.behavior
+  if (present(behavior)) {
+    // mod.rs:256-263: "behavior is only valid for Mihomo formats".
+    if (f.behavior === 'none') out.push({ path: at('behavior'), messageKey: msg('rule.sourceBehavior') })
+    // rule_set/mrs.rs:47-56: "unsupported MRS behavior (classical is not supported)".
+    else if (f.behaviors && !f.behaviors.includes(behavior as 'domain')) out.push({ path: at('behavior'), messageKey: msg('rule.sourceMrsClassical') })
+  } else if (f.behavior === 'required') {
+    // mod.rs:295-300: "Mihomo YAML/text requires behavior".
+    out.push({ path: at('behavior'), messageKey: msg('rule.sourceBehaviorRequired') })
+  }
+  const attributes = asList(o.attributes)
+  if (!f.code) {
+    // mod.rs:264-271: "code and attributes are only valid for DAT formats".
+    if (present(o.code)) out.push({ path: at('code'), messageKey: msg('rule.sourceDatOnly') })
+    if (attributes.length > 0) out.push({ path: at('attributes'), messageKey: msg('rule.sourceDatOnly') })
+    return out
+  }
+  // mod.rs:303-310: "DAT sources require an explicit code".
+  if (typeof o.code !== 'string' || o.code === '') out.push({ path: at('code'), messageKey: msg('rule.sourceCode') })
+  // rule_set/geodata.rs:106-108: "GeoIP has no attribute filters".
+  if (!f.attributes && attributes.length > 0) out.push({ path: at('attributes'), messageKey: msg('rule.sourceGeoipAttributes') })
+  return out
+}
+
+// ---------------------------------------------------------------------------------------------
+// DNS groups
+
+export interface DnsUrl {
+  scheme: DnsProtocol['scheme']
+  /** The host without brackets; empty for `system`. */
+  host: string
+  port?: number
+  path?: string
+  /** The host is an IP literal. */
+  ip: boolean
+}
+
+/**
+ * A DNS server URL as shoes parses it (ParsedDnsUrl::parse_with_server_name,
+ * src/dns/parsed.rs:176-250): `system`, or a known scheme with a host, and the scheme's port
+ * when the URL has none. Null for anything shoes refuses.
+ */
+export function parseDnsUrl(url: string): DnsUrl | null {
+  if (url === 'system') return { scheme: 'system', host: '', ip: false }
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(url)
+  const proto = m ? DNS_PROTOCOLS.find((p) => p.scheme === m[1].toLowerCase() && p.scheme !== 'system') : undefined
+  if (!proto) return null
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  const host = u.hostname.replace(/^\[(.*)\]$/, '$1')
+  if (host === '') return null
+  const out: DnsUrl = { scheme: proto.scheme, host, port: u.port ? Number(u.port) : proto.port, ip: !!parseIp(host) }
+  if (proto.path !== undefined) out.path = u.pathname
+  return out
+}
+
+/** DnsServerSpec::is_url_string (types/dns.rs:82-84): anything else names a DNS group. */
+const isUrlString = (s: string) => s === 'system' || s.includes('://')
+
+/** The clients one hop holds, its groups expanded. */
+function hopClients(hop: unknown, groups: Map<string, Obj>): Obj[] {
+  if (typeof hop === 'string') return expandGroup(hop, groups)
+  if (isObj(hop) && 'pool' in hop) return asList(hop.pool).flatMap((s) => hopClients(s, groups))
+  return isObj(hop) ? [hop] : []
+}
+
+const protocolIs = (c: Obj, type: string) => isObj(c.protocol) && c.protocol.type === type
+
+/** is_chain_direct_only (validate.rs:974-993): one hop, every client in it direct. */
+function directOnly(value: unknown, groups: Map<string, Obj>): boolean {
+  const { hops } = chainHops(value)
+  return hops.length === 1 && hopClients(hops[0], groups).every((c) => protocolIs(c, 'direct'))
+}
+
+/** chain_uses_wireguard (validate.rs:955-972), after the groups expand. */
+const usesWireguard = (value: unknown, groups: Map<string, Obj>) => chainHops(value).hops.some((h) => hopClients(h, groups).some((c) => protocolIs(c, 'wireguard')))
+
+const serversOf = (group: Obj | undefined) => {
+  if (!group) return []
+  const key = pick(group, 'dns_servers', 'dns_server')
+  return asList(key ? group[key] : undefined)
+}
+
+/** The servers a DNS group splices in, composition followed (validate.rs:680-699). */
+function expandServers(name: string, groups: Map<string, Obj>, seen = new Set<string>()): unknown[] {
+  if (seen.has(name)) return []
+  seen.add(name)
+  return serversOf(groups.get(name)).flatMap((s) => (typeof s === 'string' && !isUrlString(s) ? expandServers(s, groups, seen) : [s]))
+}
+
+/** Whether `from` reaches `to` through composition references. */
+function reachesDns(from: string, to: string, groups: Map<string, Obj>, seen = new Set<string>()): boolean {
+  if (from === to) return true
+  if (seen.has(from)) return false
+  seen.add(from)
+  return serversOf(groups.get(from)).some((s) => typeof s === 'string' && !isUrlString(s) && reachesDns(s, to, groups, seen))
+}
+
+/** A fake IP value that turns it on: `true` or options (FakeIpConfig::options, fake_ip/options.rs:13-21). */
+const fakeOn = (v: unknown) => v === true || isObj(v)
+
+const DEFAULT_V4_RANGE = '198.18.0.0/15'
+const DEFAULT_MAX_ENTRIES = 65_536
+/** persistence.rs:10-16: (256 MiB - 4096) / 700 snapshot bytes per entry. */
+const MAX_PERSISTENT_ENTRIES = Math.floor((256 * 1024 * 1024 - 4096) / 700)
+const MAPPED: Net = { v6: true, n: 0xffffn << 32n, prefix: 96n }
+
+/** The fake IP checks (fake_ip/pool.rs:27-192, responder.rs:132-151); returns the pool's valid ranges. */
+function fakeIpRules(entry: Obj, ctx: RoutingContext, out: FieldProblem[]): Net[] {
+  const value = entry.fake_ip
+  const o: Obj = isObj(value) ? value : {}
+  // options.rs:52-63: a missing ipv4_range is the default; null turns the family off.
+  const sources: Array<[string, unknown, boolean]> = [
+    ['ipv4_range', 'ipv4_range' in o ? o.ipv4_range : DEFAULT_V4_RANGE, false],
+    ['ipv6_range', o.ipv6_range, true],
+  ]
+  if (sources.every(([, v]) => !present(v))) {
+    // pool.rs:183-187: "fake IP requires at least one address family".
+    out.push({ path: 'fake_ip', messageKey: msg('dns.fakeIpFamily') })
+    return []
+  }
+  const ranges: Net[] = []
+  let capacity = 0n
+  let sound = true
+  for (const [key, v, v6] of sources) {
+    if (typeof v !== 'string') continue
+    const at = join('fake_ip', key)
+    const net = parseCidr(v)
+    // pool.rs:27-37: "fake IP range must have the specified family and no host bits".
+    if (!net || net.v6 !== v6 || net.n & ((1n << shift(net)) - 1n)) {
+      out.push({ path: at, messageKey: msg('dns.fakeIpRange') })
+      sound = false
+      continue
+    }
+    // pool.rs:38-45: "fake IPv6 range must not overlap IPv4-mapped addresses".
+    if (v6 && (contains(net, MAPPED) || contains(MAPPED, net))) {
+      out.push({ path: at, messageKey: msg('dns.fakeIpMapped') })
+      sound = false
+      continue
+    }
+    // pool.rs:46-63: the network and base+1 are kept out, and IPv4's broadcast too.
+    const count = (1n << shift(net)) - (v6 ? 2n : 3n)
+    if (count < 1n) {
+      out.push({ path: at, messageKey: msg('dns.fakeIpSmall') })
+      sound = false
+      continue
+    }
+    capacity += count
+    ranges.push(net)
+  }
+  const max = typeof o.max_entries === 'number' ? o.max_entries : DEFAULT_MAX_ENTRIES
+  // pool.rs:166-175: "fake IP max_entries must be positive and fit the address ranges".
+  if (sound && (max <= 0 || BigInt(Math.floor(max)) > capacity)) {
+    out.push({ path: 'fake_ip.max_entries', messageKey: msg('dns.fakeIpMaxEntries'), params: { capacity: capacity.toString() } })
+  }
+  if ('state_file' in o && o.state_file !== null) {
+    const file = o.state_file
+    // responder.rs:143-151: "fake DNS state_file must not be empty".
+    if (file === '') out.push({ path: 'fake_ip.state_file', messageKey: msg('required') })
+    // pool.rs:139-151: "fake DNS state_file suffix .lock is reserved for ownership locks".
+    else if (typeof file === 'string' && /\.lock$/i.test(file)) out.push({ path: 'fake_ip.state_file', messageKey: msg('lockSuffix') })
+    else if (typeof file === 'string') {
+      // pool.rs:152-158: "persistent fake IP max_entries must not exceed …".
+      if (max > MAX_PERSISTENT_ENTRIES) out.push({ path: 'fake_ip.max_entries', messageKey: msg('dns.fakeIpPersistMax'), params: { max: MAX_PERSISTENT_ENTRIES } })
+      // validate.rs:284-295: "multiple fake DNS contexts own the same state_file".
+      for (const [name, g] of ctx.dnsGroups) {
+        if (name !== entry.dns_group && isObj(g.fake_ip) && g.fake_ip.state_file === file) {
+          out.push({ path: 'fake_ip.state_file', messageKey: msg('dns.stateFileShared'), params: { name } })
+        }
+      }
+    }
+  }
+  // config/fake_dns.rs:13-45: a TUN's address or gateway inside the pool, base+1 excepted.
+  for (const [key, tun] of ctx.tuns) {
+    for (const k of ['address', 'destination']) {
+      const raw = tun[k]
+      const ip = typeof raw === 'string' ? parseIp(raw.split('/')[0]) : null
+      if (!ip) continue
+      const c = canonical(ip)
+      if (ranges.some((r) => contains(r, c) && c.n !== r.n + 1n)) {
+        out.push({ path: 'fake_ip', messageKey: msg('dns.tunOverlap'), params: { name: typeof tun.name === 'string' ? tun.name : key, ip: raw as string } })
+      }
+    }
+  }
+  return ranges
+}
+
+/** dns/builder.rs:705-725: a server's or bootstrap's IP inside this group's fake IP pool. */
+function endpointInRange(url: DnsUrl | null, ranges: Net[], path: string, out: FieldProblem[]) {
+  const ip = url?.ip ? parseIp(url.host) : null
+  if (ip && ranges.some((r) => contains(r, canonical(ip)))) out.push({ path, messageKey: msg('dns.serverInRange'), params: { ip: url!.host } })
+}
+
+/** The checks for one DNS server object at `path` (DnsServerSpec::WithOptions, types/dns.rs:35-76). */
+function serverRules(s: Obj, path: string, groups: Map<string, Obj>, ctx: RoutingContext, ranges: Net[], out: FieldProblem[]) {
+  const url = typeof s.url === 'string' ? parseDnsUrl(s.url) : null
+  // validate.rs:850-852: the URL must parse.
+  if (typeof s.url === 'string' && !url) out.push({ path: join(path, 'url'), messageKey: msg('dns.url') })
+  endpointInRange(url, ranges, join(path, 'url'), out)
+  if ('native_cache_secs' in s) {
+    // dns.rs:26-31: an explicit null is refused.
+    if (s.native_cache_secs === null) out.push({ path: join(path, 'native_cache_secs'), messageKey: msg('dns.nativeCacheNull') })
+    // validate.rs:862-867: "native_cache_secs is only supported for system DNS resolver".
+    else if (url && url.scheme !== 'system') out.push({ path: join(path, 'native_cache_secs'), messageKey: msg('dns.nativeCacheSystem') })
+  }
+  const chain = s.client_chain
+  const routed = present(chain) && !(Array.isArray(chain) && chain.length === 0)
+  const chainAt = join(path, 'client_chain')
+  if (routed && url) {
+    const proto = DNS_PROTOCOLS.find((p) => p.scheme === url.scheme)
+    // validate.rs:886-892: "client_chain is not supported for system DNS resolver".
+    if (proto?.route === 'none') out.push({ path: chainAt, messageKey: msg('dns.systemChain') })
+    // validate.rs:894-909: "UDP DNS only supports direct client_chain", and H3 the same.
+    else if (proto?.route === 'direct' && !directOnly(chain, ctx.clientGroups)) out.push({ path: chainAt, messageKey: msg('dns.directOnly'), params: { protocol: url.scheme } })
+    else out.push(...chainProblems(chain, ctx.clientGroups, chainAt))
+  }
+  const bootstrap = typeof s.bootstrap_url === 'string' ? s.bootstrap_url : undefined
+  // validate.rs:910-916: "WireGuard DNS requires a literal upstream IP and no bootstrap_url".
+  if (routed && url && usesWireguard(chain, ctx.clientGroups) && ((url.scheme !== 'system' && !url.ip) || bootstrap !== undefined)) {
+    out.push({ path: join(path, 'url'), messageKey: msg('dns.wireguardLiteral') })
+  }
+  if (bootstrap === undefined) return
+  const at = join(path, 'bootstrap_url')
+  if (groups.has(bootstrap)) {
+    // validate.rs:410-433: "DNS bootstrap cannot depend on a WireGuard-routed group".
+    const tunnel = expandServers(bootstrap, groups).some((x) => isObj(x) && present(x.client_chain) && usesWireguard(x.client_chain, ctx.clientGroups))
+    if (tunnel) out.push({ path: at, messageKey: msg('dns.bootstrapWireguard'), params: { name: bootstrap } })
+    return
+  }
+  // validate.rs:918-937: "… contains hostname - must use IP address or dns_group name".
+  const b = parseDnsUrl(bootstrap)
+  if (!b || (b.scheme !== 'system' && !b.ip)) out.push({ path: at, messageKey: msg('dns.bootstrap') })
+  else endpointInRange(b, ranges, at, out)
+}
+
+/**
+ * The checks for one `dns_group` entry: at least one server, composition, each server's URL,
+ * route, bootstrap and options, and fake IP. `ctx` holds every DNS group, client group and TUN
+ * from all sources.
+ */
+export function dnsGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] {
+  const out: FieldProblem[] = []
+  const own = typeof entry.dns_group === 'string' ? entry.dns_group : ''
+  if (entry.dns_group === '') out.push({ path: 'dns_group', messageKey: msg('required') })
+  const groups = new Map(ctx.dnsGroups)
+  if (own) groups.set(own, entry)
+  const ranges = fakeOn(entry.fake_ip) ? fakeIpRules(entry, ctx, out) : []
+  const key = pick(entry, 'dns_servers', 'dns_server') ?? 'dns_servers'
+  const value = entry[key]
+  const servers = asList(value)
+  // dns/builder.rs:857-858: "no DNS servers configured".
+  if (servers.length === 0) out.push({ path: key, messageKey: msg('dns.serversEmpty') })
+  servers.forEach((s, i) => {
+    const at = Array.isArray(value) ? join(key, String(i)) : key
+    if (isObj(s)) serverRules(s, at, groups, ctx, ranges, out)
+    else if (typeof s === 'string' && isUrlString(s)) {
+      const url = parseDnsUrl(s)
+      if (!url) out.push({ path: at, messageKey: msg('dns.url') })
+      endpointInRange(url, ranges, at, out)
+    } else if (typeof s === 'string') {
+      const target = groups.get(s)
+      // validate.rs:643-667: "DNS group '<g>' references unknown group '<r>'".
+      if (!target) out.push({ path: at, messageKey: msg('dns.unknownGroup'), params: { name: s } })
+      // validate.rs:669-677: "Circular dependency detected in DNS groups (composition)".
+      else if (own && reachesDns(s, own, groups)) out.push({ path: at, messageKey: msg('dns.cycle'), params: { name: s } })
+      // validate.rs:295-313: composing a fake IP group needs a fake_ip policy here (false counts).
+      else if (!present(entry.fake_ip) && fakeOn(target.fake_ip)) out.push({ path: at, messageKey: msg('dns.composeFakeIp'), params: { name: s } })
+    }
+  })
+  return out
+}
+
+/**
+ * What the DNS form only warns about: a server named by hostname without a bootstrap. shoes
+ * asks for IPs (types/dns.rs:39) but no check enforces it; resolving it needs another resolver.
+ */
+export function dnsGroupWarnings(entry: Obj): FieldProblem[] {
+  const out: FieldProblem[] = []
+  const key = pick(entry, 'dns_servers', 'dns_server') ?? 'dns_servers'
+  const value = entry[key]
+  asList(value).forEach((s, i) => {
+    const at = Array.isArray(value) ? join(key, String(i)) : key
+    const url = typeof s === 'string' && isUrlString(s) ? parseDnsUrl(s) : isObj(s) && typeof s.url === 'string' ? parseDnsUrl(s.url) : null
+    if (!url || url.ip || url.scheme === 'system' || (isObj(s) && present(s.bootstrap_url))) return
+    out.push({ path: isObj(s) ? join(at, 'url') : at, messageKey: msg('dns.hostnameNoBootstrap') })
+  })
+  return out
+}
