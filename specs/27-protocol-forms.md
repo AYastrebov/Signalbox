@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** stages 1 and 2 merged (stages 3–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** stages 1 and 2 merged; stage 3 in progress (stages 4–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
@@ -88,7 +88,7 @@ New pages under a **Configure** group in the nav, hub mode only, each gated on i
 | Page | Stage | Lists |
 |---|---|---|
 | **Listeners** (`/listeners`) | 1–2 | server entries and TUN |
-| **Exits** (`/exits`) | 3 | client chains and `client_group` |
+| **Exits** (`/exits`) | 3 | `client_group` (chains live in rules; see "Stage 3") |
 | **Routing** (`/routing`) | 4 | `rule_group`, `dns_group` |
 | **Certificates** (`/certificates`) | 4 | `certificate_source`, `pem` |
 | **Global** (`/global`) | 4 | `global_limits`, `cache_file_path` |
@@ -172,7 +172,7 @@ One tracking issue for M3 and one PR per stage, each leaving master shippable. A
 
 1. **Listeners, the common protocols.** Storage, the entries API, rendering, revisions with managed state; the registry overlay and coverage test; the form framework (unknown fields, view YAML, drafts, checks); the Listeners page; server forms and presets for VLESS (with TLS, Reality, Vision), Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP and Mixed; the generators; Adopt and Edit as YAML for server entries.
 2. **Every server protocol and wrapper.** Snell, VMess, NaiveProxy, Port forward, WireGuard (with peers), ShadowTLS, WebSocket, XHTTP; per-listener rules and `dns`; TUN on the Listeners page. The Sudoku mask moves out: it is on shoes master only, not in the pinned 0.3.6 (its schema has no `sudoku_mask`), so it comes when the pin moves. See "Stage 2" below.
-3. **Exits.** Client sides of every protocol, chains (with the hop rules), `client_group` (round-robin, selector, url-test, fallback); listener and rule forms can pick them.
+3. **Exits.** Client sides of every protocol, `client_group` (round-robin, selector, url-test, fallback), and chains of exits (with the hop rules) in a listener's routing. See "Stage 3" below.
 4. **Routing, certificates, global.** `rule_group` (rules or files), `dns_group` (including fake DNS), `certificate_source` (files and ACME), `pem`, `global_limits`, `cache_file_path`; the certificate picker uses them.
 5. **Polish.** The design pass (`/impeccable critique` and `polish`) across all forms at 375 px and desk, Russian copy review, and the coverage test extended to every kind, so the schema has no unplaced field.
 
@@ -207,6 +207,59 @@ Stream protocols are VLESS, VMess, Trojan, Shadowsocks, Snell, AnyTLS, SOCKS, HT
 
 **Not in stage 2:** new presets (the empty forms cover the new protocols), structured editors for `override_rules`, NaiveProxy and AnyTLS user lists, XHTTP limits and `resource_limits` (they stay YAML blocks), and the Sudoku mask (above).
 
+## Stage 3
+
+What stage 3 builds: the Exits page, where the operator makes the servers shoes connects out through, and the routing choice that sends a listener's traffic through them. Everything below was read from shoes `v0.3.6` (`src/config/types/client.rs`, `groups.rs`, `validate.rs`, `health.rs`, `src/control/catalog.rs`, `src/control/store.rs`). The builder runs each refused case through the pinned `shoes check`, as stage 2 did.
+
+**What an exit is in 0.3.6.** shoes has no standalone client entry. A client exists only inline: as a member of a `client_group` (`client_proxies`, each member a group name or an inline client) or inside a rule's `client_chain`. A group member can't be a multi-hop chain at 0.3.6; that is master only. So the panel's unit is the **client group**. An exit is a named group, and listeners, rules and other groups refer to it by name. Chains are lists of exits, written in a rule's `client_chain`. There are no Hysteria2, TUIC or Sudoku clients in 0.3.6; they come when the pin moves.
+
+**The Exits page** (`/exits`, under Configure, behind `forms-exits`) lists every `client_group` from the three sources, in render order, with Panel, YAML editor and main.yaml rows as on the Listeners page. A row shows:
+- the name and type (Round robin, Selector, URL test, Fallback);
+- the members, one line each: an inline client as `name · protocol · layers · address` (`nl · VLESS · Reality · 203.0.113.7:443`), another group by its name;
+- the live pick from the controller's `/proxies` where shoes has one (a selector's `now`, a URL test's choice with its delay, a fallback's current member), with a link to that group on the Proxies page;
+- which entries use it, from every source ("used by listener edge, group auto"). The panel finds a reference by its shape: a `client_chain`/`client_chains`/`client_proxies` value, a pool, or a `dest_client_chain`/`peer_client_chain`, in every row's entry.
+
+**Adding an exit.** The Add dialog offers:
+1. **One server:** a protocol picker over the client protocols. It makes `{client_group: <name>, client_proxies: [<one inline client>]}`, type round-robin, so the group name is the exit's name. The inline client gets `name: <group>-1`, because inline client names claim controller names (below) and an unnamed one would take a position-based `client-<N>-<k>`.
+2. **A group of exits:** selector, URL test, fallback or round robin, with members picked from existing groups (and `direct`). New inline members can be added inside the group form as well.
+
+**The group form** (`EntryForm` with `kind: 'client_group'`, checked against `$defs/clientGroupEntry`):
+- name and type. Changing the type keeps the members and drops the fields the new type refuses: `default` (selector only), `url`, `interval`, `timeout`, `tolerance` and `lazy` (URL test only), `health_check` (fallback only). A dropped value goes to the form's memory, as stage 1's protocol switch does, so switching back restores it (`groups.rs:100-117`).
+- a members editor. Each member is a card: either a group reference (a picker over every `client_group` name from all sources, plus `direct`) or an inline client. Members reorder. A single member written as one value stays one value until a second is added, as WebSocket targets do.
+- **URL test** prefills `url: https://www.gstatic.com/generate_204` and shows `interval` (1–86400 s), `timeout` (1–60000 ms and at most `interval`·1000), `tolerance` and `lazy`. **Fallback** prefills `health_check: {url: https://www.gstatic.com/generate_204, interval_secs: 300}` and shows `timeout_ms` (1–32767) and `expected_status`. The probe URL must be http(s), with no credentials or fragment, at most 2048 bytes, and not loopback, link-local, `198.18.0.0/15`, unspecified or multicast (`groups.rs`, the probe policy). **Selector** has `default`, a picker over the member names.
+
+**The client form** is the inline client inside a member card: `name`, `address` (host:port, required unless the protocol is `direct`), `transport` (tcp by default; udp only for WireGuard, which defaults to it; quic), `bind_interface`, `tcp_settings`, `quic_settings` (with `transport: quic`), and the protocol. Protocol bodies come from a client registry (`CLIENT_PROTOCOLS`, the client half of the overlay), which reuses stage 1–2's field specs where shoes' client and server fields match, through `ProtocolSection`'s `direction` prop. The coverage test walks `$defs/client`, every `clientProtocol` branch and `clientQuicSettings`. Credentials come from the server's operator, so the client form has no generators except WireGuard's: "Generate keys" makes the client's own key pair (`wireguard-keypair`) and shows the public half for the server's peer list.
+
+**Client wrap rules** (`ProtocolSpec.wrappers` for the client direction):
+
+| Inside | Offered |
+|---|---|
+| TLS (`tls`), Reality, ShadowTLS, WebSocket, XHTTP | every client protocol except `direct` and WireGuard (`validate.rs:1306-1343`) |
+| Top level only | `direct`, WireGuard |
+
+Vision (on TLS or Reality) needs VLESS directly inside, and refuses VLESS with native encryption there (`validate.rs:1275-1300`). VLESS-level `vision` needs native encryption and refuses H2mux. Reality needs `sni_hostname` and a valid `public_key`; with no `short_id`, shoes only warns, and so does the form. Snell refuses the 2022 ciphers. A client TLS `cert` needs a `key` and the reverse. `key_exchange_groups` aren't allowed with `shadowtls_password`. The builder confirms each against `validate.rs:1461-1560` and `client.rs`.
+
+**Field rules for groups and names:**
+- Inline client names, explicit or default, claim controller names, in the same namespace as client groups and the names of servers and TUNs (`catalog.rs:210-265`). `DIRECT`, `REJECT` and `GLOBAL` are reserved. A name is 1–256 characters with no control characters (`store.rs:123`). The hub's name check (`names.rs`) gains inline client names from anywhere in an entry (group members, rule chains, pools), so a clash is the panel's 422 naming both entries, as in stages 1–2.
+- Selector members that are inline clients need a `name` (`catalog.rs:301-304`). Selector and URL test members must be distinct. Fallback members must be non-empty and distinct (`catalog.rs:286-289`). Round robin allows repeats, which act as weight.
+- A fallback can't use a WireGuard exit that has a `peer_client_chain` with more than one path, nor a NaiveProxy exit behind more than one chain prefix (`health.rs:16-50`).
+- A group can't refer to itself, and references can't form a cycle (`validate.rs`, topological sort). A reference to an unknown group is refused. The form flags both, using the names from every source.
+- Selector picks persist by member name (`control/store.rs`), so renaming a selector member or its group drops the saved pick. The form says so on rename.
+
+**Deleting and renaming.** A group that other entries use can be deleted or renamed only after a warning that lists those entries. `shoes check` would refuse the result ("unknown client group"), and the review dialog shows that, but the panel says it first. Renaming doesn't rewrite the references (my call, kept small for this stage): the warning lists them, and the operator updates panel rows in their forms and custom ones in the YAML editor.
+
+**Routing a listener through exits.** The rules choice from stage 2 gains two modes:
+- **Through an exit:** one group, written `rules: [{masks: 0.0.0.0/0, action: allow, client_chain: <name>}]`. `0.0.0.0/0` is shoes' own match-all, and its default rule matches every destination, hostnames included (`rules/compile.rs`, the "universal" mask).
+- **Through a chain of exits:** hops in order, each hop one group or a pool of groups (`{pool: [a, b]}`), written as `client_chain: [hop, …]`. Hops name groups, never inline clients (my call: an exit gets made once on the Exits page and reused, and the chain stays readable).
+
+Hop rules, checked after expanding each named group to its members from every source: `direct`, WireGuard and XHTTP over H3 only at hop 0 (`validate.rs:2233-2295`), and QUIC `key_exchange_groups` only on a non-direct QUIC client at hop 0 (`client.rs:395`). A group whose members break a hop's rule is flagged on that hop. The Add Listener dialog's routing step offers "Through exit <name>" beside the rule groups. A `rules` value the choices can't express still opens as custom, unchanged.
+
+**The hub.** The entries routes, check, Adopt and Edit as YAML take `client_group` entries. Default revision messages read "Add exit nl" and "Change exit auto". `/status` lists `forms-exits`. A client group change reloads shoes. It never restarts it, since no QUIC, WireGuard or TUN listener changes, and the review dialog's impact reads so. The name check extends as above.
+
+**UDP.** The form says where an exit can't carry UDP instead of offering a switch that does nothing (anti-goals): a SOCKS client is CONNECT only, and the other protocols without `udp_enabled` are listed from each client handler's UDP support in 0.3.6. The builder lists them from the source, with citations, in the registry.
+
+**Not in stage 3:** rule forms with per-rule chains (stage 4 brings `rule_group` and reuses the chain editor), `dest_client_chain` on Reality targets and `peer_client_chain` on WireGuard (they stay in "Other fields"), DNS server chains (stage 4), multi-hop group members and `client_chains` on groups (shoes master only), importing an exit from a share link (M5), and presets for exits (the one-server form is short; a URL test prefills its probe).
+
 ## Acceptance criteria
 
 Ticked boxes are met by stages 1 and 2 and say how they are checked.
@@ -222,6 +275,20 @@ Ticked boxes are met by stages 1 and 2 and say how they are checked.
 - [x] Stage 2: the coverage test places every property of every server protocol, wrapper target, WireGuard peer and TUN entry in the 0.3.6 schema, in both languages, and the picker offers only legal combinations. *`coverage.spec.ts`. The new field rules are in `rules.spec.ts`; each refused case and a sound entry per new protocol were also run through the pinned `shoes check` by hand while building (VMess over WebSocket in TLS, Snell, NaiveProxy, Port forward, WireGuard, XHTTP in TLS and on QUIC, ShadowTLS with WebSocket inside, TUN).*
 - [x] Stage 2: TUN entries are added, edited and adopted on the Listeners page, and the hub takes them in its forms routes. *`tun_entries_have_forms_too` (`sidecar/tests/entries.rs`), `adds a TUN device through its own form` (`ListenersView.spec.ts`), `AddListenerDialog.spec.ts`.*
 - [x] Each stage: `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle`, and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (with `SHOES_BIN` for the e2e) pass. *All passed on cb70307: 790 panel tests, 349 sidecar tests with the pinned shoes 0.3.6 (both e2e tests ran), bundle check, shellcheck. After the design-pass follow-ups the frontend checks were re-run on 6895d27: lint, 792 panel tests, build and bundle check pass (the sidecar is unchanged since cb70307).*
+- [ ] Stage 3: the coverage test places every property of `$defs/client`, every client protocol branch, `clientQuicSettings` and `clientGroupEntry` in the 0.3.6 schema, in both languages, and the client picker offers only legal nesting.
+- [ ] Stage 3: each group type saves an entry `shoes check` accepts (sidecar e2e fixtures written by the panel's tests, as the presets are), and each refused case in "Stage 3" (selector inline member without a name, duplicate fallback members, a cycle, an unknown reference, direct, WireGuard or XHTTP over H3 past hop 0, a name clash with an inline client) is flagged by the form and refused by the pinned `shoes check` for the same reason.
+- [ ] Stage 3: a listener routed through an exit or a chain of exits renders the rule as written in "Stage 3", reopens in the same mode, and an unrecognised `rules` value still opens as custom.
+- [ ] Stage 3: deleting or renaming a group in use warns with the entries that use it, from every source.
+- [ ] Stage 3: client groups are added, edited, adopted and moved back to YAML; the hub takes them in its entries routes and its name check covers inline client names.
+
+## Implementation steps (stage 3)
+
+1. Sidecar: `client_group` in the entries routes, check, Adopt and Edit as YAML; inline client names in the name check; the `forms-exits` flag; revision messages for exits.
+2. Panel: the client registry (`CLIENT_PROTOCOLS`, client wrap rules, UDP notes with citations) and the coverage test over the client defs.
+3. Panel: `ProtocolSection` for the client direction, the inline client card, the members editor and the group form with its type rules; the field rules for groups, names and hops.
+4. Panel: the Exits page (list, live picks from `/proxies`, references, Add dialog, Adopt), the nav item, the mock hub.
+5. Panel: the rules choice's exit and chain modes, the chain editor with hop checks, the Add Listener dialog's "Through exit" step.
+6. Fixtures through the pinned `shoes check` for every group type and routing mode; the design pass at 375 px in both languages.
 
 ## Implementation steps (stage 2)
 
