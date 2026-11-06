@@ -48,12 +48,14 @@ const FILLS: Record<GenerateKind, string> = {
   uuid: 'uuid',
   'vless-encryption': 'decryption',
   'wireguard-keypair': 'private_key',
+  'wireguard-public-key': 'public_key',
   'short-id': 'short_id',
 }
+// WireGuard's and Reality's public keys are shown by PublicKey.vue next to the field instead,
+// since they can be derived again from the stored private key.
 const COMPANION: Partial<Record<GenerateKind, string>> = {
   'reality-mldsa65-keypair': 'public_key',
   'vless-encryption': 'encryption',
-  'wireguard-keypair': 'public_key',
 }
 // `vless-encryption` too: the server's `decryption` string embeds its private key.
 const SECRET_KINDS = new Set<GenerateKind>(['reality-keypair', 'reality-mldsa65-keypair', 'ss2022-password', 'wireguard-keypair', 'vless-encryption'])

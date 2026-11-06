@@ -68,7 +68,7 @@ const hintId = computed(() => `listener-hint-${props.item.key.replace(/[^a-z0-9]
       <button type="button" class="ui-btn ui-btn--small ui-btn--danger" :disabled="busy" data-test="action-delete" @click="emit('action', 'delete')">{{ t('listeners.actions.delete') }}</button>
       <small v-if="disabled" :id="hintId" class="listener-hint" data-test="to-yaml-hint">{{ t('listeners.toYamlDisabled') }}</small>
     </div>
-    <div v-else-if="row.source === 'custom' && adoptable && row.kind === 'server' && row.entry" class="listener-actions">
+    <div v-else-if="row.source === 'custom' && adoptable && (row.kind === 'server' || row.kind === 'tun') && row.entry" class="listener-actions">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">{{ t('listeners.actions.adopt') }}</button>
     </div>
     <p v-else-if="row.source === 'main'" class="listener-hint">{{ t('listeners.readOnly') }}</p>

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import Ajv2020, { type ErrorObject } from 'ajv/dist/2020'
 import { parse } from 'yaml'
-import { validateServerEntry } from '../entry-validator.generated'
+import { validateServerEntry, validateTunEntry } from '../entry-validator.generated'
 
 const root = join(import.meta.dirname, '../../../..')
 const generated = join(root, 'frontend/src/forms/entry-validator.generated.js')
@@ -68,5 +68,19 @@ describe('entry-validator.generated.js', () => {
       if (!ok) failing++
     }
     expect(failing).toBeGreaterThan(broken.length / 2)
+
+    // The TUN validator over the same corpus, plus TUN entries good and broken.
+    const tunRuntime = ajv.getSchema('shoes#/$defs/tunEntry')!
+    const tuns = [
+      { device_name: 'tun0', address: '10.0.0.1', netmask: '255.255.255.0' },
+      { device_fd: 3, mtu: 1400, rules: 'allow-all-direct' },
+      { device_name: 'tun0', bogus: 1 },
+      { device_name: 'tun0', mtu: 'big' },
+      { address: '10.0.0.1' },
+    ]
+    for (const entry of [...corpus, ...tuns]) {
+      expect(validateTunEntry(entry)).toBe(tunRuntime(entry))
+      expect(shape(validateTunEntry.errors)).toEqual(shape(tunRuntime.errors))
+    }
   })
 })

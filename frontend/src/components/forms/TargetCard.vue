@@ -1,20 +1,25 @@
+<script lang="ts">
+export type TargetKind = 'tls' | 'reality' | 'shadowtls'
+</script>
+
 <script setup lang="ts">
-// One TLS or Reality target: its server name (the map key, which is what the client sends as
-// SNI), its own fields, then the protocol nested inside it. Reality targets also show the
-// public key of their private key.
+// One TLS, Reality or ShadowTLS target: its server name (the map key, which is what the client
+// sends as SNI), its own fields, then the protocol nested inside it. Reality targets also show
+// the public key of their private key; ShadowTLS targets nest their handshake.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siblingsOf, type Obj } from '../../forms/field-shape'
-import { REALITY_DOCS, REALITY_TARGET_FIELDS, TLS_TARGET_FIELDS } from '../../forms/registry'
+import { REALITY_DOCS, REALITY_TARGET_FIELDS, SHADOWTLS_DOCS, SHADOWTLS_TARGET_FIELDS, TLS_TARGET_FIELDS } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
+import HandshakeSection from './HandshakeSection.vue'
 import ProtocolSection from './ProtocolSection.vue'
 import PublicKey, { keyFingerprint } from './PublicKey.vue'
 
 const props = defineProps<{
-  kind: 'tls' | 'reality'
+  kind: TargetKind
   serverName: string
   value: Obj
   /** The other server names in this map, for the duplicate check. */
@@ -26,10 +31,17 @@ const emit = defineEmits<{ update: [Obj]; rename: [string]; remove: [] }>()
 const { t } = useI18n()
 const form = useForm()
 
+const KINDS = {
+  tls: { fields: TLS_TARGET_FIELDS, schema: 'tlsServerTarget', legend: 'forms.target.tls', docs: undefined, custom: ['protocol'] },
+  reality: { fields: REALITY_TARGET_FIELDS, schema: 'realityServerTarget', legend: 'forms.target.reality', docs: REALITY_DOCS, custom: ['protocol'] },
+  shadowtls: { fields: SHADOWTLS_TARGET_FIELDS, schema: 'shadowTlsServerTarget', legend: 'forms.target.shadowtls', docs: SHADOWTLS_DOCS, custom: ['protocol', 'handshake'] },
+} as const
+const meta = computed(() => KINDS[props.kind])
 const segments = computed(() => [...props.segments, props.serverName])
-const fields = computed(() => (props.kind === 'reality' ? REALITY_TARGET_FIELDS : TLS_TARGET_FIELDS))
-const parts = computed(() => expand({ $ref: `#/$defs/${props.kind === 'reality' ? 'realityServerTarget' : 'tlsServerTarget'}` }, siblingsOf(props.value), form.root))
-const legend = computed(() => t(props.kind === 'reality' ? 'forms.target.reality' : 'forms.target.tls', { name: props.serverName }))
+const fields = computed(() => meta.value.fields)
+const parts = computed(() => expand({ $ref: `#/$defs/${meta.value.schema}` }, siblingsOf(props.value), form.root))
+const legend = computed(() => t(meta.value.legend, { name: props.serverName }))
+const helpKey = computed(() => (props.kind === 'tls' ? 'forms.target.serverNameHelp' : props.kind === 'reality' ? 'forms.target.serverNameRealityHelp' : 'forms.target.serverNameShadowtlsHelp'))
 
 // The name is applied on change, and only when it's a new, non-empty name.
 const name = shallowRef(props.serverName)
@@ -72,7 +84,7 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
         data-target-name
         :path="pathOf(segments)"
         :label="t('forms.target.serverName')"
-        :help="t(kind === 'reality' ? 'forms.target.serverNameRealityHelp' : 'forms.target.serverNameHelp')"
+        :help="t(helpKey)"
         :problems="nameProblems.shown()"
         @touch="nameProblems.touch()"
         :submitted="nameProblems.submitted.value"
@@ -93,7 +105,7 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
         </template>
       </FieldShell>
       <div class="target-actions">
-        <a v-if="kind === 'reality'" class="ui-btn ui-btn--ghost ui-btn--small" :href="REALITY_DOCS" target="_blank" rel="noopener noreferrer">
+        <a v-if="meta.docs" class="ui-btn ui-btn--ghost ui-btn--small" :href="meta.docs" target="_blank" rel="noopener noreferrer">
           {{ t('forms.docs') }}
         </a>
         <button type="button" class="ui-btn ui-btn--danger ui-btn--small" :aria-label="t('forms.target.removeLabelled', { name: serverName })" @click="emit('remove')">
@@ -107,10 +119,18 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
       :parts="parts"
       :segments="segments"
       :name="`${kind}-target`"
-      :custom="['protocol']"
+      :custom="[...meta.custom]"
       @update="emit('update', $event)"
       @generated="onGenerated"
     >
+      <template #field-handshake="{ fieldKey }">
+        <HandshakeSection
+          :value="value[fieldKey]"
+          :server-name="serverName"
+          :segments="[...segments, fieldKey]"
+          @update="emit('update', { ...value, [fieldKey]: $event })"
+        />
+      </template>
       <template #after-private_key>
         <PublicKey v-if="kind === 'reality'" :private-key="privateKey" :primed="primed" />
       </template>
@@ -119,6 +139,7 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
           :value="value.protocol"
           :segments="[...segments, 'protocol']"
           :depth="depth + 1"
+          :parent="kind"
           @update="emit('update', { ...value, protocol: $event })"
         />
       </template>

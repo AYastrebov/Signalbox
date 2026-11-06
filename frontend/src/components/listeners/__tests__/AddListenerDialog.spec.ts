@@ -9,9 +9,9 @@ const generators: Generators = {
   generate: vi.fn(async (kind: string): Promise<Record<string, string>> => (kind === 'uuid' ? { uuid: '00000000-0000-4000-8000-000000000001' } : {})),
 }
 
-function mountDialog(ruleGroups: string[] = ['streaming'], usedPorts: Array<number | [number, number]> = []) {
+function mountDialog(ruleGroups: string[] = ['streaming'], usedPorts: Array<number | [number, number]> = [], extra: Record<string, unknown> = {}) {
   return mount(AddListenerDialog, {
-    props: { open: false, generators, ruleGroups, usedPorts, existingNames: ['http'] },
+    props: { open: false, generators, ruleGroups, usedPorts, existingNames: ['http'], ...extra },
     attachTo: document.body,
   })
 }
@@ -27,6 +27,26 @@ async function pick(w: ReturnType<typeof mountDialog>, start: string, route: str
 }
 
 describe('AddListenerDialog', () => {
+  it('offers a TUN device when the hub has TUN forms, on a free device name', async () => {
+    const off = mountDialog()
+    await off.setProps({ open: true })
+    await flushPromises()
+    expect(off.find('[data-test="start-tun"]').exists()).toBe(false)
+
+    const w = mountDialog(['streaming'], [], { tunForms: true, tunDevices: ['tun0'], existingNames: ['tun'] })
+    const [entry, from] = await pick(w, 'start-tun', 'route-direct')
+    expect(entry).toEqual({ name: 'tun-2', device_name: 'tun1', address: '10.201.0.1', netmask: '255.255.255.0' })
+    expect(from).toMatchObject({ kind: 'tun' })
+  })
+
+  it('starts an empty WireGuard form with explicit routing', async () => {
+    const w = mountDialog()
+    const [direct] = await pick(w, 'protocol-wireguard', 'route-direct')
+    expect(direct.rules).toBe('allow-all-direct')
+    const [grouped] = await pick(w, 'protocol-wireguard', 'route-streaming')
+    expect(grouped.rules).toEqual(['streaming'])
+  })
+
   it('offers everything direct (no rules key) or a rule group by name, as a rules list', async () => {
     const w = mountDialog(['streaming', 'work'])
     await w.setProps({ open: true })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server entry (specs/27-protocol-forms.md, "Forms"). It edits the entry
+// The form for one server or TUN entry (specs/27-protocol-forms.md, "Forms"). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
@@ -14,14 +14,15 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { LISTENER_FIELDS, protocolSpec, QUIC_SETTINGS_FIELDS, type Side } from '../../forms/registry'
-import { effectiveTransport, fieldRules, type FieldProblem } from '../../forms/rules'
-import { validateEntry } from '../../forms/validate'
-import { expand, type Schema } from '../../lib/schema-walk'
+import { LISTENER_FIELDS, protocolSpec, QUIC_SETTINGS_FIELDS, TUN_DOCS, TUN_FIELDS, type Side } from '../../forms/registry'
+import { effectiveTransport, fieldRules, tunRules, type FieldProblem } from '../../forms/rules'
+import { validateEntry, type EntryKind } from '../../forms/validate'
+import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
 import { problemId, provideForm, unclaimed } from './context'
 import FieldGroup from './FieldGroup.vue'
 import ProtocolSection from './ProtocolSection.vue'
+import RouteChoice from './RouteChoice.vue'
 import ViewYaml from './ViewYaml.vue'
 
 const props = defineProps<{
@@ -34,12 +35,18 @@ const props = defineProps<{
   usedPorts: number[]
   /** A new entry: no problem counts as one it came with. */
   fresh?: boolean
+  /** Policy rule groups `rules` can name, from every source. */
+  ruleGroups?: string[]
+  /** DNS groups `dns` can name, from every source. */
+  dnsGroups?: string[]
+  /** A listener (the default) or a TUN device. */
+  kind?: EntryKind
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
 
 const root = props.schema as Schema
-const ctx = provideForm(root, props.side)
+const ctx = provideForm(root, props.side, { ruleGroups: props.ruleGroups, dnsGroups: props.dnsGroups })
 const formEl = shallowRef<HTMLFormElement | null>(null)
 
 const entry = computed<Obj>(() => props.modelValue)
@@ -48,8 +55,11 @@ const forced = computed(() => protocolSpec(typeOf(entry.value))?.transport)
 const quic = computed(() => effectiveTransport(entry.value) === 'quic')
 // QUIC settings show only for a QUIC listener; otherwise a stray block sits in Other fields,
 // where the operator can see the problem and remove it.
-const fields = computed(() => (quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings')))
-const parts = computed(() => expand({ $ref: '#/$defs/serverEntry' }, siblingsOf(entry.value), root))
+const tun = computed(() => props.kind === 'tun')
+const fields = computed(() => (tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings')))
+const parts = computed(() => expand({ $ref: `#/$defs/${tun.value ? 'tunEntry' : 'serverEntry'}` }, siblingsOf(entry.value), root))
+const specOf = (key: string) => fields.value.find((f) => f.key === key)!
+const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
 const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, siblingsOf(quicValue.value), root))
 
@@ -58,7 +68,8 @@ const problems = computed<FieldProblem[]>(() => {
   const name = typeof e.name === 'string' ? e.name : ''
   const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: 'name', messageKey: 'forms.problem.nameTaken', params: { name } }] : []
   const seen = new Set<string>()
-  return [...fieldRules(e), ...validateEntry(e), ...names, ...ctx.locals.values()].filter((p) => {
+  const rules = tun.value ? [...tunRules(e), ...validateEntry(e, 'tun')] : [...fieldRules(e), ...validateEntry(e)]
+  return [...rules, ...names, ...ctx.locals.values()].filter((p) => {
     const id = problemId(p)
     if (seen.has(id)) return false
     seen.add(id)
@@ -141,14 +152,18 @@ defineExpose({ submit })
 
 <template>
   <form ref="formEl" class="entry-form entry-form--single" novalidate @submit.prevent>
+    <p v-if="tun" class="entry-docs">
+      {{ t('forms.tun.intro') }}
+      <a class="entry-docs-link touch-target" :href="TUN_DOCS" target="_blank" rel="noopener noreferrer">{{ t('forms.tun.docs') }}</a>
+    </p>
     <FieldGroup
       :value="entry"
       :fields="fields"
       :parts="parts"
       :segments="[]"
       name="root"
-      :custom="['address', 'protocol', 'quic_settings']"
-      :skip="['path']"
+      :custom="tun ? ['rules', 'dns'] : ['address', 'protocol', 'quic_settings', 'rules', 'dns']"
+      :skip="tun ? [] : ['path']"
       :locked="forced ? ['transport'] : []"
       @update="update"
     >
@@ -157,6 +172,19 @@ defineExpose({ submit })
       </template>
       <template #field-protocol>
         <ProtocolSection :value="entry.protocol" :segments="['protocol']" :depth="0" @update="onProtocol" />
+      </template>
+      <template v-for="k in (['rules', 'dns'] as const)" :key="k" #[`field-${k}`]="{ fieldKey }">
+        <RouteChoice
+          :kind="k"
+          :spec="specOf(k)"
+          :field-key="fieldKey"
+          :value="entry[fieldKey]"
+          :schemas="schemasOf(fieldKey)"
+          :siblings="entry"
+          :segments="[fieldKey]"
+          :explicit="k === 'rules' && typeOf(entry) === 'wireguard'"
+          @update="update(withKey(entry, fieldKey, $event))"
+        />
       </template>
       <template #field-quic_settings>
         <fieldset class="entry-section" data-section="quic_settings">
@@ -188,6 +216,15 @@ defineExpose({ submit })
 </template>
 
 <style scoped>
+.entry-docs {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.entry-docs-link {
+  color: var(--accent);
+}
+
 /* One column at every width: fields stack, nothing sets a fixed width (375 px phones). */
 .entry-form {
   display: grid;

@@ -80,10 +80,10 @@ describe('listener rules (shoes-config-model.md §8)', () => {
   })
 
   it('WireGuard listeners (udp) refuse tcp_settings and quic_settings', () => {
-    const wg = { address: '0.0.0.0:51820', protocol: { type: 'wireguard' } }
+    const wg = { address: '0.0.0.0:51820', rules: 'allow-all-direct', protocol: { type: 'wireguard' } }
     clean(wg)
-    has({ ...wg, tcp_settings: {} }, 'tcp_settings', 'tcpSettingsTcpOnly')
-    has({ ...wg, quic_settings: cert }, 'quic_settings', 'quicSettingsRefused')
+    has({ ...wg, tcp_settings: {} }, 'tcp_settings', 'wireguardUdp')
+    has({ ...wg, quic_settings: cert }, 'quic_settings', 'wireguardUdp')
   })
 
   it('row 9: TLS/QUIC identity is certificate_source XOR (cert AND key) (certificates/mod.rs:645-664)', () => {
@@ -175,6 +175,86 @@ describe('effectiveTransport', () => {
     expect(effectiveTransport({ protocol: { type: 'tuicv5' } })).toBe('quic')
     expect(effectiveTransport({ protocol: { type: 'wireguard' } })).toBe('udp')
     expect(effectiveTransport({})).toBe('tcp')
+  })
+})
+
+describe('stage 2 protocols and wrappers', () => {
+  const wg = (extra: E = {}, protocol: E = {}): E => ({
+    address: '0.0.0.0:51820',
+    rules: 'allow-all-direct',
+    protocol: { type: 'wireguard', private_key: 'k', addresses: ['10.0.0.1/24'], peers: [{ public_key: 'p', allowed_ips: ['10.0.0.2/32'] }], ...protocol },
+    ...extra,
+  })
+
+  it('WireGuard: one literal UDP address, explicit rules, no TCP or QUIC settings (wireguard.rs:182-330, validate.rs:1002-1035)', () => {
+    clean(wg())
+    has(wg({ rules: undefined }), 'rules', 'wireguardRules')
+    has(wg({ rules: [] }), 'rules', 'wireguardRules')
+    has(wg({ address: '0.0.0.0:51820-51830' }), 'address', 'wireguardAddress')
+    has(wg({ address: 'vpn.example.com:51820' }), 'address', 'wireguardAddress')
+    has(wg({ address: ['0.0.0.0:1', '[::]:1'] }), 'address', 'wireguardAddress')
+    has(wg({ address: '0.0.0.0:0' }), 'address', 'wireguardAddress')
+    clean(wg({ address: '[::]:51820' }))
+    has(wg({ addresses: '0.0.0.0:2' }), 'addresses', 'wireguardOneAddress')
+    has(wg({ transport: 'tcp' }), 'transport', 'wireguardUdp')
+    has(wg({ tcp_settings: { no_delay: true } }), 'tcp_settings', 'wireguardUdp')
+    expect(keys(wg({ tcp_settings: {} }))).not.toContain('tcp_settings:forms.problem.tcpSettingsTcpOnly')
+    has(wg({}, { mtu: 1500 }), 'protocol.mtu', 'wireguardMtu')
+    has(wg({}, { peers: [] }), 'protocol.peers', 'wireguardPeers')
+    has(wg({}, { addresses: ['10.0.0.1/24', '10.1.0.1/24'] }), 'protocol.addresses', 'wireguardFamilies')
+    clean(wg({}, { addresses: ['10.0.0.1/24', 'fd00::1/64'] }))
+  })
+
+  it('WireGuard over a peer chain: no address, every peer an endpoint and a keepalive', () => {
+    const chain = { peer_client_chain: 'upstream', peers: [{ public_key: 'p', allowed_ips: ['10.0.0.2/32'], endpoint: 'h:1', persistent_keepalive: 25 }] }
+    clean(wg({ address: undefined }, chain))
+    has(wg({}, chain), 'address', 'wireguardChainNoAddress')
+    has(wg({ address: undefined }, { ...chain, peers: [{ public_key: 'p', allowed_ips: ['x'] }] }), 'protocol.peers.0.endpoint', 'wireguardChainEndpoint')
+    has(wg({ address: undefined }, { ...chain, peers: [{ public_key: 'p', allowed_ips: ['x'], endpoint: 'h:1' }] }), 'protocol.peers.0.persistent_keepalive', 'wireguardChainKeepalive')
+    has(wg({ address: undefined }, { ...chain, bind_interface: 'eth0' }), 'protocol.bind_interface', 'wireguardChainBind')
+    has(wg({ address: undefined }), 'address', 'wireguardAddress')
+  })
+
+  it('VMess refuses force_aead: false (server.rs:117-153)', () => {
+    has({ address: 'a:1', protocol: { type: 'vmess', cipher: 'any', user_id: 'u', force_aead: false } }, 'protocol.force_aead', 'forceAead')
+    clean({ address: 'a:1', protocol: { type: 'vmess', cipher: 'any', user_id: 'u', force_aead: true } })
+  })
+
+  it('XHTTP: its HTTP version against where it sits (xhttp.rs:446-575, validate.rs:1050-1058)', () => {
+    const x = (extra: E = {}): E => ({ type: 'xhttp', path: '/x', protocol: vless(), ...extra })
+    clean({ address: 'a:1', protocol: x() })
+    has({ address: 'a:1', protocol: x({ http_version: 'h3' }) }, 'protocol.http_version', 'xhttpH3NeedsQuic')
+    const quic = (alpn?: unknown, version = 'h3'): E => ({ address: 'a:1', transport: 'quic', quic_settings: { ...cert, ...(alpn ? { alpn_protocols: alpn } : {}) }, protocol: x({ http_version: version }) })
+    clean(quic())
+    clean(quic(['h3']))
+    has(quic(['h2']), 'quic_settings.alpn_protocols', 'xhttpQuicAlpn')
+    has(quic(undefined, 'h2'), 'protocol.http_version', 'xhttpQuicH3')
+    has(tlsListener({ ...cert, protocol: x({ http_version: 'h3' }) }), 'protocol.tls_targets.example.com.protocol.http_version', 'xhttpH3TopLevel')
+    has(tlsListener({ ...cert, alpn_protocols: ['http/1.1'], protocol: x({ http_version: 'h2' }) }), 'protocol.tls_targets.example.com.protocol.http_version', 'xhttpAlpn')
+    clean(tlsListener({ ...cert, alpn_protocols: ['h2'], protocol: x({ http_version: 'h2' }) }))
+    clean(tlsListener({ ...cert, alpn_protocols: ['h2', 'http/1.1'], protocol: x() }))
+    has(tlsListener(reality({ protocol: x({ http_version: 'h1' }) }), 'reality_targets'), 'protocol.reality_targets.example.com.protocol.http_version', 'xhttpRealityH2')
+    // The protocol inside XHTTP is checked too.
+    has({ address: 'a:1', protocol: x({ protocol: vless({ vision: true }) }) }, 'protocol.protocol.vision', 'visionNeedsEncryption')
+  })
+
+  it('walks WebSocket targets, single or listed, and ShadowTLS targets', () => {
+    const bad = vless({ vision: true })
+    has({ address: 'a:1', protocol: { type: 'ws', targets: [{ protocol: vless() }, { protocol: bad }] } }, 'protocol.targets.1.protocol.vision', 'visionNeedsEncryption')
+    has({ address: 'a:1', protocol: { type: 'websocket', target: { protocol: bad } } }, 'protocol.target.protocol.vision', 'visionNeedsEncryption')
+    has(
+      { address: 'a:1', protocol: { type: 'tls', shadowtls_targets: { 'example.com': { password: 'p', handshake: { address: 'example.com:443' }, protocol: bad } } } },
+      'protocol.shadowtls_targets.example.com.protocol.vision',
+      'visionNeedsEncryption',
+    )
+  })
+
+  it('refuses one server name in two kinds of target (validate.rs:1932-2002)', () => {
+    const entry = tlsListener({ ...cert, protocol: trojan }, 'tls_targets', {
+      shadowtls_targets: { 'example.com': { password: 'p', handshake: { address: 'example.com:443' }, protocol: trojan } },
+    })
+    has(entry, 'protocol.shadowtls_targets.example.com', 'duplicateSni')
+    has(tlsListener({ ...cert, protocol: trojan }, 'tls_targets', { reality_targets: { 'example.com': reality() } }), 'protocol.reality_targets.example.com', 'duplicateSni')
   })
 })
 

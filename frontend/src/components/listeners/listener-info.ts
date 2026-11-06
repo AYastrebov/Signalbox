@@ -59,6 +59,13 @@ const LAYER_NAMES: Record<string, string> = {
   websocket: 'WebSocket',
   ws: 'WebSocket',
   wireguard: 'WireGuard',
+  snell: 'Snell',
+  naiveproxy: 'NaiveProxy',
+  naive: 'NaiveProxy',
+  portforward: 'Port forward',
+  forward: 'Port forward',
+  xhttp: 'XHTTP',
+  splithttp: 'XHTTP',
 }
 
 const firstValue = (v: unknown): Obj | null => {
@@ -77,10 +84,20 @@ export function layers(entry: Obj | null): string {
     const type = typeof p.type === 'string' ? p.type : ''
     if (type === 'tls') {
       const reality = firstValue(p.reality_targets)
-      const target = reality ?? firstValue(p.tls_targets) ?? firstValue(p.sni_targets) ?? firstValue(p.targets) ?? (isObj(p.default_tls_target) ? p.default_tls_target : isObj(p.default_target) ? p.default_target : null)
-      outer.push(reality ? 'Reality' : 'TLS')
+      const tlsTarget = firstValue(p.tls_targets) ?? firstValue(p.sni_targets) ?? firstValue(p.targets) ?? (isObj(p.default_tls_target) ? p.default_tls_target : isObj(p.default_target) ? p.default_target : null)
+      const shadow = reality || tlsTarget ? null : firstValue(p.shadowtls_targets)
+      const target = reality ?? tlsTarget ?? shadow
+      outer.push(reality ? 'Reality' : shadow ? 'ShadowTLS' : 'TLS')
       if (target?.vision === true) vision = true
       p = target?.protocol
+      continue
+    }
+    if (type === 'websocket' || type === 'ws') {
+      // The first target's protocol stands for the listener.
+      const t = p.targets ?? p.target
+      const first = Array.isArray(t) ? t[0] : t
+      outer.push('WebSocket')
+      p = isObj(first) ? first.protocol : undefined
       continue
     }
     outer.push(LAYER_NAMES[type] ?? type)
@@ -159,6 +176,16 @@ export function policyGroups(rows: EntryRow[]): string[] {
     const raw = e.rules ?? e.rule
     const items = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]
     if (items.length && items.every((i) => isObj(i) && !('path' in i))) out.push(e.rule_group)
+  }
+  return out
+}
+
+/** DNS groups a listener's `dns.servers` can name, from every source. */
+export function dnsGroups(rows: EntryRow[]): string[] {
+  const out: string[] = []
+  for (const r of rows) {
+    const e = r.entry
+    if (r.kind === 'dns_group' && e && typeof e.dns_group === 'string' && !out.includes(e.dns_group)) out.push(e.dns_group)
   }
   return out
 }

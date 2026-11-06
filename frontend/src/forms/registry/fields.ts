@@ -1,4 +1,4 @@
-import type { FieldSpec } from './types'
+import type { FieldSpec, Parent } from './types'
 
 const camel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 
@@ -27,3 +27,10 @@ export const more = (key: string, o?: Options) => make('more', key, o)
 export const alias = (key: string, of: string) => make('more', key, { aliasOf: of, label: camel(of) })
 
 export const docs = (page: string) => `https://shoes-rs.github.io/protocols/${page}/`
+
+/**
+ * Every wrapper: what a plain stream protocol (VLESS, Trojan, SOCKS, …) may sit inside. shoes
+ * validates TLS and Reality targets in its TLS context and ShadowTLS, WebSocket and XHTTP
+ * bodies in its stream context (src/config/validate.rs:1700-2080 at v0.3.6).
+ */
+export const ANY_WRAPPER: Parent[] = ['tls', 'reality', 'shadowtls', 'websocket', 'xhttp']
