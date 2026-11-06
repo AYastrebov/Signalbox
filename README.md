@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the common listener protocols. Forms for exits, routing and the other protocols, users and share links come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for every listener protocol in shoes 0.3.6 and for exits (client groups, and routing a listener through an exit or a chain of exits). Forms for rules, DNS and global settings, users and share links come next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -122,7 +122,7 @@ Saving goes through the same review, check and apply as the Config page. You can
 
 In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
 
-shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners you manage on the Listeners page and your text in the editor. Don't edit it by hand.
+shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners and exits you manage on the Listeners and Exits pages and your text in the editor. Don't edit it by hand.
 
 Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC, WireGuard and TUN listener). Then the hub:
 
