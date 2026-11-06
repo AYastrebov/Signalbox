@@ -22,6 +22,12 @@ case "$mode" in
     # `exec` keeps one process, so SIGTERM reaches the sleeper directly.
     exec sleep 100000
     ;;
+  pwd)
+    # Where the supervisor started it.
+    echo "cwd=$(pwd -P)"
+    echo "Servers ready"
+    exec sleep 100000
+    ;;
   ignore-term)
     # Ready, and deaf to SIGTERM: only SIGKILL stops it. The sleepers'
     # output goes nowhere, so a killed shell leaves no pipe held open.

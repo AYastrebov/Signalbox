@@ -124,6 +124,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             config.config_dir.join("main.yaml").into_os_string(),
             config.config_dir.join("panel.shoes.yaml").into_os_string(),
         ],
+        config.config_dir.clone(),
     );
     let pipeline = match shoes_admin::panel_config::pipeline::Pipeline::start(
         shoes_admin::panel_config::pipeline::PipelineDeps {

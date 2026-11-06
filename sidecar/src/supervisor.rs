@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -185,17 +185,21 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
-    pub fn start(bin: PathBuf, args: Vec<OsString>) -> Supervisor {
-        Self::start_with_timing(bin, args, SupervisorTiming::production())
+    /// Runs `bin args` in `cwd`. The hub passes its config dir, where
+    /// `shoes check` also runs, so a relative path in the config (a PEM
+    /// `path`, `cache_file_path`) means the same file to both.
+    pub fn start(bin: PathBuf, args: Vec<OsString>, cwd: PathBuf) -> Supervisor {
+        Self::start_with_timing(bin, args, cwd, SupervisorTiming::production())
     }
 
     pub fn start_with_timing(
         bin: PathBuf,
         args: Vec<OsString>,
+        cwd: PathBuf,
         timing: SupervisorTiming,
     ) -> Supervisor {
         let shared = Arc::new(Shared::new());
-        tokio::spawn(run_loop(shared.clone(), bin, args, timing));
+        tokio::spawn(run_loop(shared.clone(), bin, args, cwd, timing));
         Supervisor { shared, timing }
     }
 
@@ -393,6 +397,7 @@ async fn run_loop(
     shared: Arc<Shared>,
     bin: PathBuf,
     args: Vec<OsString>,
+    cwd: PathBuf,
     timing: SupervisorTiming,
 ) {
     let mut stop = shared.stop.subscribe();
@@ -409,7 +414,7 @@ async fn run_loop(
             s.state = ShoesState::Starting;
         }
         *shared.last_stderr.lock().unwrap() = None;
-        let event = match run_once(&shared, &bin, &args, &mut stop, timing).await {
+        let event = match run_once(&shared, &bin, &args, &cwd, &mut stop, timing).await {
             Ok(code) => {
                 // The child exited: its last stderr line is the best clue why.
                 if let Some(line) = shared.last_stderr.lock().unwrap().take() {
@@ -466,11 +471,13 @@ async fn run_once(
     shared: &Arc<Shared>,
     bin: &PathBuf,
     args: &[OsString],
+    cwd: &Path,
     stop: &mut watch::Receiver<bool>,
     timing: SupervisorTiming,
 ) -> std::io::Result<Option<i32>> {
     let mut child = Command::new(bin)
         .args(args)
+        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

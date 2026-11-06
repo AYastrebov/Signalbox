@@ -37,7 +37,11 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         apply_batch_window_ms: 300,
     };
     let db = Db::open_in_memory().unwrap();
-    let supervisor = Supervisor::start(fake.clone(), vec![OsString::from("ready")]);
+    let supervisor = Supervisor::start(
+        fake.clone(),
+        vec![OsString::from("ready")],
+        std::env::temp_dir(),
+    );
     let pipeline = Pipeline::start(
         PipelineDeps {
             db: db.clone(),
