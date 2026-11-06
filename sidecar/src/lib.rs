@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod acme_terms;
 pub mod config;
 pub mod db;
 pub mod error;

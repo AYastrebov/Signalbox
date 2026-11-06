@@ -1,7 +1,9 @@
 //! `POST /api/v1/generate/{kind}`: keys and IDs for the forms.
 //!
 //! Needs a session and passes the router-wide same-origin guard. Nothing it
-//! returns is logged or audited, and responses are `no-store`.
+//! returns is logged or audited, and responses are `no-store`. `acme-terms`
+//! isn't a shoes generator: it reads an ACME directory's terms URL
+//! (`acme_terms.rs`).
 
 use axum::Json;
 use axum::Router;
@@ -17,6 +19,7 @@ use serde_json::json;
 
 use super::apply_response::{BODY_LIMIT, no_store, optional_json_body};
 use super::{AppState, Session};
+use crate::acme_terms::AcmeTermsError;
 use crate::error::ApiError;
 use crate::generate::{GenerateError, GenerateRequest, generate_with};
 
@@ -43,6 +46,7 @@ struct Options {
     mode: Option<String>,
     rtt: Option<String>,
     lifetime: Option<String>,
+    directory_url: Option<String>,
 }
 
 async fn run(
@@ -53,6 +57,18 @@ async fn run(
 ) -> Result<Response, ApiError> {
     let Path(kind) = kind.map_err(|_| ApiError::ApiNotFound)?;
     let opts: Options = optional_json_body(body)?;
+    if kind == "acme-terms" {
+        let url = opts.directory_url.unwrap_or_default();
+        return match state.acme.terms(&url).await {
+            Ok(terms) => Ok(no_store(
+                Json(json!({ "terms_of_service": terms })).into_response(),
+            )),
+            Err(AcmeTermsError::Invalid(m)) => {
+                Err(ApiError::Unprocessable(json!({ "message": m })))
+            }
+            Err(AcmeTermsError::Upstream(m)) => Err(ApiError::Upstream(m)),
+        };
+    }
     let req = match kind.as_str() {
         "reality-keypair" => GenerateRequest::RealityKeypair,
         "reality-public-key" => GenerateRequest::RealityPublicKey {
