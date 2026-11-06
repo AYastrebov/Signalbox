@@ -769,6 +769,8 @@
         "yaml": "Rules (YAML)",
         "groupLabel": "Rule group",
         "noGroups": "No policy rule groups yet. Add a rule_group entry in the YAML editor to pick one here.",
+        "noGroupsLinked": "No policy rule groups yet. Add one on the Routing page to pick it here.",
+        "manage": "Rule groups on the Routing page",
         "explicitHelp": "WireGuard needs its rules written out: everything direct is written as allow-all-direct.",
         "exitLabel": "Exit",
         "exitHelp": "Everything goes out through this exit, hostnames included (one rule matching 0.0.0.0/0).",
@@ -781,7 +783,9 @@
         "custom": "Custom DNS (YAML)",
         "yaml": "DNS (YAML)",
         "groupLabel": "DNS group",
-        "noGroups": "No DNS groups yet. Add a dns_group entry in the YAML editor to pick one here."
+        "noGroups": "No DNS groups yet. Add a dns_group entry in the YAML editor to pick one here.",
+        "noGroupsLinked": "No DNS groups yet. Add one on the Routing page to pick it here.",
+        "manage": "DNS groups on the Routing page"
       }
     },
     "tun": {
@@ -973,16 +977,6 @@
       "custom": "Custom",
       "onHelp": "Fake addresses from 198.18.0.0/15, up to 65536 names.",
       "customHelp": "Changing a range, the maximum or the state file restarts shoes when applied."
-    },
-    "dnsPreset": {
-      "cloudflare": "Cloudflare",
-      "cloudflareNote": "DNS over HTTPS at 1.1.1.1.",
-      "google": "Google",
-      "googleNote": "DNS over HTTPS at 8.8.8.8.",
-      "quad9": "Quad9",
-      "quad9Note": "DNS over HTTPS at 9.9.9.9, with malware blocking.",
-      "fakeIpTun": "Fake IP for TUN",
-      "fakeIpTunNote": "Cloudflare, answering with fake addresses so a TUN device can route by name."
     }
   }
 }

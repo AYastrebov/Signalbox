@@ -10,7 +10,7 @@ description: >
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
   outbounds, rules, logs, traffic charts, the config editor, the Listeners page,
-  the Exits page, protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
+  the Exits page, the Routing page (rule groups, DNS groups, Reload shoes), protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
   groups, chains of exits), the form registry
   and schema walker, or the hub's /entries and /generate routes. Even casual mentions
   like "add a page", "new card component", or "change the sidebar" should trigger
@@ -34,8 +34,9 @@ controller through the hub's proxy. In hub mode it also edits shoes' config: the
 YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 (`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)
 and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
-listener through an exit or a chain of exits); rule and DNS forms, users and
-share links come with later stages and milestones. Project rules live
+listener through an exit or a chain of exits) and the Routing page (`/routing`,
+stage 4: rule groups, rule-set files, DNS groups, Reload shoes); certificates,
+global settings, users and share links come with later stages and milestones. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
@@ -57,6 +58,7 @@ frontend/src/
 │   ├── forms/               EntryForm and its parts (spec 27, lazy only)
 │   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
 │   ├── exits/               Exits page parts: list, rows, add dialog, exit-info
+│   ├── routing/             Routing page parts: list, rows, add dialog, routing-info
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
 ├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, exit-rules, stage 4's routing/certificate/global rules and masks, presets, entry-yaml
@@ -71,8 +73,8 @@ frontend/src/
 ```
 
 For a file-by-file reference, read [references/architecture.md](references/architecture.md).
-For the protocol forms (schema walker, registry overlay, `EntryForm`, the Listeners
-and Exits pages, the hub's `/entries` and `/generate` routes and the mock hub), read its
+For the protocol forms (schema walker, registry overlay, `EntryForm`, the Listeners,
+Exits and Routing pages, the hub's `/entries` and `/generate` routes and the mock hub), read its
 "Protocol forms" section and [references/component-patterns.md](references/component-patterns.md)
 ("Forms and Listeners Components").
 

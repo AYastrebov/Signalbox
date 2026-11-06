@@ -8,6 +8,7 @@
     "config": "Конфигурация",
     "listeners": "Входы",
     "exits": "Выходы",
+    "routing": "Маршрутизация",
     "configure": "Управление",
     "more": "Ещё",
     "current": "{label}: открыт раздел «{page}»",
