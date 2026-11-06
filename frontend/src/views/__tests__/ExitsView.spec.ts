@@ -1,0 +1,247 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { Proxy } from '../../types/api'
+import type { EntriesView } from '../../types/hub'
+
+const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
+
+const proxies = shallowRef<Record<string, Proxy> | null>(null)
+vi.mock('../../composables/useProxies', () => ({ useProxies: () => ({ proxies, load: async () => {} }) }))
+
+// CodeMirror's diff can't lay out in jsdom.
+vi.mock('../../components/config/DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
+
+import { mockHubFetch, resetMockHub } from '../../mock/hub'
+import { useSessionStore } from '../../stores/session'
+import ExitsView from '../ExitsView.vue'
+
+enableAutoUnmount(afterEach)
+
+type W = VueWrapper
+type Obj = Record<string, unknown>
+const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
+const rowsOf = (w: W) => w.findAll('[data-test="exit-row"]')
+const rowNamed = (w: W, name: string) => rowsOf(w).find((r) => r.find('.exit-name').text() === name)!
+const PROBE = 'https://www.gstatic.com/generate_204'
+
+/** RouterLink as a plain link that shows where it goes. */
+const RouterLink = {
+  props: ['to'],
+  template: `<a class="link-stub" :data-to="typeof to === 'string' ? to : to.name"><slot /></a>`,
+}
+
+async function hubWrite(path: string, method: string, body: unknown) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  return mockHubFetch(path, { method, headers: { 'If-Match': `"${live}"`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function setCustom(yaml: string) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': `"${live}"` }, body: JSON.stringify({ custom_yaml: yaml }) })
+}
+
+const reality = (name: string) => ({
+  name,
+  address: '203.0.113.7:443',
+  protocol: { type: 'reality', public_key: 'K'.repeat(43), short_id: '00', sni_hostname: 'www.example.com', protocol: { type: 'vless', user_id: 'b0e80a62-8a51-47f0-91f1-f0f7faf8d9d4' } },
+})
+const exit = (name: string): Obj => ({ client_group: name, client_proxies: [{ ...reality(`${name}-1`) }] })
+
+async function settle() {
+  for (let i = 0; i < 6; i++) await flushPromises()
+}
+
+async function mountView(features = ['forms-listeners', 'forms-exits', 'forms-adopt']) {
+  useSessionStore().features = features
+  useSessionStore().username = 'admin'
+  const w = mount(ExitsView, { attachTo: document.body, global: { stubs: { RouterLink } } })
+  await settle()
+  return w
+}
+
+async function confirmReview(w: W) {
+  expect(w.find('.review-dialog [data-test="confirm"]').exists()).toBe(true)
+  await w.find('.review-dialog [data-test="confirm"]').trigger('click')
+  await settle()
+}
+
+const posted = () => hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST').map(([, i]) => JSON.parse(i.body).entry as Obj)
+const history = async () => JSON.stringify(await (await mockHubFetch('/config/revisions')).json())
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  resetMockHub()
+  localStorage.clear()
+  proxies.value = null
+  hub.fetch.mockReset()
+  hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
+  await mockHubFetch('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('ExitsView', () => {
+  it('lists client groups from every source in render order with their members', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await setCustom('- client_group: auto\n  type: url-test\n  url: https://www.gstatic.com/generate_204\n  client_proxies:\n    - nl\n    - direct\n')
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      const res = await mockHubFetch(p, i)
+      if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+      const view = (await res.json()) as EntriesView
+      view.rows.push({ source: 'main', index: 1, kind: 'client_group', name: 'ops', entry: { client_group: 'ops', type: 'selector', client_proxies: ['direct'] } })
+      return new Response(JSON.stringify(view), { status: 200 })
+    })
+    const w = await mountView()
+    const rows = rowsOf(w)
+    expect(rows.map((r) => r.get('.exit-name').text())).toEqual(['ops', 'nl', 'auto'])
+    expect(rows.map((r) => r.get('[data-test="exit-source"]').text())).toEqual(['main.yaml', 'Panel', 'YAML editor'])
+    expect(rows.map((r) => r.get('[data-test="exit-type"]').text())).toEqual(['Selector', 'Round robin', 'URL test'])
+    expect(rowNamed(w, 'nl').findAll('[data-test="exit-member"]').map((m) => m.text())).toEqual(['nl-1 · VLESS · Reality · 203.0.113.7:443'])
+    expect(rowNamed(w, 'auto').findAll('[data-test="exit-member"]').map((m) => m.text())).toEqual(['nl', 'direct'])
+    // nl is used by the YAML editor's group: the link goes to the editor.
+    const used = rowNamed(w, 'nl').get('[data-test="exit-used-by"]')
+    expect(used.text()).toContain('group auto')
+    expect(used.get('.link-stub').attributes('data-to')).toBe('config')
+    // main.yaml is read-only, the YAML editor's offers Adopt.
+    expect(rows[0].text()).toContain('Read-only')
+    expect(rows[0].find('button').exists()).toBe(false)
+    expect(rows[2].find('[data-test="action-adopt"]').exists()).toBe(true)
+  })
+
+  it('shows the selector pick from /proxies with a link to the Proxies page', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'pick', type: 'selector', client_proxies: ['nl', 'direct'] } })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'fast', type: 'url-test', url: PROBE, client_proxies: ['nl', 'direct'] } })
+    proxies.value = {
+      pick: { name: 'pick', type: 'Selector', all: ['nl', 'DIRECT'], now: 'nl', udp: true, alive: true, history: [] },
+      fast: { name: 'fast', type: 'URLTest', all: ['nl', 'DIRECT'], now: 'nl', udp: true, alive: true, history: [] },
+      nl: { name: 'nl', type: 'LoadBalance', all: ['nl-1'], now: undefined, udp: true, alive: true, history: [{ time: '2026-11-06T10:00:00Z', delay: 120 }] },
+    } as Record<string, Proxy>
+    const w = await mountView()
+    const pick = rowNamed(w, 'pick').get('[data-test="exit-pick"]')
+    expect(pick.text()).toContain('Picked nl')
+    expect(pick.get('.link-stub').attributes('data-to')).toBe('/proxies#proxy-pick')
+    expect(rowNamed(w, 'fast').get('[data-test="exit-pick"]').text()).toContain('Fastest nl, 120 ms')
+    // A round robin has no pick, and a group the controller doesn't list shows none.
+    expect(rowNamed(w, 'nl').find('[data-test="exit-pick"]').exists()).toBe(false)
+    proxies.value = {}
+    await settle()
+    expect(rowNamed(w, 'pick').find('[data-test="exit-pick"]').exists()).toBe(false)
+  })
+
+  it('adds a one-server exit named <group>-1 and saves through the review dialog', async () => {
+    const w = await mountView()
+    await $(w, 'add-exit').trigger('click')
+    await settle()
+    await $(w, 'add-name').setValue('nl')
+    await $(w, 'start-one').setValue(true)
+    await $(w, 'add-protocol').setValue('socks')
+    await w.find('.add-exit').trigger('submit')
+    await settle()
+    expect($(w, 'exit-form').exists()).toBe(true)
+    await w.get('[data-field="client_proxies.0.address"] input').setValue('203.0.113.7:1080')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add exit nl')
+    await confirmReview(w)
+    expect($(w, 'exit-form').exists()).toBe(false)
+    expect(posted()).toEqual([{ client_group: 'nl', client_proxies: [{ name: 'nl-1', address: '203.0.113.7:1080', protocol: { type: 'socks' } }] }])
+    expect(await history()).toContain('Add exit nl')
+    expect(rowNamed(w, 'nl').get('[data-test="exit-source"]').text()).toBe('Panel')
+  })
+
+  it('adds a URL test group of existing exits', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: exit('de') })
+    const w = await mountView()
+    await $(w, 'add-exit').trigger('click')
+    await settle()
+    await $(w, 'add-name').setValue('auto')
+    await $(w, 'start-group').setValue(true)
+    await $(w, 'type-url-test').setValue(true)
+    await $(w, 'member-nl').setValue(true)
+    await $(w, 'member-de').setValue(true)
+    await w.find('.add-exit').trigger('submit')
+    await settle()
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add exit auto')
+    await confirmReview(w)
+    expect(posted()).toEqual([{ client_group: 'auto', type: 'url-test', client_proxies: ['nl', 'de'], url: PROBE, interval: 300 }])
+    expect(rowNamed(w, 'auto').get('[data-test="exit-type"]').text()).toBe('URL test')
+  })
+
+  it('adopts a client group from the YAML editor and moves it back', async () => {
+    await setCustom('# Exits\n- client_group: de\n  client_proxies:\n    - direct\n')
+    const w = await mountView()
+    await rowNamed(w, 'de').get('[data-test="action-adopt"]').trigger('click')
+    await settle()
+    expect(w.get('dialog.review-dialog[open] .review-title').text()).toBe('Adopt exit de')
+    await confirmReview(w)
+    expect(rowNamed(w, 'de').get('[data-test="exit-source"]').text()).toBe('Panel')
+    // Named, so no form opens after Adopt.
+    expect($(w, 'exit-form').exists()).toBe(false)
+    await rowNamed(w, 'de').get('[data-test="action-to-yaml"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Move exit de to the YAML editor')
+    await confirmReview(w)
+    expect(rowNamed(w, 'de').get('[data-test="exit-source"]').text()).toBe('YAML editor')
+  })
+
+  it('warns before deleting a group a listener uses, naming it', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', {
+      entry: { name: 'edge', address: '0.0.0.0:1080', protocol: { type: 'socks' }, rules: [{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'nl' }] },
+    })
+    await hubWrite('/entries', 'POST', { entry: exit('de') })
+    const w = await mountView()
+    expect(rowNamed(w, 'nl').get('[data-test="exit-used-by"]').text()).toContain('listener edge')
+    await rowNamed(w, 'nl').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete exit nl')
+    const warning = w.get('.review-dialog [data-test="exit-warning"]')
+    expect(warning.text()).toContain('nl is in use')
+    expect(warning.text()).toContain('listener edge (Panel)')
+    expect(warning.get('.link-stub').attributes('data-to')).toBe('listeners')
+    expect(warning.text()).not.toContain('selector')
+    // A group nothing uses deletes without one.
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    await rowNamed(w, 'de').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete exit de')
+    expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
+  })
+
+  it('warns on renaming a selector member', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'sel', type: 'selector', client_proxies: ['nl', 'direct'] } })
+    const w = await mountView()
+    await rowNamed(w, 'nl').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="client_group"] input').setValue('nl2')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Save exit nl2')
+    const warning = w.get('.review-dialog [data-test="exit-warning"]')
+    expect(warning.text()).toContain('nl is in use under that name')
+    expect(warning.text()).toContain('group sel (Panel)')
+    expect(warning.get('[data-test="exit-warning-selector"]').text()).toContain('saves its pick by name')
+  })
+
+  it('hides the page without forms-exits', async () => {
+    const { default: router } = await import('../../router')
+    const route = router.getRoutes().find((r) => r.name === 'exits')!
+    expect(route.path).toBe('/exits')
+    expect(route.meta.feature).toBe('forms-exits')
+    expect(typeof route.components?.default).toBe('function')
+  })
+})
