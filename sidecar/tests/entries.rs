@@ -483,8 +483,138 @@ async fn client_group_entries_have_forms() {
     assert_eq!(v["outcome"], "applied", "{v}");
 }
 
+/// One entry per stage 4 kind, its edited form, and the noun its revision
+/// messages use.
+fn stage4_entries() -> Vec<(Value, Value, &'static str)> {
+    vec![
+        (
+            json!({ "rule_group": "ads", "rules": [{ "masks": "ads.example", "action": "block" }] }),
+            json!({ "rule_group": "ads", "rules": [{ "masks": "ads.example.net", "action": "block" }] }),
+            "rule group ads",
+        ),
+        (
+            json!({ "dns_group": "cf", "dns_servers": "https://1.1.1.1/dns-query" }),
+            json!({ "dns_group": "cf", "dns_servers": "tls://1.1.1.1" }),
+            "DNS group cf",
+        ),
+        (
+            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/shoes/web.crt", "key": "/etc/shoes/web.key" }),
+            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/shoes/web2.crt", "key": "/etc/shoes/web2.key" }),
+            "certificate web",
+        ),
+        (
+            json!({ "pem": "ca", "path": "/etc/shoes/ca.pem" }),
+            json!({ "pem": "ca", "path": "/etc/shoes/ca2.pem" }),
+            "PEM ca",
+        ),
+        (
+            json!({ "global_limits": { "max_connections": 1000 } }),
+            json!({ "global_limits": { "max_connections": 2000 } }),
+            "global limits",
+        ),
+        (
+            json!({ "cache_file_path": "/var/lib/shoes-admin/selections.json" }),
+            json!({ "cache_file_path": "/var/lib/shoes-admin/picks.json" }),
+            "selection cache",
+        ),
+    ]
+}
+
 #[tokio::test]
-async fn rule_group_entries_still_wait() {
+async fn stage4_entries_have_forms() {
+    for (entry, edited, noun) in stage4_entries() {
+        let c = ctx(false).await;
+        let t = login(&c).await;
+        let yaml = serde_json::to_string(&entry).unwrap();
+        let custom = format!("{}- {yaml}\n", socks(1080));
+        let rev0 = seed(&c, &socks(1080), vec![]).await;
+        let v = mutate(
+            &c,
+            &t,
+            "POST",
+            leak(format!("{ENTRIES}/check")),
+            json!({ "entry": entry }),
+            rev0,
+            StatusCode::OK,
+        )
+        .await;
+        assert!(v.is_object(), "{noun}: {v}");
+        let v = mutate(
+            &c,
+            &t,
+            "POST",
+            ENTRIES,
+            json!({ "entry": entry }),
+            rev0,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(v["revision"]["message"], format!("Add {noun}"));
+        let rev1 = v["revision"]["id"].as_i64().unwrap();
+        let v = mutate(
+            &c,
+            &t,
+            "PUT",
+            leak(format!("{ENTRIES}/1")),
+            json!({ "entry": edited }),
+            rev1,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(v["revision"]["message"], format!("Edit {noun}"));
+        let rev2 = v["revision"]["id"].as_i64().unwrap();
+        let v = mutate(
+            &c,
+            &t,
+            "DELETE",
+            leak(format!("{ENTRIES}/1")),
+            json!({}),
+            rev2,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(v["revision"]["message"], format!("Delete {noun}"));
+        // Adopt the same entry from the custom text, on a fresh hub.
+        let c = ctx(false).await;
+        let t = login(&c).await;
+        let rev3 = seed(&c, &custom, vec![]).await;
+        let v = mutate(
+            &c,
+            &t,
+            "POST",
+            leak(format!("{ENTRIES}/adopt")),
+            json!({ "index": 1 }),
+            rev3,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(v["revision"]["message"], format!("Adopt {noun}"));
+        let rev4 = v["revision"]["id"].as_i64().unwrap();
+        let rows = list(&c, &t).await["rows"].clone();
+        let id = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["source"] == "panel")
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let v = mutate(
+            &c,
+            &t,
+            "POST",
+            leak(format!("{ENTRIES}/{id}/to-yaml")),
+            json!({}),
+            rev4,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(v["revision"]["message"], format!("Move {noun} to YAML"));
+    }
+}
+
+#[tokio::test]
+async fn controller_entry_stays_in_main_yaml() {
     let c = ctx(false).await;
     let t = login(&c).await;
     let rev = seed(&c, &socks(1080), vec![]).await;
@@ -493,24 +623,22 @@ async fn rule_group_entries_still_wait() {
         &t,
         "POST",
         ENTRIES,
-        json!({ "entry": { "rule_group": "x", "rules": [] } }),
+        json!({ "entry": { "clash_api_address": "127.0.0.1:1", "secret": "s" } }),
         rev,
         StatusCode::UNPROCESSABLE_ENTITY,
     )
     .await;
-    assert_eq!(
-        v["message"],
-        "Forms for rule_group entries come in a later stage"
-    );
+    assert_eq!(v["message"], "The controller is defined in main.yaml");
 }
 
 #[tokio::test]
-async fn non_listener_kind_is_422() {
+async fn kinds_without_forms_are_422() {
     let c = ctx(false).await;
     let t = login(&c).await;
-    let rev = seed(&c, "- rule_group: g\n  rules: []\n", vec![]).await;
+    // Every mapping but the controller has a form from stage 4 on. The
+    // custom text holds mappings only, so Adopt can't meet a refused kind.
+    let rev = seed(&c, &socks(1080), vec![]).await;
     for entry in [
-        json!({ "rule_group": "x", "rules": [] }),
         json!({ "clash_api_address": "127.0.0.1:1" }),
         json!("not an object"),
     ] {
@@ -526,20 +654,6 @@ async fn non_listener_kind_is_422() {
         .await;
         assert!(v["message"].is_string(), "{v}");
     }
-    let v = mutate(
-        &c,
-        &t,
-        "POST",
-        leak(format!("{ENTRIES}/adopt")),
-        json!({ "index": 0 }),
-        rev,
-        StatusCode::UNPROCESSABLE_ENTITY,
-    )
-    .await;
-    assert!(
-        v["message"].as_str().unwrap().contains("later stage"),
-        "{v}"
-    );
     assert_eq!(revision_count(&c).await, 1);
 }
 
