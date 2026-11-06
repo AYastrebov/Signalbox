@@ -1,5 +1,6 @@
 <script lang="ts">
 import { chainRules } from '../../forms/exit-rules'
+import { isPolicyGroup } from '../../forms/routing-rules'
 import type { FieldProblem } from '../../forms/rules'
 
 type Obj = Record<string, unknown>
@@ -30,7 +31,7 @@ export function routeThroughChain(hops: unknown[]): Obj[] {
 }
 
 /** A hop the chain editor can show: a group name, or a pool of group names and nothing else. */
-const editableHop = (h: unknown) =>
+export const editableHop = (h: unknown) =>
   typeof h === 'string' || (isObj(h) && Object.keys(h).length === 1 && Array.isArray(h.pool) && h.pool.every((s) => typeof s === 'string'))
 
 /**
@@ -131,7 +132,11 @@ const emit = defineEmits<{ update: [unknown] }>()
 const { t } = useI18n()
 const form = useForm()
 
-const groups = computed(() => (props.kind === 'rules' ? form.ruleGroups : form.dnsGroups))
+// A listener's `rules` names a policy group; a group of rule-set files is only a mask
+// (rule_set/mod.rs:186-193).
+const groups = computed(() =>
+  props.kind === 'rules' ? [...form.ruleGroups].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])) : [...form.dnsGroups.keys()],
+)
 const detected = computed(() => (props.kind === 'rules' ? rulesMode(props.value, groups.value) : dnsMode(props.value, groups.value)))
 // Custom stays custom while the operator is typing, even when the YAML happens to read as another mode.
 const forcedCustom = shallowRef(false)

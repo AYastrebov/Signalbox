@@ -106,15 +106,26 @@ function ipMask(s: string): boolean {
 const BUILT_IN_GROUPS: readonly string[] = ['allow-all-direct', 'block-all']
 
 /** An item of a rule group that is a rule-set file: a string or a mapping with `path` (groups.rs:466-472). */
-const isSourceItem = (v: unknown) => typeof v === 'string' || (isObj(v) && 'path' in v)
+export const isSourceItem = (v: unknown) => typeof v === 'string' || (isObj(v) && 'path' in v)
 
-/** A group of rule-set files, not policies (groups.rs:445-497). */
-const isSourceGroup = (entry: Obj | undefined) => {
-  if (!entry) return false
+/**
+ * What a rule group holds, by its items (groups.rs:445-497): rule objects (a policy group),
+ * rule-set files (a source group), both (refused), or nothing yet.
+ */
+export function ruleGroupKind(entry: Obj | undefined): 'policy' | 'source' | 'mixed' | 'empty' {
+  if (!entry) return 'empty'
   const key = pick(entry, 'rules', 'rule')
   const items = asList(key ? entry[key] : undefined)
-  return items.length > 0 && items.every(isSourceItem)
+  if (items.length === 0) return 'empty'
+  const sources = items.filter(isSourceItem).length
+  return sources === items.length ? 'source' : sources === 0 ? 'policy' : 'mixed'
 }
+
+/** A group of rule-set files, not policies: what a `{rule_group}` mask names (rules/compile.rs:155-167). */
+export const isSourceGroup = (entry: Obj | undefined) => ruleGroupKind(entry) === 'source'
+
+/** A group of rules: what a listener's `rules` names (rule_set/mod.rs:186-193). */
+export const isPolicyGroup = (entry: Obj | undefined) => ruleGroupKind(entry) === 'policy'
 
 const STRING_KEYS = new Set(['domain', 'domain_suffix', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex', 'ip_cidr'])
 const MAX_STRING_BYTES = 64 * 1024
@@ -137,6 +148,11 @@ function portRange(s: unknown): boolean {
 /** The checks for one mask value at `path`, through `all`, `any`, `not` and lists. */
 function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
   if (typeof value === 'string') {
+    // The panel is stricter than shoes here: an empty mask is a value the form left blank.
+    if (value.trim() === '') {
+      out.push({ path, messageKey: msg('required') })
+      return
+    }
     ruleString(value, path, out)
     // compile.rs:283-293: "legacy wildcard mask … is unsupported; use subdomains or domain_pattern".
     if (!ipMask(value) && (value.startsWith('.') || value.includes('*'))) out.push({ path, messageKey: msg('rule.legacyWildcard') })
@@ -181,7 +197,9 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
     })
   } else if (STRING_KEYS.has(key) && Array.isArray(v)) {
     v.forEach((s, i) => {
-      if (typeof s === 'string') ruleString(s, join(at, String(i)), out)
+      // An empty name is a value the form left blank, not a match (the panel is stricter here).
+      if (s === '') out.push({ path: join(at, String(i)), messageKey: msg('required') })
+      else if (typeof s === 'string') ruleString(s, join(at, String(i)), out)
     })
   }
 }
