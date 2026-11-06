@@ -349,3 +349,25 @@ async fn check_reports_a_name_clash_without_running_shoes_check() {
             .contains("name `edge` is already defined by panel entry 1")
     );
 }
+
+#[tokio::test]
+async fn check_reports_a_nested_client_name_clash() {
+    let c = ctx(false).await;
+    let managed = ManagedEntry {
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry: json!({ "client_group": "g", "client_proxies": [
+            { "name": "nl", "address": "127.0.0.1:1", "protocol": { "type": "socks" } }
+        ] }),
+    };
+    let custom = "- address: 127.0.0.1:2\n  protocol:\n    type: socks\n  rules:\n    - masks: 0.0.0.0/0\n      client_chain:\n        - name: nl\n          address: 127.0.0.1:3\n          protocol:\n            type: socks\n";
+    let res = c.pipeline.check(custom, Some(vec![managed])).await.unwrap();
+    assert!(!res.ok);
+    assert!(
+        res.problems
+            .iter()
+            .any(|p| p.message == "name `nl` is already defined by panel entry 1"),
+        "{res:?}"
+    );
+}
