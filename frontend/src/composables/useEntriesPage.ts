@@ -1,0 +1,372 @@
+// The machinery an entries page shares (specs/27-protocol-forms.md, "Pages"): the Listeners
+// page and the Exits page list the hub's entries of their kinds, open panel rows in a form,
+// keep unsaved forms as drafts, and send every change through the review dialog and the hub's
+// pipeline (useEntriesReview). A page keeps what is its own (the list's columns, presets, the Add dialog) and
+// names its template refs `form`, `formHeading` and `listCard`, which this reads.
+//
+// Drafts live in the page's namespace (`<page>:new`, `<page>:<id>`), so one page never shows,
+// overwrites or drops another's.
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type EntryForm from '../components/forms/EntryForm.vue'
+import { renderManaged, rowKey } from '../components/listeners/listener-info'
+import type { EntryKind } from '../forms/validate'
+import { useSessionStore } from '../stores/session'
+import type { EntryRow, ManagedEntry } from '../types/hub'
+import { useEntriesReview } from './useEntriesReview'
+import { entryDraftKeys, useEntryDraft } from './useEntryDraft'
+import { useHubConfig } from './useHubConfig'
+import { useHubEntries } from './useHubEntries'
+import { useReviewDialog } from './useReviewDialog'
+
+export type { EntryAction, EntryItem, Pending } from './useEntriesReview'
+
+type Obj = Record<string, unknown>
+
+export interface Editing {
+  key: string
+  id: number | null
+  fresh: boolean
+  /** The entry the form opened from (null for a new one): a draft is saved only once it differs. */
+  original: Obj | null
+  /** What a row's draft records as its base: the row as it was when the form opened. */
+  base: { live: number | null; entry: Obj } | null
+  certificate: boolean
+  noteKey?: string
+  /** Which form, and which schema the entry's keys are sorted by. */
+  kind: EntryKind
+}
+
+/** A row draft: the operator's entry, and the row it was made from. A new entry's has no base. */
+export interface StoredDraft {
+  base: { live: number | null; entry: Obj } | null
+  entry: Obj
+}
+
+/** Where a new entry came from: a preset flags a missing certificate, and may carry a note. */
+export interface NewFrom {
+  certificate: boolean
+  noteKey?: string
+  kind?: EntryKind
+}
+
+export interface EntriesPageOptions {
+  page: 'listeners' | 'exits'
+  /** The entry kinds this page lists and edits; the first is the default form. */
+  kinds: EntryKind[]
+  /** The kind's noun, passed to the page's review titles as `{noun}`. */
+  noun: (kind: EntryKind) => string
+  /** A row's label (default: its name, else `#<id>`, else its position). */
+  label?: (r: EntryRow) => string
+}
+
+/** An entry's own name: `client_group` for a client group, `name` for the rest. */
+const nameOf = (entry: Obj, kind: EntryKind) => {
+  const v = kind === 'client_group' ? entry.client_group : entry.name
+  return typeof v === 'string' && v ? v : null
+}
+
+const defaultLabel = (r: EntryRow) => (r.source === 'panel' ? `#${r.id}` : r.name ?? `#${r.index + 1}`)
+
+export function useEntriesPage(opts: EntriesPageOptions) {
+  const { t } = useI18n()
+  const entries = useHubEntries()
+  const config = useHubConfig()
+  const session = useSessionStore()
+  const label = opts.label ?? defaultLabel
+  const title = (key: string, name: string, kind: EntryKind) => t(`${opts.page}.review.${key}`, { name, noun: opts.noun(kind) })
+  const kindOfRow = (r: EntryRow): EntryKind => (opts.kinds.includes(r.kind as EntryKind) ? (r.kind as EntryKind) : opts.kinds[0])
+
+  const schema = shallowRef<object | null>(null)
+  const schemaError = shallowRef<string | null>(null)
+
+  async function reloadAll() {
+    await Promise.all([entries.load(), config.load()])
+  }
+
+  onMounted(async () => {
+    await Promise.all([
+      reloadAll(),
+      config.schema().then(
+        (s) => (schema.value = s),
+        (e: unknown) => (schemaError.value = e instanceof Error ? e.message : String(e)),
+      ),
+    ])
+  })
+
+  // ── The list ──
+  /** Every row from every source, of every kind: names, ports and positions are shared. */
+  const allRows = computed<EntryRow[]>(() => entries.view.value?.rows ?? [])
+  /** This page's rows. */
+  const rows = computed(() => allRows.value.filter((r) => opts.kinds.includes(r.kind as EntryKind)))
+  const live = computed(() => entries.view.value?.live ?? null)
+  const labelOf = (key: string) => {
+    const r = allRows.value.find((x) => rowKey(x) === key)
+    return r ? label(r) : ''
+  }
+
+  /** The live revision's managed rows, the base of every preview. */
+  const managed = computed<ManagedEntry[]>(() => config.view.value?.managed ?? [])
+  const custom = computed(() => config.view.value?.custom_yaml ?? '')
+  const preview = (rowsAfter: ManagedEntry[], customAfter = custom.value) => renderManaged(rowsAfter) + customAfter
+
+  // ── The form ──
+  const editing = shallowRef<Editing | null>(null)
+  const formValue = shallowRef<Obj>({})
+  const formKey = shallowRef(0)
+  // The page's template refs, by these names: `ref="form"`, `ref="formHeading"`, `ref="listCard"`.
+  const form = useTemplateRef<InstanceType<typeof EntryForm>>('form')
+  const formHeading = useTemplateRef<HTMLElement>('formHeading')
+  const listCard = useTemplateRef<{ $el: HTMLElement }>('listCard')
+  /** A 412: the revision that won, and whether it changed this row too. The form keeps the operator's values. */
+  const stale = shallowRef<{ live: number | null; rowChanged: boolean } | null>(null)
+  const refused = shallowRef<string[]>([])
+  const draftRestored = shallowRef(false)
+  /** A row draft made from an older version of the row: offered, not applied. */
+  const conflict = shallowRef<StoredDraft | null>(null)
+  /** The control that opened the form, to return focus to when it closes. */
+  let opener: HTMLElement | null = null
+
+  const owner = computed(() => session.username ?? '')
+  const draftFor = (key: string) => useEntryDraft(`${opts.page}:${key}`, owner.value)
+  const draftKeyOf = (e: Editing) => (e.id === null ? 'new' : String(e.id))
+
+  function readDraft(key: string): StoredDraft | null {
+    const raw = draftFor(key).load()
+    return raw && raw.entry && typeof raw.entry === 'object' && !Array.isArray(raw.entry) ? (raw as unknown as StoredDraft) : null
+  }
+  const newDraft = shallowRef<Obj | null>(null)
+  watch(owner, () => (newDraft.value = readDraft('new')?.entry ?? null), { immediate: true })
+
+  // Drafts of rows that are gone hold secrets for nothing: drop this page's whenever the list loads.
+  watch(
+    () => entries.view.value,
+    (v) => {
+      if (!v) return
+      const ids = new Set(v.rows.filter((r) => r.source === 'panel').map((r) => String(r.id)))
+      for (const key of entryDraftKeys(owner.value, opts.page)) {
+        if (key !== 'new' && !ids.has(key)) draftFor(key).clear()
+        // Reading drops a draft past its 24 hours.
+        else draftFor(key).load()
+      }
+    },
+  )
+
+  const editedName = computed(() => (editing.value ? nameOf(formValue.value, editing.value.kind) : null))
+
+  watch(formValue, (v) => {
+    const e = editing.value
+    // While a conflicting draft waits for the operator's choice, the stored one stays as it is.
+    if (!e || conflict.value) return
+    const d = draftFor(draftKeyOf(e))
+    if (e.original && JSON.stringify(v) === JSON.stringify(e.original)) d.clear()
+    else d.save({ base: e.base, entry: v } satisfies StoredDraft)
+    if (e.id === null) newDraft.value = v
+  })
+
+  async function openForm(next: Editing, value: Obj, from?: HTMLElement | null) {
+    const active = document.activeElement
+    if (!editing.value) opener = from ?? (active instanceof HTMLElement && active !== document.body ? active : null)
+    editing.value = next
+    formValue.value = value
+    formKey.value++
+    stale.value = null
+    refused.value = []
+    await nextTick()
+    // Below 1024 px the list hides, and with it the button that had focus.
+    formHeading.value?.scrollIntoView?.({ block: 'start' })
+    formHeading.value?.focus()
+    // A preset without a certificate opens with the identity flagged and focused.
+    if (next.certificate) form.value?.submit()
+  }
+
+  /** Opens the form on a new entry; focus returns to `focusBack` (the Add button) when it closes. */
+  function openNew(entry: Obj, from: NewFrom, focusBack?: HTMLElement | null) {
+    draftRestored.value = false
+    conflict.value = null
+    void openForm(
+      { key: 'new', id: null, fresh: true, original: null, base: null, certificate: from.certificate, noteKey: from.noteKey, kind: from.kind ?? opts.kinds[0] },
+      entry,
+      focusBack,
+    )
+  }
+
+  /** A new entry's draft holds only the entry: its kind is read off its keys, as the hub does (managed.rs entry_kind). */
+  function draftKind(entry: Obj): EntryKind {
+    if (opts.kinds.includes('client_group') && 'client_group' in entry) return 'client_group'
+    if (opts.kinds.includes('tun') && ('device_name' in entry || 'device_fd' in entry) && !('protocol' in entry)) return 'tun'
+    return opts.kinds.includes('server') ? 'server' : opts.kinds[0]
+  }
+
+  function resumeNew() {
+    if (!newDraft.value) return
+    draftRestored.value = true
+    conflict.value = null
+    void openForm({ key: 'new', id: null, fresh: true, original: null, base: null, certificate: false, kind: draftKind(newDraft.value) }, newDraft.value)
+  }
+
+  function discardNew() {
+    draftFor('new').clear()
+    newDraft.value = null
+  }
+
+  function openRow(r: EntryRow) {
+    if (r.source !== 'panel' || r.id === undefined || !r.entry) return
+    const saved = readDraft(String(r.id))
+    const current = JSON.stringify(r.entry)
+    const same = saved !== null && JSON.stringify(saved.base?.entry ?? null) === current
+    draftRestored.value = same
+    // Someone changed the row since the draft was made: offer it, don't apply it.
+    conflict.value = saved && !same ? saved : null
+    void openForm(
+      { key: rowKey(r), id: r.id, fresh: false, original: r.entry, base: { live: live.value, entry: r.entry }, certificate: false, kind: kindOfRow(r) },
+      same ? saved.entry : r.entry,
+    )
+  }
+
+  function useConflictDraft() {
+    const d = conflict.value
+    const e = editing.value
+    if (!d || !e) return
+    conflict.value = null
+    draftRestored.value = true
+    // Its base is now the row as it is: the operator chose their values over the change.
+    formValue.value = d.entry
+    formKey.value++
+  }
+
+  function dropConflictDraft() {
+    const e = editing.value
+    conflict.value = null
+    if (e) draftFor(draftKeyOf(e)).clear()
+  }
+
+  /** Set while a modal is still open over the page: focus goes back once it closes. */
+  let focusAfterDialog = false
+
+  async function returnFocus() {
+    if (review.open.value) {
+      // An unconfirmed save keeps the dialog open on its outcome; the opener sits behind it.
+      focusAfterDialog = true
+      return
+    }
+    await nextTick()
+    const back = opener
+    opener = null
+    if (back?.isConnected && !(back as HTMLButtonElement).disabled) {
+      back.focus()
+      return
+    }
+    const heading = listCard.value?.$el.querySelector<HTMLElement>('.card-title')
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+  }
+
+  function closeForm() {
+    editing.value = null
+    stale.value = null
+    refused.value = []
+    conflict.value = null
+    void returnFocus()
+  }
+
+  function discard() {
+    const e = editing.value
+    if (e) draftFor(draftKeyOf(e)).clear()
+    if (e?.id === null) newDraft.value = null
+    closeForm()
+  }
+
+  /** Who a conflicting draft was written for, and who the row is now. */
+  const conflictNames = computed(() => {
+    const d = conflict.value
+    const e = editing.value
+    if (!d || !e) return null
+    const was = d.base?.entry ? nameOf(d.base.entry, e.kind) : null
+    return { draft: was ?? `#${e.id}`, current: labelOf(e.key) }
+  })
+
+  // ── Review and apply ──
+  const review = useReviewDialog()
+  watch(
+    () => review.open.value,
+    (open) => {
+      if (!open && focusAfterDialog) {
+        focusAfterDialog = false
+        void returnFocus()
+      }
+    },
+  )
+
+  const actions = useEntriesReview({
+    title,
+    kindOfRow,
+    entries,
+    config,
+    review,
+    schema,
+    allRows,
+    managed,
+    custom,
+    preview,
+    labelOf,
+    editing,
+    formValue,
+    form,
+    editedName,
+    stale,
+    refused,
+    conflict,
+    reloadAll,
+    openRow,
+    closeForm,
+    saved: (e) => {
+      draftFor(draftKeyOf(e)).clear()
+      if (e.id === null) newDraft.value = null
+    },
+  })
+
+  return {
+    entries,
+    config,
+    schema,
+    schemaError,
+    reloadAll,
+    // The list
+    allRows,
+    rows,
+    live,
+    labelOf,
+    managed,
+    custom,
+    preview,
+    // The form
+    editing,
+    formValue,
+    formKey,
+    stale,
+    refused,
+    draftRestored,
+    editedName,
+    openForm,
+    openRow,
+    openNew,
+    closeForm,
+    discard,
+    returnFocus,
+    // Drafts and their conflicts
+    newDraft,
+    resumeNew,
+    discardNew,
+    conflict,
+    conflictNames,
+    useConflictDraft,
+    dropConflictDraft,
+    // Review and apply, row actions and Adopt: pending, impact, adoptInfo, starting, busy, ask,
+    // confirm, loadLive, save, rowAction, startAdopt.
+    review,
+    ...actions,
+  }
+}

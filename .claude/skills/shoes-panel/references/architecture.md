@@ -47,7 +47,8 @@ frontend/src/
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
 │   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate
-│   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort)
+│   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort), keys `<page>:new` / `<page>:<id>`
+│   ├── useEntriesPage.ts            An entries page (Listeners, Exits): form, drafts, focus return; review/apply/row actions/Adopt in useEntriesReview.ts
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -255,7 +256,7 @@ Pipeline, in the order data flows:
 2. **Registry overlay** (`forms/registry/`): labels, layout (`main` vs `more`), widgets, wrap rules (`wrappers`: the parents a protocol may sit in; `protocolsFor(parent)`) and docs links per protocol, keyed by `type`, for every server type in the 0.3.6 schema, plus the target, handshake, peer and TUN field lists. The schema stays the field authority; `coverage.spec.ts` fails on a schema property the overlay neither places nor marks `more`, and on a label missing in either locale.
 3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. The ajv validators (server and TUN entries) are generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
 4. **`EntryForm`** (`components/forms/`): renders one server or TUN entry (`kind`), keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
-5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; drafts via `useEntryDraft`.
+5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; the form, drafts, review and row actions come from `useEntriesPage({ page: 'listeners', … })`.
 
 **Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
 

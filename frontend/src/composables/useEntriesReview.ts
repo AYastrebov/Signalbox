@@ -1,0 +1,258 @@
+// Review and apply for an entries page (useEntriesPage): a form's save, the row actions and
+// Adopt, each shown in the review dialog and sent through the hub's pipeline. A 412 or 422 on
+// a form's save leaves the form open with the operator's values, and a banner says why.
+import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
+import type EntryForm from '../components/forms/EntryForm.vue'
+import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
+import { customItems, cutItem } from '../forms/custom-items'
+import type { EntryKind } from '../forms/validate'
+import { sortKeys, type Schema } from '../lib/schema-walk'
+import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
+import type { ApplyResponse, useHubConfig } from './useHubConfig'
+import type { useHubEntries } from './useHubEntries'
+import type { useReviewDialog } from './useReviewDialog'
+import type { Editing } from './useEntriesPage'
+
+type Obj = Record<string, unknown>
+
+export type EntryAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt'
+
+/** What a row action needs of a list item. */
+export interface EntryItem {
+  row: EntryRow
+  /** The row's label everywhere: in titles and the messages the hub writes. */
+  label: string
+  /** Whether the entry has a name of its own (an unnamed one is renamed by position on Adopt). */
+  named: boolean
+}
+
+type PendingKind = 'form' | 'row' | 'adopt'
+export interface Pending {
+  kind: PendingKind
+  title: string
+  base: string
+  next: string
+  run(message: string): Promise<ApplyResponse>
+  /** After a 200 or 202. */
+  done?(): void | Promise<void>
+}
+
+const SCHEMA_DEFS: Record<EntryKind, string> = { server: 'serverEntry', tun: 'tunEntry', client_group: 'clientGroupEntry' }
+
+/** What review and apply need of the page. */
+export interface EntriesReviewContext {
+  /** A review title: the page's `review.<key>` message for this row. */
+  title(key: string, name: string, kind: EntryKind): string
+  kindOfRow(r: EntryRow): EntryKind
+  entries: ReturnType<typeof useHubEntries>
+  config: ReturnType<typeof useHubConfig>
+  review: ReturnType<typeof useReviewDialog>
+  schema: ShallowRef<object | null>
+  allRows: ComputedRef<EntryRow[]>
+  managed: ComputedRef<ManagedEntry[]>
+  custom: ComputedRef<string>
+  preview(rowsAfter: ManagedEntry[], customAfter?: string): string
+  labelOf(key: string): string
+  editing: ShallowRef<Editing | null>
+  formValue: ShallowRef<Obj>
+  form: Readonly<ShallowRef<InstanceType<typeof EntryForm> | null>>
+  editedName: ComputedRef<string | null>
+  stale: ShallowRef<{ live: number | null; rowChanged: boolean } | null>
+  refused: ShallowRef<string[]>
+  conflict: ShallowRef<unknown>
+  reloadAll(): Promise<void>
+  openRow(r: EntryRow): void
+  closeForm(): void
+  /** After a save: the form's draft goes with it. */
+  saved(e: Editing): void
+}
+
+export function useEntriesReview(ctx: EntriesReviewContext) {
+  const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
+  const pending = shallowRef<Pending | null>(null)
+  const impact = shallowRef<Impact | null>(null)
+  const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null }>({ first: false, rename: null })
+  const starting = shallowRef(false)
+
+  function ask(p: Pending, withImpact: Impact | null = null) {
+    pending.value = p
+    impact.value = withImpact
+    review.show()
+  }
+
+  async function confirm(message: string) {
+    const p = pending.value
+    if (!p) return
+    const res = await review.submit(() => p.run(message), 'reloading')
+    // Every hub answer moves or confirms the live state; the composable reloaded the entries.
+    await config.load()
+    if (!res) return
+    if (p.kind === 'form' && (res.status === 412 || res.status === 422)) {
+      // The form stays open with the operator's values; the banner says why.
+      review.close()
+      if (res.status === 412) {
+        // The composable reloaded the entries: did the revision that won touch this row too?
+        const e = editing.value
+        const now = e?.id != null ? allRows.value.find((r) => r.source === 'panel' && r.id === e.id) : undefined
+        const rowChanged = !!e && e.id !== null && JSON.stringify(now?.entry ?? null) !== JSON.stringify(e.original)
+        stale.value = { live: res.live ?? null, rowChanged }
+      }
+      else refused.value = res.problems?.length ? res.problems.map((x) => x.message) : [res.message ?? '']
+      return
+    }
+    if (res.status === 200 || res.status === 202) {
+      if (res.status === 200) review.close()
+      await p.done?.()
+    }
+  }
+
+  async function loadLive() {
+    review.close()
+    await reloadAll()
+  }
+
+  const sorted = (entry: Obj, kind: EntryKind) =>
+    schema.value ? (sortKeys(entry, { $ref: `#/$defs/${SCHEMA_DEFS[kind]}` }, schema.value as Schema) as Obj) : entry
+
+  async function save() {
+    const e = editing.value
+    // A conflicting draft waits for the operator's choice first.
+    if (!e || !form.value || starting.value || conflict.value) return
+    // Gate on every problem the form knows, not only the ones on screen.
+    if (form.value.submit().length) return
+    const entry = sorted(formValue.value, e.kind)
+    const name = editedName.value ?? (e.id === null ? '' : labelOf(e.key))
+    starting.value = true
+    refused.value = []
+    let found: Impact | null = null
+    try {
+      const result = await entries.check(entry, e.id ?? undefined)
+      if (!result.ok) {
+        refused.value = result.problems.map((p) => p.message)
+        return
+      }
+      found = result.impact
+    } catch {
+      // No impact to show; the hub checks again when it applies.
+    } finally {
+      starting.value = false
+    }
+    const before = managed.value
+    const after =
+      e.id === null
+        ? [...before, { id: before.reduce((m, r) => Math.max(m, r.id), 0) + 1, enabled: true, note: '', entry }]
+        : before.map((r) => (r.id === e.id ? { ...r, entry } : r))
+    const finish = () => {
+      ctx.saved(e)
+      closeForm()
+    }
+    ask(
+      {
+        kind: 'form',
+        title: title(e.id === null ? 'add' : 'save', name, e.kind),
+        base: preview(before),
+        next: preview(after),
+        run: (message) => (e.id === null ? entries.add(entry, { message: message || undefined }) : entries.replace(e.id, entry, { message: message || undefined })),
+        done: finish,
+      },
+      found,
+    )
+  }
+
+  function rowAction(action: EntryAction, item: EntryItem) {
+    const r = item.row
+    if (action === 'edit') return openRow(r)
+    if (action === 'adopt') return startAdopt(item)
+    const id = r.id
+    if (id === undefined || !r.entry) return
+    const before = managed.value
+    const name = item.label
+    const kind = kindOfRow(r)
+    const at = before.findIndex((m) => m.id === id)
+    switch (action) {
+      case 'toggle': {
+        const enabled = r.enabled === false
+        const after = before.map((m) => (m.id === id ? { ...m, enabled } : m))
+        return ask({
+          kind: 'row',
+          title: title(enabled ? 'enable' : 'disable', name, kind),
+          base: preview(before),
+          next: preview(after),
+          run: (message) => entries.replace(id, r.entry!, { enabled, message: message || undefined }),
+        })
+      }
+      case 'up':
+      case 'down': {
+        const position = at + (action === 'up' ? -1 : 1)
+        const after = [...before]
+        const [moved] = after.splice(at, 1)
+        after.splice(position, 0, moved)
+        return ask({
+          kind: 'row',
+          title: title('move', name, kind),
+          base: preview(before),
+          next: preview(after),
+          run: (message) => entries.move(id, position, message || undefined),
+        })
+      }
+      case 'delete':
+        return ask({
+          kind: 'row',
+          title: title('delete', name, kind),
+          base: preview(before),
+          next: preview(before.filter((m) => m.id !== id)),
+          run: (message) => entries.remove(id, message || undefined),
+          done: () => {
+            if (editing.value?.id === id) closeForm()
+          },
+        })
+      case 'toYaml':
+        return ask({
+          kind: 'row',
+          title: title('toYaml', name, kind),
+          base: preview(before),
+          next: preview(
+            before.filter((m) => m.id !== id),
+            appendItem(custom.value, r.entry),
+          ),
+          run: (message) => entries.toYaml(id, message || undefined),
+          done: () => {
+            if (editing.value?.id === id) closeForm()
+          },
+        })
+    }
+  }
+
+  async function startAdopt(item: EntryItem) {
+    const r = item.row
+    if (r.source !== 'custom' || !r.entry) return
+    // Preview against what the hub holds now, the list included, so both come from one state.
+    await reloadAll()
+    const cut = cutItem(custom.value, r.index)
+    if (cut === null) return
+    const nextId = managed.value.reduce((m, x) => Math.max(m, x.id), 0) + 1
+    const after = [...managed.value, { id: nextId, enabled: true, note: '', entry: r.entry }]
+    const position = renderedBeforeCustom(allRows.value) + 1
+    adoptInfo.value = {
+      first: r.index === 0 && customItems(custom.value).length > 0,
+      rename: item.named ? null : { before: item.label, after: `inbound-${position}` },
+    }
+    const unnamed = !item.named
+    ask({
+      kind: 'adopt',
+      title: title('adopt', item.label, kindOfRow(r)),
+      base: preview(managed.value),
+      next: preview(after, cut),
+      run: (message) => entries.adopt(r.index, message || undefined),
+      done: () => {
+        // Its form opens next for an unnamed entry, so the operator can give it a stable name.
+        const adopted = allRows.value.filter((x) => x.source === 'panel').at(-1)
+        if (unnamed && adopted) openRow(adopted)
+      },
+    })
+  }
+
+  const busy = computed(() => review.phase.value === 'reloading' || starting.value)
+
+  return { pending, impact, adoptInfo, starting, busy, ask, confirm, loadLive, save, rowAction, startAdopt }
+}
