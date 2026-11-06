@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// A TLS container's `tls_targets` or `reality_targets` map: one card per server name, in the
-// map's order, and a way to add one. An emptied map is removed.
+// A TLS container's `tls_targets`, `reality_targets` or `shadowtls_targets` map: one card per
+// server name, in the map's order, and a way to add one. An emptied map is removed.
 import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, renameKey, withKey, type Obj } from '../../forms/field-shape'
-import TargetCard from './TargetCard.vue'
+import TargetCard, { type TargetKind } from './TargetCard.vue'
 
 const props = defineProps<{
-  kind: 'tls' | 'reality'
+  kind: TargetKind
   value: unknown
   /** The path to the map, ending with the key it sits under (an alias if it came as one). */
   segments: string[]
@@ -19,11 +19,22 @@ const addId = useId()
 
 const map = computed<Obj>(() => (isObj(props.value) ? props.value : {}))
 const names = computed(() => Object.keys(map.value))
-const title = computed(() => t(props.kind === 'reality' ? 'forms.field.realityTargets' : 'forms.field.tlsTargets'))
-const help = computed(() => t(props.kind === 'reality' ? 'forms.help.realityTargets' : 'forms.help.tlsTargets'))
+const KEYS = {
+  tls: { label: 'tlsTargets', add: 'forms.target.addTls' },
+  reality: { label: 'realityTargets', add: 'forms.target.addReality' },
+  shadowtls: { label: 'shadowtlsTargets', add: 'forms.target.addShadowtls' },
+} as const
+const title = computed(() => t(`forms.field.${KEYS[props.kind].label}`))
+const help = computed(() => t(`forms.help.${KEYS[props.kind].label}`))
 
-const fresh = (): Obj =>
-  props.kind === 'reality' ? { dest: '', private_key: '', protocol: { type: 'vless' } } : { protocol: { type: 'vless' } }
+// A ShadowTLS target starts with a remote handshake against the name it answers, which is
+// what most setups use, and Shadowsocks inside (specs/research/shoes-protocols.md §17).
+const fresh = (name: string): Obj =>
+  props.kind === 'reality'
+    ? { dest: '', private_key: '', protocol: { type: 'vless' } }
+    : props.kind === 'shadowtls'
+      ? { password: '', handshake: { address: `${name}:443` }, protocol: { type: 'shadowsocks' } }
+      : { protocol: { type: 'vless' } }
 
 const adding = shallowRef('')
 const addError = shallowRef<string | null>(null)
@@ -34,7 +45,7 @@ function add() {
   else {
     addError.value = null
     adding.value = ''
-    emit('update', withKey(map.value, name, fresh()))
+    emit('update', withKey(map.value, name, fresh(name)))
   }
 }
 
@@ -93,7 +104,7 @@ function remove(name: string) {
           @keydown.enter.prevent="add"
         />
         <button type="button" class="ui-btn ui-btn--tinted" @click="add">
-          {{ t(kind === 'reality' ? 'forms.target.addReality' : 'forms.target.addTls') }}
+          {{ t(KEYS[kind].add) }}
         </button>
       </div>
       <p class="targets-add-error" aria-live="polite">{{ addError ?? '' }}</p>

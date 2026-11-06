@@ -1,26 +1,31 @@
 <script setup lang="ts">
 // A protocol object: the type picker and the body the registry gives that type. Wrappers nest
-// as shoes nests them: a `tls` body holds its TLS and Reality target maps, each target holds
-// its own protocol, and that one is another ProtocolSection one level down. Inside a target
-// the picker offers only protocols that may sit inside TLS (ProtocolSpec.wrappers), so never
-// TLS itself or a QUIC-only protocol. A type the stage has no form for keeps its fields in a
-// YAML block.
-import { computed, shallowReactive } from 'vue'
+// as shoes nests them: a `tls` body holds its TLS, Reality and ShadowTLS target maps, a
+// `websocket` body its list of targets, an `xhttp` body one protocol, and each of those is
+// another ProtocolSection one level down. Inside a wrapper the picker offers only protocols
+// that may sit there (ProtocolSpec.wrappers, `parent`), so never TLS itself, WireGuard or a
+// QUIC-only protocol. A type the registry has no form for keeps its fields in a YAML block.
+import { computed, shallowReactive, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { protocolSpec, SERVER_PROTOCOLS } from '../../forms/registry'
+import { protocolSpec, protocolsFor, type Parent } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import OtherFields from './OtherFields.vue'
+import PublicKey, { keyFingerprint } from './PublicKey.vue'
 import TargetsSection from './TargetsSection.vue'
+import WireguardPeers from './WireguardPeers.vue'
+import WsTargetsSection from './WsTargetsSection.vue'
 
 const props = defineProps<{
   value: unknown
   segments: string[]
   /** 0 for the listener's own protocol; each wrapper adds one. */
   depth: number
+  /** The wrapper this protocol sits in; none at the top level. */
+  parent?: Parent
 }>()
 const emit = defineEmits<{ update: [Obj] }>()
 const { t } = useI18n()
@@ -29,7 +34,7 @@ const form = useForm()
 const obj = computed<Obj>(() => (isObj(props.value) ? props.value : {}))
 const type = computed(() => (typeof obj.value.type === 'string' ? obj.value.type : ''))
 const spec = computed(() => (type.value ? protocolSpec(type.value) : undefined))
-const choices = computed(() => (props.depth === 0 ? SERVER_PROTOCOLS : SERVER_PROTOCOLS.filter((p) => p.wrappers?.includes('tls'))))
+const choices = computed(() => protocolsFor(props.parent))
 const selected = computed(() => spec.value?.type ?? type.value)
 
 const parts = computed(() => expand({ $ref: '#/$defs/serverProtocol' }, siblingsOf(obj.value), form.root))
@@ -65,6 +70,24 @@ function pick(next: string) {
 }
 
 const setKey = (key: string, v: unknown) => emit('update', withKey(obj.value, key, v))
+
+// Fields this section renders itself, by type: the wrappers' nested parts and WireGuard's peers.
+const CUSTOM: Record<string, string[]> = {
+  tls: ['tls_targets', 'reality_targets', 'shadowtls_targets'],
+  websocket: ['targets'],
+  xhttp: ['protocol'],
+  wireguard: ['peers'],
+}
+const custom = computed(() => (spec.value ? (CUSTOM[spec.value.type] ?? []) : []))
+
+// WireGuard: the interface's public key, which every client needs.
+const primed = shallowRef<{ fingerprint: string; publicKey: string } | null>(null)
+function onGenerated(key: string, out: Record<string, string>) {
+  if (spec.value?.type === 'wireguard' && key === 'private_key' && out.private_key && out.public_key) {
+    primed.value = { fingerprint: keyFingerprint(out.private_key), publicKey: out.public_key }
+  }
+}
+const privateKey = computed(() => (typeof obj.value.private_key === 'string' ? obj.value.private_key : ''))
 
 const rest = computed(() => {
   const { type: _type, ...other } = obj.value
@@ -111,9 +134,13 @@ const rest = computed(() => {
       :segments="segments"
       :name="pathOf(segments)"
       :skip="['type']"
-      :custom="spec.type === 'tls' ? ['tls_targets', 'reality_targets'] : []"
+      :custom="custom"
       @update="emit('update', $event)"
+      @generated="onGenerated"
     >
+      <template #after-private_key>
+        <PublicKey v-if="spec.type === 'wireguard'" kind="wireguard" :private-key="privateKey" :primed="primed" />
+      </template>
       <template #field-tls_targets="{ fieldKey }">
         <TargetsSection
           kind="tls"
@@ -131,6 +158,30 @@ const rest = computed(() => {
           :depth="depth"
           @update="setKey(fieldKey, $event)"
         />
+      </template>
+      <template #field-shadowtls_targets="{ fieldKey }">
+        <TargetsSection
+          kind="shadowtls"
+          :value="obj[fieldKey]"
+          :segments="[...segments, fieldKey]"
+          :depth="depth"
+          @update="setKey(fieldKey, $event)"
+        />
+      </template>
+      <template #field-targets="{ fieldKey }">
+        <WsTargetsSection :value="obj[fieldKey]" :segments="[...segments, fieldKey]" :depth="depth" @update="setKey(fieldKey, $event)" />
+      </template>
+      <template #field-protocol>
+        <ProtocolSection
+          :value="obj.protocol"
+          :segments="[...segments, 'protocol']"
+          :depth="depth + 1"
+          parent="xhttp"
+          @update="setKey('protocol', $event)"
+        />
+      </template>
+      <template #field-peers="{ fieldKey }">
+        <WireguardPeers :value="obj[fieldKey]" :segments="[...segments, fieldKey]" :interface-addresses="obj.addresses" @update="setKey(fieldKey, $event)" />
       </template>
     </FieldGroup>
     <OtherFields v-else-if="type" :known="{ type }" :other="rest" :owned="['type']" :segments="segments" :name="pathOf(segments)" @update="emit('update', $event)" />

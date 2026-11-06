@@ -212,6 +212,36 @@ describe('ListenersView', () => {
     expect(revs.map((r) => r.message).slice(0, 4)).toEqual(['Delete listener a', 'Move listener b', 'Enable listener a', 'Disable listener a'])
   })
 
+  it('adds a TUN device through its own form when the hub has TUN forms', async () => {
+    const old = await mountView()
+    await $(old, 'add-listener').trigger('click')
+    await settle()
+    expect($(old, 'start-tun').exists()).toBe(false)
+    old.unmount()
+
+    const w = await mountView(['forms-listeners', 'forms-adopt', 'forms-server-all'])
+    await $(w, 'add-listener').trigger('click')
+    await settle()
+    await $(w, 'start-tun').setValue(true)
+    await $(w, 'route-direct').setValue(true)
+    await w.find('.add').trigger('submit')
+    await settle()
+    const form = $(w, 'listener-form')
+    expect(form.find('[data-field="device_name"] input').element).toHaveProperty('value', 'tun0')
+    expect(form.find('[data-field="protocol.type"]').exists()).toBe(false)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    const row = rowNamed(w, 'tun')
+    expect(row.get('[data-test="listener-source"]').text()).toBe('Panel')
+    const view = (await (await mockHubFetch('/entries')).json()) as EntriesView
+    expect(view.rows.find((r) => r.name === 'tun')?.kind).toBe('tun')
+    // It opens in the TUN form again.
+    await row.get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'listener-form').find('[data-field="device_name"]').exists()).toBe(true)
+  })
+
   it('adopts with the custom diff and the comments note, then sends it back with Edit as YAML', async () => {
     const w = await mountView()
     const custom = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')!

@@ -3,23 +3,61 @@
 // and wrap rules. The schema stays the field authority; coverage.spec.ts fails
 // when a property is missing here or a label is missing in a locale.
 import { alias, main, more } from './fields'
-import type { FieldSpec, ProtocolSpec } from './types'
+import type { FieldSpec, Parent, ProtocolSpec } from './types'
 import { anytls } from './server/anytls'
 import { http } from './server/http'
 import { hysteria2 } from './server/hysteria2'
 import { mixed } from './server/mixed'
 import { shadowsocks } from './server/shadowsocks'
 import { socks } from './server/socks'
-import { REALITY_DOCS, REALITY_TARGET_FIELDS, TLS_TARGET_FIELDS, tls } from './server/tls'
+import { naiveproxy } from './server/naiveproxy'
+import { portforward } from './server/portforward'
+import { snell } from './server/snell'
+import {
+  REALITY_DOCS,
+  REALITY_TARGET_FIELDS,
+  SHADOWTLS_DOCS,
+  SHADOWTLS_LOCAL_FIELDS,
+  SHADOWTLS_REMOTE_FIELDS,
+  SHADOWTLS_TARGET_FIELDS,
+  TLS_TARGET_FIELDS,
+  tls,
+} from './server/tls'
 import { trojan } from './server/trojan'
 import { tuic } from './server/tuic'
 import { vless } from './server/vless'
+import { vmess } from './server/vmess'
+import { WS_TARGET_FIELDS, websocket } from './server/websocket'
+import { WG_PEER_FIELDS, wireguard } from './server/wireguard'
+import { xhttp } from './server/xhttp'
 
 export * from './types'
-export { REALITY_DOCS, REALITY_TARGET_FIELDS, TLS_TARGET_FIELDS }
+export { TUN_DOCS, TUN_FIELDS } from './tun'
+export {
+  REALITY_DOCS,
+  REALITY_TARGET_FIELDS,
+  SHADOWTLS_DOCS,
+  SHADOWTLS_LOCAL_FIELDS,
+  SHADOWTLS_REMOTE_FIELDS,
+  SHADOWTLS_TARGET_FIELDS,
+  TLS_TARGET_FIELDS,
+  WG_PEER_FIELDS,
+  WS_TARGET_FIELDS,
+}
 
-/** Stage 1: the common server protocols, in the order the picker offers them. */
-export const SERVER_PROTOCOLS: ProtocolSpec[] = [vless, hysteria2, tuic, trojan, shadowsocks, anytls, socks, http, mixed, tls]
+/**
+ * Every server protocol shoes 0.3.6 has, in the order the picker offers them: the stage-1
+ * common ones, then the stage-2 rest and the wrappers.
+ */
+export const SERVER_PROTOCOLS: ProtocolSpec[] = [
+  vless, hysteria2, tuic, trojan, shadowsocks, anytls, socks, http, mixed,
+  vmess, snell, naiveproxy, wireguard, portforward,
+  tls, websocket, xhttp,
+]
+
+/** The protocols the picker offers inside a wrapper (or at the top level, with no parent). */
+export const protocolsFor = (parent?: Parent): ProtocolSpec[] =>
+  parent ? SERVER_PROTOCOLS.filter((p) => p.wrappers?.includes(parent)) : SERVER_PROTOCOLS
 
 /** The spec for a `type`, by canonical name or any alias shoes accepts. */
 export function protocolSpec(type: string): ProtocolSpec | undefined {
@@ -37,10 +75,10 @@ export const LISTENER_FIELDS: FieldSpec[] = [
   main('protocol'),
   main('transport', { help: true }),
   main('quic_settings', { help: true }),
+  main('rules', { help: true }),
+  alias('rule', 'rules'),
   more('path', { help: true }),
   more('tcp_settings', { help: true }),
-  more('rules', { help: true }),
-  alias('rule', 'rules'),
   more('dns', { help: true }),
   more('sniff', { help: true }),
 ]

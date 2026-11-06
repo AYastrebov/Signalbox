@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import EntryForm from '../EntryForm.vue'
+import { dnsMode, rulesMode } from '../RouteChoice.vue'
+import { field, generate, schema } from './helpers'
+
+vi.mock('../../../composables/useHubEntries', async () => {
+  const h = await import('./helpers')
+  return { useHubEntries: () => ({ generate: h.generate }) }
+})
+
+enableAutoUnmount(afterEach)
+
+type Entry = Record<string, unknown>
+
+function mountForm(entry: Entry, props: Partial<{ ruleGroups: string[]; dnsGroups: string[] }> = {}) {
+  const wrapper = mount(EntryForm, {
+    props: {
+      modelValue: entry,
+      schema,
+      side: 'server' as const,
+      existingNames: [],
+      usedPorts: [],
+      ...props,
+      'onUpdate:modelValue': (next: Entry) => wrapper.setProps({ modelValue: next }),
+    },
+    attachTo: document.body,
+  })
+  return wrapper
+}
+
+const last = (wrapper: ReturnType<typeof mountForm>) => (wrapper.emitted('update:modelValue') as Entry[][] | undefined)?.at(-1)?.[0]
+const options = (wrapper: ReturnType<typeof mountForm>, path: string) =>
+  wrapper.get(`${field(path)} select`).findAll('option').map((o) => o.attributes('value'))
+
+beforeEach(() => {
+  generate.mockReset()
+  generate.mockImplementation(async (kind): Promise<Record<string, string>> => {
+    if (kind === 'wireguard-keypair') return { private_key: 'CLIENT-PRIVATE', public_key: 'CLIENT-PUBLIC' }
+    if (kind === 'wireguard-public-key') return { public_key: 'SERVER-PUBLIC' }
+    return {}
+  })
+})
+
+describe('routing and DNS choices', () => {
+  it('reads the mode from the value', () => {
+    expect(rulesMode(undefined, [])).toBe('direct')
+    expect(rulesMode('allow-all-direct', [])).toBe('direct')
+    expect(rulesMode(['block-all'], [])).toBe('block')
+    expect(rulesMode(['g'], ['g'])).toBe('group')
+    expect(rulesMode('g', ['g'])).toBe('group')
+    expect(rulesMode(['g'], [])).toBe('custom')
+    expect(rulesMode([{ masks: '0.0.0.0/0' }], ['g'])).toBe('custom')
+    expect(dnsMode(undefined, [])).toBe('system')
+    expect(dnsMode({ servers: 'd' }, ['d'])).toBe('group')
+    expect(dnsMode({ servers: 'd', fake_ip: true }, ['d'])).toBe('custom')
+    expect(dnsMode({ servers: 'udp://1.1.1.1' }, ['d'])).toBe('custom')
+  })
+
+  it('writes a rule group as a one-name list, and direct as no key', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { ruleGroups: ['strict', 'lax'] })
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('group')
+    expect(last(wrapper)!.rules).toEqual(['strict'])
+    await wrapper.get('[data-route="rules"] [data-route-group]').setValue('lax')
+    expect(last(wrapper)!.rules).toEqual(['lax'])
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('block')
+    expect(last(wrapper)!.rules).toBe('block-all')
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('direct')
+    expect('rules' in last(wrapper)!).toBe(false)
+  })
+
+  it('offers no group without groups, and keeps custom rules across a switch', async () => {
+    const custom = [{ masks: '10.0.0.0/8', action: 'block' }]
+    const wrapper = mountForm({ address: '0.0.0.0:1', rules: custom, protocol: { type: 'socks' } })
+    const group = wrapper.get('[data-route="rules"] [data-route-mode] option[value="group"]')
+    expect(group.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-route="rules"] textarea').exists()).toBe(true)
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('direct')
+    expect('rules' in last(wrapper)!).toBe(false)
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('custom')
+    expect(last(wrapper)!.rules).toEqual(custom)
+  })
+
+  it('writes direct out as allow-all-direct for WireGuard', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:51820', rules: 'block-all', protocol: { type: 'wireguard', private_key: 'k', addresses: ['10.0.0.1/24'], peers: [] } })
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('direct')
+    expect(last(wrapper)!.rules).toBe('allow-all-direct')
+  })
+
+  it('picks a DNS group', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { dnsGroups: ['resolvers'] })
+    await wrapper.get('[data-route="dns"] [data-route-mode]').setValue('group')
+    expect(last(wrapper)!.dns).toEqual({ servers: 'resolvers' })
+    await wrapper.get('[data-route="dns"] [data-route-mode]').setValue('system')
+    expect('dns' in last(wrapper)!).toBe(false)
+  })
+})
+
+describe('wrappers', () => {
+  it('offers only what may sit inside each wrapper', () => {
+    const wrapper = mountForm({
+      address: '0.0.0.0:443',
+      protocol: { type: 'websocket', targets: [{ matching_path: '/ws', protocol: { type: 'vless', user_id: 'u' } }] },
+    })
+    const inside = options(wrapper, 'protocol.targets.0.protocol.type')
+    expect(inside).toContain('vmess')
+    expect(inside).not.toContain('xhttp')
+    expect(inside).not.toContain('naiveproxy')
+    expect(inside).not.toContain('wireguard')
+    expect(options(wrapper, 'protocol.type')).toContain('wireguard')
+  })
+
+  it('adds and removes WebSocket targets, keeping a single target single', async () => {
+    const one = { matching_path: '/a', protocol: { type: 'vless', user_id: 'u' } }
+    const wrapper = mountForm({ address: '0.0.0.0:80', protocol: { type: 'ws', target: one } })
+    expect(wrapper.findAll('[data-ws-target]')).toHaveLength(1)
+    await wrapper.get(`${field('protocol.target.matching_path')} input`).setValue('/b')
+    expect((last(wrapper)!.protocol as Entry).target).toEqual({ ...one, matching_path: '/b' })
+    await wrapper.get('[data-ws-add]').trigger('click')
+    const list = (last(wrapper)!.protocol as Entry).target as Entry[]
+    expect(list).toHaveLength(2)
+    expect(list[1]).toMatchObject({ matching_path: '/ws2', protocol: { type: 'vless' } })
+    await wrapper.findAll('[data-ws-target] .ui-btn--danger')[0].trigger('click')
+    expect((last(wrapper)!.protocol as Entry).target).toEqual([list[1]])
+  })
+
+  it('nests a protocol inside XHTTP', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:80', protocol: { type: 'xhttp', path: '/x', protocol: { type: 'vless', user_id: 'u' } } })
+    await wrapper.get(`${field('protocol.protocol.type')} select`).setValue('trojan')
+    expect((last(wrapper)!.protocol as Entry).protocol).toEqual({ type: 'trojan' })
+  })
+
+  it('adds a ShadowTLS target with a remote handshake, and switches it to a local one and back', async () => {
+    const wrapper = mountForm({ address: '0.0.0.0:443', protocol: { type: 'tls', shadowtls_targets: {} } })
+    const add = wrapper.get('[data-targets="shadowtls"]')
+    await add.get('input').setValue('www.example.com')
+    await add.get('.targets-add-row .ui-btn').trigger('click')
+    const target = () => ((last(wrapper)!.protocol as Entry).shadowtls_targets as Record<string, Entry>)['www.example.com']
+    expect(target()).toEqual({ password: '', handshake: { address: 'www.example.com:443' }, protocol: { type: 'shadowsocks' } })
+    const radios = wrapper.findAll('.handshake-radio')
+    await radios[1].setValue(true)
+    expect(target().handshake).toEqual({ cert: '', key: '' })
+    await wrapper.findAll('.handshake-radio')[0].setValue(true)
+    expect(target().handshake).toEqual({ address: 'www.example.com:443' })
+  })
+})
+
+describe('WireGuard', () => {
+  const entry = (): Entry => ({
+    address: '0.0.0.0:51820',
+    rules: 'allow-all-direct',
+    protocol: { type: 'wireguard', private_key: `${'A'.repeat(43)}=`, addresses: ['10.0.0.1/24'], peers: [{ public_key: 'P1', allowed_ips: ['10.0.0.2/32'] }] },
+  })
+
+  it("shows the interface's public key, derived from the stored private key", async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mountForm(entry())
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+      expect(generate).toHaveBeenCalledWith('wireguard-public-key', { private_key: `${'A'.repeat(43)}=` })
+      expect(wrapper.get('[data-public-key]').text()).toContain('SERVER-PUBLIC')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('adds a peer with new keys: the public key stored, the private one shown once, the next address taken', async () => {
+    const wrapper = mountForm(entry())
+    const buttons = wrapper.findAll('.peers-add .ui-btn')
+    await buttons[0].trigger('click')
+    await flushPromises()
+    const peers = (last(wrapper)!.protocol as Entry).peers as Entry[]
+    expect(peers[1]).toEqual({ public_key: 'CLIENT-PUBLIC', allowed_ips: ['10.0.0.3/32'] })
+    expect(JSON.stringify(last(wrapper))).not.toContain('CLIENT-PRIVATE')
+    expect(wrapper.get('[data-peer="1"] [data-peer-secret]').text()).toContain('CLIENT-PRIVATE')
+    expect(wrapper.find('[data-peer="0"] [data-peer-secret]').exists()).toBe(false)
+  })
+
+  it('removes a peer', async () => {
+    const wrapper = mountForm(entry())
+    await wrapper.get('[data-peer="0"] .ui-btn--danger').trigger('click')
+    expect((last(wrapper)!.protocol as Entry).peers).toEqual([])
+  })
+})

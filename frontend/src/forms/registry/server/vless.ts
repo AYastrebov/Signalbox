@@ -1,4 +1,4 @@
-import { docs, main, more } from '../fields'
+import { ANY_WRAPPER, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
 
 // Server side: `encryption` is rejected on a server (it is the client's half of
@@ -9,7 +9,7 @@ export const vless: ProtocolSpec = {
   sides: ['server'],
   docs: docs('vless'),
   titleKey: 'forms.protocol.vless',
-  wrappers: ['tls'],
+  wrappers: ANY_WRAPPER,
   fields: {
     server: [
       main('user_id', { widget: 'generate', generate: 'uuid', help: true }),

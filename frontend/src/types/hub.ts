@@ -117,4 +117,5 @@ export type GenerateKind =
   | 'uuid'
   | 'vless-encryption'
   | 'wireguard-keypair'
+  | 'wireguard-public-key'
   | 'short-id'

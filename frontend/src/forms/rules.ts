@@ -76,8 +76,47 @@ function base64Length(s: string): number | null {
   }
 }
 
+/** Where a protocol sits, for the checks that depend on it. */
+interface Where {
+  /** The wrapper around it; none at the top level. */
+  parent?: 'tls' | 'reality' | 'shadowtls' | 'websocket' | 'xhttp'
+  /** The TLS target's ALPN list, for XHTTP right inside it. */
+  alpn?: unknown
+  /** The listener's transport. */
+  transport: Transport
+}
+
+const XHTTP_TLS_ALPN: Record<string, string[]> = { auto: ['h2', 'http/1.1'], h1: ['http/1.1'], h2: ['h2'] }
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
+
+/** XHTTP's HTTP version against where it sits (src/config/types/xhttp.rs:446-575 at v0.3.6). */
+function xhttpChecks(p: Obj, base: string, where: Where, out: FieldProblem[]) {
+  const version = typeof p.http_version === 'string' ? p.http_version : 'auto'
+  const at = join(base, 'http_version')
+  if (!where.parent) {
+    // Top level: h3 with a QUIC listener, anything but h3 without (xhttp.rs:516-530).
+    if (where.transport === 'quic' && version !== 'auto' && version !== 'h3') out.push({ path: at, messageKey: msg('xhttpQuicH3') })
+    if (where.transport !== 'quic' && version === 'h3') out.push({ path: at, messageKey: msg('xhttpH3NeedsQuic') })
+    return
+  }
+  if (version === 'h3') {
+    out.push({ path: at, messageKey: msg('xhttpH3TopLevel') })
+    return
+  }
+  // Inside Reality: auto or h2 (xhttp.rs:556-562).
+  if (where.parent === 'reality' && version !== 'auto' && version !== 'h2') out.push({ path: at, messageKey: msg('xhttpRealityH2') })
+  // Inside TLS: the target's ALPN must fit the version (xhttp.rs:446-471).
+  if (where.parent === 'tls' && where.alpn !== undefined && where.alpn !== null) {
+    const allowed = XHTTP_TLS_ALPN[version] ?? []
+    const alpn = asList(where.alpn).map(String)
+    if (alpn.some((a) => !allowed.includes(a)) || (alpn.length === 0 && version === 'h2')) {
+      out.push({ path: at, messageKey: msg('xhttpAlpn'), params: { alpn: allowed.join(', ') } })
+    }
+  }
+}
+
 /** The protocol object at `base`. */
-function protocol(p: unknown, base: string, out: FieldProblem[]) {
+function protocol(p: unknown, base: string, out: FieldProblem[], where: Where) {
   if (!isObj(p)) return
   const type = typeof p.type === 'string' ? p.type : ''
   if (type === 'vless' && p.vision === true && !nativeEncryption(p.decryption)) {
@@ -90,22 +129,62 @@ function protocol(p: unknown, base: string, out: FieldProblem[]) {
       out.push({ path: join(base, 'password'), messageKey: msg('ss2022Key'), params: { bytes } })
     }
   }
-  if (type === 'tls') {
-    for (const kind of ['tls_targets', 'sni_targets', 'targets'] as const) {
-      if (isObj(p[kind])) for (const [name, t] of Object.entries(p[kind])) target(t, join(base, kind, name), false, out)
-    }
-    if (isObj(p.reality_targets)) for (const [name, t] of Object.entries(p.reality_targets)) target(t, join(base, 'reality_targets', name), true, out)
-    const def = pick(p, 'default_tls_target', 'default_target')
-    if (def) target(p[def], join(base, def), false, out)
+  // config/types/server.rs:117-153: non-AEAD VMess is refused.
+  if (type === 'vmess' && p.force_aead === false) out.push({ path: join(base, 'force_aead'), messageKey: msg('forceAead') })
+  if (type === 'xhttp' || type === 'splithttp') {
+    xhttpChecks(p, base, where, out)
+    protocol(p.protocol, join(base, 'protocol'), out, { parent: 'xhttp', transport: where.transport })
+    return
   }
-  // Stage 1 walks only `tls` targets, Reality targets and a direct `protocol` child. The websocket
-  // targets (`targets`/`target`, aliases of `ws`) and `shadowtls_targets[].protocol` are not walked,
-  // so the rules are laxer than shoes for protocols nested there.
-  if (type !== 'tls') protocol(p.protocol, join(base, 'protocol'), out)
+  if (type === 'websocket' || type === 'ws') {
+    const key = pick(p, 'targets', 'target')
+    if (!key) return
+    const value = p[key]
+    const list = Array.isArray(value) ? value : [value]
+    list.forEach((t, i) => {
+      if (!isObj(t)) return
+      const at = Array.isArray(value) ? join(base, key, String(i)) : join(base, key)
+      protocol(t.protocol, join(at, 'protocol'), out, { parent: 'websocket', transport: where.transport })
+    })
+    return
+  }
+  if (type === 'tls') {
+    const seen = new Map<string, string>()
+    // shoes refuses one server name in two kinds of target (validate.rs:1932-2002).
+    const claim = (name: string, kind: string, path: string) => {
+      const other = seen.get(name)
+      if (other) out.push({ path, messageKey: msg('duplicateSni'), params: { name, other } })
+      else seen.set(name, kind)
+    }
+    for (const kind of ['tls_targets', 'sni_targets', 'targets'] as const) {
+      if (isObj(p[kind])) {
+        for (const [name, t] of Object.entries(p[kind])) {
+          claim(name, 'TLS', join(base, kind, name))
+          target(t, join(base, kind, name), false, out, where.transport)
+        }
+      }
+    }
+    if (isObj(p.shadowtls_targets)) {
+      for (const [name, t] of Object.entries(p.shadowtls_targets)) {
+        claim(name, 'ShadowTLS', join(base, 'shadowtls_targets', name))
+        if (isObj(t)) protocol(t.protocol, join(base, 'shadowtls_targets', name, 'protocol'), out, { parent: 'shadowtls', transport: where.transport })
+      }
+    }
+    if (isObj(p.reality_targets)) {
+      for (const [name, t] of Object.entries(p.reality_targets)) {
+        claim(name, 'Reality', join(base, 'reality_targets', name))
+        target(t, join(base, 'reality_targets', name), true, out, where.transport)
+      }
+    }
+    const def = pick(p, 'default_tls_target', 'default_target')
+    if (def) target(p[def], join(base, def), false, out, where.transport)
+    return
+  }
+  protocol(p.protocol, join(base, 'protocol'), out, { transport: where.transport, parent: where.parent })
 }
 
 /** A TLS or Reality target: identity, key exchange, Vision, then its inner protocol. */
-function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[]) {
+function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[], transport: Transport) {
   if (!isObj(t)) return
   if (isReality) {
     for (const k of ['private_key', 'dest']) {
@@ -121,7 +200,59 @@ function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[
     else if (nativeEncryption(inner.decryption)) out.push({ path: join(base, 'vision'), messageKey: msg('visionOuterWithEncryption') })
     if (groups && hybridOnly(t[groups])) out.push({ path: join(base, groups), messageKey: msg('hybridVision') })
   }
-  protocol(inner, join(base, 'protocol'), out)
+  const alpn = pick(t, 'alpn_protocols', 'alpn_protocol')
+  protocol(inner, join(base, 'protocol'), out, { parent: isReality ? 'reality' : 'tls', alpn: alpn ? t[alpn] : undefined, transport })
+}
+
+/** A literal `ip:port` with a nonzero port: `1.2.3.4:51820` or `[::]:51820`. */
+const literalSocket = (v: unknown) => {
+  if (typeof v !== 'string') return false
+  const m = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):(\d{1,5})$/.exec(v.trim())
+  return !!m && Number(m[1]) > 0 && Number(m[1]) < 65536
+}
+
+/** WireGuard's listener rules (config/types/wireguard.rs:182-330, validate.rs:1002-1035 at v0.3.6). */
+function wireguardRules(entry: Obj, out: FieldProblem[]) {
+  const p = isObj(entry.protocol) ? entry.protocol : {}
+  const keys = ['address', 'addresses', 'path'].filter((k) => present(entry[k]))
+  const chain = present(p.peer_client_chain)
+  if (keys.length > 1) out.push({ path: keys[1], messageKey: msg('wireguardOneAddress') })
+  else if (keys[0] === 'path') out.push({ path: 'path', messageKey: msg('wireguardAddress') })
+  else if (keys.length === 1) {
+    const list = asList(entry[keys[0]])
+    if (list.length !== 1 || !literalSocket(list[0])) out.push({ path: keys[0], messageKey: msg('wireguardAddress') })
+    else if (chain) out.push({ path: keys[0], messageKey: msg('wireguardChainNoAddress') })
+  } else if (!chain) out.push({ path: 'address', messageKey: msg('wireguardAddress') })
+  if (present(entry.transport) && entry.transport !== 'udp') out.push({ path: 'transport', messageKey: msg('wireguardUdp') })
+  for (const k of ['tcp_settings', 'quic_settings']) if (present(entry[k])) out.push({ path: k, messageKey: msg('wireguardUdp') })
+  // Explicit, nonempty rules: WireGuard has no implicit allow-all.
+  const rules = pick(entry, 'rules', 'rule')
+  const value = rules ? entry[rules] : undefined
+  if (!present(value) || (Array.isArray(value) && value.length === 0)) out.push({ path: rules ?? 'rules', messageKey: msg('wireguardRules') })
+  if (Array.isArray(p.peers) && p.peers.length === 0) out.push({ path: 'protocol.peers', messageKey: msg('wireguardPeers') })
+  if (Array.isArray(p.addresses) && p.addresses.length === 0) out.push({ path: 'protocol.addresses', messageKey: msg('wireguardAddresses') })
+  if (typeof p.mtu === 'number' && (p.mtu < 1280 || p.mtu > 1420)) out.push({ path: 'protocol.mtu', messageKey: msg('wireguardMtu') })
+  if (chain && present(p.bind_interface)) out.push({ path: 'protocol.bind_interface', messageKey: msg('wireguardChainBind') })
+  if (Array.isArray(p.peers)) {
+    p.peers.forEach((peer, i) => {
+      if (!isObj(peer)) return
+      if (chain && !present(peer.endpoint)) out.push({ path: `protocol.peers.${i}.endpoint`, messageKey: msg('wireguardChainEndpoint') })
+      if (chain && !(typeof peer.persistent_keepalive === 'number' && peer.persistent_keepalive > 0)) {
+        out.push({ path: `protocol.peers.${i}.persistent_keepalive`, messageKey: msg('wireguardChainKeepalive') })
+      }
+      if (Array.isArray(peer.allowed_ips) && peer.allowed_ips.length === 0) out.push({ path: `protocol.peers.${i}.allowed_ips`, messageKey: msg('required') })
+    })
+  }
+  // At most one address per family (wireguard.rs:300-318).
+  const families = new Set<boolean>()
+  for (const a of asList(p.addresses)) {
+    const v4 = /^\d{1,3}(\.\d{1,3}){3}(\/\d+)?$/.test(String(a).trim())
+    if (families.has(v4)) {
+      out.push({ path: 'protocol.addresses', messageKey: msg('wireguardFamilies') })
+      break
+    }
+    families.add(v4)
+  }
 }
 
 /** The checks for one server entry (the object shoes reads). Returns no problems for a sound entry. */
@@ -132,7 +263,8 @@ export function fieldRules(entry: Obj): FieldProblem[] {
   const transport = effectiveTransport(entry)
 
   // shoes-config-model.md §8 row 1 (config/types/server.rs:237-270): a server needs address, addresses or path.
-  if (!wireguard && !['address', 'addresses', 'path'].some((k) => present(entry[k]))) {
+  if (wireguard) wireguardRules(entry, out)
+  else if (!['address', 'addresses', 'path'].some((k) => present(entry[k]))) {
     out.push({ path: 'address', messageKey: msg('addressRequired') })
   }
   // Row 4 (validate.rs:1059): udp is WireGuard only. Nothing else is checked against the
@@ -148,7 +280,7 @@ export function fieldRules(entry: Obj): FieldProblem[] {
   } else if (forced && entry.transport !== forced) {
     out.push({ path: 'transport', messageKey: msg('forcesQuic'), params: { protocol: type ?? '' } })
   }
-  if (!badUdp) {
+  if (!badUdp && !wireguard) {
     // Row 5 (validate.rs:1087).
     if (present(entry.tcp_settings) && transport !== 'tcp') out.push({ path: 'tcp_settings', messageKey: msg('tcpSettingsTcpOnly') })
     // Row 3 (validate.rs:1122).
@@ -158,7 +290,7 @@ export function fieldRules(entry: Obj): FieldProblem[] {
     if (transport !== 'quic' && present(entry.quic_settings)) out.push({ path: 'quic_settings', messageKey: msg('quicSettingsRefused') })
   }
   const quic = entry.quic_settings
-  if (isObj(quic) && !badUdp) {
+  if (isObj(quic) && !badUdp && !wireguard) {
     identity('quic_settings', quic, out)
     // Row 21 (config/types/tls.rs:63-85, validate.rs:1067-1072): TUIC 0-RTT with hybrid-only groups.
     const p = entry.protocol
@@ -166,6 +298,33 @@ export function fieldRules(entry: Obj): FieldProblem[] {
       out.push({ path: 'quic_settings.key_exchange_groups', messageKey: msg('hybridZeroRtt') })
     }
   }
-  protocol(entry.protocol, 'protocol', out)
+  if (isObj(quic) && transport === 'quic' && !badUdp) {
+    // validate.rs:1050-1058: a QUIC XHTTP listener's ALPN is h3.
+    const p = entry.protocol
+    const alpn = pick(quic, 'alpn_protocols', 'alpn_protocol')
+    const list = alpn ? asList(quic[alpn]).map(String) : null
+    if (isObj(p) && (p.type === 'xhttp' || p.type === 'splithttp') && list && !(list.length === 1 && list[0] === 'h3')) {
+      out.push({ path: `quic_settings.${alpn}`, messageKey: msg('xhttpQuicAlpn') })
+    }
+  }
+  protocol(entry.protocol, 'protocol', out, { transport })
+  return out
+}
+
+/** The checks for one TUN entry (validate_tun_config, src/config/validate.rs:2109-2165 at v0.3.6, for Linux). */
+export function tunRules(entry: Obj): FieldProblem[] {
+  const out: FieldProblem[] = []
+  const fd = present(entry.device_fd)
+  if (!fd) {
+    // Linux needs a device name and an address unless the app hands over a device.
+    for (const k of ['device_name', 'address']) {
+      if (typeof entry[k] !== 'string' || entry[k] === '') out.push({ path: k, messageKey: msg('tunDeviceRequired') })
+    }
+  }
+  // ICMP defaults on, and needs TCP.
+  if (entry.tcp_enabled === false && entry.icmp_enabled !== false) out.push({ path: 'icmp_enabled', messageKey: msg('tunIcmpNeedsTcp') })
+  if (entry.segmentation_offload === true && (fd || entry.packet_information === true)) {
+    out.push({ path: 'segmentation_offload', messageKey: msg('tunOffload') })
+  }
   return out
 }

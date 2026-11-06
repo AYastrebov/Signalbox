@@ -3,6 +3,12 @@ import type { GenerateKind } from '../../types/hub'
 export type Side = 'server' | 'client'
 
 /**
+ * Where an inner protocol sits: inside a TLS target (`tls_targets` or `default_tls_target`), a
+ * Reality target, a ShadowTLS target, a WebSocket target or XHTTP.
+ */
+export type Parent = 'tls' | 'reality' | 'shadowtls' | 'websocket' | 'xhttp'
+
+/**
  * How a field is edited when a plain input serves badly. No widget means the
  * form renders it from the schema alone (text, number, switch, enum, or a
  * nested editor for objects and lists).
@@ -33,10 +39,12 @@ export interface ProtocolSpec {
   titleKey: string
   /** The protocol object's own keys, per side. A side the stage doesn't cover is empty. */
   fields: Record<Side, FieldSpec[]>
-  /** Wrapper types it may sit inside (server side). */
-  wrappers?: string[]
+  /** Wrappers it may sit inside (server side). None: top level only. */
+  wrappers?: Parent[]
   /** Must be outermost (Hysteria2, TUIC, WireGuard). */
   outermost?: boolean
+  /** The inner protocol it carries (`protocol`) or the key of the targets that each carry one. */
+  carries?: 'protocol' | 'targets'
   /** The listener transport it forces. */
   transport?: 'tcp' | 'quic' | 'udp'
 }

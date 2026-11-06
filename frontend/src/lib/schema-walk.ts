@@ -35,6 +35,15 @@ function holds(cond: unknown, data: Siblings | undefined, root: Schema): boolean
   const c = deref(cond, root)
   if (!c || !data) return undefined
   let unknown = false
+  // `anyOf` in a condition (ShadowTLS's handshake: local when `cert` or `key` is set).
+  const any = asArray(c.anyOf)
+  if (any.length) {
+    const each = any.map((alt) => holds(alt, data, root))
+    if (each.includes(true)) {
+      // Holds if the rest of the condition holds too.
+    } else if (each.every((r) => r === false)) return false
+    else unknown = true
+  }
   for (const key of asArray(c.required)) if (!data.has(String(key))) return false
   for (const [key, sub] of Object.entries((c.properties as Schema | undefined) ?? {})) {
     if (!data.has(key)) continue

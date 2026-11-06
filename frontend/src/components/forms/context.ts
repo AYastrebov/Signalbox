@@ -23,16 +23,22 @@ export interface FormContext {
   locals: Map<number, FieldProblem>
   /** The problems the entry had when the form opened: shown at once, since nothing the operator does here caused them. */
   initial: Set<string>
+  /** Policy rule groups a listener's `rules` can name (`rule_group` entries in any source). */
+  ruleGroups: string[]
+  /** DNS groups a listener's `dns.servers` can name. */
+  dnsGroups: string[]
 }
 
 export { problemId } from '../../forms/rules'
 
 const KEY: InjectionKey<FormContext> = Symbol('entry-form')
 
-export function provideForm(root: Schema, side: Side): FormContext {
+export function provideForm(root: Schema, side: Side, groups: { ruleGroups?: string[]; dnsGroups?: string[] } = {}): FormContext {
   const ctx: FormContext = {
     root,
     side,
+    ruleGroups: groups.ruleGroups ?? [],
+    dnsGroups: groups.dnsGroups ?? [],
     submitted: shallowRef(false),
     problems: shallowRef([]),
     claims: reactive(new Map()),

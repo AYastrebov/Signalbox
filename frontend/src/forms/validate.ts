@@ -5,8 +5,12 @@
 // gen:validator`) from the pinned schema the hub serves. ajv's runtime compiler runs the
 // code it generates with `new Function`, which the hub's CSP refuses.
 import type { ErrorObject } from 'ajv'
-import { validateServerEntry } from './entry-validator.generated'
+import { validateServerEntry, validateTunEntry } from './entry-validator.generated'
 import { problemId, type FieldProblem } from './rules'
+
+/** The entry kinds a form validates: a listener (`$defs/serverEntry`) or a TUN (`$defs/tunEntry`). */
+export type EntryKind = 'server' | 'tun'
+const VALIDATORS = { server: validateServerEntry, tun: validateTunEntry }
 
 /** `/protocol/reality_targets/x.example.com/dest` to `protocol.reality_targets.x.example.com.dest`. */
 function pathOf(pointer: string): string {
@@ -74,10 +78,11 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
   return { drop, extra }
 }
 
-/** Schema problems for one server entry, as field paths. Empty means the schema accepts it. */
-export function validateEntry(entry: unknown): FieldProblem[] {
-  if (validateServerEntry(entry)) return []
-  const errors = validateServerEntry.errors ?? []
+/** Schema problems for one server or TUN entry, as field paths. Empty means the schema accepts it. */
+export function validateEntry(entry: unknown, kind: EntryKind = 'server'): FieldProblem[] {
+  const validate = VALIDATORS[kind]
+  if (validate(entry)) return []
+  const errors = validate.errors ?? []
   const { drop, extra } = anyOfProblems(errors)
   const seen = new Set<string>()
   const out: FieldProblem[] = []
