@@ -107,6 +107,9 @@ pub(super) enum Audit {
     /// This action when applied, otherwise as `Outcome` (restores and drift
     /// resolutions).
     OnApplied(&'static str),
+    /// `config_reloaded`, or `config_reload_<outcome>`: a reload without a
+    /// revision (`POST config/reload`).
+    Reload,
 }
 
 pub(super) async fn finish(
@@ -132,6 +135,12 @@ pub(super) async fn finish(
     scrub_apply(&mut res, &state.config.controller_secret);
     let action = match (audit, res.outcome) {
         (_, ApplyOutcome::Unchanged) => None,
+        (Audit::Reload, ApplyOutcome::Applied) => Some("config_reloaded"),
+        (Audit::Reload, ApplyOutcome::Unconfirmed) => Some("config_reload_unconfirmed"),
+        (Audit::Reload, ApplyOutcome::Rejected) => Some("config_reload_rejected"),
+        (Audit::Reload, ApplyOutcome::CheckFailed) => Some("config_reload_check_failed"),
+        (Audit::Reload, ApplyOutcome::FailedRestored) => Some("config_reload_failed"),
+        (Audit::Reload, _) => None,
         (Audit::OnApplied(a), ApplyOutcome::Applied) => Some(a),
         (_, ApplyOutcome::Applied) => Some("config_applied"),
         (_, ApplyOutcome::Unconfirmed) => Some("config_unconfirmed"),
