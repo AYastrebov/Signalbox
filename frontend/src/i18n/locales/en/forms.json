@@ -439,6 +439,7 @@
         "checkTimeout": "The timeout must be 1 to 32767 ms.",
         "expectedStatus": "The expected status must be 100 to 599.",
         "selectorMemberName": "A selector's own exits need a name, so the pick can be saved.",
+        "clientNameTaken": "The name {name} is already taken by another entry or another server in this exit; shoes gives each one a controller name.",
         "membersEmpty": "Add at least one member.",
         "membersDistinct": "{name} is already a member. Each member can appear only once here.",
         "fallbackWireguard": "A fallback can't use a WireGuard exit whose chain to peers has more than one path.",

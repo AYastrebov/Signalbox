@@ -1,0 +1,13 @@
+[
+  {
+    "client_group": "direct-exit",
+    "client_proxies": [
+      {
+        "name": "direct-exit-1",
+        "protocol": {
+          "type": "direct"
+        }
+      }
+    ]
+  }
+]
