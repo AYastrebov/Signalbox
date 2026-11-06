@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Milestone 3, stage 1 (spec 27): listeners from forms instead of YAML.
+Milestone 3, stages 1 and 2 (spec 27): listeners from forms instead of YAML.
 
 ### Added
+- Forms for every other server protocol and wrapper in shoes 0.3.6: VMess, Snell, NaiveProxy, WireGuard, Port forward, ShadowTLS targets (with a remote or local handshake), WebSocket targets and XHTTP. A wrapper's protocol picker offers only what shoes accepts inside it, and the forms flag what shoes 0.3.6 refuses before you save: XHTTP's HTTP version against its TLS ALPN, Reality or QUIC listener, WireGuard's address, UDP transport, MTU and explicit routing, VMess without AEAD, one server name in two kinds of target.
+- WireGuard listeners: add peers with new keys (the peer's private key is shown once, for the client's config, and the next free tunnel address is filled in), and the form shows the interface's public key, derived from its private key.
+- Routing and DNS for each listener as a choice instead of YAML: everything direct, block everything, a rule group, or your own rules; the system resolver, a DNS group, or your own DNS.
+- TUN devices on the Listeners page: add one from the Add dialog, edit it in its own form, adopt one from the YAML editor.
+- Hub: TUN entries in the entries routes, the `wireguard-public-key` generator, and the `forms-server-all` feature flag.
 - Listeners page (hub mode): every listener shoes runs, from the panel, the YAML editor and `main.yaml`, with its protocol and layers, address and live connection count. Add one from a preset (VLESS + Reality + Vision, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5, HTTP) or an empty form for VLESS, Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP or Mixed. Keys, UUIDs and passwords are generated for you, the address gets a free port, and every save goes through the review dialog and the apply pipeline. Disable, enable, reorder and delete listeners from the list; fields the form doesn't know stay in an "Other fields" YAML box, and "View YAML" shows what will be written.
 - Presets that need a TLS certificate (Hysteria2, TUIC, Trojan, AnyTLS) open with the certificate field flagged, since the panel can't make one. The Reality preset borrows `www.google.com` as its target so it works as generated, and asks you to pick a site of your own.
 - Adopt turns a listener you wrote in the YAML editor into a panel-managed one; Edit as YAML moves it back. The comment lines directly above the entry and the comments inside it don't survive the move, and the dialog says so. Nothing else in the YAML text changes.

@@ -252,23 +252,23 @@ Chains resolve through the groups' current choices, innermost first.
 Pipeline, in the order data flows:
 
 1. **Schema walker** (`lib/schema-walk.ts`): derefs and expands the generated JSON Schema (`allOf`, `oneOf`, `if`), lists a node's properties and sorts keys in schema order. The editor's completion shares it.
-2. **Registry overlay** (`forms/registry/`): labels, layout (`main` vs `more`), widgets, wrap rules and docs links per protocol, keyed by `type`. The schema stays the field authority; `coverage.spec.ts` fails on a schema property the overlay neither places nor marks `more`, and on a label missing in either locale.
-3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. The ajv validator is generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
-4. **`EntryForm`** (`components/forms/`): renders one server entry, keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
-5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts` or an empty protocol form; saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; drafts via `useEntryDraft`.
+2. **Registry overlay** (`forms/registry/`): labels, layout (`main` vs `more`), widgets, wrap rules (`wrappers`: the parents a protocol may sit in; `protocolsFor(parent)`) and docs links per protocol, keyed by `type`, for every server type in the 0.3.6 schema, plus the target, handshake, peer and TUN field lists. The schema stays the field authority; `coverage.spec.ts` fails on a schema property the overlay neither places nor marks `more`, and on a label missing in either locale.
+3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. The ajv validators (server and TUN entries) are generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
+4. **`EntryForm`** (`components/forms/`): renders one server or TUN entry (`kind`), keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
+5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; drafts via `useEntryDraft`.
 
 **Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
 
 | Route | Answers |
 |---|---|
 | `GET entries` | 200 `{ live, rows }` with an `ETag` |
-| `POST entries/check` `{ entry, id? }` | 200 `{ ok, problems, impact }`; no `If-Match`; 404 unknown id; 422 non-server entry |
-| `POST entries` · `PUT entries/{id}` · `DELETE entries/{id}` · `POST entries/{id}/move` · `POST entries/adopt` · `POST entries/{id}/to-yaml` | the apply responses of `PUT config`: 200 applied or unchanged, 202 unconfirmed, 409 rejected or failed-restored, 412 stale `If-Match` (checked first), 422 invalid (a non-server entry, a position out of range, a duplicate name, a disabled row sent to `to-yaml`, an item Adopt can't take), 423 locked by drift; 404 unknown row id |
+| `POST entries/check` `{ entry, id? }` | 200 `{ ok, problems, impact }`; no `If-Match`; 404 unknown id; 422 an entry that is neither a server nor a TUN |
+| `POST entries` · `PUT entries/{id}` · `DELETE entries/{id}` · `POST entries/{id}/move` · `POST entries/adopt` · `POST entries/{id}/to-yaml` | the apply responses of `PUT config`: 200 applied or unchanged, 202 unconfirmed, 409 rejected or failed-restored, 412 stale `If-Match` (checked first), 422 invalid (an entry that is neither a server nor a TUN, a position out of range, a duplicate name, a disabled row sent to `to-yaml`, an item Adopt can't take), 423 locked by drift; 404 unknown row id |
 | `POST generate/{kind}` | 200 the generated fields, always `no-store`; 422 bad arguments; 404 unknown kind; 502 shoes' output unparsable or timed out |
 
 `lib/hub-apply.ts` turns the apply responses into `ApplyResponse`. A 412 keeps the form open with the operator's values and refreshes the list (`useHubEntries` queues its writes).
 
-**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners` and `forms-adopt`, every route above with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality public key). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
+**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners`, `forms-adopt` and `forms-server-all`, every route above with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality and WireGuard public keys). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
 
 ## Type System
 

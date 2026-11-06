@@ -39,8 +39,8 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### M3. Protocol forms · **XL** · [spec](specs/27-protocol-forms.md) (stage 1 of 5 in review)
-A schema registry and forms for every protocol shoes supports, server sides first, then client sides, then groups, rules, DNS, TUN, certificates and global settings; Adopt for entries written by hand. Stage 1, in review: the Listeners page, presets and server forms for the common protocols, the entries and generator routes, Adopt and Edit as YAML. Stages 2 to 5 follow in the spec.
+#### M3. Protocol forms · **XL** · [spec](specs/27-protocol-forms.md) (stage 1 merged, stage 2 of 5 in review)
+A schema registry and forms for every protocol shoes supports, server sides first, then client sides, then groups, rules, DNS, TUN, certificates and global settings; Adopt for entries written by hand. Stage 1, merged: the Listeners page, presets and server forms for the common protocols, the entries and generator routes, Adopt and Edit as YAML. Stage 2, in review: forms for every other server protocol and wrapper in shoes 0.3.6 (VMess, Snell, NaiveProxy, WireGuard with peers, Port forward, ShadowTLS, WebSocket, XHTTP), routing and DNS choices per listener, and TUN on the Listeners page. Stages 3 to 5 follow in the spec.
 
 #### M4. Users · **XL** · spec to write
 A spike first, then user templates and placements, limits and their enforcement, and traffic history.

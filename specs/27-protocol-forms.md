@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** stage 1 implemented, in review (stages 2–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** stage 1 merged; stage 2 implemented, in review (stages 3–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
@@ -116,6 +116,7 @@ Each list shows every entry of its kinds from all three sources, labelled **Pane
 | `uuid` (VLESS, VMess, TUIC) | `shoes generate-vless-user-id` |
 | `vless-encryption` `{ auth, mode, rtt, lifetime }` | `shoes generate-vless-encryption …` |
 | `wireguard-keypair` | the hub, with `x25519-dalek` (shoes has no command) |
+| `wireguard-public-key` `{ private_key }` | the hub, with `x25519-dalek`: the public key of a stored WireGuard private key (standard base64, as `wg pubkey` reads it), so a WireGuard listener's form shows the key its clients need. A malformed key is a 422 that doesn't repeat it. Added in stage 2. |
 | `short-id` (Reality) | the hub: 8 random bytes as hex |
 
 Each runs with a 5 s timeout and a fixed argument list (no shell). Output that doesn't parse is a 502 with shoes' text. Generated private keys are returned once to the browser that asked and are never logged.
@@ -153,11 +154,11 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 | `POST entries/adopt` `{ index, message? }` · `POST entries/{id}/to-yaml` `{ message? }` | As above. |
 | `POST generate/{kind}` | Generators (below): 422 for bad arguments, 404 for an unknown kind, 502 when shoes' output doesn't parse or times out; every response is `no-store`. |
 
-A mutation whose `If-Match` isn't the live revision is a 412 before any id or index is looked up; an unknown row id is a 404. A `position` out of range is a 422: for an add it must be at most the number of rows, and for a move less than it. In stage 1 every entry sent or adopted must be a server entry, otherwise it's a 422 ("Forms for … entries come in a later stage"). A new row's id is the largest live id plus one, from 1. `POST entries/check` checks a disabled row as if it were enabled. Without a `message`, the revision gets one naming the entry: "Add listener edge", "Disable listener edge", "Adopt entry 2" for an unnamed one. Private keys never go into it. `DELETE` and `to-yaml` take an optional body.
+A mutation whose `If-Match` isn't the live revision is a 412 before any id or index is looked up; an unknown row id is a 404. A `position` out of range is a 422: for an add it must be at most the number of rows, and for a move less than it. In stage 1 every entry sent or adopted must be a server entry; from stage 2 a TUN entry is accepted too. Any other kind is a 422 ("Forms for … entries come in a later stage"). A new row's id is the largest live id plus one, from 1. `POST entries/check` checks a disabled row as if it were enabled. Without a `message`, the revision gets one naming the entry: "Add listener edge", "Disable listener edge", "Add TUN vpn", "Adopt entry 2" for an unnamed one. Private keys never go into it. `DELETE` and `to-yaml` take an optional body.
 
 `GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422). `GET config` also returns the live revision's `managed` rows, and `GET config/revisions/{id}` returns that revision's. `PUT config` changes only the custom text and keeps the live rows; a restore brings back the restored revision's rows with its text; a drift import moves everything in the file, managed items included, into the custom text.
 
-`/status` gains feature flags, so a newer panel against an older hub hides what the hub can't do. Stage 1 adds `forms-listeners` (the Listeners page and the entries and generate routes) and `forms-adopt` (Adopt and Edit as YAML); later stages add `forms-server-all`, `forms-exits` and `forms-routing` as they ship.
+`/status` gains feature flags, so a newer panel against an older hub hides what the hub can't do. Stage 1 adds `forms-listeners` (the Listeners page and the entries and generate routes) and `forms-adopt` (Adopt and Edit as YAML); stage 2 adds `forms-server-all` (TUN entries in the entries routes, and the `wireguard-public-key` generator); later stages add `forms-exits` and `forms-routing` as they ship. The stage 2 protocol forms need no flag: a stage 1 hub already takes any server entry.
 
 ## Storage
 
@@ -170,14 +171,45 @@ Migration `0003`:
 One tracking issue for M3 and one PR per stage, each leaving master shippable. A stage's PR updates this spec where reality diverged.
 
 1. **Listeners, the common protocols.** Storage, the entries API, rendering, revisions with managed state; the registry overlay and coverage test; the form framework (unknown fields, view YAML, drafts, checks); the Listeners page; server forms and presets for VLESS (with TLS, Reality, Vision), Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP and Mixed; the generators; Adopt and Edit as YAML for server entries.
-2. **Every server protocol and wrapper.** Snell, VMess, NaiveProxy, Port forward, WireGuard (with peers), ShadowTLS, WebSocket, XHTTP, the Sudoku mask; per-listener rules and `dns`; TUN on the Listeners page.
+2. **Every server protocol and wrapper.** Snell, VMess, NaiveProxy, Port forward, WireGuard (with peers), ShadowTLS, WebSocket, XHTTP; per-listener rules and `dns`; TUN on the Listeners page. The Sudoku mask moves out: it is on shoes master only, not in the pinned 0.3.6 (its schema has no `sudoku_mask`), so it comes when the pin moves. See "Stage 2" below.
 3. **Exits.** Client sides of every protocol, chains (with the hop rules), `client_group` (round-robin, selector, url-test, fallback); listener and rule forms can pick them.
 4. **Routing, certificates, global.** `rule_group` (rules or files), `dns_group` (including fake DNS), `certificate_source` (files and ACME), `pem`, `global_limits`, `cache_file_path`; the certificate picker uses them.
 5. **Polish.** The design pass (`/impeccable critique` and `polish`) across all forms at 375 px and desk, Russian copy review, and the coverage test extended to every kind, so the schema has no unplaced field.
 
+## Stage 2
+
+What stage 2 built, and where it settled what the sections above leave open. Every rule cites shoes 0.3.6 (`src/config/validate.rs`, `src/config/types/xhttp.rs`, `wireguard.rs`, `server.rs`), and each was checked against the pinned `shoes check`: every case the panel flags, shoes refuses with the same reason.
+
+**Registry.** `SERVER_PROTOCOLS` holds every server type in the 0.3.6 schema (VMess, Snell, NaiveProxy, WireGuard, Port forward, WebSocket and XHTTP join stage 1's), and the coverage test now fails if the schema has a server type without one. It also walks the WebSocket target, ShadowTLS target and both handshake forms, the WireGuard peer and the TUN entry.
+
+**Wrap rules** (`ProtocolSpec.wrappers`, one list of parents per protocol; the picker offers `protocolsFor(parent)`):
+
+| Inside | Offered |
+|---|---|
+| TLS target (and `default_tls_target`) | every stream protocol, NaiveProxy, WebSocket, XHTTP |
+| Reality target | the same |
+| ShadowTLS target | stream protocols and WebSocket; not NaiveProxy (TLS or Reality only, `validate.rs:1772-1778`), not XHTTP (`xhttp.rs:553-556`) |
+| WebSocket target | stream protocols; not XHTTP (`xhttp.rs:567-570`), NaiveProxy or WebSocket |
+| XHTTP | stream protocols |
+| Never nested | TLS, Hysteria2, TUIC, WireGuard |
+
+Stream protocols are VLESS, VMess, Trojan, Shadowsocks, Snell, AnyTLS, SOCKS, HTTP and Port forward. Mixed stays top level, as in stage 1.
+
+**Wrappers.** ShadowTLS targets are a third target map on the TLS body, with the handshake as a remote/local choice (remote, a real server's `address`, unless `cert` or `key` is set). A new ShadowTLS target starts with a remote handshake against its own server name on 443 and Shadowsocks inside. WebSocket targets are a list of cards; a single target written as one object stays one object until a second is added. XHTTP nests one protocol.
+
+**WireGuard.** A peers editor: "Add peer with new keys" asks the hub for a keypair, stores the public half, shows the private half once for the client's config, and gives the peer the next free /32 in the interface's IPv4 network. The interface's public key is derived from the stored private key (`wireguard-public-key`), as Reality's is. Field rules: one literal `ip:port` with a nonzero port, or no address with `peer_client_chain` (then every peer needs an endpoint and a keepalive, and no `bind_interface`); UDP only, no TCP or QUIC settings; explicit, nonempty `rules`; MTU 1280–1420; at most one interface address per family.
+
+**Other field rules:** XHTTP's `http_version` against where it sits (h3 only top level on QUIC, whose ALPN must be `h3` alone; auto or h2 inside Reality; inside TLS the target's ALPN must fit the version); VMess `force_aead: false` is refused; one server name can't have two kinds of target (TLS, ShadowTLS, Reality); the walk now enters WebSocket, ShadowTLS and XHTTP bodies, so stage 1's checks apply to protocols nested there.
+
+**Routing and DNS.** `rules` moves out of "More options" and becomes a choice: everything direct (no key), block everything (`block-all`), one policy rule group (`rules: [name]`), or custom rules in YAML. For WireGuard, which has no implicit routing, direct is written `allow-all-direct`, and its empty form starts with it. `dns` is the system resolver (no key), one `dns_group` (`dns: { servers: name }`), or custom YAML. A value the choices can't express opens as custom, unchanged.
+
+**TUN.** The Listeners page adds a TUN device from the Add dialog (behind `forms-server-all`: a free `tunN`, its own private /24), edits a panel TUN row in a TUN form (the same form component, `kind: 'tun'`, checked against `tunEntry`), and adopts a TUN from the YAML editor. Field rules for Linux: a device name and an address unless `device_fd` is set; ICMP needs TCP (it defaults on, so turning TCP off needs ICMP off too); segmentation offload needs a created device without packet information. The form says shoes needs root or CAP_NET_ADMIN for it.
+
+**Not in stage 2:** new presets (the empty forms cover the new protocols), structured editors for `override_rules`, NaiveProxy and AnyTLS user lists, XHTTP limits and `resource_limits` (they stay YAML blocks), and the Sudoku mask (above).
+
 ## Acceptance criteria
 
-Ticked boxes are met by stage 1 and say how they are checked.
+Ticked boxes are met by stages 1 and 2 and say how they are checked.
 
 - [ ] Stage 1's presets each produce a listener that `shoes check` accepts and real clients connect to on the test VPS: VLESS + Reality + Vision, Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022, AnyTLS. *`shoes check` half is met: `presets_pass_shoes_check` (`sidecar/tests/e2e_config.rs`, against the pinned shoes, with a throwaway certificate filled into the presets that come without one) runs all eight fixtures that `frontend/src/forms/__tests__/presets.spec.ts` writes. Real clients on the VPS haven't been tried; that check happens on the test VPS after merge.*
 - [x] A form save, an Adopt and an Edit as YAML each record one revision; restoring the revision before it brings back both the managed rows and the custom text. *`add_edit_disable_delete` and `adopt_then_to_yaml_records_two_revisions` (`sidecar/tests/entries.rs`), `restore_brings_back_managed` (`sidecar/tests/config_managed.rs`).*
@@ -186,8 +218,19 @@ Ticked boxes are met by stage 1 and say how they are checked.
 - [x] An unchanged form save is a no-op (no revision, no reload). *`unchanged_save_is_a_no_op` (`sidecar/tests/entries.rs`), `same_desired_state_is_unchanged` (`sidecar/tests/config_managed.rs`).*
 - [x] A name defined twice within one kind (or twice among control names) across managed, custom and `main.yaml` is refused with the panel's own message; the same name in different kinds is accepted, as in shoes. *Unit tests in `sidecar/src/panel_config/names.rs`, `apply_refuses_duplicate_name` and `check_reports_a_name_clash_without_running_shoes_check` (`sidecar/tests/config_managed.rs`), `check_reports_a_clash_and_passes_a_good_entry` (`sidecar/tests/entries.rs`).*
 - [x] Every form is usable at 375 px in both languages, meets the accessibility floor, and the coverage test passes for the stage's kinds. *The coverage test (`forms/registry/__tests__/coverage.spec.ts`) and the English and Russian key checks pass. In the design pass, every stage-1 form (the eight presets and the nine empty protocol forms) was opened in Chromium at 375 px, with every "More options" open, in English and Russian and in both themes: no horizontal overflow, every focusable control at least 44 × 44 px, every input labelled, every SVG `aria-hidden`, and no console errors. The page itself (list, Add dialog, review, Adopt, the 412 and draft-conflict banners, disabled rows, long names) was looked at in screenshots at 375 and 1280 px, in both languages and both themes. By hand with the keyboard: the Add dialog and four forms (Reality, Hysteria2, AnyTLS, Shadowsocks 2022) tabbed through, every stop showing a focus ring or the accent border; the phone menus' Tab, Escape and focus return. By test: labels tied to inputs, focus return after a save or close, the menus' keyboard handling. Not checked: a screen reader, and reduced motion in a browser (read from the CSS only).*
-- [x] Generated private keys never appear in logs, the audit log or revision summaries. *`keys_never_logged`, `errors_are_no_store_too` and `reality_public_key_422s_never_echo_the_key` (`sidecar/tests/generate.rs`); a default revision message names only the listener.*
+- [x] Generated private keys never appear in logs, the audit log or revision summaries. *`keys_never_logged`, `errors_are_no_store_too`, `reality_public_key_422s_never_echo_the_key` and `wireguard_public_key_route` (`sidecar/tests/generate.rs`); a default revision message names only the listener. A WireGuard peer's private key is shown once in the form and never stored (`stage2.spec.ts`).*
+- [x] Stage 2: the coverage test places every property of every server protocol, wrapper target, WireGuard peer and TUN entry in the 0.3.6 schema, in both languages, and the picker offers only legal combinations. *`coverage.spec.ts`. The new field rules are in `rules.spec.ts`; each refused case and a sound entry per new protocol were also run through the pinned `shoes check` by hand while building (VMess over WebSocket in TLS, Snell, NaiveProxy, Port forward, WireGuard, XHTTP in TLS and on QUIC, ShadowTLS with WebSocket inside, TUN).*
+- [x] Stage 2: TUN entries are added, edited and adopted on the Listeners page, and the hub takes them in its forms routes. *`tun_entries_have_forms_too` (`sidecar/tests/entries.rs`), `adds a TUN device through its own form` (`ListenersView.spec.ts`), `AddListenerDialog.spec.ts`.*
 - [x] Each stage: `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle`, and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (with `SHOES_BIN` for the e2e) pass. *All passed on cb70307: 790 panel tests, 349 sidecar tests with the pinned shoes 0.3.6 (both e2e tests ran), bundle check, shellcheck. After the design-pass follow-ups the frontend checks were re-run on 6895d27: lint, 792 panel tests, build and bundle check pass (the sidecar is unchanged since cb70307).*
+
+## Implementation steps (stage 2)
+
+1. Sidecar: TUN entries in the forms routes, the `forms-server-all` flag, the `wireguard-public-key` generator.
+2. Panel: the registry for every 0.3.6 server protocol, the wrap rules, the coverage test over the new lists.
+3. Panel: ShadowTLS targets and handshake, WebSocket targets, XHTTP's inner protocol, the WireGuard peers editor and public key.
+4. Panel: the routing and DNS choices; the field rules for the new kinds.
+5. Panel: TUN on the Listeners page (Add dialog, TUN form, Adopt), the mock hub, the layer labels.
+6. Design pass at 375 px in both languages for the new forms, then the VPS check with real clients (after merge).
 
 ## Implementation steps (stage 1)
 
