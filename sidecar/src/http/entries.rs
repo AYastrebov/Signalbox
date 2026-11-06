@@ -154,24 +154,39 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::Unprocessable(json!({ "message": message.into() }))
 }
 
-/// Stage 1 has forms for server entries only.
-fn require_server(entry: &Value) -> Result<(), ApiError> {
+/// Stage 2 has forms for server entries and TUNs (the Listeners page).
+fn require_listener(entry: &Value) -> Result<(), ApiError> {
     if !entry.is_object() {
         return Err(unprocessable("The entry must be a JSON object"));
     }
     match entry_kind(entry) {
-        "server" => Ok(()),
+        "server" | "tun" => Ok(()),
         kind => Err(unprocessable(format!(
             "Forms for {kind} entries come in a later stage"
         ))),
     }
 }
 
-/// How default revision messages name an entry.
+/// How default revision messages name an entry: a named one by kind and name,
+/// otherwise `fallback`.
 fn label(entry: &Value, fallback: String) -> String {
+    let kind = if entry_kind(entry) == "tun" {
+        "TUN"
+    } else {
+        "listener"
+    };
     match entry.get("name").and_then(Value::as_str) {
-        Some(name) => format!("listener {name}"),
+        Some(name) => format!("{kind} {name}"),
         None => fallback,
+    }
+}
+
+/// What an unnamed new entry is called in its revision message.
+fn new_label(entry: &Value) -> String {
+    if entry_kind(entry) == "tun" {
+        "TUN".to_string()
+    } else {
+        "listener".to_string()
     }
 }
 
@@ -261,7 +276,7 @@ async fn check(
     body: Result<Json<CheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
-    require_server(&body.entry)?;
+    require_listener(&body.entry)?;
     let live = read_live(&state).await?;
     let mut rows = live.rows;
     match body.id {
@@ -299,7 +314,7 @@ async fn add(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
-    require_server(&body.entry)?;
+    require_listener(&body.entry)?;
     let mut rows = live.rows;
     let id = next_id(&rows);
     let position = body.position.unwrap_or(rows.len());
@@ -311,7 +326,7 @@ async fn add(
     }
     let message = message_or(
         body.message,
-        format!("Add {}", label(&body.entry, "listener".to_string())),
+        format!("Add {}", label(&body.entry, new_label(&body.entry))),
     );
     rows.insert(
         position,
@@ -356,7 +371,7 @@ async fn replace(
     let id = row_id(id)?;
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
-    require_server(&body.entry)?;
+    require_listener(&body.entry)?;
     let mut rows = live.rows;
     let at = find(&rows, id)?;
     let row = &mut rows[at];
@@ -479,7 +494,7 @@ async fn adopt(
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
     let (custom, entry) = take_item(&live.custom, body.index).map_err(invalid)?;
-    require_server(&entry)?;
+    require_listener(&entry)?;
     let mut rows = live.rows;
     let id = next_id(&rows);
     let message = message_or(

@@ -375,7 +375,39 @@ async fn stale_entry_save_is_412() {
 }
 
 #[tokio::test]
-async fn non_server_kind_is_422() {
+async fn tun_entries_have_forms_too() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev0 = seed(&c, &socks(1080), vec![]).await;
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": { "name": "vpn", "device_name": "tun0", "address": "10.9.0.1", "netmask": "255.255.255.0" } }),
+        rev0,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["revision"]["message"], "Add TUN vpn");
+    let rev1 = v["revision"]["id"].as_i64().unwrap();
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[0]["kind"], "tun");
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": { "device_name": "tun1" } }),
+        rev1,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["revision"]["message"], "Add TUN");
+}
+
+#[tokio::test]
+async fn non_listener_kind_is_422() {
     let c = ctx(false).await;
     let t = login(&c).await;
     let rev = seed(&c, "- rule_group: g\n  rules: []\n", vec![]).await;

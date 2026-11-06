@@ -258,3 +258,34 @@ async fn reality_public_key_422s_never_echo_the_key() {
         assert!(!b.contains("SUBMITTEDSECRET"), "{b}");
     }
 }
+
+#[tokio::test]
+async fn wireguard_public_key_route() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    // RFC 7748 §6.1, Alice, in the standard base64 `wg` uses.
+    let r = post(
+        "/abc123/api/v1/generate/wireguard-public-key",
+        r#"{"private_key":"dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo="}"#,
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let v = json(r).await;
+    assert_eq!(
+        v["public_key"],
+        "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo="
+    );
+    assert!(v.get("private_key").is_none());
+    let secret = "SUBMITTEDSECRETSUBMITTEDSECRET!!";
+    for body in [format!(r#"{{"private_key":"{secret}"}}"#), "{}".to_string()] {
+        let r = post("/abc123/api/v1/generate/wireguard-public-key", &body)
+            .cookie(&t)
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(!text(r).await.contains("SUBMITTEDSECRET"));
+    }
+}

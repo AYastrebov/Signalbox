@@ -71,6 +71,9 @@ async fn run(
             lifetime: opts.lifetime.unwrap_or_else(|| "600s".into()),
         },
         "wireguard-keypair" => GenerateRequest::WireguardKeypair,
+        "wireguard-public-key" => GenerateRequest::WireguardPublicKey {
+            private_key: opts.private_key.unwrap_or_default(),
+        },
         "short-id" => GenerateRequest::ShortId,
         _ => return Err(ApiError::ApiNotFound),
     };
