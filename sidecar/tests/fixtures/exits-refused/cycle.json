@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "client_group": "a",
+      "client_proxies": [
+        "b"
+      ]
+    },
+    {
+      "client_group": "b",
+      "client_proxies": [
+        "a"
+      ]
+    }
+  ],
+  "expect": "Circular dependency detected in client groups"
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "client_group": "portforward-exit",
+    "client_proxies": [
+      {
+        "name": "portforward-exit-1",
+        "address": "203.0.113.20:8443",
+        "protocol": {
+          "type": "portforward"
+        }
+      }
+    ]
+  }
+]

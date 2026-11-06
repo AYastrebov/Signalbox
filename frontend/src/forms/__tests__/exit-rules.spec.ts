@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { chainRules, clientGroupRules, clientRules, expandGroup, groupReferences } from '../exit-rules'
+import { chainRules, clientGroupRules, clientRules, expandGroup, groupReferences, inlineClientNames } from '../exit-rules'
 import type { FieldProblem } from '../rules'
 
 type E = Record<string, unknown>
@@ -204,6 +204,16 @@ describe('clientGroupRules', () => {
     expect(clientGroupRules({ client_group: 'g', client_proxy: 'nope' }, new Map())).toContainEqual({ path: 'client_proxy', messageKey: k('unknownGroup'), params: { name: 'nope' } })
   })
 
+  it('an inline client name claims a controller name: not one another entry has, the group name or a sibling name (catalog.rs:205-265)', () => {
+    const named = (entry: E, taken: string[]) => show(clientGroupRules(entry, groupsOf(entry), taken))
+    expect(named({ client_group: 'g', client_proxies: [socks('edge')] }, ['edge'])).toContain(`client_proxies.0.name:${k('clientNameTaken')}`)
+    expect(named({ client_group: 'g', client_proxies: [socks('g')] }, [])).toContain(`client_proxies.0.name:${k('clientNameTaken')}`)
+    expect(named({ client_group: 'g', client_proxies: [socks('a'), socks('a')] }, [])).toEqual([`client_proxies.1.name:${k('clientNameTaken')}`])
+    const peer = { name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: [socks('edge')] }) }
+    expect(named({ client_group: 'g', client_proxies: [peer] }, ['edge'])).toContain(`client_proxies.0.protocol.peer_client_chain.0.name:${k('clientNameTaken')}`)
+    expect(clientGroupRules({ client_group: 'g', client_proxies: [socks('a'), socks('b')] }, new Map(), ['g', 'edge'])).toEqual([])
+  })
+
   it('runs clientRules on inline members', () => {
     hasGroup({ client_group: 'g', client_proxies: [socks('a'), { name: 'b', protocol: { type: 'socks' } }] }, 'client_proxies.1.address', 'addressRequired')
   })
@@ -292,6 +302,23 @@ describe('groupReferences and expandGroup', () => {
     expect(groupReferences(server)).toEqual(['r1', 'r2', 'r3', 'r4', 't1', 't2', 't4', 't3', 'd1'])
     expect(groupReferences({ rule_group: 'rg', rules: [{ masks: '0.0.0.0/0', client_chain: 'x' }] })).toEqual(['x'])
     expect(groupReferences({ dns_group: 'dg', dns_servers: [{ url: 'tls://1.1.1.1', client_chain: ['y'] }] })).toEqual(['y'])
+  })
+
+  it('lists the explicit names of inline clients anywhere in an entry, as names.rs does', () => {
+    const server = {
+      name: 'edge',
+      rules: [
+        { masks: '0.0.0.0/0', client_chain: ['nl', socks('r1'), { pool: [socks('r2')] }] },
+        { masks: '10.0.0.0/8', action: 'block', client_chain: socks('blocked') },
+      ],
+      protocol: { type: 'socks' },
+    }
+    expect(inlineClientNames(server)).toEqual([
+      { name: 'r1', path: 'rules.0.client_chain.1.name' },
+      { name: 'r2', path: 'rules.0.client_chain.2.pool.0.name' },
+    ])
+    expect(inlineClientNames({ client_group: 'g', client_proxy: socks('one') })).toEqual([{ name: 'one', path: 'client_proxy.name' }])
+    expect(inlineClientNames({ client_group: 'g', client_proxies: ['nl', { address: '192.0.2.1:1', protocol: { type: 'socks' } }] })).toEqual([])
   })
 
   it('expands a group to its inline clients, recursively and guarded against cycles', () => {

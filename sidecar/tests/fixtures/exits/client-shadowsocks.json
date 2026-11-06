@@ -1,0 +1,16 @@
+[
+  {
+    "client_group": "shadowsocks-exit",
+    "client_proxies": [
+      {
+        "name": "shadowsocks-exit-1",
+        "address": "203.0.113.13:8388",
+        "protocol": {
+          "type": "shadowsocks",
+          "cipher": "2022-blake3-aes-256-gcm",
+          "password": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+        }
+      }
+    ]
+  }
+]

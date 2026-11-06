@@ -1,0 +1,23 @@
+[
+  {
+    "client_group": "naiveproxy-exit",
+    "client_proxies": [
+      {
+        "name": "naiveproxy-exit-1",
+        "address": "203.0.113.16:443",
+        "protocol": {
+          "type": "tls",
+          "sni_hostname": "www.example.com",
+          "alpn_protocols": [
+            "h2"
+          ],
+          "protocol": {
+            "type": "naiveproxy",
+            "username": "naive",
+            "password": "naive-secret"
+          }
+        }
+      }
+    ]
+  }
+]
