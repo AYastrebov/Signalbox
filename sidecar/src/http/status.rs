@@ -18,7 +18,18 @@ const FEATURES: &[&str] = &[
     "forms-adopt",
     "forms-server-all",
     "forms-exits",
+    "forms-routing",
+    "forms-certificates",
+    "forms-global",
 ];
+
+/// The hub's directories, for the forms' defaults (an ACME `state_dir`,
+/// the selection cache) and for showing where a relative path resolves.
+#[derive(Serialize)]
+struct Dirs {
+    config: String,
+    data: String,
+}
 
 #[derive(Serialize)]
 struct StatusBody {
@@ -27,6 +38,7 @@ struct StatusBody {
     shoes: ShoesStatus,
     features: &'static [&'static str],
     config: ConfigStatus,
+    dirs: Dirs,
 }
 
 pub async fn status(_session: Session, State(state): State<AppState>) -> Response {
@@ -36,6 +48,10 @@ pub async fn status(_session: Session, State(state): State<AppState>) -> Respons
         shoes: state.supervisor.status(),
         features: FEATURES,
         config: state.pipeline.status(),
+        dirs: Dirs {
+            config: state.config.config_dir.display().to_string(),
+            data: state.config.data_dir.display().to_string(),
+        },
     };
     let mut res = Json(body).into_response();
     res.headers_mut()

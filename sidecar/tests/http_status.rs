@@ -45,7 +45,14 @@ async fn status_reports_supervisor_state() {
             "forms-listeners",
             "forms-adopt",
             "forms-server-all",
-            "forms-exits"
+            "forms-exits",
+            "forms-routing",
+            "forms-certificates",
+            "forms-global"
         ])
     );
+    for dir in ["config", "data"] {
+        let path = v["dirs"][dir].as_str().unwrap();
+        assert!(std::path::Path::new(path).is_absolute(), "{dir}: {path}");
+    }
 }

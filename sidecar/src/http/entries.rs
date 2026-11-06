@@ -154,42 +154,57 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::Unprocessable(json!({ "message": message.into() }))
 }
 
-/// Forms exist for server entries and TUNs (the Listeners page, stage 2) and
-/// client groups (the Exits page, stage 3).
+/// Forms exist for server entries and TUNs (the Listeners page, stage 2),
+/// client groups (the Exits page, stage 3), and rule groups, DNS groups,
+/// certificate sources, PEMs, `global_limits` and `cache_file_path`
+/// (the Routing, Certificates and Global pages, stage 4). The controller
+/// entry stays the installer's, in main.yaml.
 fn require_form_kind(entry: &Value) -> Result<(), ApiError> {
     if !entry.is_object() {
         return Err(unprocessable("The entry must be a JSON object"));
     }
     match entry_kind(entry) {
-        "server" | "tun" | "client_group" => Ok(()),
+        "server" | "tun" | "client_group" | "rule_group" | "dns_group" | "certificate_source"
+        | "pem" | "global_limits" | "cache_file" => Ok(()),
+        "clash_api" => Err(unprocessable("The controller is defined in main.yaml")),
         kind => Err(unprocessable(format!(
             "Forms for {kind} entries come in a later stage"
         ))),
     }
 }
 
+/// The noun a revision message uses for an entry's kind, and the key that
+/// holds its name. `global_limits` and `cache_file_path` are singletons,
+/// so they have no name.
+fn noun(entry: &Value) -> (&'static str, Option<&'static str>) {
+    match entry_kind(entry) {
+        "tun" => ("TUN", Some("name")),
+        "client_group" => ("exit", Some("client_group")),
+        "rule_group" => ("rule group", Some("rule_group")),
+        "dns_group" => ("DNS group", Some("dns_group")),
+        "certificate_source" => ("certificate", Some("certificate_source")),
+        "pem" => ("PEM", Some("pem")),
+        "global_limits" => ("global limits", None),
+        "cache_file" => ("selection cache", None),
+        _ => ("listener", Some("name")),
+    }
+}
+
 /// How default revision messages name an entry: a named one by kind and name,
-/// otherwise `fallback`.
+/// a singleton by its kind, otherwise `fallback`.
 fn label(entry: &Value, fallback: String) -> String {
-    let (kind, name_key) = match entry_kind(entry) {
-        "tun" => ("TUN", "name"),
-        "client_group" => ("exit", "client_group"),
-        _ => ("listener", "name"),
-    };
-    match entry.get(name_key).and_then(Value::as_str) {
-        Some(name) => format!("{kind} {name}"),
-        None => fallback,
+    match noun(entry) {
+        (kind, None) => kind.to_string(),
+        (kind, Some(key)) => match entry.get(key).and_then(Value::as_str) {
+            Some(name) => format!("{kind} {name}"),
+            None => fallback,
+        },
     }
 }
 
 /// What an unnamed new entry is called in its revision message.
 fn new_label(entry: &Value) -> String {
-    match entry_kind(entry) {
-        "tun" => "TUN",
-        "client_group" => "exit",
-        _ => "listener",
-    }
-    .to_string()
+    noun(entry).0.to_string()
 }
 
 fn message_or(given: Option<String>, default: String) -> String {

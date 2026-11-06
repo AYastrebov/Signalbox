@@ -388,7 +388,7 @@ shoes allows one `global_limits` and one `cache_file_path` across all files ("ma
 
 ### The hub
 
-- **Entries routes, check, Adopt and Edit as YAML** take `rule_group`, `dns_group`, `certificate_source`, `pem`, `global_limits` and `cache_file_path` entries. Default revision messages: "Add rule group ads", "Edit DNS group cf", "Add certificate example", "Delete PEM ca", "Edit global limits", "Turn on the selection cache".
+- **Entries routes, check, Adopt and Edit as YAML** take `rule_group`, `dns_group`, `certificate_source`, `pem`, `global_limits` and `cache_file_path` entries. Default revision messages: "Add rule group ads", "Edit DNS group cf", "Add certificate example", "Delete PEM ca", "Edit global limits", "Add selection cache" (a singleton is named by its kind alone).
 - **The name check** refuses a second `global_limits` or `cache_file_path` from any source, as it refuses a duplicate name.
 - **Impact:** a change to `cache_file_path` (added, changed or removed) is a restart, keyed like the fake IP keys.
 - **The supervisor runs shoes in the config dir**, as `shoes check` already does (`check.rs`). Today the child inherits shoes-admin's working directory, so a relative PEM `path` or `cache_file_path` would pass the check against one directory and be read from another at runtime. Rule-set paths are anchored to their file and aren't affected.
