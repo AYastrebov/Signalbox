@@ -37,7 +37,7 @@ import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import MembersSection from './MembersSection.vue'
 import ProtocolSection from './ProtocolSection.vue'
-import RouteChoice from './RouteChoice.vue'
+import RouteChoice, { routeProblems } from './RouteChoice.vue'
 import ViewYaml from './ViewYaml.vue'
 
 const props = defineProps<{
@@ -97,11 +97,14 @@ const problems = computed<FieldProblem[]>(() => {
   const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: nameKey, messageKey: 'forms.problem.nameTaken', params: { name } }] : []
   const seen = new Set<string>()
   // clientGroupRules runs clientRules on every inline member itself.
+  // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
+  const rulesKey = 'rules' in e ? 'rules' : 'rule'
+  const route = group.value ? [] : routeProblems(e[rulesKey], ctx.clientGroups, rulesKey)
   const rules = group.value
     ? [...clientGroupRules(e, ctx.clientGroups), ...validateEntry(e, 'client_group')]
     : tun.value
-      ? [...tunRules(e), ...validateEntry(e, 'tun')]
-      : [...fieldRules(e), ...validateEntry(e)]
+      ? [...tunRules(e), ...route, ...validateEntry(e, 'tun')]
+      : [...fieldRules(e), ...route, ...validateEntry(e)]
   return [...rules, ...names, ...ctx.locals.values()].filter((p) => {
     const id = problemId(p)
     if (seen.has(id)) return false

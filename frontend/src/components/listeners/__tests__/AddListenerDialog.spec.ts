@@ -52,13 +52,27 @@ describe('AddListenerDialog', () => {
     await w.setProps({ open: true })
     await flushPromises()
     const routes = w.findAll('[name="add-route"]').map((r) => (r.element as HTMLInputElement).value)
-    expect(routes).toEqual(['', 'streaming', 'work'])
+    expect(routes).toEqual(['', 'group:streaming', 'group:work'])
 
     const [direct] = await pick(w, 'preset-http', 'route-direct')
     expect('rules' in direct).toBe(false)
     const [grouped] = await pick(w, 'preset-http', 'route-work')
     // shoes-config-model.md §5: a policy group is named in a server's `rules` list.
     expect(grouped.rules).toEqual(['work'])
+  })
+
+  it('Add dialog offers Through exit for each client group', async () => {
+    const w = mountDialog(['streaming'], [], { exitGroups: ['nl', 'auto'] })
+    await w.setProps({ open: true })
+    await flushPromises()
+    const labels = w.findAll('[name="add-route"]').map((r) => r.element.parentElement!.textContent!.trim())
+    expect(labels).toEqual(['Everything direct', 'Rule group streaming', 'Through exit nl', 'Through exit auto'])
+
+    const [exit] = await pick(w, 'preset-http', 'route-exit-auto')
+    // specs/27-protocol-forms.md, "Routing a listener through exits": the match-all rule.
+    expect(exit.rules).toEqual([{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'auto' }])
+    const [wireguard] = await pick(w, 'protocol-wireguard', 'route-exit-nl')
+    expect(wireguard.rules).toEqual([{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'nl' }])
   })
 
   it('builds a preset on a free port, past any range in use, with a name no one has', async () => {

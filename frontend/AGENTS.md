@@ -76,7 +76,7 @@ src/
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlowCard/RouteFlow/RouteFlowList, TopDestinationsCard
 │   ├── forms/               EntryForm and its parts (spec 27): SchemaField, FieldGroup, ProtocolSection,
 │   │                        Targets/TargetCard (TLS, Reality, ShadowTLS), HandshakeSection, WsTargetsSection,
-│   │                        WireguardPeers, MembersSection, ClientCard (exits), RouteChoice (rules, dns),
+│   │                        WireguardPeers, MembersSection, ClientCard (exits), RouteChoice (rules, dns) and ChainEditor,
 │   │                        AddressField, GenerateButton, PublicKey, OtherFields, ViewYaml
 │   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27)
 │   ├── exits/               ExitList, ExitRow, AddExitDialog, exit-info (spec 27, stage 3)

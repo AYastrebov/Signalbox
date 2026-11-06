@@ -564,11 +564,17 @@
         "direct": "Everything direct (default)",
         "block": "Block everything",
         "group": "A rule group",
+        "exit": "Through an exit",
+        "chain": "Through a chain of exits",
         "custom": "Custom rules (YAML)",
         "yaml": "Rules (YAML)",
         "groupLabel": "Rule group",
         "noGroups": "No policy rule groups yet. Add a rule_group entry in the YAML editor to pick one here.",
-        "explicitHelp": "WireGuard needs its rules written out: everything direct is written as allow-all-direct."
+        "explicitHelp": "WireGuard needs its rules written out: everything direct is written as allow-all-direct.",
+        "exitLabel": "Exit",
+        "exitHelp": "Everything goes out through this exit, hostnames included (one rule matching 0.0.0.0/0).",
+        "chainHelp": "Everything goes through these exits in order, the first hop dialled first (one rule matching 0.0.0.0/0).",
+        "noExits": "No exits yet. Add one on the Exits page to route through it here."
       },
       "dns": {
         "system": "System resolver (default)",
@@ -604,6 +610,21 @@
       "addClient": "Add server",
       "addGroup": "Add group",
       "defaultFirst": "Not set (the first member)"
+    },
+    "chain": {
+      "title": "Chain of exits",
+      "help": "Each hop is one exit, or a pool the hop rotates through. Direct, WireGuard and XHTTP over H3 work only at the first hop.",
+      "hopLegend": "Hop {n}",
+      "poolLegend": "Hop {n} · pool",
+      "groupLabel": "Exit at hop {n}",
+      "memberLabel": "Hop {n}, pool exit {m}",
+      "moveUpLabelled": "Move hop {n} up",
+      "moveDownLabelled": "Move hop {n} down",
+      "removeLabelled": "Remove hop {n}",
+      "removeMemberLabelled": "Remove exit {m} from the pool at hop {n}",
+      "addMember": "Add to pool",
+      "addHop": "Add hop",
+      "addPool": "Add pool"
     }
   }
 }
