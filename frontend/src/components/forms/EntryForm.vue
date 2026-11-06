@@ -15,7 +15,7 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { clientGroupRules } from '../../forms/exit-rules'
+import { clientGroupRules, nameRules } from '../../forms/exit-rules'
 import {
   CLIENT_GROUP_FIELDS,
   GROUP_TYPE_KEYS,
@@ -92,9 +92,7 @@ const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, 
 
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
-  const nameKey = group.value ? 'client_group' : 'name'
-  const name = typeof e[nameKey] === 'string' ? (e[nameKey] as string) : ''
-  const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: nameKey, messageKey: 'forms.problem.nameTaken', params: { name } }] : []
+  const names = nameRules(e, group.value, props.existingNames)
   const seen = new Set<string>()
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { chainRules, clientGroupRules, clientRules, expandGroup, groupReferences, inlineClientNames } from '../exit-rules'
+import { chainRules, clientGroupRules, clientRules, expandGroup, groupReferences, inlineClientNames, nameRules } from '../exit-rules'
 import type { FieldProblem } from '../rules'
 
 type E = Record<string, unknown>
@@ -214,6 +214,15 @@ describe('clientGroupRules', () => {
     expect(clientGroupRules({ client_group: 'g', client_proxies: [socks('a'), socks('b')] }, new Map(), ['g', 'edge'])).toEqual([])
   })
 
+  it("an inline client can't take a name the controller keeps: DIRECT, REJECT, GLOBAL (catalog.rs:205-216)", () => {
+    const reserved = 'forms.problem.nameReserved'
+    for (const name of ['DIRECT', 'REJECT', 'GLOBAL']) {
+      expect(clientGroupRules({ client_group: 'g', client_proxies: [socks(name)] }, new Map())).toContainEqual({ path: 'client_proxies.0.name', messageKey: reserved, params: { name } })
+    }
+    // Exact case only: shoes' set holds the upper-case names.
+    expect(clientGroupRules({ client_group: 'g', client_proxies: [socks('direct'), socks('Global')] }, new Map())).toEqual([])
+  })
+
   it('runs clientRules on inline members', () => {
     hasGroup({ client_group: 'g', client_proxies: [socks('a'), { name: 'b', protocol: { type: 'socks' } }] }, 'client_proxies.1.address', 'addressRequired')
   })
@@ -327,6 +336,30 @@ describe('groupReferences and expandGroup', () => {
     expect(expandGroup('nope', groups)).toEqual([])
     const loop = groupsOf({ client_group: 'a', client_proxies: ['b', socks('a1')] }, { client_group: 'b', client_proxies: ['a', socks('b1')] })
     expect(expandGroup('a', loop).map((c) => c.name)).toEqual(['b1', 'a1'])
+  })
+})
+
+describe('nameRules', () => {
+  const names = (entry: E, group: boolean, taken: string[] = []) => show(nameRules(entry, group, taken))
+
+  it("refuses the controller's reserved names for a listener, a TUN and a group (catalog.rs:205-216)", () => {
+    for (const name of ['DIRECT', 'REJECT', 'GLOBAL']) {
+      expect(names({ name, address: '0.0.0.0:1080' }, false)).toEqual(['name:forms.problem.nameReserved'])
+      expect(names({ name, device_name: 'tun0' }, false)).toEqual(['name:forms.problem.nameReserved'])
+      expect(names({ client_group: name }, true)).toEqual(['client_group:forms.problem.nameReserved'])
+    }
+    expect(nameRules({ client_group: 'GLOBAL' }, true, [])[0].params).toEqual({ name: 'GLOBAL' })
+  })
+
+  it("refuses a group named direct, shoes' built-in one (validate.rs:98-101, :153-160), but not a listener", () => {
+    expect(names({ client_group: 'direct' }, true)).toEqual([`client_group:${k('directReserved')}`])
+    expect(names({ name: 'direct', address: '0.0.0.0:1080' }, false)).toEqual([])
+  })
+
+  it('flags a name another entry takes, and nothing for a free or missing one', () => {
+    expect(names({ name: 'edge' }, false, ['edge'])).toEqual(['name:forms.problem.nameTaken'])
+    expect(names({ client_group: 'nl' }, true, ['edge'])).toEqual([])
+    expect(names({ address: '0.0.0.0:1080' }, false, [''])).toEqual([])
   })
 })
 
