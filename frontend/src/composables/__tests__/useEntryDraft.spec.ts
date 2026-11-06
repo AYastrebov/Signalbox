@@ -40,4 +40,20 @@ describe('useEntryDraft', () => {
     localStorage.setItem(key, JSON.stringify({ entry: { password: 'old format' } }))
     expect(useEntryDraft('new', 'alice').load()).toBeNull()
   })
+
+  it('keeps each page in its own namespace, and reads an unprefixed key as a Listeners one, moving it once', () => {
+    useEntryDraft('exits:new', 'alice').save({ entry: { client_group: 'nl' } })
+    expect(useEntryDraft('listeners:new', 'alice').load()).toBeNull()
+    expect(entryDraftKeys('alice', 'exits')).toEqual(['new'])
+    expect(entryDraftKeys('alice', 'listeners')).toEqual([])
+    // A draft stored before the namespaces, under the bare row id.
+    const exitKey = Object.keys(localStorage).find((k) => k.endsWith(':exits:new'))!
+    const old = exitKey.replace(/exits:new$/, '3')
+    localStorage.setItem(old, JSON.stringify({ savedAt: Date.now(), draft: { entry: { password: 'a' } } }))
+    expect(entryDraftKeys('alice')).toEqual(['3'])
+    expect(useEntryDraft('listeners:3', 'alice').load()).toEqual({ entry: { password: 'a' } })
+    expect(localStorage.getItem(old)).toBeNull()
+    expect(localStorage.getItem(old.replace(/3$/, 'listeners:3'))).not.toBeNull()
+    expect(entryDraftKeys('alice')).toEqual(['3'])
+  })
 })
