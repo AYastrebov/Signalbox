@@ -69,8 +69,7 @@ The rest of the spec still applies unchanged. Branch: `feat/27-protocol-forms-st
   `clash_api` and `unknown` are still a 422: "Forms for … entries come in a later stage". Reword the message for `clash_api`: "The controller is defined in main.yaml".
 - Default messages use the existing verbs with these nouns:
   - `rule group <name>`, `DNS group <name>`, `certificate <name>`, `PEM <name>`;
-  - `global limits`, which is unnamed;
-  - the selection cache, phrased as on/off/change: `Turn on the selection cache`, `Turn off the selection cache`, `Change the selection cache`.
+  - `global limits` and `selection cache`, which are unnamed ("Add selection cache").
 - `/status` features add `forms-routing`, `forms-certificates` and `forms-global`. The body adds `dirs: { config: <abs path>, data: <abs path> }`.
 
 - [ ] **Step 1: Write the failing tests.**

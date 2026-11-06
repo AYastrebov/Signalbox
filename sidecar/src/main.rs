@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use shoes_admin::http::{self, AppState, Assets};
 use shoes_admin::supervisor::Supervisor;
@@ -92,7 +93,13 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         "not initialized ({} not found); run `shoes-admin init` first",
         config_path.display()
     );
-    let config = config::AdminConfig::load(&config_path)?;
+    let mut config = config::AdminConfig::load(&config_path)?;
+    // Absolute, resolved dirs: shoes gets them as arguments, and the panel
+    // shows them (`/status`) as the base of relative paths.
+    for dir in [&mut config.config_dir, &mut config.data_dir] {
+        *dir =
+            std::fs::canonicalize(&*dir).with_context(|| format!("resolving {}", dir.display()))?;
+    }
     let db = db::Db::open(&data_dir.join("admin.db"))?;
     let assets = match &config.ui_dir {
         Some(dir) => Assets::Dir(dir.clone()),
