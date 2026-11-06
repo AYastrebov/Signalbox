@@ -154,13 +154,14 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::Unprocessable(json!({ "message": message.into() }))
 }
 
-/// Stage 2 has forms for server entries and TUNs (the Listeners page).
-fn require_listener(entry: &Value) -> Result<(), ApiError> {
+/// Forms exist for server entries and TUNs (the Listeners page, stage 2) and
+/// client groups (the Exits page, stage 3).
+fn require_form_kind(entry: &Value) -> Result<(), ApiError> {
     if !entry.is_object() {
         return Err(unprocessable("The entry must be a JSON object"));
     }
     match entry_kind(entry) {
-        "server" | "tun" => Ok(()),
+        "server" | "tun" | "client_group" => Ok(()),
         kind => Err(unprocessable(format!(
             "Forms for {kind} entries come in a later stage"
         ))),
@@ -170,12 +171,12 @@ fn require_listener(entry: &Value) -> Result<(), ApiError> {
 /// How default revision messages name an entry: a named one by kind and name,
 /// otherwise `fallback`.
 fn label(entry: &Value, fallback: String) -> String {
-    let kind = if entry_kind(entry) == "tun" {
-        "TUN"
-    } else {
-        "listener"
+    let (kind, name_key) = match entry_kind(entry) {
+        "tun" => ("TUN", "name"),
+        "client_group" => ("exit", "client_group"),
+        _ => ("listener", "name"),
     };
-    match entry.get("name").and_then(Value::as_str) {
+    match entry.get(name_key).and_then(Value::as_str) {
         Some(name) => format!("{kind} {name}"),
         None => fallback,
     }
@@ -183,11 +184,12 @@ fn label(entry: &Value, fallback: String) -> String {
 
 /// What an unnamed new entry is called in its revision message.
 fn new_label(entry: &Value) -> String {
-    if entry_kind(entry) == "tun" {
-        "TUN".to_string()
-    } else {
-        "listener".to_string()
+    match entry_kind(entry) {
+        "tun" => "TUN",
+        "client_group" => "exit",
+        _ => "listener",
     }
+    .to_string()
 }
 
 fn message_or(given: Option<String>, default: String) -> String {
@@ -276,7 +278,7 @@ async fn check(
     body: Result<Json<CheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
-    require_listener(&body.entry)?;
+    require_form_kind(&body.entry)?;
     let live = read_live(&state).await?;
     let mut rows = live.rows;
     match body.id {
@@ -314,7 +316,7 @@ async fn add(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
-    require_listener(&body.entry)?;
+    require_form_kind(&body.entry)?;
     let mut rows = live.rows;
     let id = next_id(&rows);
     let position = body.position.unwrap_or(rows.len());
@@ -371,7 +373,7 @@ async fn replace(
     let id = row_id(id)?;
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
-    require_listener(&body.entry)?;
+    require_form_kind(&body.entry)?;
     let mut rows = live.rows;
     let at = find(&rows, id)?;
     let row = &mut rows[at];
@@ -494,7 +496,7 @@ async fn adopt(
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
     let (custom, entry) = take_item(&live.custom, body.index).map_err(invalid)?;
-    require_listener(&entry)?;
+    require_form_kind(&entry)?;
     let mut rows = live.rows;
     let id = next_id(&rows);
     let message = message_or(
