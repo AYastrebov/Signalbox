@@ -16,8 +16,11 @@
 //! is not reported: the panel can't edit that file and `shoes check` catches
 //! real duplicates there. The explicit `name` of an inline client, wherever
 //! it is nested in an entry, claims a control name too (see
-//! [`inline_client_names`]) and is checked here. Names that shoes derives
-//! (`inbound-N`, `tun-N`, `client-N-k`) still aren't.
+//! [`inline_client_names`]) and is checked here. So are the names shoes
+//! reserves: `DIRECT`, `REJECT` and `GLOBAL` as any control name, and
+//! `direct` as a client group (see [`RESERVED`]). Names that shoes derives
+//! (`inbound-N`, `tun-N`, `client-N-k`) still aren't, nor the 1–256
+//! character, no-control-character rule for a control name.
 
 use std::collections::HashMap;
 
@@ -33,6 +36,26 @@ use super::{Problem, ProblemSource};
 /// with an earlier name of the same item (shoes claims the item's own name
 /// first, then each nested client's).
 const INLINE: &str = "client";
+
+/// The control names shoes keeps for itself (src/control/catalog.rs:205-216):
+/// no server, TUN, client group or inline client may take one ("invalid or
+/// duplicate control name: GLOBAL").
+const RESERVED: [&str; 3] = ["DIRECT", "REJECT", "GLOBAL"];
+
+/// shoes' built-in client group (validate.rs:98-101): a `client_group: direct`
+/// is refused as "client group already exists: direct" (validate.rs:~159).
+const BUILTIN_GROUP: &str = "direct";
+
+/// Why shoes refuses a name whatever else is defined, if it does.
+fn reserved(key: &str, name: &str) -> Option<&'static str> {
+    if namespace(key).0 == "control" && RESERVED.contains(&name) {
+        Some("is reserved by shoes' controller")
+    } else if key == "client_group" && name == BUILTIN_GROUP {
+        Some("is shoes' built-in group")
+    } else {
+        None
+    }
+}
 
 /// The top-level keys whose string value defines a name.
 const NAME_KEYS: [&str; 6] = [
@@ -57,15 +80,17 @@ pub fn own_names(entry: &Value) -> Vec<(&'static str, String)> {
 }
 
 /// Every name an entry defines: [`own_names`], then the explicit name of each
-/// inline client nested in it (`("name", ..)`, in the control namespace).
-pub fn defined_names(entry: &Value) -> Vec<(&'static str, String)> {
+/// inline client nested in it, tagged [`INLINE`] (the control namespace).
+fn entry_names(entry: &Value) -> Vec<(&'static str, String)> {
     let mut names = own_names(entry);
-    names.extend(
-        inline_client_names(entry)
-            .into_iter()
-            .map(|name| ("name", name)),
-    );
+    names.extend(inline_names(entry));
     names
+}
+
+fn inline_names(entry: &Value) -> impl Iterator<Item = (&'static str, String)> {
+    inline_client_names(entry)
+        .into_iter()
+        .map(|name| (INLINE, name))
 }
 
 /// The explicit `name` of every inline client in the entry, in the order
@@ -339,11 +364,7 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
                 }
             }
             if let Some(Ok(json)) = plain.get(idx).map(yaml_to_json) {
-                names.extend(
-                    inline_client_names(&json)
-                        .into_iter()
-                        .map(|name| (INLINE, name)),
-                );
+                names.extend(inline_names(&json));
             }
             (line, names)
         })
@@ -356,15 +377,7 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
 pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> Vec<Problem> {
     let mut defs: Vec<(Place, Vec<(&'static str, String)>)> = managed
         .iter()
-        .map(|row| {
-            let mut names = own_names(&row.entry);
-            names.extend(
-                inline_client_names(&row.entry)
-                    .into_iter()
-                    .map(|name| (INLINE, name)),
-            );
-            (Place::Managed(row.id), names)
-        })
+        .map(|row| (Place::Managed(row.id), entry_names(&row.entry)))
         .collect();
     // validate_custom's lines point at the item's `-`; fall back to the
     // node's own line when the text doesn't validate (it's refused earlier).
@@ -397,6 +410,18 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
                 continue;
             }
             seen_here.push((ns, name.as_str(), key));
+            if let Some(why) = reserved(key, name) {
+                // main.yaml is the hub's to write, and `shoes check` catches it there.
+                if !matches!(place, Place::Main(_)) {
+                    problems.push(Problem {
+                        source: ProblemSource::Rules,
+                        line: place.line(),
+                        entry: None,
+                        message: format!("{label} `{name}` {why}, in {}", place.describe()),
+                    });
+                }
+                continue;
+            }
             match first.get(&id) {
                 Some(Place::Main(_)) if matches!(place, Place::Main(_)) => {}
                 Some(other) if other == place => problems.push(Problem {
@@ -590,12 +615,68 @@ mod tests {
     }
 
     #[test]
-    fn defined_names_reads_top_level_strings() {
-        let got = defined_names(&json!({ "name": "a", "protocol": { "name": "n" }, "pem": "p" }));
+    fn entry_names_reads_top_level_strings() {
+        let got = entry_names(&json!({ "name": "a", "protocol": { "name": "n" }, "pem": "p" }));
         assert_eq!(
             got,
             vec![("name", "a".to_string()), ("pem", "p".to_string())]
         );
+    }
+
+    /// Each refusal confirmed with the pinned shoes 0.3.6: "invalid or
+    /// duplicate control name: GLOBAL", "client group already exists: direct".
+    #[test]
+    fn reserved_names_are_refused() {
+        let managed = [
+            row(1, true, json!({ "name": "GLOBAL", "address": "a:1" })),
+            row(
+                2,
+                false,
+                json!({ "client_group": "direct", "client_proxies": [client("REJECT")] }),
+            ),
+            row(3, true, json!({ "client_group": "DIRECT" })),
+        ];
+        let got: Vec<_> = name_clashes(&managed, "- device_name: t\n  name: REJECT\n", "")
+            .into_iter()
+            .map(|p| (p.message, p.line))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "name `GLOBAL` is reserved by shoes' controller, in panel entry 1".to_string(),
+                    None
+                ),
+                (
+                    "client group `direct` is shoes' built-in group, in panel entry 2".to_string(),
+                    None
+                ),
+                (
+                    "name `REJECT` is reserved by shoes' controller, in panel entry 2".to_string(),
+                    None
+                ),
+                (
+                    "client group `DIRECT` is reserved by shoes' controller, in panel entry 3"
+                        .to_string(),
+                    None
+                ),
+                (
+                    "name `REJECT` is reserved by shoes' controller, in the custom entry at line 1"
+                        .to_string(),
+                    Some(1)
+                ),
+            ]
+        );
+        // Only the control names are reserved, in their exact case, and only
+        // a group can't be `direct`.
+        let fine = [
+            row(1, true, json!({ "rule_group": "GLOBAL", "rules": [] })),
+            row(2, true, json!({ "name": "direct", "address": "a:1" })),
+            row(3, true, json!({ "client_group": "global" })),
+        ];
+        assert!(name_clashes(&fine, "", "").is_empty());
+        // main.yaml is the hub's: not reported.
+        assert!(name_clashes(&[], "", "- name: GLOBAL\n  address: a:1\n").is_empty());
     }
 
     fn client(name: &str) -> Value {
@@ -727,7 +808,7 @@ mod tests {
             { "masks": "0.0.0.0/0", "client_chain": ["x", { "pool": ["y", "z"] }] },
         ] });
         assert!(inline_client_names(&entry).is_empty());
-        assert!(defined_names(&entry).is_empty());
+        assert!(entry_names(&entry).is_empty());
     }
 
     #[test]
@@ -735,8 +816,8 @@ mod tests {
         let entry = json!({ "client_group": "g", "client_proxies": [client("m")] });
         assert_eq!(own_names(&entry), [("client_group", "g".to_string())]);
         assert_eq!(
-            defined_names(&entry),
-            [("client_group", "g".to_string()), ("name", "m".to_string())]
+            entry_names(&entry),
+            [("client_group", "g".to_string()), (INLINE, "m".to_string())]
         );
     }
 
