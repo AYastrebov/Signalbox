@@ -84,6 +84,7 @@ impl Harness {
                 main.into_os_string(),
                 panel.into_os_string(),
             ],
+            dir.path().to_path_buf(),
             SupervisorTiming::scaled(Duration::from_millis(50)),
         );
         let db = Db::open_in_memory().unwrap();

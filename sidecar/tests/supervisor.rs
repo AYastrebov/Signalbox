@@ -19,6 +19,7 @@ fn start(mode: &str, unit_ms: u64) -> Supervisor {
     Supervisor::start_with_timing(
         fake_bin(),
         vec![OsString::from(mode)],
+        std::env::temp_dir(),
         SupervisorTiming::scaled(Duration::from_millis(unit_ms)),
     )
 }
@@ -44,6 +45,26 @@ async fn reaches_ready_with_fake_shoes() {
     assert_eq!(status.version.as_deref(), Some("shoes 0.3.6"));
     assert!(status.pid.is_some());
     assert!(sup.recent_lines().contains(&"Servers ready".to_string()));
+    sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn child_runs_in_the_given_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let want = std::fs::canonicalize(dir.path()).unwrap();
+    let sup = Supervisor::start_with_timing(
+        fake_bin(),
+        vec![OsString::from("pwd")],
+        dir.path().to_path_buf(),
+        SupervisorTiming::scaled(Duration::from_millis(50)),
+    );
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let line = format!("cwd={}", want.display());
+    assert!(
+        sup.recent_lines().contains(&line),
+        "{:?}",
+        sup.recent_lines()
+    );
     sup.shutdown().await;
 }
 
@@ -180,6 +201,7 @@ impl Reloadable {
                 main.into_os_string(),
                 panel.clone().into_os_string(),
             ],
+            dir.path().to_path_buf(),
             SupervisorTiming::scaled(unit),
         );
         Self {
@@ -380,6 +402,7 @@ async fn missing_binary_emits_spawn_failed() {
     let sup = Supervisor::start_with_timing(
         dir.path().join("no-such-shoes"),
         Vec::new(),
+        dir.path().to_path_buf(),
         SupervisorTiming::scaled(Duration::from_millis(50)),
     );
     let mut rx = sup.subscribe();

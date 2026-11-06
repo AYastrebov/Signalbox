@@ -91,6 +91,7 @@ pub async fn ctx_gen(
             main_yaml.into_os_string(),
             panel_yaml.into_os_string(),
         ],
+        dir.path().to_path_buf(),
         SupervisorTiming::scaled(Duration::from_millis(50)),
     );
     let pipeline = Pipeline::start(
