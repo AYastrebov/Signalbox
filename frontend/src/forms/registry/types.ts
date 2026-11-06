@@ -94,3 +94,56 @@ export interface Preset {
   noteKey?: string
   build(gen: Generators, ctx: PresetContext): Promise<Record<string, unknown>>
 }
+
+/** What a Match condition's values are, which picks its editor. */
+export type ConditionValue = 'names' | 'cidrs' | 'ports' | 'ranges' | 'group' | 'source' | 'none' | 'legacy'
+
+/** One condition type in a rule's Match: a mask predicate key, a rule-set file, or legacy strings. */
+export interface ConditionType {
+  /** The predicate key as shoes writes it; `path` is a rule-set file and `legacy` bare mask strings. */
+  key: string
+  labelKey: string
+  value: ConditionValue
+}
+
+/** A rule-set file format and which of `behavior`, `code` and `attributes` it takes. */
+export interface RuleSourceFormat {
+  format: 'srs' | 'mrs' | 'singbox_json' | 'mihomo_yaml' | 'mihomo_text' | 'geosite_dat' | 'geoip_dat'
+  labelKey: string
+  /** The extensions shoes detects it by when `format` is absent (none for DAT). */
+  extensions: string[]
+  behavior: 'required' | 'optional' | 'none'
+  /** The behaviors it takes, when it takes one. */
+  behaviors?: Array<'domain' | 'ipcidr' | 'classical'>
+  /** `code` is required. */
+  code: boolean
+  attributes: boolean
+}
+
+/** A DNS server protocol, by its URL scheme. */
+export interface DnsProtocol {
+  scheme: 'system' | 'udp' | 'tcp' | 'tls' | 'https' | 'h3'
+  labelKey: string
+  /** The port shoes uses when the URL has none; `system` has no host or port. */
+  port?: number
+  /** The path the form starts with (`https`, `h3`). */
+  path?: string
+  /** Takes `server_name` (the TLS name; it defaults to the host). */
+  serverName: boolean
+  /** Which routes it takes: none (`system`), direct only (`udp`, `h3`) or any chain. */
+  route: 'none' | 'direct' | 'any'
+  /** Takes `native_cache_secs` (`system` only). */
+  nativeCache: boolean
+}
+
+export type CertSourceType = 'files' | 'acme'
+
+/** A `global_limits` key: what it counts, and the range shoes takes (inclusive). */
+export interface LimitField extends FieldSpec {
+  unit: 'count' | 'bytes' | 'seconds'
+  min: number
+  /** No maximum: any positive count. */
+  max?: number
+  /** shoes' value when the key is absent; none means unlimited. */
+  default?: number
+}

@@ -83,7 +83,7 @@ src/
 │   ├── settings/            Servers, Auth, Account (hub), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── forms/                   Protocol forms' logic (spec 27): registry/ (the overlay on the JSON Schema:
-│                            fields, widgets, wrap rules; server/ and client/ protocols), rules.ts (cross-field
+│                            fields, widgets, wrap rules; server/ and client/ protocols; routing.ts, certificates.ts and global.ts for stage 4's kinds), rules.ts (cross-field
 │                            checks), exit-rules.ts (clients, groups, chains, groupReferences), entry-yaml.ts
 │                            (Other fields, View YAML, parseEntryYaml), validate.ts (the generated ajv validators), field-shape.ts, wireguard.ts (peer addresses),
 │                            presets.ts, custom-items.ts (locates the custom text's items: the mock hub cuts with it and the entries pages preview Adopt; the hub stays the authority)
