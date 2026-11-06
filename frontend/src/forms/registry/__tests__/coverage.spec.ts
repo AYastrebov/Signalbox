@@ -4,6 +4,25 @@ import en from '../../../i18n/locales/en/forms.json'
 import ru from '../../../i18n/locales/ru/forms.json'
 import { expand, propertiesOf, type Schema } from '../../../lib/schema-walk'
 import {
+  ACME_CHALLENGE_FIELDS,
+  ACME_CHALLENGE_TYPES,
+  ACME_DIRECTORIES,
+  CACHE_FIELDS,
+  CERT_SOURCE_FIELDS,
+  CERT_SOURCE_TYPES,
+  CONDITION_TYPES,
+  DNS_GROUP_FIELDS,
+  DNS_PROTOCOLS,
+  DNS_SERVER_FIELDS,
+  FAKE_IP_FIELDS,
+  GLOBAL_LIMIT_FIELDS,
+  MATCH_YAML_PREDICATES,
+  PEM_FIELDS,
+  RULE_FIELDS,
+  RULE_FORMAT_DETECT_KEY,
+  RULE_GROUP_FIELDS,
+  RULE_SOURCE_FIELDS,
+  RULE_SOURCE_FORMATS,
   CLIENT_FIELDS,
   CLIENT_GROUP_FIELDS,
   CLIENT_PROTOCOLS,
@@ -235,3 +254,154 @@ describe('client registry coverage against the shoes 0.3.6 schema', () => {
     for (const [, list] of CLIENT_LISTS) expect(list.filter((f) => f.generate)).toEqual([])
   })
 })
+
+/** The keys of the `oneOf` branch whose `type` is `type` (a certificate source's files or acme). */
+function branchKeys(ref: string, type: string): string[] {
+  const def = (root.$defs as Record<string, Schema>)[ref] as { properties: Schema; oneOf: Array<{ properties: Record<string, { const?: string }> }> }
+  const branch = def.oneOf.find((b) => b.properties.type?.const === type)
+  if (!branch) throw new Error(`${ref}: no ${type} branch`)
+  return [...new Set([...Object.keys(def.properties), ...Object.keys(branch.properties)])]
+}
+
+const defOf = (name: string) => (root.$defs as Record<string, Schema>)[name] as Record<string, unknown>
+
+/** Stage 4's field lists: rule groups, DNS groups, certificates and the global singletons. */
+const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[]]> = [
+  ['ruleGroupEntry', RULE_GROUP_FIELDS, () => schemaKeys('ruleGroupEntry')],
+  ['rule', RULE_FIELDS, () => schemaKeys('rule')],
+  ['ruleSource', RULE_SOURCE_FIELDS, () => schemaKeys('ruleSource')],
+  ['dnsGroupEntry', DNS_GROUP_FIELDS, () => schemaKeys('dnsGroupEntry')],
+  ['dnsServerSpec', DNS_SERVER_FIELDS, () => schemaKeys('dnsServerSpec')],
+  ['fakeIp', FAKE_IP_FIELDS, () => schemaKeys('fakeIp')],
+  ['certificateSourceEntry (files)', CERT_SOURCE_FIELDS.files, () => branchKeys('certificateSourceEntry', 'files')],
+  ['certificateSourceEntry (acme)', CERT_SOURCE_FIELDS.acme, () => branchKeys('certificateSourceEntry', 'acme')],
+  ['certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS, () => nestedKeys('certificateSourceEntry', 'challenge')],
+  ['pemEntry', PEM_FIELDS, () => schemaKeys('pemEntry')],
+  ['globalLimitsEntry.global_limits', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalLimitsEntry', 'global_limits')],
+  ['cacheFileEntry', CACHE_FIELDS, () => schemaKeys('cacheFileEntry')],
+]
+
+describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
+  for (const [label, fields, keys] of STAGE4_LISTS) {
+    it(`places every ${label} property`, () => checkPlaced(label, fields, keys()))
+  }
+
+  it('shows at least one field by default and generates nothing', () => {
+    for (const [label, list] of STAGE4_LISTS) {
+      expect(list.some((f) => f.section === 'main'), label).toBe(true)
+      expect(list.filter((f) => f.generate), label).toEqual([])
+    }
+  })
+
+  it('labels each alias as its canonical key', () => {
+    for (const [label, list] of STAGE4_LISTS) {
+      for (const f of list.filter((x) => x.aliasOf)) {
+        expect(f.labelKey, `${label}.${f.key}`).toBe(list.find((x) => x.key === f.aliasOf)!.labelKey)
+      }
+    }
+  })
+
+  it('global_limits is the limits entry’s only key', () => {
+    expect(schemaKeys('globalLimitsEntry')).toEqual(['global_limits'])
+  })
+
+  it('offers a condition for every mask predicate but all, any and not, in the spec’s order', () => {
+    expect(CONDITION_TYPES.map((c) => c.key)).toEqual([
+      'domain_suffix', 'domain', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex',
+      'ip_cidr', 'destination_port', 'destination_port_range', 'rule_group', 'path', 'any_destination', 'legacy',
+    ])
+    const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)
+    const placed = [...predicates, ...MATCH_YAML_PREDICATES]
+    const keys = schemaKeys('maskPredicate')
+    expect(keys.filter((k) => !placed.includes(k)), 'mask predicates the overlay doesn’t place').toEqual([])
+    expect(placed.filter((k) => !keys.includes(k)), 'overlay predicates missing from the schema').toEqual([])
+    // A rule-set file condition is a ruleSource, keyed by its `path`.
+    expect(schemaKeys('ruleSource')).toContain('path')
+  })
+
+  it('the stage 4 unions lead only to covered defs', () => {
+    const covered = ['rule', 'ruleSource', 'maskPredicate', 'masks', 'dnsServerSpec', 'clientChains']
+    const refs = (name: string) => JSON.stringify(defOf(name)).match(/#\/\$defs\/[A-Za-z]+/g)?.map((r) => r.slice(8)) ?? []
+    for (const name of ['rules', 'masks', 'ruleGroupItem', 'dnsServers']) {
+      for (const ref of refs(name)) expect(covered, `${name} → ${ref}`).toContain(ref)
+    }
+  })
+
+  it('lists every rule-set format, with behavior only on the Mihomo ones and code only on DAT', () => {
+    const schemaFormats = ((defOf('ruleSource').properties as Record<string, { enum: unknown[] }>).format.enum).filter((f) => f !== null)
+    expect(RULE_SOURCE_FORMATS.map((f) => f.format).sort()).toEqual([...schemaFormats].sort())
+    const behaviors = ((defOf('ruleSource').properties as Record<string, { enum: unknown[] }>).behavior.enum)
+    for (const f of RULE_SOURCE_FORMATS) {
+      for (const b of f.behaviors ?? []) expect(behaviors, `${f.format}: ${b}`).toContain(b)
+      expect(f.behavior !== 'none', f.format).toBe(['mrs', 'mihomo_yaml', 'mihomo_text'].includes(f.format))
+      expect(!!f.behaviors?.length, f.format).toBe(f.behavior !== 'none')
+      expect(f.code, f.format).toBe(f.format.endsWith('_dat'))
+      expect(f.extensions.length === 0, f.format).toBe(f.format.endsWith('_dat'))
+    }
+    expect(RULE_SOURCE_FORMATS.filter((f) => f.attributes).map((f) => f.format)).toEqual(['geosite_dat'])
+  })
+
+  it('lists the DNS protocols with shoes’ default ports, and routes as shoes allows', () => {
+    expect(DNS_PROTOCOLS.map((p) => [p.scheme, p.port, p.path, p.route])).toEqual([
+      ['system', undefined, undefined, 'none'],
+      ['udp', 53, undefined, 'direct'],
+      ['tcp', 53, undefined, 'any'],
+      ['tls', 853, undefined, 'any'],
+      ['https', 443, '/dns-query', 'any'],
+      ['h3', 443, '/dns-query', 'direct'],
+    ])
+    expect(DNS_PROTOCOLS.filter((p) => p.nativeCache).map((p) => p.scheme)).toEqual(['system'])
+    expect(DNS_PROTOCOLS.filter((p) => p.serverName).map((p) => p.scheme)).toEqual(['tls', 'https', 'h3'])
+    // Every example URL in the schema has one of these protocols.
+    const examples = ((defOf('dnsServerSpec').anyOf as Array<{ examples?: string[] }>)[0].examples) ?? []
+    expect(examples.length).toBeGreaterThan(0)
+    for (const url of examples) expect(DNS_PROTOCOLS.map((p) => p.scheme), url).toContain(url === 'system' ? 'system' : url.split('://')[0])
+  })
+
+  it('gives each limit the schema’s range and default, with its unit', () => {
+    const props = nestedProps('globalLimitsEntry', 'global_limits')
+    for (const f of GLOBAL_LIMIT_FIELDS) {
+      const s = props[f.key]
+      expect([f.min, f.max, f.default], f.key).toEqual([s.minimum, s.maximum, s.default])
+      const unit = f.key.endsWith('_secs') ? 'seconds' : f.key.startsWith('quic_') ? 'bytes' : 'count'
+      expect(f.unit, f.key).toBe(unit)
+    }
+  })
+
+  it('offers the schema’s ACME directories and challenge types', () => {
+    const acme = (defOf('certificateSourceEntry').oneOf as Array<{ properties: Record<string, { examples?: string[]; properties?: { type: { enum: string[] } } }> }>)
+      .find((b) => 'directory_url' in b.properties)!
+    expect(ACME_DIRECTORIES.map((d) => d.url)).toEqual(acme.properties.directory_url.examples)
+    expect(ACME_CHALLENGE_TYPES.map((c) => c.type)).toEqual(acme.properties.challenge.properties!.type.enum)
+    expect(CERT_SOURCE_TYPES.map((c) => c.type)).toEqual((defOf('certificateSourceEntry').properties as Record<string, { enum: string[] }>).type.enum)
+  })
+
+  it('has every stage 4 label, help text and title in English and Russian', () => {
+    const fields = STAGE4_LISTS.flatMap(([, list]) => list)
+    const keys = new Set<string | undefined>([
+      ...fields.flatMap((f) => [f.labelKey, f.helpKey]),
+      ...CONDITION_TYPES.map((c) => c.labelKey),
+      ...RULE_SOURCE_FORMATS.map((f) => f.labelKey),
+      RULE_FORMAT_DETECT_KEY,
+      ...DNS_PROTOCOLS.map((p) => p.labelKey),
+      ...CERT_SOURCE_TYPES.map((c) => c.titleKey),
+      ...ACME_CHALLENGE_TYPES.map((c) => c.titleKey),
+      ...ACME_DIRECTORIES.map((d) => d.titleKey),
+    ])
+    keys.delete(undefined)
+    expect(keys.size).toBeGreaterThan(80)
+    for (const key of keys as Set<string>) {
+      for (const [code, messages] of [['en', en], ['ru', ru]] as const) {
+        const value = get(messages, key)
+        expect(typeof value === 'string' && value.length > 0, `${code}: ${key}`).toBe(true)
+      }
+    }
+  })
+})
+
+/** A property's own object properties, raw (with `minimum`, `maximum` and `default`). */
+function nestedProps(ref: string, key: string): Record<string, { minimum?: number; maximum?: number; default?: number }> {
+  const outer = propertiesOf(expand({ $ref: `#/$defs/${ref}` }, undefined, root))
+  const parts = (outer.get(key) ?? []).flatMap((sub) => expand(sub, undefined, root))
+  return Object.fromEntries([...propertiesOf(parts)].map(([k, subs]) => [k, subs[0] as { minimum?: number; maximum?: number; default?: number }]))
+}

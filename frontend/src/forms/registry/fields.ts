@@ -23,8 +23,8 @@ function make(section: FieldSpec['section'], key: string, o: Options = {}): Fiel
 export const main = (key: string, o?: Options) => make('main', key, o)
 /** A field under "More options". */
 export const more = (key: string, o?: Options) => make('more', key, o)
-/** Shoes' alias of `of`: same label, never shown twice. */
-export const alias = (key: string, of: string) => make('more', key, { aliasOf: of, label: camel(of) })
+/** Shoes' alias of `of`: same label (pass `label` when `of` has its own), never shown twice. */
+export const alias = (key: string, of: string, label = camel(of)) => make('more', key, { aliasOf: of, label })
 
 export const docs = (page: string) => `https://shoes-rs.github.io/protocols/${page}/`
 
