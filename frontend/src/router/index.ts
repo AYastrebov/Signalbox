@@ -9,9 +9,10 @@ import { loadAreas, t, type LazyArea } from '../i18n'
 
 // The Configure pages' strings (the forms, Listeners and Exits areas) load with
 // their view, in parallel, and the route renders once both are in. The Routing
-// page uses the Listeners and Exits pages' row and dialog strings too.
+// and Certificates pages use the Listeners and Exits pages' row and dialog strings too.
 const FORMS_AREAS: readonly LazyArea[] = ['forms', 'listeners', 'exits']
 const ROUTING_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'routing']
+const CERTIFICATES_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'certificates']
 function withAreas<T>(names: readonly LazyArea[], view: () => Promise<T>): () => Promise<T> {
   return () => Promise.all([view(), loadAreas(names)]).then(([m]) => m)
 }
@@ -64,6 +65,13 @@ const router = createRouter({
       // Lazy, as the Listeners page: the forms load with this route.
       component: withAreas(ROUTING_AREAS, () => import('../views/RoutingView.vue')),
       meta: { feature: 'forms-routing' },
+    },
+    {
+      path: '/certificates',
+      name: 'certificates',
+      // Lazy, as the Listeners page: the forms load with this route.
+      component: withAreas(CERTIFICATES_AREAS, () => import('../views/CertificatesView.vue')),
+      meta: { feature: 'forms-certificates' },
     },
     {
       path: '/config',

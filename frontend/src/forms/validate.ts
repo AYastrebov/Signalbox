@@ -98,12 +98,39 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
   return { drop, extra }
 }
 
+/**
+ * A `oneOf` picked by a discriminator (a certificate source's or a challenge's `type`) reports
+ * every branch's failures. A branch whose `const` fails on a key right under the `oneOf`'s value
+ * isn't the one the entry means: its errors are dropped, as long as some branch's discriminator
+ * matches (otherwise the `enum` on the key says what's wrong).
+ */
+function oneOfNoise(errors: ErrorObject[]): Set<ErrorObject> {
+  const drop = new Set<ErrorObject>()
+  for (const e of errors) {
+    if (e.keyword !== 'oneOf') continue
+    const base = `${e.schemaPath.slice(0, -'/oneOf'.length)}/oneOf/`
+    const depth = e.instancePath.split('/').length + 1
+    const branches = new Map<string, ErrorObject[]>()
+    for (const x of errors) {
+      if (!x.schemaPath.startsWith(base)) continue
+      const i = x.schemaPath.slice(base.length).split('/')[0]
+      branches.set(i, [...(branches.get(i) ?? []), x])
+    }
+    const mismatched = [...branches.values()].filter((list) =>
+      list.some((x) => x.keyword === 'const' && x.instancePath.startsWith(`${e.instancePath}/`) && x.instancePath.split('/').length === depth),
+    )
+    if (mismatched.length < branches.size) for (const list of mismatched) list.forEach((x) => drop.add(x))
+  }
+  return drop
+}
+
 /** Schema problems for one entry of `kind`, as field paths. Empty means the schema accepts it. */
 export function validateEntry(entry: unknown, kind: EntryKind = 'server'): FieldProblem[] {
   const validate = VALIDATORS[kind]
   if (validate(entry)) return []
   const errors = validate.errors ?? []
   const { drop, extra } = anyOfProblems(errors)
+  for (const e of oneOfNoise(errors)) drop.add(e)
   const seen = new Set<string>()
   const out: FieldProblem[] = []
   for (const p of [...errors.filter((e) => !drop.has(e)).map(problem), ...extra]) {

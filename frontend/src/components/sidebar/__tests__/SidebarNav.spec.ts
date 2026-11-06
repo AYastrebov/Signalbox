@@ -24,7 +24,7 @@ describe('config nav item', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'exits', 'routing', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'exits', 'routing', 'certificates', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -85,6 +85,27 @@ describe('config nav item', () => {
       expect(button.attributes('aria-label')).toBe('Configure: Routing is open')
       const panel = phone.get(`#${button.attributes('aria-controls')}`)
       expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Config'])
+      phone.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('lists Certificates after Routing only with forms-certificates, and in the phone Configure menu', async () => {
+    const features = ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing', 'forms-certificates']
+    const w = await mountNav('hub', features)
+    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Certificates', 'Config'])
+    const without = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing'])
+    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Certificates')
+    w.unmount()
+    without.unmount()
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
+    try {
+      const phone = await mountNav('hub', features, '/certificates')
+      const button = phone.get('[data-test="nav-menu-configure"]')
+      expect(button.attributes('aria-label')).toBe('Configure: Certificates is open')
+      const panel = phone.get(`#${button.attributes('aria-controls')}`)
+      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Certificates', 'Config'])
       phone.unmount()
     } finally {
       vi.unstubAllGlobals()

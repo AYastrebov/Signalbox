@@ -117,7 +117,8 @@ export const LISTENER_FIELDS: FieldSpec[] = [
 
 /** `quic_settings` on a QUIC listener (Hysteria2, TUIC). */
 export const QUIC_SETTINGS_FIELDS: FieldSpec[] = [
-  main('certificate_source', { help: true }),
+  // One identity: a certificate source, or `cert` and `key` (certificates/mod.rs:645-694).
+  main('certificate_source', { widget: 'identity', help: true }),
   main('cert', { widget: 'certificate', help: true }),
   main('key', { widget: 'certificate', help: true }),
   main('alpn_protocols', { widget: 'string-list', help: true }),

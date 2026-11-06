@@ -11,9 +11,11 @@ export type Parent = 'tls' | 'reality' | 'shadowtls' | 'websocket' | 'xhttp'
 /**
  * How a field is edited when a plain input serves badly. No widget means the
  * form renders it from the schema alone (text, number, switch, enum, or a
- * nested editor for objects and lists).
+ * nested editor for objects and lists). `identity` sits on a TLS target's or `quic_settings`'
+ * `certificate_source`: one choice between it and the `cert`/`key` pair beside it, which the
+ * field group then doesn't render on their own (IdentityChoice.vue).
  */
-export type Widget = 'address' | 'certificate' | 'generate' | 'secret' | 'string-list' | 'modifier'
+export type Widget = 'address' | 'certificate' | 'generate' | 'secret' | 'string-list' | 'modifier' | 'identity'
 
 export interface FieldSpec {
   /** The key as shoes writes it (snake_case). */

@@ -51,7 +51,7 @@ export interface NewFrom {
 }
 
 export interface EntriesPageOptions {
-  page: 'listeners' | 'exits' | 'routing'
+  page: 'listeners' | 'exits' | 'routing' | 'certificates'
   /** The entry kinds this page lists and edits; the first is the default form. */
   kinds: EntryKind[]
   /** The kind's noun, passed to the page's review titles as `{noun}`. */
@@ -60,10 +60,19 @@ export interface EntriesPageOptions {
   label?: (r: EntryRow) => string
 }
 
-/** The key an entry of `kind` is named by: the kind's own key for a group, `name` for the rest. */
-const NAME_KEYS: Partial<Record<EntryKind, string>> = { client_group: 'client_group', rule_group: 'rule_group', dns_group: 'dns_group' }
+/**
+ * The key an entry of `kind` is named by: the kind's own key for a group, a certificate source
+ * and a PEM (`pem`, the schema's required name key), `name` for the rest.
+ */
+const NAME_KEYS: Partial<Record<EntryKind, string>> = {
+  client_group: 'client_group',
+  rule_group: 'rule_group',
+  dns_group: 'dns_group',
+  certificate_source: 'certificate_source',
+  pem: 'pem',
+}
 
-/** An entry's own name: `client_group`, `rule_group` or `dns_group` for a group, `name` for the rest. */
+/** An entry's own name, by its kind's name key. */
 const nameOf = (entry: Obj, kind: EntryKind) => {
   const v = entry[NAME_KEYS[kind] ?? 'name']
   return typeof v === 'string' && v ? v : null
@@ -196,7 +205,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
 
   /** A new entry's draft holds only the entry: its kind is read off its keys, as the hub does (managed.rs entry_kind). */
   function draftKind(entry: Obj): EntryKind {
-    for (const kind of ['client_group', 'rule_group', 'dns_group'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
+    for (const kind of ['client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
     if (opts.kinds.includes('tun') && ('device_name' in entry || 'device_fd' in entry) && !('protocol' in entry)) return 'tun'
     return opts.kinds.includes('server') ? 'server' : opts.kinds[0]
   }

@@ -38,6 +38,16 @@ export interface FormContext {
   clientGroups: Map<string, Obj>
   /** Every TUN entry, from every source, keyed by its row: fake IP checks their addresses. */
   tuns: Map<string, Obj>
+  /**
+   * Every certificate source by name, from every source (the edited one's previous version
+   * excluded): what a TLS target's or `quic_settings`' identity can name. Null when the page
+   * gives none, so a form opened on its own doesn't flag every source as unknown.
+   */
+  certificateSources: Map<string, Obj> | null
+  /** Every PEM entry's name, from every source: offered in certificate and key fields. */
+  pems: string[]
+  /** Every server entry, from every source: an ACME source's listen addresses and domains are checked against them. */
+  servers: Obj[]
   /** The hub's config and data dirs (`/status` `dirs`), where relative paths resolve; null when unknown. */
   dirs: HubDirs | null
   /** What the form only warns about (shoes accepts it): shown beside the field, never blocking a save. */
@@ -50,6 +60,9 @@ export interface FormEntries {
   dnsGroups?: Map<string, Obj>
   clientGroups?: Map<string, Obj>
   tuns?: Map<string, Obj>
+  certificateSources?: Map<string, Obj>
+  pems?: string[]
+  servers?: Obj[]
   dirs?: HubDirs | null
 }
 
@@ -65,6 +78,9 @@ export function provideForm(root: Schema, side: Side, groups: FormEntries = {}):
     dnsGroups: groups.dnsGroups ?? new Map(),
     clientGroups: groups.clientGroups ?? new Map(),
     tuns: groups.tuns ?? new Map(),
+    certificateSources: groups.certificateSources ?? null,
+    pems: groups.pems ?? [],
+    servers: groups.servers ?? [],
     dirs: groups.dirs ?? null,
     submitted: shallowRef(false),
     problems: shallowRef([]),

@@ -188,7 +188,7 @@ export function policyGroups(rows: EntryRow[]): string[] {
  * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
  * `dnsGroups`).
  */
-export function entriesByName(rows: EntryRow[], kind: 'rule_group' | 'dns_group'): Map<string, Record<string, unknown>> {
+export function entriesByName(rows: EntryRow[], kind: 'rule_group' | 'dns_group' | 'certificate_source' | 'pem'): Map<string, Record<string, unknown>> {
   const out = new Map<string, Record<string, unknown>>()
   for (const r of rows) {
     const name = r.entry?.[kind]

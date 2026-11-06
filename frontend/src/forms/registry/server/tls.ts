@@ -59,7 +59,8 @@ export const REALITY_DOCS = docs('reality')
 
 /** A `tls_targets` entry. `protocol` is the inner protocol, which the form nests itself. */
 export const TLS_TARGET_FIELDS: FieldSpec[] = [
-  main('certificate_source', { help: true }),
+  // One identity: a certificate source, or `cert` and `key` (certificates/mod.rs:645-694).
+  main('certificate_source', { widget: 'identity', help: true }),
   main('cert', { widget: 'certificate', help: true }),
   main('key', { widget: 'certificate', help: true }),
   main('vision', { widget: 'modifier', label: 'tlsVision', help: true }),

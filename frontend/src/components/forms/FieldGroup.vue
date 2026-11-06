@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // One mapping's fields, from the overlay: the main ones in order, the rest under "More
 // options" with an Other fields block for keys the overlay doesn't know. A field edits the
-// key it came in as (an alias stays an alias); see sourceKey in forms/field-shape.ts.
+// key it came in as (an alias stays an alias); see sourceKey in forms/field-shape.ts. A field
+// with the `identity` widget (a TLS target's or `quic_settings`' `certificate_source`) renders
+// IdentityChoice, which edits `cert` and `key` with it, so those two don't render on their own.
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { knownKeys, sourceKey, withKey, type Obj } from '../../forms/field-shape'
 import { splitKnown } from '../../forms/entry-yaml'
 import type { FieldSpec } from '../../forms/registry'
 import { propertiesOf, type Schema } from '../../lib/schema-walk'
+import IdentityChoice from './IdentityChoice.vue'
 import OtherFields from './OtherFields.vue'
 import SchemaField from './SchemaField.vue'
 
@@ -36,9 +39,10 @@ interface Row {
   schemas: Schema[]
   custom: boolean
 }
+const identity = computed(() => props.fields.some((f) => f.widget === 'identity'))
 const rows = computed<Row[]>(() =>
   props.fields
-    .filter((f) => !f.aliasOf && !props.skip?.includes(f.key))
+    .filter((f) => !f.aliasOf && !props.skip?.includes(f.key) && !(identity.value && (f.key === 'cert' || f.key === 'key')))
     .map((spec) => {
       const key = sourceKey(props.value, spec, props.fields)
       return {
@@ -71,6 +75,7 @@ const at = (key: string) => [...props.segments, key]
   <div class="field-group">
     <template v-for="row in mainRows" :key="row.spec.key">
       <slot v-if="row.custom" :name="`field-${row.spec.key}`" :field-key="row.key" />
+      <IdentityChoice v-else-if="row.spec.widget === 'identity'" :value="value" :fields="fields" :parts="parts" :segments="segments" @update="emit('update', $event)" />
       <SchemaField
         v-else
         :spec="row.spec"

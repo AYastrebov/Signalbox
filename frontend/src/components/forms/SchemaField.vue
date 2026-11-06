@@ -159,6 +159,9 @@ function onGenerated(out: Record<string, string>) {
   emit('generated', out)
 }
 
+// A client CA list takes PEM names as the certificate fields do (src/config/pem.rs:235, :346, :409 at v0.3.6).
+const pemList = computed(() => (props.spec.key === 'client_ca_certs' && form.pems.length ? `${id}-pems` : undefined))
+
 const boolValue = computed(() => {
   const s = shape.value
   return typeof props.value === 'boolean' ? props.value : s.kind === 'boolean' ? (s.default ?? false) : false
@@ -185,7 +188,7 @@ const defaultText = computed(() => {
     <template #default="{ id: controlId, describedby, invalid }">
       <!-- Text, maybe secret, maybe generated. -->
       <template v-if="shape.kind === 'string' && spec.widget === 'certificate'">
-        <CertificateField :id="controlId" :value="str(value)" :describedby="describedby" :invalid="invalid" @update="onText" />
+        <CertificateField :id="controlId" :value="str(value)" :describedby="describedby" :invalid="invalid" :pems="form.pems" @update="onText" />
       </template>
       <div v-else-if="shape.kind === 'string'" class="form-row">
         <input
@@ -274,6 +277,7 @@ const defaultText = computed(() => {
             class="form-input"
             type="text"
             :value="item"
+            :list="pemList"
             :aria-label="t('forms.control.item', { field: label, n: i + 1 })"
             :aria-describedby="describedby"
             :aria-invalid="invalid"
@@ -286,6 +290,9 @@ const defaultText = computed(() => {
             {{ t('forms.control.remove') }}
           </button>
         </div>
+        <datalist v-if="pemList" :id="pemList">
+          <option v-for="p in form.pems" :key="p" :value="p" />
+        </datalist>
         <div class="form-row">
           <button type="button" class="ui-btn" data-list-add @click="addItem">{{ t('forms.control.add') }}</button>
           <GenerateButton v-if="kind" :kind="kind" :label="label" @generated="onGenerated" />

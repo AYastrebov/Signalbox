@@ -60,6 +60,17 @@ describe('validateEntry', () => {
     })
   })
 
+  describe('oneOf noise', () => {
+    it("reports only the branch the type picks, not the other type's keys", () => {
+      const acme = { certificate_source: 'le', type: 'acme', domains: ['a.example.com'], directory_url: 'https://ca.example/dir', challenge: { type: 'tls_alpn01' } }
+      // Files' required cert and key, and ACME's keys as unknown to Files, are another branch's.
+      expect(validateEntry(acme, 'certificate_source').map((p) => [p.path, p.messageKey])).toEqual([['state_dir', 'forms.problem.required']])
+      const http = { ...acme, state_dir: '/s', challenge: { type: 'http01' } }
+      expect(validateEntry(http, 'certificate_source').map((p) => [p.path, p.messageKey])).toEqual([['challenge.listen', 'forms.problem.required']])
+      expect(validateEntry({ certificate_source: 'c', type: 'files', cert: 'a' }, 'certificate_source').map((p) => [p.path, p.messageKey])).toEqual([['key', 'forms.problem.required']])
+    })
+  })
+
   it('checks a TUN entry against $defs/tunEntry', () => {
     expect(validateEntry({ device_name: 'tun0', address: '10.0.0.1' }, 'tun')).toEqual([])
     expect(validateEntry({ device_name: 'tun0', bogus: 1 }, 'tun').some((p) => p.path === 'bogus')).toBe(true)
