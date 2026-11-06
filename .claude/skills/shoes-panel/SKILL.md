@@ -31,8 +31,8 @@ browser holds controller URLs and secrets, and **hub**, where it is served by
 the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
 controller through the hub's proxy. In hub mode it also edits shoes' config: the
 YAML editor (`/config`, spec 26) and the protocol forms on the Listeners page
-(`/listeners`, spec 27, stage 1: server entries); exits, routing, users and
-share links come with later stages and milestones. Project rules live
+(`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN);
+exits, routing, users and share links come with later stages and milestones. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read

@@ -25,14 +25,14 @@ src/
 ├── init.rs          first-run setup: config, admin account, TLS cert, main.yaml with the controller entry
 ├── panel_config/    the apply pipeline: render.rs (panel.shoes.yaml from custom text, item lines and ends), managed.rs (form-managed rows and their rendering, YAML→JSON; plain scalars resolved by serde_yaml 0.9's rules rather than saphyr's, repeated keys and odd anchor names refused), names.rs (names unique per kind, as in shoes), adopt.rs (taking an item, with the comments above it, out of the custom text and appending one; refuses unless every other item reads back unchanged), store.rs (revisions, drift hash), impact.rs (reload or restart; compares values as shoes reads them, leading-zero strings included), pipeline.rs (the worker), check.rs (the `shoes check` runner and candidate files), confirm.rs (reading shoes' answer from supervisor events, late answers included), disk.rs (the cached disk hashes behind `status()`), files.rs (private writes, tolerant reads)
 ├── supervisor.rs    runs shoes as a child (--no-reload main.yaml panel.shoes.yaml), parses its output, restarts with backoff
-├── generate.rs      keys and IDs: shoes' generators (fixed argv, 5 s cap, strict parsers, key-like text scrubbed from errors) plus WireGuard keypairs, Reality short ids and Reality public keys (derived from a private key) made in-process
+├── generate.rs      keys and IDs: shoes' generators (fixed argv, 5 s cap, strict parsers, key-like text scrubbed from errors) plus WireGuard keypairs, Reality short ids and Reality and WireGuard public keys (derived from a private key) made in-process
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
     ├── auth.rs      login/logout/me/password, session extractor, same-origin guard, login rate limiter
     ├── status.rs    GET /api/v1/status
     ├── config.rs    /api/v1/config*: the editor's routes over the pipeline
-    ├── entries.rs   /api/v1/entries*: form-managed rows, Adopt, Edit as YAML
+    ├── entries.rs   /api/v1/entries*: form-managed rows (servers and TUNs), Adopt, Edit as YAML
     ├── generate.rs  /api/v1/generate/{kind}: the generators, no-store, nothing logged or audited
     ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status
     ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)
