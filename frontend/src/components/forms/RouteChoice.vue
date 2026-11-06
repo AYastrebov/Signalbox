@@ -107,14 +107,17 @@ export function dnsMode(v: unknown, groups: string[]): DnsMode {
 // listener through exits"), or custom rules in YAML; for DNS, the system resolver (no key), one DNS
 // group, or custom YAML. A WireGuard listener has no implicit default (validate.rs:1022-1027 at
 // v0.3.6), so its direct choice is written as `allow-all-direct`.
+import { getActivePinia } from 'pinia'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import type { FieldSpec } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
 import { pathOf, useForm, useProblems } from './context'
 import FieldShell from './FieldShell.vue'
 import SchemaField from './SchemaField.vue'
+import { useSessionStore } from '../../stores/session'
 
 const props = defineProps<{
   kind: 'rules' | 'dns'
@@ -131,6 +134,8 @@ const props = defineProps<{
 const emit = defineEmits<{ update: [unknown] }>()
 const { t } = useI18n()
 const form = useForm()
+// The groups live on the Routing page, when the hub offers it (a form mounted on its own has no session).
+const routingPage = getActivePinia() ? useSessionStore().features.includes('forms-routing') : false
 
 // A listener's `rules` names a policy group; a group of rule-set files is only a mask
 // (rule_set/mod.rs:186-193).
@@ -203,8 +208,9 @@ const chainPath = computed(() => pathOf(chainSegments.value))
 const shownProblems = () =>
   problems.shown().filter((p) => mode.value !== 'chain' || (p.path !== chainPath.value && !p.path.startsWith(`${chainPath.value}.`)))
 const help = computed(() => {
-  if (props.kind === 'dns') return mode.value === 'group' && !groups.value.length ? t('forms.route.dns.noGroups') : t('forms.help.dns')
-  if (mode.value === 'group' && !groups.value.length) return t('forms.route.rules.noGroups')
+  const noGroups = `forms.route.${props.kind}.${routingPage ? 'noGroupsLinked' : 'noGroups'}`
+  if (props.kind === 'dns') return mode.value === 'group' && !groups.value.length ? t(noGroups) : t('forms.help.dns')
+  if (mode.value === 'group' && !groups.value.length) return t(noGroups)
   if ((mode.value === 'exit' || mode.value === 'chain') && !exits.value.length) return t('forms.route.rules.noExits')
   if (mode.value === 'exit') return t('forms.route.rules.exitHelp')
   if (mode.value === 'chain') return t('forms.route.rules.chainHelp')
@@ -259,6 +265,9 @@ const customSpec = computed<FieldSpec>(() => ({ ...props.spec, labelKey: `forms.
         </div>
       </template>
     </FieldShell>
+    <p v-if="routingPage && (mode === 'group' || !groups.length)" class="route-manage">
+      <RouterLink :to="{ name: 'routing' }" class="route-manage-link touch-target" data-route-manage>{{ t(`forms.route.${kind}.manage`) }}</RouterLink>
+    </p>
     <ChainEditor v-if="mode === 'chain'" :hops="hops" :segments="chainSegments" @update="setChain" />
     <SchemaField
       v-if="mode === 'custom'"
@@ -274,6 +283,20 @@ const customSpec = computed<FieldSpec>(() => ({ ...props.spec, labelKey: `forms.
 </template>
 
 <style scoped>
+.route-manage {
+  margin: -6px 0 0;
+  font-size: 0.8rem;
+}
+
+.route-manage-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.route-manage-link:hover {
+  text-decoration: underline;
+}
+
 .route {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

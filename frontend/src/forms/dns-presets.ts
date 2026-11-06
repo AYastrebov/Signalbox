@@ -25,27 +25,27 @@ const group = (name: string, existing: string[], rest: Obj): Obj => ({ dns_group
 export const DNS_PRESETS: DnsPreset[] = [
   {
     id: 'cloudflare',
-    titleKey: 'forms.dnsPreset.cloudflare',
-    noteKey: 'forms.dnsPreset.cloudflareNote',
+    titleKey: 'routing.dnsPreset.cloudflare',
+    noteKey: 'routing.dnsPreset.cloudflareNote',
     build: (existing) => group('cloudflare', existing, { dns_servers: [CLOUDFLARE] }),
   },
   {
     id: 'google',
-    titleKey: 'forms.dnsPreset.google',
-    noteKey: 'forms.dnsPreset.googleNote',
+    titleKey: 'routing.dnsPreset.google',
+    noteKey: 'routing.dnsPreset.googleNote',
     build: (existing) => group('google', existing, { dns_servers: ['https://8.8.8.8/dns-query'] }),
   },
   {
     id: 'quad9',
-    titleKey: 'forms.dnsPreset.quad9',
-    noteKey: 'forms.dnsPreset.quad9Note',
+    titleKey: 'routing.dnsPreset.quad9',
+    noteKey: 'routing.dnsPreset.quad9Note',
     build: (existing) => group('quad9', existing, { dns_servers: ['https://9.9.9.9/dns-query'] }),
   },
   {
     // shoes' fake IP defaults: 198.18.0.0/15, 65536 entries (src/dns/fake_ip/options.rs:6-63).
     id: 'fake-ip-tun',
-    titleKey: 'forms.dnsPreset.fakeIpTun',
-    noteKey: 'forms.dnsPreset.fakeIpTunNote',
+    titleKey: 'routing.dnsPreset.fakeIpTun',
+    noteKey: 'routing.dnsPreset.fakeIpTunNote',
     build: (existing) => group('fake-ip', existing, { fake_ip: true, dns_servers: [CLOUDFLARE] }),
   },
 ]

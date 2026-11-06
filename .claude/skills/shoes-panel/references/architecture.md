@@ -160,6 +160,7 @@ frontend/src/
     ├── ConfigView.vue               Hub YAML editor (spec 26): editor, review dialog, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
     ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
+    ├── RoutingView.vue              Hub Routing page (spec 27, stage 4): rule groups, DNS groups, used by, Reload shoes
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -270,6 +271,7 @@ Pipeline, in the order data flows:
 4. **`EntryForm`** (`components/forms/`): renders one server, TUN, client group, rule group or DNS group entry (`kind`; an exit's members are **MembersSection** cards, an inline client is a **ClientCard**; a rule group's rules are **RulesSection** cards, its rule-set files **RuleSourcesSection** cards; a DNS group's servers **DnsServersSection** cards and its fake IP **FakeIpSection**), keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
 5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; the form, drafts, review and row actions come from `useEntriesPage({ page: 'listeners', … })`.
 6. **`ExitsView`** (+ `components/exits/`): lists every `client_group` row from all three sources with its members (`exit-info.ts` `memberLine`), the live pick from `useProxies()` and the entries that use it (`usedBy`, from every source); adds a one-server exit (`oneServerExit`, client named `<group>-1`) or a group of existing exits; warns with `ExitWarning` before deleting or disabling a group in use (the review dialog's `notes` slot) and on renaming one (the form pane, beside the hub check's refusal, and the review dialog when the check passes), since shoes refuses all three while other entries name the group (and when a selector's saved pick would drop); `useEntriesPage({ page: 'exits', kinds: ['client_group'], … })`.
+7. **`RoutingView`** (+ `components/routing/`): lists every `rule_group` and `dns_group` row from all three sources in two sections, with the kind, `summary` and `usedBy(rows, kind, name)` from `routing-info.ts` (by shape: `rules`/`override_rules`, `{rule_group}` masks, `dns.servers`, DNS members, `bootstrap_url`); adds Rules, Rule-set files or a DNS group (blank or a `DNS_PRESETS` preset); warns like the Exits page before deleting, disabling or renaming a group in use; a rule-set files row offers Reload shoes (`askReload`, `POST config/reload`, `ReviewDialog` `mode="reload"`); `useEntriesPage({ page: 'routing', kinds: ['rule_group', 'dns_group'], … })`, drafts under `routing:`.
 
 **Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
 
@@ -401,6 +403,7 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | `/config` | config | ConfigView | hub only, `feature: config-apply` |
 | `/listeners` | listeners | ListenersView | hub only, `feature: forms-listeners`; lazy, carries ajv |
 | `/exits` | exits | ExitsView | hub only, `feature: forms-exits`; lazy, carries ajv |
+| `/routing` | routing | RoutingView | hub only, `feature: forms-routing`; lazy, carries ajv and the `routing` area |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |
@@ -419,6 +422,7 @@ const allNavItems: readonly NavItem[] = [
   // … connections, proxies, rules, logs
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
   { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
+  { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
   { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]

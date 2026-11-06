@@ -14,7 +14,8 @@ const props = withDefaults(
     /** The candidate: the editor's text, or the revision being restored or compared. */
     next: string
     impact: Impact | null
-    mode: 'apply' | 'restore' | 'diff'
+    /** `reload`: shoes reloads the live file (no diff, no message, no revision). */
+    mode: 'apply' | 'restore' | 'diff' | 'reload'
     phase?: ReviewPhase
     outcome?: ApplyResponse | null
     /** A request error (not an outcome): shown above the buttons. */
@@ -58,7 +59,7 @@ const same = computed(() => props.base === props.next)
 
 const title = computed(() =>
   props.title ??
-  t(`config.review.title${{ apply: 'Apply', restore: 'Restore', diff: 'Diff' }[props.mode]}`, { id: props.revisionId ?? '' }),
+  t(`config.review.title${{ apply: 'Apply', restore: 'Restore', diff: 'Diff', reload: 'Apply' }[props.mode]}`, { id: props.revisionId ?? '' }),
 )
 
 const phaseText = computed(() => (props.phase === 'idle' ? '' : t(`config.review.phase.${props.phase}`)))
@@ -102,7 +103,12 @@ const shoesMessage = computed(() => {
   return /[.!?]$/.test(raw) ? raw : `${raw}.`
 })
 
+/** A reload's own words for the outcomes that differ from an apply's: nothing was written. */
+const RELOAD_KEYS = new Set(['applied', 'unconfirmed', 'rejected', 'failedRestored', 'checkFailed'])
+
 const outcomeText = computed(() => {
+  if (props.mode === 'reload' && outcomeKey.value && RELOAD_KEYS.has(outcomeKey.value))
+    return t(`config.reloadOutcome.${outcomeKey.value}`, { message: shoesMessage.value })
   switch (outcomeKey.value) {
     case 'stale':
       // With no live revision there's no id to name; the hub's message says what happened.
@@ -223,7 +229,7 @@ function confirm() {
         <p v-if="mode === 'restore'" class="review-note">{{ t('config.review.restoreNote', { id: revisionId ?? '' }) }}</p>
         <slot name="notes" />
 
-        <section class="review-diff" :aria-label="t('config.review.diffLabel')">
+        <section v-if="mode !== 'reload'" class="review-diff" :aria-label="t('config.review.diffLabel')">
           <h3 class="review-sub">{{ t('config.review.diffLabel') }}</h3>
           <p v-if="same" class="review-note" data-test="diff-none">{{ t('config.review.diffNone') }}</p>
           <p v-else-if="diffFailed" class="review-note review-note--error" role="alert">{{ t('config.review.diffError') }}</p>
@@ -253,7 +259,7 @@ function confirm() {
             {{ mode === 'diff' ? t('config.review.close') : t('config.review.cancel') }}
           </button>
           <button v-if="mode !== 'diff'" type="button" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="confirm" @click="confirm">
-            {{ busy ? phaseText : mode === 'restore' ? t('config.review.confirmRestore') : t('config.review.confirmApply') }}
+            {{ busy ? phaseText : mode === 'restore' ? t('config.review.confirmRestore') : mode === 'reload' ? t('config.review.confirmReload') : t('config.review.confirmApply') }}
           </button>
         </div>
       </template>

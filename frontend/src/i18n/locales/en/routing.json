@@ -1,0 +1,92 @@
+{
+  "routing": {
+    "title": "Routing",
+    "subtitle": "Rule groups decide where a listener's traffic goes; DNS groups resolve names. From the panel, the YAML editor and main.yaml.",
+    "noun": {
+      "ruleGroup": "rule group",
+      "dnsGroup": "DNS group"
+    },
+    "add": "Add group",
+    "loadError": "Couldn't load the groups: {message}",
+    "ruleGroups": "Rule groups",
+    "dnsGroups": "DNS groups",
+    "emptyRules": "No rule groups yet.",
+    "emptyDns": "No DNS groups yet.",
+    "kind": {
+      "rules": "Rules",
+      "files": "Rule-set files",
+      "mixed": "Rules and files",
+      "dns": "DNS"
+    },
+    "summary": {
+      "rules": "1 rule | {n} rules",
+      "files": "1 file | {n} files",
+      "through": "1 through {name} | {n} through {name}",
+      "exits": "exits",
+      "inline": "an inline server",
+      "blocks": "1 blocked | {n} blocked",
+      "empty": "No rules yet",
+      "mixed": "Mixes rules and files, which shoes refuses",
+      "more": "{first} +{n}",
+      "noServers": "No servers yet",
+      "fakeIp": "fake IP"
+    },
+    "warn": {
+      "delete": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then delete {name}:",
+      "disable": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then turn {name} off:",
+      "rename": "{before} is in use under that name, and shoes refuses the rename while these entries name it. To rename it, add the group again as {after}, move these entries to {after}, then delete {before}:"
+    },
+    "draft": {
+      "found": "An unsaved new group is waiting.",
+      "resume": "Resume",
+      "discard": "Discard"
+    },
+    "form": {
+      "newRules": "New rule group",
+      "newDns": "New DNS group",
+      "edit": "Edit {name}"
+    },
+    "review": {
+      "add": "Add {noun} {name}",
+      "save": "Save {noun} {name}",
+      "enable": "Enable {noun} {name}",
+      "disable": "Disable {noun} {name}",
+      "move": "Move {noun} {name}",
+      "delete": "Delete {noun} {name}",
+      "toYaml": "Move {noun} {name} to the YAML editor",
+      "adopt": "Adopt {noun} {name}",
+      "reload": "Reload shoes"
+    },
+    "reload": {
+      "action": "Reload shoes",
+      "label": "Reload shoes to read the files of {name} again",
+      "note": "shoes reads its rule-set files again, {name}'s among them. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
+    },
+    "addDialog": {
+      "title": "Add a group",
+      "name": "Name",
+      "start": "Start from",
+      "rules": "Rules",
+      "rulesHint": "Conditions and an action each, tried in order. A listener names the group in its routing.",
+      "files": "Rule-set files",
+      "filesHint": "Domain and IP lists on the hub's disk. A rule's condition names the group.",
+      "dns": "DNS group",
+      "dnsHint": "Servers to resolve names with. A listener names the group in its DNS.",
+      "preset": "Servers",
+      "presetNone": "Blank",
+      "presetNoneNote": "One server to fill in.",
+      "next": "Continue",
+      "cancel": "Cancel"
+    },
+    "dnsPreset": {
+      "cloudflare": "Cloudflare",
+      "cloudflareNote": "DNS over HTTPS at 1.1.1.1.",
+      "google": "Google",
+      "googleNote": "DNS over HTTPS at 8.8.8.8.",
+      "quad9": "Quad9",
+      "quad9Note": "DNS over HTTPS at 9.9.9.9, with malware blocking.",
+      "fakeIpTun": "Fake IP for TUN",
+      "fakeIpTunNote": "Cloudflare, answering with fake addresses so a TUN device can route by name."
+    }
+  }
+}

@@ -35,6 +35,8 @@ export interface Pending {
   run(message: string): Promise<ApplyResponse>
   /** After a 200 or 202. */
   done?(): void | Promise<void>
+  /** A reload of the live file (`POST config/reload`): the review dialog's `reload` mode, with no diff. */
+  reload?: boolean
 }
 
 
@@ -100,7 +102,8 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
       return
     }
     if (res.status === 200 || res.status === 202) {
-      if (res.status === 200) review.close()
+      // A reload changes nothing on screen, so its dialog stays on the outcome.
+      if (res.status === 200 && !p.reload) review.close()
       await p.done?.()
     }
   }
@@ -251,7 +254,15 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     })
   }
 
+  /**
+   * Reloads shoes on the live file, for files it reads that the hub doesn't write (rule-set
+   * files, PEM paths): the review dialog's confirm step with no diff, then the outcome.
+   */
+  function askReload(reloadTitle: string) {
+    ask({ kind: 'row', reload: true, title: reloadTitle, base: '', next: '', run: () => config.reload() })
+  }
+
   const busy = computed(() => review.phase.value === 'reloading' || starting.value)
 
-  return { pending, impact, adoptInfo, starting, busy, ask, confirm, loadLive, save, rowAction, startAdopt }
+  return { pending, impact, adoptInfo, starting, busy, ask, askReload, confirm, loadLive, save, rowAction, startAdopt }
 }

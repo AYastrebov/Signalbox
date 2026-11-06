@@ -43,6 +43,7 @@ type LazyAreas = {
   forms: typeof import('./forms.json')
   listeners: typeof import('./listeners.json')
   exits: typeof import('./exits.json')
+  routing: typeof import('./routing.json')
 }
 
 export type LazyArea = keyof LazyAreas
