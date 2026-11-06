@@ -16,6 +16,7 @@ const FEATURES: &[&str] = &[
     "config-apply",
     "forms-listeners",
     "forms-adopt",
+    "forms-server-all",
 ];
 
 #[derive(Serialize)]

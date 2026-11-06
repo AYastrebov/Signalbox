@@ -43,7 +43,8 @@ async fn status_reports_supervisor_state() {
             "controller-proxy",
             "config-apply",
             "forms-listeners",
-            "forms-adopt"
+            "forms-adopt",
+            "forms-server-all"
         ])
     );
 }
