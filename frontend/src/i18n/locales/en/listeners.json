@@ -67,6 +67,7 @@
       "routing": "Routing",
       "direct": "Everything direct",
       "group": "Rule group {name}",
+      "exit": "Through exit {name}",
       "next": "Continue",
       "cancel": "Cancel",
       "generating": "Generating keys…",
