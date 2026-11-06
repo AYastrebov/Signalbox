@@ -7,6 +7,7 @@
 //     than 10240 B over initialGzipBytes in bundle-baseline.json, or
 //   - the `codemirror` chunk is reachable from the entry through static imports
 //     (it may only load through a dynamic import, on /config), or
+//   - a lazy locale area (forms, listeners, exits, …) is in the entry's static closure, or
 //   - any built chunk calls `new Function` or `eval`, which the hub's CSP refuses.
 //
 // Raise the baseline only on purpose, in its own commit, with the reason.
@@ -64,6 +65,17 @@ const ajv = Object.entries(manifest).filter(([, chunk]) => chunk.name === 'ajv')
 const ajvLeaked = ajv.filter(([key]) => staticClosure.has(key)).map(([, c]) => c.file)
 if (ajvLeaked.length) {
   fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import the entry validator.`)
+}
+// The lazy locale areas (LazyAreas in src/i18n/locales/en/index.ts: type-only imports)
+// load with their routes. A static import inlines the file into the entry and leaves
+// no chunk of its own, so each must have a chunk, outside the static closure.
+const enIndex = readFileSync(join(root, 'src/i18n/locales/en/index.ts'), 'utf8')
+const lazyAreas = [...enIndex.matchAll(/typeof import\('\.\/(\w+)\.json'\)/g)].map((m) => m[1])
+if (!lazyAreas.length) fail('found no lazy areas (typeof import(...)) in src/i18n/locales/en/index.ts.')
+for (const area of lazyAreas) {
+  const key = `src/i18n/locales/en/${area}.json`
+  if (!manifest[key]) fail(`the English ${area} area has no chunk of its own; something imports ${key} statically. Load it with loadAreas.`)
+  if (staticClosure.has(key)) fail(`the entry imports the English ${area} area statically (${manifest[key].file}). Load it with loadAreas.`)
 }
 const reachable = new Set()
 const walkAll = (key) => {

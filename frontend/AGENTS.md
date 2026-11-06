@@ -17,7 +17,7 @@ npm run dev                                   # http://localhost:5173/, mock con
 npm test                                      # vitest run
 npm run build                                 # vue-tsc -b + production build
 npm run lint                                  # ESLint, scoped to i18n (raw text, keys, locale parity)
-npm run check:bundle                          # after a build: entry budget, lazy chunks, no eval (the hub's CSP)
+npm run check:bundle                          # after a build: entry budget, lazy chunks and locale areas, no eval (the hub's CSP)
 npm run preview:csp                           # serve dist/ with the hub's Content-Security-Policy
 npm run gen:validator                         # regenerate src/forms/entry-validator.generated.js from schema/
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
@@ -88,7 +88,7 @@ src/
 │                            certificate-rules.ts, global-rules.ts (stage 4), entry-yaml.ts
 │                            (Other fields, View YAML, parseEntryYaml), validate.ts (the generated ajv validators), field-shape.ts, wireguard.ts (peer addresses),
 │                            presets.ts, custom-items.ts (locates the custom text's items: the mock hub cuts with it and the entries pages preview Adopt; the hub stays the authority)
-├── i18n/                    index (createI18n, setLocale, t), registry (locales, detection), locales/<code>/<area>.json
+├── i18n/                    index (createI18n, setLocale, loadAreas, t), registry (locales, detection), locales/<code>/<area>.json
 ├── lib/                     app-mode, endpoint, hub-api, hub-apply (apply responses), schema-walk
 │                            (JSON Schema walker for the editor and forms), session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations
@@ -149,7 +149,7 @@ Views are thin composition surfaces that wire composables to feature components.
 
 The panel ships in English and Russian through vue-i18n 11 (Composition API, `legacy: false`). Every string a person reads or hears goes through `t()`.
 
-- **Files:** `src/i18n/locales/<locale>/<area>.json`, one file per area (`common`, `nav`, `units`, `auth`, `dashboard`, `connections`, `proxies`, `rules`, `logs`, `settings`, `config`, `errors`, `forms`, `listeners`, `exits`). Each holds a single top-level key named after the file (`{ "logs": { … } }`). English is imported statically (`locales/en/index.ts`) and is the type schema for every key, so a mistyped key fails `vue-tsc`. Other locales load lazily. A new area needs a file in every locale folder and a line in `locales/en/index.ts`.
+- **Files:** `src/i18n/locales/<locale>/<area>.json`, one file per area (`common`, `nav`, `units`, `auth`, `dashboard`, `connections`, `proxies`, `rules`, `logs`, `settings`, `config`, `errors`, `forms`, `listeners`, `exits`). Each holds a single top-level key named after the file (`{ "logs": { … } }`). `locales/en/index.ts` is the type schema for every key (`MessageSchema`). English's static areas are imported there and ship in the main bundle; other locales load lazily, one chunk per area. The lazy areas (`forms`, `listeners`, `exits`: `LazyAreas` in `locales/en/index.ts`, type-only imports) load in English and the current locale only with the routes that use them: the router wraps their views in `withAreas(names, view)`, which awaits `loadAreas` beside the view's chunk, and `setLocale` loads the areas already loaded for the new locale. Keep a key that anything outside those routes reads (sidebar, dashboard, Config) in a static area; `npm run check:bundle` fails if a lazy area reaches the main bundle. A new area needs a file in every locale folder and a line in `locales/en/index.ts`: an import for a static one, a `LazyAreas` line (plus the routes that load it) for a lazy one.
 - **Keys** are camelCase paths by surface and meaning (`logs.toolbar.pause`, `settings.appearance.theme.label`), not English phrases. Shared words go in `common`. Messages that come from shoes or the hub (`{ message }` bodies) are shown verbatim, not translated.
 - **In components:** `const { t } = useI18n()`, then `t('area.key', { name })` in templates and scripts. Attributes too: `:title`, `:aria-label`, `:placeholder`, `:alt`, and props that are copy (`DataCard :title`, `SettingsField :label`). Outside components (stores, `lib/`, utils), `import { t } from '../i18n'`; it's reactive to the locale when called inside a computed or render.
 - **Plurals:** `"1 rule | {n} rules"` in English; Russian has three forms, `"{n} правило | {n} правила | {n} правил"` (one | few | many). Call `t(key, { n }, n)`.
@@ -159,7 +159,7 @@ The panel ships in English and Russian through vue-i18n 11 (Composition API, `le
 - **Numbers, sizes and times** go through `utils/format.ts` (`formatBytes`, `formatRate`, `formatMs`, `formatDuration`, `formatNumber`, `formatDateTime`). They use `Intl` for the active locale and the `units` messages for unit labels; never `toFixed` or `toLocaleString()` for something a person reads.
 - **Russian copy** is written in Russian, not word-for-word: the same tone (plain, short, instrument-like), «ёлочки» quotes, an em dash with spaces, `ё` where it belongs. It runs 20–40% longer, so check layouts at 375 px.
 - **Russian glossary** (use these everywhere): listener «вход», group «группа», exit «выход», rule «правило», connection «соединение», proxy «прокси», selector «селектор», URL test «URL-тест», load balance «балансировка», latency «задержка», latency test «проверка задержки», chain «цепочка», route «маршрут», destination «назначение», source «источник», controller «контроллер», config reload «перезагрузка конфигурации», generation «поколение конфигурации», server «сервер», secret «секрет», passphrase «парольная фраза», sign in «войти», sign out «выйти», dashboard «Обзор», logs «Журнал», settings «Настройки».
-- **Checks:** `npm run lint` fails on raw text in templates (`code` contents, punctuation and numbers excepted), a missing key, or a key missing in another locale. `src/i18n/__tests__/i18n.spec.ts` checks every locale has the same files, keys and placeholders. Tests run in English (`src/test-setup.ts`); switch with `await setLocale('ru')`.
+- **Checks:** `npm run lint` fails on raw text in templates (`code` contents, punctuation and numbers excepted), a missing key, or a key missing in another locale. `src/i18n/__tests__/i18n.spec.ts` checks every locale has the same files, keys and placeholders. Tests run in English (`src/test-setup.ts`, which loads every area, lazy ones included); switch with `await setLocale('ru')`.
 
 ## Adding a view
 
