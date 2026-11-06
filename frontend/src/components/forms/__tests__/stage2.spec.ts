@@ -13,7 +13,7 @@ enableAutoUnmount(afterEach)
 
 type Entry = Record<string, unknown>
 
-function mountForm(entry: Entry, props: Partial<{ ruleGroups: string[]; dnsGroups: string[] }> = {}) {
+function mountForm(entry: Entry, props: Partial<{ ruleGroups: Map<string, Entry>; dnsGroups: Map<string, Entry> }> = {}) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
@@ -58,9 +58,17 @@ describe('routing and DNS choices', () => {
   })
 
   it('writes a rule group as a one-name list, and direct as no key', async () => {
-    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { ruleGroups: ['strict', 'lax'] })
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, {
+      ruleGroups: new Map<string, Entry>([
+        ['strict', { rule_group: 'strict', rules: [{ masks: 'example.com', action: 'block' }] }],
+        ['lax', { rule_group: 'lax', rules: [{ masks: '0.0.0.0/0' }] }],
+        // A group of rule-set files is only a mask: the routing choice doesn't offer it.
+        ['geo', { rule_group: 'geo', rules: ['geosite.srs'] }],
+      ]),
+    })
     await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('group')
     expect(last(wrapper)!.rules).toEqual(['strict'])
+    expect(wrapper.get('[data-route="rules"] [data-route-group]').findAll('option').map((o) => o.attributes('value'))).toEqual(['strict', 'lax'])
     await wrapper.get('[data-route="rules"] [data-route-group]').setValue('lax')
     expect(last(wrapper)!.rules).toEqual(['lax'])
     await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('block')
@@ -88,7 +96,7 @@ describe('routing and DNS choices', () => {
   })
 
   it('picks a DNS group', async () => {
-    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { dnsGroups: ['resolvers'] })
+    const wrapper = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { dnsGroups: new Map([['resolvers', { dns_group: 'resolvers', dns_servers: ['https://1.1.1.1/dns-query'] }]]) })
     await wrapper.get('[data-route="dns"] [data-route-mode]').setValue('group')
     expect(last(wrapper)!.dns).toEqual({ servers: 'resolvers' })
     await wrapper.get('[data-route="dns"] [data-route-mode]').setValue('system')

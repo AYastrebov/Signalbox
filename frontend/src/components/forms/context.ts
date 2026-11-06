@@ -4,6 +4,9 @@ import { inject, onScopeDispose, provide, reactive, shallowRef, toRaw, watchEffe
 import { problemId, type FieldProblem } from '../../forms/rules'
 import type { Side } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
+import type { HubDirs } from '../../types/hub'
+
+type Obj = Record<string, unknown>
 
 /** Field paths are the segments joined with dots, as FieldProblem.path is. Display only. */
 export const pathOf = (segments: string[]) => segments.filter((s) => s !== '').join('.')
@@ -23,27 +26,49 @@ export interface FormContext {
   locals: Map<number, FieldProblem>
   /** The problems the entry had when the form opened: shown at once, since nothing the operator does here caused them. */
   initial: Set<string>
-  /** Policy rule groups a listener's `rules` can name (`rule_group` entries in any source). */
-  ruleGroups: string[]
-  /** DNS groups a listener's `dns.servers` can name. */
-  dnsGroups: string[]
+  /**
+   * Every rule group by name, from every source (the edited one's previous version excluded).
+   * A listener's `rules` names the policy groups among them; a `{rule_group}` condition the
+   * groups of rule-set files.
+   */
+  ruleGroups: Map<string, Obj>
+  /** Every DNS group by name, from every source (the edited one's previous version excluded). */
+  dnsGroups: Map<string, Obj>
   /** Every client group by name, from every source (the edited one's previous version excluded): what an exit's members can name. */
-  clientGroups: Map<string, Record<string, unknown>>
+  clientGroups: Map<string, Obj>
+  /** Every TUN entry, from every source, keyed by its row: fake IP checks their addresses. */
+  tuns: Map<string, Obj>
+  /** The hub's config and data dirs (`/status` `dirs`), where relative paths resolve; null when unknown. */
+  dirs: HubDirs | null
+  /** What the form only warns about (shoes accepts it): shown beside the field, never blocking a save. */
+  warnings: Ref<FieldProblem[]>
+}
+
+/** The entries a form looks across, from every source; whatever a caller leaves out is empty. */
+export interface FormEntries {
+  ruleGroups?: Map<string, Obj>
+  dnsGroups?: Map<string, Obj>
+  clientGroups?: Map<string, Obj>
+  tuns?: Map<string, Obj>
+  dirs?: HubDirs | null
 }
 
 export { problemId } from '../../forms/rules'
 
 const KEY: InjectionKey<FormContext> = Symbol('entry-form')
 
-export function provideForm(root: Schema, side: Side, groups: { ruleGroups?: string[]; dnsGroups?: string[]; clientGroups?: Map<string, Record<string, unknown>> } = {}): FormContext {
+export function provideForm(root: Schema, side: Side, groups: FormEntries = {}): FormContext {
   const ctx: FormContext = {
     root,
     side,
-    ruleGroups: groups.ruleGroups ?? [],
-    dnsGroups: groups.dnsGroups ?? [],
+    ruleGroups: groups.ruleGroups ?? new Map(),
+    dnsGroups: groups.dnsGroups ?? new Map(),
     clientGroups: groups.clientGroups ?? new Map(),
+    tuns: groups.tuns ?? new Map(),
+    dirs: groups.dirs ?? null,
     submitted: shallowRef(false),
     problems: shallowRef([]),
+    warnings: shallowRef([]),
     claims: reactive(new Map()),
     locals: reactive(new Map()),
     initial: new Set(),

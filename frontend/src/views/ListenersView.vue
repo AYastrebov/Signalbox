@@ -20,7 +20,7 @@ import type { ListenerItem } from '../components/listeners/ListenerRow.vue'
 import {
   addressText,
   controlNames,
-  dnsGroups,
+  entriesByName,
   layers,
   namesInUse,
   policyGroups,
@@ -126,7 +126,9 @@ const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 /** For a new listener: every port and range in use, the controller's included. */
 const allRanges = computed(() => rangesInUse(rows.value))
 const ruleGroups = computed(() => policyGroups(rows.value))
-const dnsGroupNames = computed(() => dnsGroups(rows.value))
+/** Every rule group and DNS group from every source: what the routing and DNS choices can name. */
+const ruleGroupEntries = computed(() => entriesByName(rows.value, 'rule_group'))
+const dnsGroupEntries = computed(() => entriesByName(rows.value, 'dns_group'))
 /** Every client group from every source: what a listener's exit or chain can name. */
 const exitGroups = computed(() => clientGroups(rows.value))
 const exitNames = computed(() => [...exitGroups.value.keys()])
@@ -218,8 +220,8 @@ const showList = computed(() => desk.value || !editing.value)
           side="server"
           :existing-names="existingNames"
           :used-ports="usedPorts"
-          :rule-groups="ruleGroups"
-          :dns-groups="dnsGroupNames"
+          :rule-groups="ruleGroupEntries"
+          :dns-groups="dnsGroupEntries"
           :client-groups="exitGroups"
           :kind="editing.kind"
           :fresh="editing.fresh"
