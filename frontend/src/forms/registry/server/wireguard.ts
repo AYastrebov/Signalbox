@@ -6,10 +6,13 @@ import type { FieldSpec, ProtocolSpec } from '../types'
 // at v0.3.6). Peers are a hand-written editor (WireguardPeers.vue).
 export const wireguard: ProtocolSpec = {
   type: 'wireguard',
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('wireguard'),
   titleKey: 'forms.protocol.wireguard',
   outermost: true,
+  // The client is a network connector at hop 0 only, never inside another protocol, and carries
+  // UDP itself (src/tcp/tcp_client_handler_factory.rs:55-60, client_proxy_chain.rs:81-86).
+  hop0: true,
   fields: {
     server: [
       main('private_key', { widget: 'generate', generate: 'wireguard-keypair', label: 'wgPrivateKey', help: true }),
@@ -21,7 +24,18 @@ export const wireguard: ProtocolSpec = {
       more('peer_client_chain', { help: true }),
       more('resource_limits', { help: true }),
     ],
-    client: [],
+    // The client's own key pair: the public half goes in the server's peer list (PublicKey.vue).
+    client: [
+      main('private_key', { widget: 'generate', generate: 'wireguard-keypair', label: 'wgClientPrivateKey', help: true }),
+      main('public_key', { label: 'wgServerPublicKey', help: true }),
+      main('addresses', { widget: 'string-list', label: 'wgClientAddresses', help: true }),
+      more('allowed_ips', { widget: 'string-list', label: 'wgClientAllowedIps', help: true }),
+      more('pre_shared_key', { widget: 'secret', help: true }),
+      more('persistent_keepalive', { help: true }),
+      more('mtu', { label: 'wgMtu', help: true }),
+      more('resource_limits', { help: true }),
+      more('peer_client_chain', { label: 'wgClientChain', help: true }),
+    ],
   },
 }
 

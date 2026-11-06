@@ -7,11 +7,16 @@ import type { ProtocolSpec } from '../types'
 export const xhttp: ProtocolSpec = {
   type: 'xhttp',
   aliases: ['splithttp'],
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('xhttp'),
   titleKey: 'forms.protocol.xhttp',
   wrappers: ['tls', 'reality'],
   carries: 'protocol',
+  // The client sits at the top level or directly inside TLS or Reality, never in ShadowTLS,
+  // WebSocket or another XHTTP (src/xhttp/connector.rs:118-210 at v0.3.6). Over QUIC it is hop 0
+  // only (src/tcp/chain_builder.rs:175-177), which the field rules check.
+  clientWrappers: ['tls', 'reality'],
+  clientCarries: 'protocol',
   fields: {
     server: [
       main('path', { label: 'xhttpPath', help: true }),
@@ -28,6 +33,21 @@ export const xhttp: ProtocolSpec = {
       more('no_sse_header', { help: true }),
       more('limits', { label: 'xhttpLimits', help: true }),
     ],
-    client: [],
+    client: [
+      main('path', { label: 'xhttpPath', help: true }),
+      main('protocol'),
+      main('mode', { label: 'xhttpClientMode', help: true }),
+      more('host', { label: 'xhttpClientHost', help: true }),
+      more('http_version', { label: 'xhttpClientVersion', help: true }),
+      more('headers', { label: 'xhttpHeaders', help: true }),
+      more('x_padding_bytes', { label: 'xhttpRequestPadding', help: true }),
+      more('sc_max_each_post_bytes', { help: true }),
+      more('sc_min_posts_interval_ms', { help: true }),
+      more('no_grpc_header', { help: true }),
+      more('download_idle_timeout_secs', { help: true }),
+      more('packet_pipeline_depth', { help: true }),
+      more('pool', { label: 'xhttpPool', help: true }),
+      more('limits', { label: 'xhttpLimits', help: true }),
+    ],
   },
 }

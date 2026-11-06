@@ -34,17 +34,32 @@ export interface ProtocolSpec {
   type: string
   /** Other spellings shoes accepts; an adopted entry using one still gets this form. */
   aliases?: string[]
+  /** The client side's other spellings, where they differ from `aliases` (port forward: `noop`). */
+  clientAliases?: string[]
   sides: Side[]
   docs: string
   titleKey: string
+  /** The client picker's title, where the server's says more (TLS: just TLS, not Reality and ShadowTLS). */
+  clientTitleKey?: string
   /** The protocol object's own keys, per side. A side the stage doesn't cover is empty. */
   fields: Record<Side, FieldSpec[]>
   /** Wrappers it may sit inside (server side). None: top level only. */
   wrappers?: Parent[]
+  /** Wrappers it may sit inside on the client side. None: top level only. */
+  clientWrappers?: Parent[]
+  /** The client can't carry UDP and has no switch for it: the form shows `forms.client.noUdp`. */
+  noUdp?: true
+  /**
+   * Valid only at hop 0 of a chain (`direct`, WireGuard). XHTTP over QUIC is too, which the
+   * field rules check, since it depends on the transport.
+   */
+  hop0?: true
   /** Must be outermost (Hysteria2, TUIC, WireGuard). */
   outermost?: boolean
   /** The inner protocol it carries (`protocol`) or the key of the targets that each carry one. */
   carries?: 'protocol' | 'targets'
+  /** The client side's counterpart: every client wrapper carries one inner `protocol`. */
+  clientCarries?: 'protocol'
   /** The listener transport it forces. */
   transport?: 'tcp' | 'quic' | 'udp'
 }
