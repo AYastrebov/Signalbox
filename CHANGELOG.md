@@ -27,6 +27,7 @@ Milestone 3, stages 1 and 2 (spec 27): listeners from forms instead of YAML.
 - Names must be unique within their kind, as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace, and servers, TUNs and client groups share the controller's names. The hub refuses a duplicate across panel entries, the YAML editor and `main.yaml` with a message naming the other entry, before `shoes check` runs.
 
 ### Fixed
+- On a phone the protocol picker cut long names short ("TLS, Reality и ShadowTLS"). It now keeps room for the name, and the docs link wraps below it.
 - The Listeners page's form rendered empty on the hub: the panel built its schema validator in the browser with `new Function`, which the hub's Content Security Policy forbids. The validator is now compiled when the panel is built, and the bundle check fails on any code that evaluates strings.
 - The comparison that decides between a reload and a restart now reads plain YAML values the way shoes does (serde_yaml 0.9): `0123` stays text, `0x1F` and `0b11` are numbers, so a change between such values is judged as shoes would see it.
 
