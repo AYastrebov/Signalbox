@@ -8,7 +8,7 @@
 
 **Tech Stack:** Vue 3.5 + TypeScript, vue-i18n 11, Vitest 5; Rust 1.99.1 (axum, serde_json, saphyr). No new dependencies.
 
-**Spec:** [`specs/27-protocol-forms.md`](../../../specs/27-protocol-forms.md), sections "Stage 3", "Acceptance criteria" (the Stage 3 lines) and "Implementation steps (stage 3)". The rest of the spec (Config model, Forms, Hub API, Adopt) still applies unchanged. Branch: `feat/27-protocol-forms`. Tracking issue: #70.
+**Spec:** [`specs/27-protocol-forms.md`](../../../specs/27-protocol-forms.md), sections "Stage 3", "Acceptance criteria" (the Stage 3 lines) and "Implementation steps (stage 3)". The rest of the spec (Config model, Forms, Hub API, Adopt) still applies unchanged. Branch: `feat/27-protocol-forms-stage3`. Tracking issue: #70.
 
 ## Global Constraints
 
