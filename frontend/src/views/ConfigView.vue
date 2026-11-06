@@ -431,7 +431,7 @@ onBeforeUnmount(() => {
     <div class="page-header">
       <h1 class="page-title">{{ t('config.title') }}</h1>
       <p class="page-subtitle">{{ t('config.subtitle') }}</p>
-      <RouterLink v-if="formsOn" class="manage-link touch-target" :to="{ name: 'listeners' }" data-test="manage-listeners">{{ t('listeners.manage') }}</RouterLink>
+      <RouterLink v-if="formsOn" class="manage-link touch-target" :to="{ name: 'listeners' }" data-test="manage-listeners">{{ t('config.manageListeners') }}</RouterLink>
     </div>
 
     <p v-if="error" class="error-banner" role="alert">{{ t('config.loadError', { message: error }) }}</p>

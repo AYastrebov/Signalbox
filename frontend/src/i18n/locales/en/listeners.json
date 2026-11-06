@@ -92,7 +92,6 @@
       "socks5": "SOCKS5",
       "http": "HTTP",
       "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together."
-    },
-    "manage": "Manage in Listeners"
+    }
   }
 }
