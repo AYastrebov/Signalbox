@@ -5,10 +5,14 @@
 // another ProtocolSection one level down. Inside a wrapper the picker offers only protocols
 // that may sit there (ProtocolSpec.wrappers, `parent`), so never TLS itself, WireGuard or a
 // QUIC-only protocol. A type the registry has no form for keeps its fields in a YAML block.
+//
+// The form's side picks the registry half: a client form (an exit's inline client) offers the
+// client protocols and their client wrap rules, and every client wrapper carries one inner
+// `protocol` (ProtocolSpec.clientCarries).
 import { computed, shallowReactive, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { protocolSpec, protocolsFor, type Parent } from '../../forms/registry'
+import { clientProtocolSpec, clientProtocolsFor, protocolSpec, protocolsFor, type Parent, type ProtocolSpec } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
@@ -31,13 +35,17 @@ const emit = defineEmits<{ update: [Obj] }>()
 const { t } = useI18n()
 const form = useForm()
 
+const client = form.side === 'client'
+const specFor = client ? clientProtocolSpec : protocolSpec
+const titleOf = (s: ProtocolSpec) => t(client ? (s.clientTitleKey ?? s.titleKey) : s.titleKey)
+
 const obj = computed<Obj>(() => (isObj(props.value) ? props.value : {}))
 const type = computed(() => (typeof obj.value.type === 'string' ? obj.value.type : ''))
-const spec = computed(() => (type.value ? protocolSpec(type.value) : undefined))
-const choices = computed(() => protocolsFor(props.parent))
+const spec = computed(() => (type.value ? specFor(type.value) : undefined))
+const choices = computed(() => (client ? clientProtocolsFor(props.parent) : protocolsFor(props.parent)))
 const selected = computed(() => spec.value?.type ?? type.value)
 
-const parts = computed(() => expand({ $ref: '#/$defs/serverProtocol' }, siblingsOf(obj.value), form.root))
+const parts = computed(() => expand({ $ref: `#/$defs/${client ? 'clientProtocol' : 'serverProtocol'}` }, siblingsOf(obj.value), form.root))
 const fields = computed(() => spec.value?.fields[form.side] ?? [])
 
 const typePath = computed(() => pathOf([...props.segments, 'type']))
@@ -50,7 +58,7 @@ const bodies = shallowReactive(new Map<string, Obj>())
 // Types the picker wouldn't offer here (no stage-1 form, or not allowed at this level) stay
 // in it for the session while they have a body to come back to, and the type the entry
 // opened with stays too, so a stray change is never a one-way trip.
-const openedWith = type.value ? (protocolSpec(type.value)?.type ?? type.value) : ''
+const openedWith = type.value ? (specFor(type.value)?.type ?? type.value) : ''
 const extras = computed(() => {
   const offered = new Set(choices.value.map((p) => p.type))
   const out: string[] = []
@@ -59,8 +67,8 @@ const extras = computed(() => {
 })
 // Kept in the picker though it isn't offered here: say why, so it doesn't pass for a normal choice.
 const extraLabel = (k: string) => {
-  const s = protocolSpec(k)
-  return s ? t('forms.protocolNotAllowed', { type: t(s.titleKey) }) : t('forms.protocolYamlOnly', { type: k })
+  const s = specFor(k)
+  return s ? t('forms.protocolNotAllowed', { type: titleOf(s) }) : t('forms.protocolYamlOnly', { type: k })
 }
 function pick(next: string) {
   if (!next || next === selected.value) return
@@ -78,7 +86,17 @@ const CUSTOM: Record<string, string[]> = {
   xhttp: ['protocol'],
   wireguard: ['peers'],
 }
-const custom = computed(() => (spec.value ? (CUSTOM[spec.value.type] ?? []) : []))
+const custom = computed(() => {
+  if (!spec.value) return []
+  if (client) return spec.value.clientCarries ? ['protocol'] : []
+  return CUSTOM[spec.value.type] ?? []
+})
+// The wrapper an inner `protocol` sits in: on the server side only XHTTP has one; on the client
+// side each wrapper is its own parent.
+const innerParent = computed<Parent>(() => (client && spec.value ? (spec.value.type as Parent) : 'xhttp'))
+// shoes only warns when a Reality client has no short_id: it sends the all-zero default
+// (src/config/validate.rs:1527-1534 at v0.3.6), so the form says so instead of flagging it.
+const noShortId = computed(() => client && spec.value?.type === 'reality' && (typeof obj.value.short_id !== 'string' || obj.value.short_id === ''))
 
 // WireGuard: the interface's public key, which every client needs.
 const primed = shallowRef<{ fingerprint: string; publicKey: string } | null>(null)
@@ -116,10 +134,10 @@ const rest = computed(() => {
             @change="pick(($event.target as HTMLSelectElement).value)"
           >
             <option v-if="!selected" value="" disabled>{{ t('forms.protocolPick') }}</option>
-            <option v-for="p in choices" :key="p.type" :value="p.type">{{ t(p.titleKey) }}</option>
+            <option v-for="p in choices" :key="p.type" :value="p.type">{{ titleOf(p) }}</option>
             <option v-for="k in extras" :key="k" :value="k">{{ extraLabel(k) }}</option>
           </select>
-          <a v-if="spec" class="ui-btn ui-btn--ghost" :href="spec.docs" target="_blank" rel="noopener noreferrer" :aria-label="t('forms.docsFor', { protocol: t(spec.titleKey) })">
+          <a v-if="spec" class="ui-btn ui-btn--ghost" :href="spec.docs" target="_blank" rel="noopener noreferrer" :aria-label="t('forms.docsFor', { protocol: titleOf(spec) })">
             {{ t('forms.docs') }}
           </a>
         </div>
@@ -138,6 +156,9 @@ const rest = computed(() => {
       @update="emit('update', $event)"
       @generated="onGenerated"
     >
+      <template #after-short_id>
+        <p v-if="noShortId" class="protocol-note" data-note="short-id">{{ t('forms.client.realityShortId') }}</p>
+      </template>
       <template #after-private_key>
         <PublicKey v-if="spec.type === 'wireguard'" kind="wireguard" :private-key="privateKey" :primed="primed" />
       </template>
@@ -176,7 +197,7 @@ const rest = computed(() => {
           :value="obj.protocol"
           :segments="[...segments, 'protocol']"
           :depth="depth + 1"
-          parent="xhttp"
+          :parent="innerParent"
           @update="setKey('protocol', $event)"
         />
       </template>
@@ -200,6 +221,12 @@ const rest = computed(() => {
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   min-width: 0;
+}
+
+.protocol-note {
+  margin-top: -10px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
 }
 
 .protocol--nested {

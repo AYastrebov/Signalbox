@@ -584,7 +584,26 @@
       "docs": "TUN docs"
     },
     "client": {
-      "noUdp": "This exit can't carry UDP: shoes' client for it is TCP only."
+      "noUdp": "This exit can't carry UDP: shoes' client for it is TCP only.",
+      "realityShortId": "No short ID: shoes sends the all-zero default and warns. Set the one the server expects."
+    },
+    "member": {
+      "groupLegend": "Group · {name}",
+      "clientLegend": "Server {n}",
+      "clientLegendNamed": "Server {n} · {name}",
+      "clientLegendProtocol": "Server {n} · {protocol}",
+      "group": "Group",
+      "groupHelp": "Another exit, by name, from any source. \"direct\" connects straight out.",
+      "groupPick": "Pick a group",
+      "selectorHelp": "Servers defined here, or other groups by name. Each server needs a name, so the pick in the dashboard can be saved.",
+      "moveUp": "Up",
+      "moveDown": "Down",
+      "moveUpLabelled": "Move member {n} up",
+      "moveDownLabelled": "Move member {n} down",
+      "removeLabelled": "Remove member {n}",
+      "addClient": "Add server",
+      "addGroup": "Add group",
+      "defaultFirst": "Not set (the first member)"
     }
   }
 }
