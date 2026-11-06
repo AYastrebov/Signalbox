@@ -87,6 +87,7 @@ async fn config_pipeline_with_real_shoes() {
             main.into_os_string(),
             panel.into_os_string(),
         ],
+        dir.path().to_path_buf(),
         SupervisorTiming::production(),
     );
     let deadline = Instant::now() + Duration::from_secs(30);
