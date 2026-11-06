@@ -113,6 +113,31 @@ describe('routing through exits', () => {
     expect(wrapper.get('[data-hop="0"]').text()).not.toContain('Direct works only')
   })
 
+  it('an exit or chain naming an unknown group opens in its own mode, flagged there', () => {
+    const exit = mountForm(listener(routeThroughExit('gone')))
+    expect(mode(exit)).toBe('exit')
+    expect(problems(exit)).toContainEqual(expect.objectContaining({ messageKey: 'forms.problem.exit.unknownGroup' }))
+    const chain = mountForm(listener(routeThroughChain(['a', 'gone'])))
+    expect(mode(chain)).toBe('chain')
+    expect(problems(chain)).toContainEqual(expect.objectContaining({ path: 'rules.0.client_chain.1', messageKey: 'forms.problem.exit.unknownGroup' }))
+  })
+
+  it('an empty chain opens in chain mode, flagged', () => {
+    const wrapper = mountForm(listener(routeThroughChain([])))
+    expect(mode(wrapper)).toBe('chain')
+    expect(problems(wrapper)).toContainEqual(expect.objectContaining({ messageKey: 'forms.problem.exit.chainEmpty' }))
+  })
+
+  it("a hop's problem describes the hop's selects", () => {
+    const groups = new Map(GROUPS).set('out', { client_group: 'out', client_proxies: ['direct', 'a'] })
+    const wrapper = mountForm(listener(routeThroughChain(['a', { pool: ['out', 'b'] }])), groups)
+    const ids = wrapper.findAll('[data-hop="1"] [data-pool-member]').map((s) => s.attributes('aria-describedby'))
+    expect(ids[0]).toBeTruthy()
+    expect(ids).toEqual([ids[0], ids[0]])
+    expect(wrapper.get(`[id="${ids[0]}"]`).text()).toContain('Direct works only as the first hop')
+    expect(wrapper.get('[data-hop="0"] [data-hop-group]').attributes('aria-describedby')).toBeUndefined()
+  })
+
   it("checks a hop naming a main.yaml group against that group's members", () => {
     const rows: EntryRow[] = [
       { source: 'main', index: 0, kind: 'client_group', entry: { client_group: 'relay', client_proxies: { protocol: { type: 'direct' } } } },

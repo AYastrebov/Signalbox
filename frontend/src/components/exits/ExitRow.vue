@@ -64,10 +64,11 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
 
     <p v-if="item.usedBy.length" class="exit-used" data-test="exit-used-by">
       <span class="exit-used-label">{{ t('exits.usedBy.label') }}</span>
-      <template v-for="(u, i) in item.usedBy" :key="u.key">
-        <RouterLink v-if="u.to" :to="u.to" class="exit-link touch-target">{{ u.text }}</RouterLink>
-        <span v-else>{{ u.text }}</span><span v-if="i < item.usedBy.length - 1" aria-hidden="true">, </span>
-      </template>
+      <!-- Each user and its comma are one flex item, so the comma sits against the name; the comma is read out too, so the users don't run together. -->
+      <span v-for="(u, i) in item.usedBy" :key="u.key" class="exit-use" data-test="exit-use"
+        ><RouterLink v-if="u.to" :to="u.to" class="exit-link touch-target">{{ u.text }}</RouterLink><span v-else class="exit-use-name">{{ u.text }}</span
+        ><template v-if="i < item.usedBy.length - 1">,</template></span
+      >
     </p>
 
     <div v-if="panel" class="exit-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
@@ -229,6 +230,10 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
 
 .exit-used-label {
   color: var(--text-muted);
+}
+
+.exit-use-name {
+  font-family: var(--font-mono);
 }
 
 .exit-link {
