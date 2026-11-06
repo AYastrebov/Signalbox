@@ -43,6 +43,13 @@ const router = createRouter({
       meta: { feature: 'forms-listeners' },
     },
     {
+      path: '/exits',
+      name: 'exits',
+      // Lazy, as the Listeners page: the forms load with this route.
+      component: () => import('../views/ExitsView.vue'),
+      meta: { feature: 'forms-exits' },
+    },
+    {
       path: '/config',
       name: 'config',
       component: () => import('../views/ConfigView.vue'),
