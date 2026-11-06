@@ -1,0 +1,178 @@
+// Stage 4's routing kinds: rule groups (policies and rule-set files) and DNS groups
+// (specs/27-protocol-forms.md, "Stage 4", Routing). Field names come from the schema; the
+// facts beside them from shoes v0.3.6, cited by path under src/.
+import { alias, main, more } from './fields'
+import type { ConditionType, DnsProtocol, FieldSpec, RuleSourceFormat } from './types'
+
+/**
+ * A `rule_group` entry (src/config/types/groups.rs:430-436). `rules` holds rule objects (a
+ * policy group) or rule-set files (a source group), never both (groups.rs:445-497); the form
+ * renders it as rule cards or source cards by the items.
+ */
+export const RULE_GROUP_FIELDS: FieldSpec[] = [
+  main('rule_group', { label: 'ruleGroupName', help: true }),
+  main('rules', { label: 'ruleGroupRules', help: true }),
+  alias('rule', 'rules', 'ruleGroupRules'),
+]
+
+/**
+ * One rule (src/config/types/rules.rs:228-271). Match is `masks`, the action is `action` with
+ * `client_chains`; shoes ignores the chain and `override_address` on a block rule
+ * (rules.rs:263). `client_proxies` is the deprecated spelling of a one-hop chain, kept for
+ * adopted entries.
+ */
+export const RULE_FIELDS: FieldSpec[] = [
+  main('masks', { label: 'ruleMatch', help: true }),
+  alias('mask', 'masks', 'ruleMatch'),
+  main('action', { label: 'ruleAction', help: true }),
+  main('client_chains', { label: 'ruleChains', help: true }),
+  alias('client_chain', 'client_chains', 'ruleChains'),
+  more('override_address', { help: true }),
+  more('no_resolve', { help: true }),
+  more('client_proxies', { label: 'ruleProxies', help: true }),
+  alias('client_proxy', 'client_proxies', 'ruleProxies'),
+]
+
+/**
+ * The Match conditions, in the order the picker offers them (the spec's Match table). Each
+ * predicate key but `all`, `any` and `not` is one; `{path, …}` is a rule-set file and a
+ * bare string shoes' legacy address mask (src/rules/config.rs:13-60, rules/compile.rs:279-325).
+ */
+export const CONDITION_TYPES: ConditionType[] = [
+  { key: 'domain_suffix', labelKey: 'forms.condition.domainSuffix', value: 'names' },
+  { key: 'domain', labelKey: 'forms.condition.domain', value: 'names' },
+  { key: 'subdomains', labelKey: 'forms.condition.subdomains', value: 'names' },
+  { key: 'domain_pattern', labelKey: 'forms.condition.domainPattern', value: 'names' },
+  { key: 'domain_keyword', labelKey: 'forms.condition.domainKeyword', value: 'names' },
+  { key: 'domain_regex', labelKey: 'forms.condition.domainRegex', value: 'names' },
+  { key: 'ip_cidr', labelKey: 'forms.condition.ipCidr', value: 'cidrs' },
+  { key: 'destination_port', labelKey: 'forms.condition.destinationPort', value: 'ports' },
+  // "start:end", ascending, within 1-65535 (rules/compile.rs:132-148).
+  { key: 'destination_port_range', labelKey: 'forms.condition.destinationPortRange', value: 'ranges' },
+  // A source group only; a policy group as a mask is refused (rules/compile.rs:156-160).
+  { key: 'rule_group', labelKey: 'forms.condition.ruleGroup', value: 'group' },
+  { key: 'path', labelKey: 'forms.condition.path', value: 'source' },
+  { key: 'any_destination', labelKey: 'forms.condition.anyDestination', value: 'none' },
+  { key: 'legacy', labelKey: 'forms.condition.legacy', value: 'legacy' },
+]
+
+/**
+ * Predicate keys the conditions can't express: a card whose mask uses `all` or `not`, or an
+ * `any` nested inside a list, opens Match as YAML. A list of conditions is shoes' `any`
+ * already (rules/config.rs:13-60).
+ */
+export const MATCH_YAML_PREDICATES = ['all', 'any', 'not'] as const
+
+/**
+ * A rule-set file source (`RuleSource`, src/rule_set/mod.rs:40-51). `behavior`, `code` and
+ * `attributes` show only for the formats that take them (`RULE_SOURCE_FORMATS`).
+ */
+export const RULE_SOURCE_FIELDS: FieldSpec[] = [
+  main('path', { label: 'sourcePath', help: true }),
+  main('format', { label: 'sourceFormat', help: true }),
+  main('behavior', { label: 'sourceBehavior', help: true }),
+  main('code', { label: 'sourceCode', help: true }),
+  more('attributes', { widget: 'string-list', label: 'sourceAttributes', help: true }),
+]
+
+/**
+ * The rule-set formats, in the order the picker offers them after Detect (no key). Detection
+ * reads the magic bytes, then the extension; a `.dat` never detects (src/rule_set/mod.rs:93-116).
+ * `behavior` is for the Mihomo formats and required for YAML and text; MRS has no classical
+ * one (mod.rs:257-302, rule_set/mrs.rs:50-58). `code` is required for DAT, and `attributes`
+ * is for geosite only (mod.rs:264-309, rule_set/geodata.rs:106).
+ */
+export const RULE_SOURCE_FORMATS: RuleSourceFormat[] = [
+  { format: 'srs', labelKey: 'forms.ruleFormat.srs', extensions: ['srs'], behavior: 'none', code: false, attributes: false },
+  {
+    format: 'mrs',
+    labelKey: 'forms.ruleFormat.mrs',
+    extensions: ['mrs'],
+    behavior: 'optional',
+    behaviors: ['domain', 'ipcidr'],
+    code: false,
+    attributes: false,
+  },
+  { format: 'singbox_json', labelKey: 'forms.ruleFormat.singboxJson', extensions: ['json'], behavior: 'none', code: false, attributes: false },
+  {
+    format: 'mihomo_yaml',
+    labelKey: 'forms.ruleFormat.mihomoYaml',
+    extensions: ['yaml', 'yml'],
+    behavior: 'required',
+    behaviors: ['domain', 'ipcidr', 'classical'],
+    code: false,
+    attributes: false,
+  },
+  {
+    format: 'mihomo_text',
+    labelKey: 'forms.ruleFormat.mihomoText',
+    extensions: ['txt'],
+    behavior: 'required',
+    behaviors: ['domain', 'ipcidr', 'classical'],
+    code: false,
+    attributes: false,
+  },
+  { format: 'geosite_dat', labelKey: 'forms.ruleFormat.geositeDat', extensions: [], behavior: 'none', code: true, attributes: true },
+  { format: 'geoip_dat', labelKey: 'forms.ruleFormat.geoipDat', extensions: [], behavior: 'none', code: true, attributes: false },
+]
+
+/** The label of the format select's first option, Detect (no `format` key). */
+export const RULE_FORMAT_DETECT_KEY = 'forms.ruleFormat.detect'
+
+/**
+ * A `dns_group` entry (src/config/types/dns.rs:189-198). An item in `dns_servers` is a URL, a
+ * server object, or another group's name (dns.rs:81-93).
+ */
+export const DNS_GROUP_FIELDS: FieldSpec[] = [
+  main('dns_group', { label: 'dnsGroupName', help: true }),
+  main('dns_servers', { label: 'dnsServers', help: true }),
+  alias('dns_server', 'dns_servers'),
+  main('fake_ip', { help: true }),
+]
+
+/**
+ * A DNS server written as an object (`DnsServerSpec::WithOptions`, src/config/types/dns.rs:35-76).
+ * `url` is the protocol, host, port and path; `client_chain` is its route. The defaults:
+ * `ip_strategy` ipv4_then_ipv6, timeouts 5 s, one attempt; `native_cache_secs` is for `system`
+ * only (config/validate.rs:863-866).
+ */
+export const DNS_SERVER_FIELDS: FieldSpec[] = [
+  main('url', { label: 'dnsUrl', help: true }),
+  main('server_name', { label: 'dnsServerName', help: true }),
+  main('bootstrap_url', { label: 'dnsBootstrap', help: true }),
+  main('client_chain', { label: 'dnsRoute', help: true }),
+  more('ip_strategy', { help: true }),
+  more('timeout_secs', { label: 'dnsTimeout', help: true }),
+  more('connect_timeout_secs', { label: 'dnsConnectTimeout', help: true }),
+  more('attempts', { label: 'dnsAttempts', help: true }),
+  more('native_cache_secs', { help: true }),
+]
+
+/**
+ * The DNS server protocols, by URL scheme, with the port shoes uses when the URL has none and
+ * the path the form starts `https` and `h3` with; shoes uses the URL's own path
+ * (src/dns/parsed.rs:180-250). There is no `quic://`. `system` takes no chain, and `udp` and
+ * `h3` take a direct one only (src/config/validate.rs:889-908).
+ */
+export const DNS_PROTOCOLS: DnsProtocol[] = [
+  { scheme: 'system', labelKey: 'forms.dnsProtocol.system', serverName: false, route: 'none', nativeCache: true },
+  { scheme: 'udp', labelKey: 'forms.dnsProtocol.udp', port: 53, serverName: false, route: 'direct', nativeCache: false },
+  { scheme: 'tcp', labelKey: 'forms.dnsProtocol.tcp', port: 53, serverName: false, route: 'any', nativeCache: false },
+  { scheme: 'tls', labelKey: 'forms.dnsProtocol.tls', port: 853, serverName: true, route: 'any', nativeCache: false },
+  { scheme: 'https', labelKey: 'forms.dnsProtocol.https', port: 443, path: '/dns-query', serverName: true, route: 'any', nativeCache: false },
+  { scheme: 'h3', labelKey: 'forms.dnsProtocol.h3', port: 443, path: '/dns-query', serverName: true, route: 'direct', nativeCache: false },
+]
+
+/**
+ * Fake IP's options (`FakeIpOptions`, src/dns/fake_ip/options.rs:6-63): the IPv4 range defaults
+ * to 198.18.0.0/15 and IPv6 to none, `max_entries` to 65536, both policies to `forward`.
+ */
+export const FAKE_IP_FIELDS: FieldSpec[] = [
+  main('ipv4_range', { help: true }),
+  main('ipv6_range', { help: true }),
+  main('bypass_domains', { widget: 'string-list', help: true }),
+  more('max_entries', { help: true }),
+  more('missing_family', { help: true }),
+  more('https_records', { help: true }),
+  more('state_file', { label: 'fakeIpStateFile', help: true }),
+]
