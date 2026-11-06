@@ -407,6 +407,104 @@ async fn tun_entries_have_forms_too() {
 }
 
 #[tokio::test]
+async fn client_group_entries_have_forms() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!(
+        "{}- client_group: edge-exit\n  client_proxies:\n    - address: 203.0.113.9:443\n      protocol:\n        type: socks\n",
+        socks(1080)
+    );
+    let rev0 = seed(&c, &custom, vec![]).await;
+    let group = json!({ "client_group": "nl", "client_proxies": [
+        { "name": "nl-1", "address": "203.0.113.7:443", "protocol": { "type": "socks" } }
+    ] });
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/check")),
+        json!({ "entry": group }),
+        rev0,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(v.is_object(), "{v}");
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": group }),
+        rev0,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["revision"]["message"], "Add exit nl");
+    let rev1 = v["revision"]["id"].as_i64().unwrap();
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[0]["kind"], "client_group");
+    let mut edited = group.clone();
+    edited["client_proxies"][0]["address"] = json!("203.0.113.8:443");
+    let v = mutate(
+        &c,
+        &t,
+        "PUT",
+        leak(format!("{ENTRIES}/1")),
+        json!({ "entry": edited }),
+        rev1,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["revision"]["message"], "Edit exit nl");
+    let rev2 = v["revision"]["id"].as_i64().unwrap();
+    // The custom client group (index 1 in the custom text) is adopted.
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/adopt")),
+        json!({ "index": 1 }),
+        rev2,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["revision"]["message"], "Adopt exit edge-exit");
+    let rev3 = v["revision"]["id"].as_i64().unwrap();
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/2/to-yaml")),
+        json!({}),
+        rev3,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+}
+
+#[tokio::test]
+async fn rule_group_entries_still_wait() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(&c, &socks(1080), vec![]).await;
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        ENTRIES,
+        json!({ "entry": { "rule_group": "x", "rules": [] } }),
+        rev,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    assert_eq!(
+        v["message"],
+        "Forms for rule_group entries come in a later stage"
+    );
+}
+
+#[tokio::test]
 async fn non_listener_kind_is_422() {
     let c = ctx(false).await;
     let t = login(&c).await;

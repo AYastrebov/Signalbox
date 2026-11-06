@@ -44,7 +44,8 @@ async fn status_reports_supervisor_state() {
             "config-apply",
             "forms-listeners",
             "forms-adopt",
-            "forms-server-all"
+            "forms-server-all",
+            "forms-exits"
         ])
     );
 }
