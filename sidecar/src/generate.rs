@@ -1,6 +1,7 @@
 //! Keys and IDs for the forms: shoes' own generators (a fixed argument list, no
-//! shell, parsed strictly) and two the hub makes itself (WireGuard keypairs and
-//! Reality short ids, for which shoes has no command).
+//! shell, parsed strictly) and the ones the hub makes itself (WireGuard
+//! keypairs, Reality short ids and the public key of a stored Reality or
+//! WireGuard private key, for which shoes has no command).
 //!
 //! Output of shoes that does not parse, or a failed run, is reported with
 //! key-like text scrubbed ([`scrub_output`]): a generator's output is exactly
@@ -62,6 +63,10 @@ pub enum Generated {
         private_key: String,
         public_key: String,
     },
+    /// Only the public half: the private key is never echoed back.
+    WireguardPublicKey {
+        public_key: String,
+    },
     ShortId {
         short_id: String,
     },
@@ -86,6 +91,10 @@ pub enum GenerateRequest {
         lifetime: String,
     },
     WireguardKeypair,
+    /// The public key of a WireGuard private key, derived in-process.
+    WireguardPublicKey {
+        private_key: String,
+    },
     ShortId,
 }
 
@@ -112,6 +121,7 @@ pub async fn generate_with(
 ) -> Result<Generated, GenerateError> {
     match req {
         GenerateRequest::WireguardKeypair => Ok(wireguard_keypair()),
+        GenerateRequest::WireguardPublicKey { private_key } => wireguard_public_key(&private_key),
         GenerateRequest::ShortId => Ok(Generated::ShortId {
             short_id: hex::encode(random_bytes(8)),
         }),
@@ -187,6 +197,23 @@ fn reality_public_key(private_key: &str) -> Result<Generated, GenerateError> {
     let public = x25519_dalek::PublicKey::from(&secret);
     Ok(Generated::RealityPublicKey {
         public_key: URL_SAFE_NO_PAD.encode(public.as_bytes()),
+    })
+}
+
+/// The public key of a WireGuard private key (standard base64 of 32 bytes, as
+/// `wg pubkey` reads it). The error never echoes the input.
+fn wireguard_public_key(private_key: &str) -> Result<Generated, GenerateError> {
+    let raw = STANDARD
+        .decode(private_key.trim())
+        .ok()
+        .and_then(|v| <[u8; 32]>::try_from(v).ok())
+        .ok_or_else(|| {
+            GenerateError::Invalid("private_key must be 32 bytes as base64 (44 characters)".into())
+        })?;
+    let secret = x25519_dalek::StaticSecret::from(raw);
+    let public = x25519_dalek::PublicKey::from(&secret);
+    Ok(Generated::WireguardPublicKey {
+        public_key: STANDARD.encode(public.as_bytes()),
     })
 }
 
@@ -582,6 +609,26 @@ mod tests {
             hex::decode("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
                 .unwrap();
         assert_eq!(STANDARD.decode(public_key).unwrap(), public);
+    }
+
+    #[test]
+    fn wireguard_public_key_matches_the_keypair() {
+        for _ in 0..20 {
+            let Generated::WireguardKeypair {
+                private_key,
+                public_key,
+            } = wireguard_keypair()
+            else {
+                panic!()
+            };
+            assert_eq!(
+                wireguard_public_key(&private_key).unwrap(),
+                Generated::WireguardPublicKey { public_key }
+            );
+        }
+        // base64url (a Reality key) and the wrong length are refused.
+        assert!(wireguard_public_key("dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo").is_err());
+        assert!(wireguard_public_key("AAAA").is_err());
     }
 
     #[test]
