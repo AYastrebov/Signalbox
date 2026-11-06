@@ -230,11 +230,11 @@ What stage 3 builds: the Exits page, where the operator makes the servers shoes 
 
 **The client form** is the inline client inside a member card: `name`, `address` (host:port, required unless the protocol is `direct`), `transport` (tcp by default; udp only for WireGuard, which defaults to it; quic), `bind_interface`, `tcp_settings`, `quic_settings` (with `transport: quic`), and the protocol. Protocol bodies come from a client registry (`CLIENT_PROTOCOLS`, the client half of the overlay), which reuses stage 1–2's field specs where shoes' client and server fields match, through `ProtocolSection`'s `direction` prop. The coverage test walks `$defs/client`, every `clientProtocol` branch and `clientQuicSettings`. Credentials come from the server's operator, so the client form has no generators except WireGuard's: "Generate keys" makes the client's own key pair (`wireguard-keypair`) and shows the public half for the server's peer list.
 
-**Client wrap rules** (`ProtocolSpec.wrappers` for the client direction):
+**Client wrap rules** (`ProtocolSpec.clientWrappers`; `wrappers` stays the server's):
 
 | Inside | Offered |
 |---|---|
-| TLS (`tls`), Reality, ShadowTLS, WebSocket, XHTTP | every client protocol except `direct` and WireGuard (`validate.rs:1306-1343`) |
+| TLS (`tls`), Reality, ShadowTLS, WebSocket, XHTTP | every client protocol except `direct` and WireGuard (`validate.rs:1306-1343`), and XHTTP only directly inside TLS or Reality (`xhttp/connector.rs:118-210`) |
 | Top level only | `direct`, WireGuard |
 
 Vision (on TLS or Reality) needs VLESS directly inside, and refuses VLESS with native encryption there (`validate.rs:1275-1300`). VLESS-level `vision` needs native encryption and refuses H2mux. Reality needs `sni_hostname` and a valid `public_key`; with no `short_id`, shoes only warns, and so does the form. Snell refuses the 2022 ciphers. A client TLS `cert` needs a `key` and the reverse. `key_exchange_groups` aren't allowed with `shadowtls_password`. The builder confirms each against `validate.rs:1461-1560` and `client.rs`.
@@ -256,7 +256,7 @@ Hop rules, checked after expanding each named group to its members from every so
 
 **The hub.** The entries routes, check, Adopt and Edit as YAML take `client_group` entries. Default revision messages read "Add exit nl" and "Change exit auto". `/status` lists `forms-exits`. A client group change reloads shoes. It never restarts it, since no QUIC, WireGuard or TUN listener changes, and the review dialog's impact reads so. The name check extends as above.
 
-**UDP.** The form says where an exit can't carry UDP instead of offering a switch that does nothing (anti-goals): a SOCKS client is CONNECT only, and the other protocols without `udp_enabled` are listed from each client handler's UDP support in 0.3.6. The builder lists them from the source, with citations, in the registry.
+**UDP.** The form says where an exit can't carry UDP instead of offering a switch that does nothing (anti-goals): a SOCKS client is CONNECT only, and the other protocols without `udp_enabled` are listed from each client handler's UDP support in 0.3.6. In 0.3.6 those are SOCKS, HTTP, Trojan (unless H2mux is on, which carries UDP itself), NaiveProxy and Port forward: their handlers keep shoes' no-UDP default (`tcp/tcp_handler.rs:139`; `ProtocolSpec.noUdp`, cited per protocol in the registry). The wrappers pass on their inner protocol's UDP; `direct` and WireGuard carry it.
 
 **Not in stage 3:** rule forms with per-rule chains (stage 4 brings `rule_group` and reuses the chain editor), `dest_client_chain` on Reality targets and `peer_client_chain` on WireGuard (they stay in "Other fields"), DNS server chains (stage 4), multi-hop group members and `client_chains` on groups (shoes master only), importing an exit from a share link (M5), and presets for exits (the one-server form is short; a URL test prefills its probe).
 

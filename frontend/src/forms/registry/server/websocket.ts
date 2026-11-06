@@ -1,4 +1,4 @@
-import { alias, docs, main, more } from '../fields'
+import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { FieldSpec, ProtocolSpec } from '../types'
 
 // A wrapper: each target, picked by path and headers, carries its own protocol. It sits at the
@@ -7,14 +7,22 @@ import type { FieldSpec, ProtocolSpec } from '../types'
 export const websocket: ProtocolSpec = {
   type: 'websocket',
   aliases: ['ws'],
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('websocket'),
   titleKey: 'forms.protocol.websocket',
   wrappers: ['tls', 'reality', 'shadowtls'],
   carries: 'targets',
+  // The client carries one protocol in any wrapper (validate.rs:1306-1343 at v0.3.6).
+  clientWrappers: ANY_WRAPPER,
+  clientCarries: 'protocol',
   fields: {
     server: [main('targets', { label: 'wsTargets', help: true }), alias('target', 'targets')],
-    client: [],
+    client: [
+      main('matching_path', { label: 'wsClientPath', help: true }),
+      main('protocol'),
+      more('matching_headers', { label: 'wsClientHeaders', help: true }),
+      more('ping_type', { help: true }),
+    ],
   },
 }
 

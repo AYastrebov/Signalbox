@@ -21,6 +21,7 @@ import {
   SHADOWTLS_REMOTE_FIELDS,
   SHADOWTLS_TARGET_FIELDS,
   TLS_TARGET_FIELDS,
+  clientTlsFields,
   tls,
 } from './server/tls'
 import { trojan } from './server/trojan'
@@ -30,10 +31,16 @@ import { vmess } from './server/vmess'
 import { WS_TARGET_FIELDS, websocket } from './server/websocket'
 import { WG_PEER_FIELDS, wireguard } from './server/wireguard'
 import { xhttp } from './server/xhttp'
+import { direct } from './client/direct'
+import { reality } from './client/reality'
+import { shadowtls } from './client/shadowtls'
+import { CLIENT_GROUP_FIELDS, HEALTH_CHECK_FIELDS } from './client/group'
 
 export * from './types'
 export { TUN_DOCS, TUN_FIELDS } from './tun'
 export {
+  CLIENT_GROUP_FIELDS,
+  HEALTH_CHECK_FIELDS,
   REALITY_DOCS,
   REALITY_TARGET_FIELDS,
   SHADOWTLS_DOCS,
@@ -96,4 +103,44 @@ export const QUIC_SETTINGS_FIELDS: FieldSpec[] = [
   more('client_fingerprints', { widget: 'string-list', help: true }),
   alias('client_fingerprint', 'client_fingerprints'),
   more('num_endpoints', { help: true }),
+]
+
+/**
+ * Every client protocol shoes 0.3.6 has, in the order the client picker offers them: direct,
+ * the proxies, the hop-0 and pass-through ones, then the wrappers.
+ */
+export const CLIENT_PROTOCOLS: ProtocolSpec[] = [
+  direct, vless, vmess, trojan, shadowsocks, snell, anytls, naiveproxy, socks, http,
+  wireguard, portforward,
+  tls, reality, shadowtls, websocket, xhttp,
+]
+
+/** The client protocols the picker offers inside a wrapper (or at the top level, with no parent). */
+export const clientProtocolsFor = (parent?: Parent): ProtocolSpec[] =>
+  parent ? CLIENT_PROTOCOLS.filter((p) => p.clientWrappers?.includes(parent)) : CLIENT_PROTOCOLS
+
+/** The client spec for a `type`, by canonical name or any alias the client side accepts. */
+export function clientProtocolSpec(type: string): ProtocolSpec | undefined {
+  return CLIENT_PROTOCOLS.find((p) => p.type === type || (p.clientAliases ?? p.aliases)?.includes(type))
+}
+
+/**
+ * An inline client's own keys (src/config/types/client.rs:304-360 at v0.3.6). `address` is
+ * host:port and not needed for direct; `transport` is tcp unless WireGuard (udp) or QUIC;
+ * `quic_settings` goes with `transport: quic`.
+ */
+export const CLIENT_FIELDS: FieldSpec[] = [
+  main('name', { label: 'clientName', help: true }),
+  main('address', { label: 'clientAddress', help: true }),
+  main('protocol'),
+  more('transport', { label: 'clientTransport', help: true }),
+  more('bind_interface', { label: 'clientBindInterface', help: true }),
+  more('tcp_settings', { help: true }),
+  more('quic_settings', { label: 'clientQuicSettings', help: true }),
+]
+
+/** `quic_settings` on a QUIC client: its TLS settings, minus what only the TLS layer has. */
+export const CLIENT_QUIC_SETTINGS_FIELDS: FieldSpec[] = [
+  main('sni_hostname', { help: true }),
+  ...clientTlsFields(),
 ]

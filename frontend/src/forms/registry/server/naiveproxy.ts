@@ -1,4 +1,4 @@
-import { alias, docs, main, more } from '../fields'
+import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
 
 // Only inside a TLS or Reality target (validate.rs:1772-1778 at v0.3.6), whose ALPN should
@@ -6,10 +6,14 @@ import type { ProtocolSpec } from '../types'
 export const naiveproxy: ProtocolSpec = {
   type: 'naiveproxy',
   aliases: ['naive'],
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('naiveproxy'),
   titleKey: 'forms.protocol.naiveproxy',
   wrappers: ['tls', 'reality'],
+  // The client may sit in any wrapper; the docs say to use it inside TLS. It has no UDP: its
+  // handler keeps shoes' default (src/naiveproxy/naive_client_handler.rs:79, tcp_handler.rs:139).
+  clientWrappers: ANY_WRAPPER,
+  noUdp: true,
   fields: {
     server: [
       main('users', { label: 'naiveUsers', help: true }),
@@ -18,6 +22,10 @@ export const naiveproxy: ProtocolSpec = {
       more('fallback', { label: 'naiveFallback', help: true }),
       more('udp_enabled', { label: 'udpOverTcp', help: true }),
     ],
-    client: [],
+    client: [
+      main('username', { label: 'clientUsername', help: true }),
+      main('password', { widget: 'secret', label: 'clientPassword', help: true }),
+      more('padding', { label: 'naivePadding', help: true }),
+    ],
   },
 }

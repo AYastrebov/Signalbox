@@ -31,6 +31,8 @@ export const docs = (page: string) => `https://shoes-rs.github.io/protocols/${pa
 /**
  * Every wrapper: what a plain stream protocol (VLESS, Trojan, SOCKS, …) may sit inside. shoes
  * validates TLS and Reality targets in its TLS context and ShadowTLS, WebSocket and XHTTP
- * bodies in its stream context (src/config/validate.rs:1700-2080 at v0.3.6).
+ * bodies in its stream context (src/config/validate.rs:1700-2080 at v0.3.6). On the client side
+ * every protocol but direct and WireGuard may sit in any of them (validate.rs:1306-1343), and
+ * XHTTP only directly inside TLS or Reality.
  */
 export const ANY_WRAPPER: Parent[] = ['tls', 'reality', 'shadowtls', 'websocket', 'xhttp']

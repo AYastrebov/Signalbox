@@ -6,16 +6,21 @@ import type { ProtocolSpec } from '../types'
 export const shadowsocks: ProtocolSpec = {
   type: 'shadowsocks',
   aliases: ['ss'],
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('shadowsocks'),
   titleKey: 'forms.protocol.shadowsocks',
   wrappers: ANY_WRAPPER,
+  clientWrappers: ANY_WRAPPER,
   fields: {
     server: [
       main('cipher', { help: true }),
       main('password', { widget: 'generate', generate: 'ss2022-password', label: 'ssPassword', help: true }),
       more('udp_enabled', { help: true }),
     ],
-    client: [],
+    client: [
+      main('cipher', { help: true }),
+      main('password', { widget: 'secret', label: 'ssClientPassword', help: true }),
+      more('udp_enabled', { help: true }),
+    ],
   },
 }
