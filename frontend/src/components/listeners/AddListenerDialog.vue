@@ -1,18 +1,22 @@
 <script setup lang="ts">
 // Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset, an empty
-// protocol form or a TUN device, and the routing (everything direct, or a rule group). It
+// protocol form or a TUN device, and the routing (everything direct, a rule group, or through
+// an exit, spec 27 "Routing a listener through exits"). It
 // builds the entry, keys included, and hands it to the page, whose form does the address and
 // the fields.
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
 import { protocolSpec, SERVER_PROTOCOLS, type Generators } from '../../forms/registry'
+import { routeThroughExit } from '../forms/RouteChoice.vue'
 
 const props = defineProps<{
   open: boolean
   generators: Generators
   /** Policy rule groups from every source, by name. */
   ruleGroups: string[]
+  /** Client groups (exits) from every source, by name. */
+  exitGroups?: string[]
   /** Every port and range in use, in any source (the controller's included). */
   usedPorts: PortUse[]
   existingNames: string[]
@@ -35,7 +39,7 @@ const { t } = useI18n()
 const PROTOCOLS = SERVER_PROTOCOLS.filter((p) => p.type !== 'tls')
 
 const start = shallowRef<string>(`preset:${PRESETS[0].id}`)
-/** `''` is everything direct. */
+/** `''` is everything direct, `group:<name>` a rule group, `exit:<name>` through an exit. */
 const route = shallowRef('')
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
@@ -100,8 +104,12 @@ async function next() {
   error.value = null
   try {
     const { entry, from } = await build()
-    // A rule group by name, as a `rules` list (shoes-config-model.md §5); direct is no `rules` key.
-    emit('create', route.value ? { ...entry, rules: [route.value] } : entry, from)
+    // A rule group by name, as a `rules` list (shoes-config-model.md §5); an exit as one
+    // match-all rule through it; direct is no `rules` key (WireGuard's explicit one stays).
+    const [how, ...rest] = route.value.split(':')
+    const name = rest.join(':')
+    const rules = how === 'group' ? [name] : how === 'exit' ? routeThroughExit(name) : undefined
+    emit('create', rules ? { ...entry, rules } : entry, from)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -148,8 +156,12 @@ function onCancel(e: Event) {
           <span>{{ t('listeners.addDialog.direct') }}</span>
         </label>
         <label v-for="g in ruleGroups" :key="g" class="add-option">
-          <input v-model="route" class="add-radio" type="radio" name="add-route" :value="g" :data-test="`route-${g}`" />
+          <input v-model="route" class="add-radio" type="radio" name="add-route" :value="`group:${g}`" :data-test="`route-${g}`" />
           <span>{{ t('listeners.addDialog.group', { name: g }) }}</span>
+        </label>
+        <label v-for="g in exitGroups ?? []" :key="`exit:${g}`" class="add-option">
+          <input v-model="route" class="add-radio" type="radio" name="add-route" :value="`exit:${g}`" :data-test="`route-exit-${g}`" />
+          <span>{{ t('listeners.addDialog.exit', { name: g }) }}</span>
         </label>
       </fieldset>
 

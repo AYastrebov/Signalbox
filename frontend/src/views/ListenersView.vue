@@ -11,6 +11,7 @@ import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
+import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
@@ -126,6 +127,9 @@ const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 const allRanges = computed(() => rangesInUse(rows.value))
 const ruleGroups = computed(() => policyGroups(rows.value))
 const dnsGroupNames = computed(() => dnsGroups(rows.value))
+/** Every client group from every source: what a listener's exit or chain can name. */
+const exitGroups = computed(() => clientGroups(rows.value))
+const exitNames = computed(() => [...exitGroups.value.keys()])
 const tunDevices = computed(() => rows.value.flatMap((r) => (r.kind === 'tun' && typeof r.entry?.device_name === 'string' ? [r.entry.device_name] : [])))
 const formTitle = computed(() =>
   editing.value?.id === null ? t('listeners.form.new') : t('listeners.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
@@ -216,6 +220,7 @@ const showList = computed(() => desk.value || !editing.value)
           :used-ports="usedPorts"
           :rule-groups="ruleGroups"
           :dns-groups="dnsGroupNames"
+          :client-groups="exitGroups"
           :kind="editing.kind"
           :fresh="editing.fresh"
         />
@@ -231,6 +236,7 @@ const showList = computed(() => desk.value || !editing.value)
       :open="addOpen"
       :generators="generators"
       :rule-groups="ruleGroups"
+      :exit-groups="exitNames"
       :used-ports="allRanges"
       :existing-names="namesInUse(rows)"
       :tun-forms="tunForms"
