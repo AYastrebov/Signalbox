@@ -21,9 +21,10 @@ export function keyFingerprint(key: string): string {
 </script>
 
 <script setup lang="ts">
-// The Reality public key for a stored private key (Ruling R10: the entry keeps only
-// `private_key`). Derived by the hub (generate/reality-public-key), debounced, never refetched
-// for an unchanged key; a pair the generator just returned is used as is. It keeps only the
+// The public key for a stored Reality or WireGuard private key (Ruling R10: the entry keeps only
+// `private_key`). Derived by the hub (generate/reality-public-key or wireguard-public-key),
+// debounced, never refetched for an unchanged key; a pair the generator just returned is used
+// as is. It keeps only the
 // public half and the fingerprint of the key it belongs to.
 import { onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -34,6 +35,8 @@ const props = defineProps<{
   privateKey: string
   /** The pair the generator returned (the private half as a fingerprint), so it needn't be derived again. */
   primed?: { fingerprint: string; publicKey: string } | null
+  /** Which key it is: Reality (base64url) or WireGuard (base64). */
+  kind?: 'reality' | 'wireguard'
 }>()
 
 const { t } = useI18n()
@@ -51,7 +54,7 @@ let seq = 0
 async function derive(key: string) {
   const mine = ++seq
   try {
-    const out = await generate('reality-public-key', { private_key: key })
+    const out = await generate(props.kind === 'wireguard' ? 'wireguard-public-key' : 'reality-public-key', { private_key: key })
     if (mine !== seq) return
     publicKey.value = out.public_key ?? null
     error.value = null

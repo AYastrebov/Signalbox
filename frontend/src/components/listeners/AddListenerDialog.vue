@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset or an empty
-// protocol form, and the routing (everything direct, or a rule group). It builds the entry,
-// keys included, and hands it to the page, whose form does the address and the fields.
+// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset, an empty
+// protocol form or a TUN device, and the routing (everything direct, or a rule group). It
+// builds the entry, keys included, and hands it to the page, whose form does the address and
+// the fields.
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
@@ -15,11 +16,17 @@ const props = defineProps<{
   /** Every port and range in use, in any source (the controller's included). */
   usedPorts: PortUse[]
   existingNames: string[]
+  /** The hub has TUN forms (`forms-server-all`). */
+  tunForms?: boolean
+  /** Device names other TUN entries use. */
+  tunDevices?: string[]
 }>()
 /** What the form needs to know about where the entry came from. */
 export interface AddedFrom {
   certificate: boolean
   noteKey?: string
+  /** A TUN device rather than a listener. */
+  kind?: 'server' | 'tun'
 }
 const emit = defineEmits<{ create: [entry: Record<string, unknown>, from: AddedFrom]; close: [] }>()
 const { t } = useI18n()
@@ -65,12 +72,23 @@ async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFro
     const preset = PRESETS.find((p) => p.id === id)!
     return { entry: await preset.build(props.generators, ctx.value), from: { certificate: !!preset.certificate, noteKey: preset.noteKey } }
   }
+  if (kind === 'tun') {
+    let n = 0
+    while (props.tunDevices?.includes(`tun${n}`)) n++
+    // A private /24 per device, so two TUNs don't overlap.
+    return {
+      entry: { name: freeName('tun', props.existingNames), device_name: `tun${n}`, address: `10.${200 + (n % 50)}.0.1`, netmask: '255.255.255.0' },
+      from: { certificate: false, kind: 'tun' },
+    }
+  }
   const spec = protocolSpec(id)!
   return {
     entry: {
       name: freeName(spec.type, props.existingNames),
       address: `0.0.0.0:${freePort(props.usedPorts)}`,
       ...(spec.transport === 'quic' ? { transport: 'quic', quic_settings: {} } : {}),
+      // WireGuard has no implicit routing (validate.rs:1022-1027): start from everything direct.
+      ...(spec.type === 'wireguard' ? { rules: 'allow-all-direct' } : {}),
       protocol: { type: spec.type },
     },
     from: { certificate: false },
@@ -114,6 +132,13 @@ function onCancel(e: Event) {
           <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`protocol:${p.type}`" :data-test="`protocol-${p.type}`" />
           <span>{{ t(p.titleKey) }}</span>
         </label>
+        <template v-if="tunForms">
+          <p class="add-sub">{{ t('listeners.addDialog.devices') }}</p>
+          <label class="add-option">
+            <input v-model="start" class="add-radio" type="radio" name="add-start" value="tun:" data-test="start-tun" />
+            <span>{{ t('listeners.addDialog.tun') }}</span>
+          </label>
+        </template>
       </fieldset>
 
       <fieldset class="add-group">

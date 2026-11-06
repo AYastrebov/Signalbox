@@ -1,4 +1,4 @@
-import { docs, main, more } from '../fields'
+import { ANY_WRAPPER, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
 
 // The cipher and password go together: 2022 ciphers need a base64 key of the
@@ -9,7 +9,7 @@ export const shadowsocks: ProtocolSpec = {
   sides: ['server'],
   docs: docs('shadowsocks'),
   titleKey: 'forms.protocol.shadowsocks',
-  wrappers: ['tls'],
+  wrappers: ANY_WRAPPER,
   fields: {
     server: [
       main('cipher', { help: true }),

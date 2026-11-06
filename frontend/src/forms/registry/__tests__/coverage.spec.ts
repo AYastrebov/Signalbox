@@ -8,8 +8,15 @@ import {
   QUIC_SETTINGS_FIELDS,
   REALITY_TARGET_FIELDS,
   SERVER_PROTOCOLS,
+  SHADOWTLS_LOCAL_FIELDS,
+  SHADOWTLS_REMOTE_FIELDS,
+  SHADOWTLS_TARGET_FIELDS,
   TLS_TARGET_FIELDS,
+  TUN_FIELDS,
+  WG_PEER_FIELDS,
+  WS_TARGET_FIELDS,
   protocolSpec,
+  protocolsFor,
 } from '..'
 import type { FieldSpec } from '../types'
 
@@ -17,10 +24,24 @@ const root = shoes as unknown as Schema
 const get = (messages: unknown, key: string) =>
   key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], { forms: (messages as { forms: unknown }).forms })
 
-function schemaKeys(ref: string, type?: string): string[] {
-  const data = type ? new Map([['type', type]]) : undefined
+function schemaKeys(ref: string, type?: string, siblings?: Map<string, string>): string[] {
+  const data = type ? new Map([['type', type]]) : siblings
   return [...propertiesOf(expand({ $ref: `#/$defs/${ref}` }, data, root)).keys()].filter((k) => !(type && k === 'type'))
 }
+
+/** Every field list the overlay has besides the protocols' own. */
+const LISTS: Array<[string, FieldSpec[], () => string[]]> = [
+  ['serverEntry', LISTENER_FIELDS, () => schemaKeys('serverEntry')],
+  ['tlsServerTarget', TLS_TARGET_FIELDS, () => schemaKeys('tlsServerTarget')],
+  ['realityServerTarget', REALITY_TARGET_FIELDS, () => schemaKeys('realityServerTarget')],
+  ['serverQuicSettings', QUIC_SETTINGS_FIELDS, () => schemaKeys('serverQuicSettings')],
+  ['shadowTlsServerTarget', SHADOWTLS_TARGET_FIELDS, () => schemaKeys('shadowTlsServerTarget')],
+  ['shadowTlsHandshake (remote)', SHADOWTLS_REMOTE_FIELDS, () => schemaKeys('shadowTlsHandshake', undefined, new Map([['address', 'a:443']]))],
+  ['shadowTlsHandshake (local)', SHADOWTLS_LOCAL_FIELDS, () => schemaKeys('shadowTlsHandshake', undefined, new Map([['cert', 'c']]))],
+  ['websocketServerTarget', WS_TARGET_FIELDS, () => schemaKeys('websocketServerTarget')],
+  ['wireguardPeer', WG_PEER_FIELDS, () => schemaKeys('wireguardPeer')],
+  ['tunEntry', TUN_FIELDS, () => schemaKeys('tunEntry')],
+]
 
 function checkPlaced(label: string, fields: FieldSpec[], keys: string[]) {
   const placed = fields.map((f) => f.key)
@@ -34,10 +55,31 @@ function checkPlaced(label: string, fields: FieldSpec[], keys: string[]) {
 }
 
 describe('registry coverage against the shoes 0.3.6 schema', () => {
-  it('claims the stage-1 protocols', () => {
+  it('claims every server protocol in the schema', () => {
     expect(SERVER_PROTOCOLS.map((p) => p.type)).toEqual([
-      'vless', 'hysteria2', 'tuic', 'trojan', 'shadowsocks', 'anytls', 'socks', 'http', 'mixed', 'tls',
+      'vless', 'hysteria2', 'tuic', 'trojan', 'shadowsocks', 'anytls', 'socks', 'http', 'mixed',
+      'vmess', 'snell', 'naiveproxy', 'wireguard', 'portforward', 'tls', 'websocket', 'xhttp',
     ])
+    const types = (root.$defs as Record<string, Schema>).serverProtocol as { properties: { type: { enum: string[] } } }
+    for (const t of types.properties.type.enum) expect(protocolSpec(t), t).toBeDefined()
+  })
+
+  it('offers only legal combinations inside each wrapper', () => {
+    const inside = (parent: Parameters<typeof protocolsFor>[0]) => protocolsFor(parent).map((p) => p.type)
+    // Never nested: TLS itself, the QUIC-only protocols and WireGuard (validate.rs:1750-1760).
+    for (const parent of ['tls', 'reality', 'shadowtls', 'websocket', 'xhttp'] as const) {
+      for (const top of ['tls', 'hysteria2', 'tuic', 'wireguard']) expect(inside(parent), `${top} in ${parent}`).not.toContain(top)
+    }
+    // NaiveProxy only in TLS or Reality (validate.rs:1772-1778).
+    expect(inside('shadowtls')).not.toContain('naiveproxy')
+    expect(inside('websocket')).not.toContain('naiveproxy')
+    expect(inside('tls')).toContain('naiveproxy')
+    // WebSocket and ShadowTLS can't wrap XHTTP (xhttp.rs:553-575); nothing wraps itself.
+    expect(inside('websocket')).not.toContain('xhttp')
+    expect(inside('shadowtls')).not.toContain('xhttp')
+    expect(inside('websocket')).not.toContain('websocket')
+    expect(inside('xhttp')).not.toContain('xhttp')
+    expect(inside(undefined)).toEqual(SERVER_PROTOCOLS.map((p) => p.type))
   })
 
   for (const spec of SERVER_PROTOCOLS) {
@@ -52,27 +94,24 @@ describe('registry coverage against the shoes 0.3.6 schema', () => {
     })
   }
 
-  it('places every server entry property', () => checkPlaced('serverEntry', LISTENER_FIELDS, schemaKeys('serverEntry')))
-  it('places every TLS target property', () => checkPlaced('tlsServerTarget', TLS_TARGET_FIELDS, schemaKeys('tlsServerTarget')))
-  it('places every Reality target property', () => checkPlaced('realityServerTarget', REALITY_TARGET_FIELDS, schemaKeys('realityServerTarget')))
-  it('places every QUIC settings property', () => checkPlaced('serverQuicSettings', QUIC_SETTINGS_FIELDS, schemaKeys('serverQuicSettings')))
+  for (const [label, fields, keys] of LISTS) {
+    it(`places every ${label} property`, () => checkPlaced(label, fields, keys()))
+  }
 
   it('shows at least one field by default', () => {
     for (const p of SERVER_PROTOCOLS) expect(p.fields.server.some((f) => f.section === 'main'), p.type).toBe(true)
-    for (const list of [TLS_TARGET_FIELDS, REALITY_TARGET_FIELDS, QUIC_SETTINGS_FIELDS, LISTENER_FIELDS]) {
-      expect(list.some((f) => f.section === 'main')).toBe(true)
-    }
+    for (const [label, list] of LISTS) expect(list.some((f) => f.section === 'main'), label).toBe(true)
   })
 
   it('uses generators only on fields that make sense', () => {
-    const all = [...SERVER_PROTOCOLS.flatMap((p) => p.fields.server), ...REALITY_TARGET_FIELDS]
+    const all = [...SERVER_PROTOCOLS.flatMap((p) => p.fields.server), ...LISTS.flatMap(([, list]) => list)]
     for (const f of all.filter((x) => x.generate)) expect(f.widget).toBe('generate')
   })
 
   it('has every label, help text and title in English and Russian', () => {
     const fields = [
       ...SERVER_PROTOCOLS.flatMap((p) => [...p.fields.server, ...p.fields.client]),
-      ...LISTENER_FIELDS, ...TLS_TARGET_FIELDS, ...REALITY_TARGET_FIELDS, ...QUIC_SETTINGS_FIELDS,
+      ...LISTS.flatMap(([, list]) => list),
     ]
     const keys = new Set([...SERVER_PROTOCOLS.map((p) => p.titleKey), ...fields.flatMap((f) => [f.labelKey, f.helpKey])])
     keys.delete(undefined)

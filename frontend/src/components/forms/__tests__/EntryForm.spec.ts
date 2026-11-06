@@ -408,13 +408,14 @@ describe('EntryForm, review round 2', () => {
   const options = (wrapper: ReturnType<typeof mountForm>) => wrapper.get(`${field('protocol.type')} select`).findAll('option').map((o) => o.attributes('value'))
 
   it('keeps a type without a form in the picker, so its body comes back', async () => {
-    const ws = { type: 'websocket', targets: [{ matching_path: '/x', protocol: { type: 'vless', user_id: 'u' } }] }
-    const wrapper = mountForm({ address: '0.0.0.0:80', protocol: ws })
-    expect(wrapper.get(`${field('protocol.type')} option[value="websocket"]`).text()).toContain('YAML')
+    // A type from a newer shoes (sudoku_mask is on master, not in 0.3.6).
+    const mask = { type: 'sudoku_mask', password: 'p', protocol: { type: 'vless', user_id: 'u' } }
+    const wrapper = mountForm({ address: '0.0.0.0:80', protocol: mask })
+    expect(wrapper.get(`${field('protocol.type')} option[value="sudoku_mask"]`).text()).toContain('YAML')
     await pickType(wrapper, 'socks')
-    expect(options(wrapper)).toContain('websocket')
-    await pickType(wrapper, 'websocket')
-    expect(last(wrapper)!.protocol).toEqual(ws)
+    expect(options(wrapper)).toContain('sudoku_mask')
+    await pickType(wrapper, 'sudoku_mask')
+    expect(last(wrapper)!.protocol).toEqual(mask)
   })
 
   it('opens a fresh entry without showing its problems until touched or submitted', async () => {
@@ -451,7 +452,8 @@ describe('EntryForm, review round 2', () => {
     await wrapper.get('[data-other="root"] textarea').setValue('pin: 0123\ncount: 7')
     expect(last(wrapper)!.pin).toBe('0123')
     expect(last(wrapper)!.count).toBe(7)
-    await wrapper.get(`${field('rules')} textarea`).setValue('- masks: 0123')
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('custom')
+    await wrapper.get('[data-route="rules"] textarea').setValue('- masks: 0123')
     expect(last(wrapper)!.rules).toEqual([{ masks: '0123' }])
   })
 
@@ -478,8 +480,9 @@ describe('EntryForm, YAML values shoes reads differently', () => {
     expect(wrapper.get('[data-other="root"] .field-problem').text()).toBe(
       '9007199254740993 is too large a number to keep exactly. If it is a string, quote it: "9007199254740993".',
     )
-    await wrapper.get(`${field('rules')} textarea`).setValue('- masks: .inf')
-    expect(wrapper.get(`${field('rules')} .field-problem`).text()).toContain('.inf')
+    await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('custom')
+    await wrapper.get('[data-route="rules"] textarea').setValue('- masks: .inf')
+    expect(wrapper.get('[data-route="rules"] .field-problem').text()).toContain('.inf')
     expect(wrapper.emitted('update:modelValue')?.length ?? 0).toBe(before)
   })
 })

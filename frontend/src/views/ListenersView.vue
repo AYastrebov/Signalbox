@@ -18,6 +18,7 @@ import {
   addressText,
   appendItem,
   controlNames,
+  dnsGroups,
   layers,
   namesInUse,
   policyGroups,
@@ -36,6 +37,7 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { useReviewDialog } from '../composables/useReviewDialog'
 import { customItems, cutItem } from '../forms/custom-items'
 import type { Generators } from '../forms/registry'
+import type { EntryKind } from '../forms/validate'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
@@ -72,6 +74,8 @@ const rows = computed<EntryRow[]>(() => entries.view.value?.rows ?? [])
 const live = computed(() => entries.view.value?.live ?? null)
 const names = computed(() => controlNames(rows.value))
 const adoptable = computed(() => session.features.includes('forms-adopt'))
+/** The hub takes TUN entries in its forms (stage 2). */
+const tunForms = computed(() => session.features.includes('forms-server-all'))
 const panelRows = computed(() => rows.value.filter((r) => r.source === 'panel'))
 
 const connectionsByName = computed(() => {
@@ -128,6 +132,8 @@ interface Editing {
   base: { live: number | null; entry: Obj } | null
   certificate: boolean
   noteKey?: string
+  /** A listener or a TUN: which form, and which schema the entry's keys are sorted by. */
+  kind: EntryKind
 }
 /** A row draft: the operator's entry, and the row it was made from. A new listener's has no base. */
 interface StoredDraft {
@@ -206,14 +212,21 @@ function openNew(entry: Obj, from: AddedFrom) {
   addOpen.value = false
   draftRestored.value = false
   conflict.value = null
-  void openForm({ key: 'new', id: null, fresh: true, original: null, base: null, certificate: from.certificate, noteKey: from.noteKey }, entry, addButton.value)
+  void openForm(
+    { key: 'new', id: null, fresh: true, original: null, base: null, certificate: from.certificate, noteKey: from.noteKey, kind: from.kind ?? 'server' },
+    entry,
+    addButton.value,
+  )
 }
+
+/** A new entry's draft holds only the entry: a TUN is the one with a device, as the hub reads it (managed.rs entry_kind). */
+const draftKind = (entry: Obj): EntryKind => ('device_name' in entry || 'device_fd' in entry) && !('protocol' in entry) ? 'tun' : 'server'
 
 function resumeNew() {
   if (!newDraft.value) return
   draftRestored.value = true
   conflict.value = null
-  void openForm({ key: 'new', id: null, fresh: true, original: null, base: null, certificate: false }, newDraft.value)
+  void openForm({ key: 'new', id: null, fresh: true, original: null, base: null, certificate: false, kind: draftKind(newDraft.value) }, newDraft.value)
 }
 
 function discardNew() {
@@ -230,7 +243,7 @@ function openRow(r: EntryRow) {
   // Someone changed the row since the draft was made: offer it, don't apply it.
   conflict.value = saved && !same ? saved : null
   void openForm(
-    { key: rowKey(r), id: r.id, fresh: false, original: r.entry, base: { live: live.value, entry: r.entry }, certificate: false },
+    { key: rowKey(r), id: r.id, fresh: false, original: r.entry, base: { live: live.value, entry: r.entry }, certificate: false, kind: r.kind === 'tun' ? 'tun' : 'server' },
     same ? saved.entry : r.entry,
   )
 }
@@ -304,6 +317,8 @@ const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 /** For a new listener: every port and range in use, the controller's included. */
 const allRanges = computed(() => rangesInUse(rows.value))
 const ruleGroups = computed(() => policyGroups(rows.value))
+const dnsGroupNames = computed(() => dnsGroups(rows.value))
+const tunDevices = computed(() => rows.value.flatMap((r) => (r.kind === 'tun' && typeof r.entry?.device_name === 'string' ? [r.entry.device_name] : [])))
 const formTitle = computed(() =>
   editing.value?.id === null ? t('listeners.form.new') : t('listeners.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
 )
@@ -371,7 +386,8 @@ async function loadLive() {
   await reloadAll()
 }
 
-const sorted = (entry: Obj) => (schema.value ? (sortKeys(entry, { $ref: '#/$defs/serverEntry' }, schema.value as Schema) as Obj) : entry)
+const sorted = (entry: Obj, kind: EntryKind) =>
+  schema.value ? (sortKeys(entry, { $ref: `#/$defs/${kind === 'tun' ? 'tunEntry' : 'serverEntry'}` }, schema.value as Schema) as Obj) : entry
 
 async function save() {
   const e = editing.value
@@ -379,7 +395,7 @@ async function save() {
   if (!e || !form.value || starting.value || conflict.value) return
   // Gate on every problem the form knows, not only the ones on screen.
   if (form.value.submit().length) return
-  const entry = sorted(formValue.value)
+  const entry = sorted(formValue.value, e.kind)
   const label = editedName.value ?? (e.id === null ? '' : labelOf(e.key))
   starting.value = true
   refused.value = []
@@ -544,7 +560,7 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('listeners.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('listeners.draft.discard') }}</button>
         </div>
-        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :busy="busy || !schema" @action="rowAction" />
+        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :busy="busy || !schema" @action="rowAction" />
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" :aria-labelledby="'listener-form-title'" data-test="listener-form">
@@ -590,6 +606,9 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
           side="server"
           :existing-names="existingNames"
           :used-ports="usedPorts"
+          :rule-groups="ruleGroups"
+          :dns-groups="dnsGroupNames"
+          :kind="editing.kind"
           :fresh="editing.fresh"
         />
         </div>
@@ -606,6 +625,8 @@ const busy = computed(() => review.phase.value === 'reloading' || starting.value
       :rule-groups="ruleGroups"
       :used-ports="allRanges"
       :existing-names="namesInUse(rows)"
+      :tun-forms="tunForms"
+      :tun-devices="tunDevices"
       @create="openNew"
       @close="addOpen = false"
     />

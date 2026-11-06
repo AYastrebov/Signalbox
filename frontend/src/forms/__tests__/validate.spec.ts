@@ -41,4 +41,11 @@ describe('validateEntry', () => {
       expect(validateEntry({ ...good, address: ['0.0.0.0:1'], quic_settings: null })).toEqual([])
     })
   })
+
+  it('checks a TUN entry against $defs/tunEntry', () => {
+    expect(validateEntry({ device_name: 'tun0', address: '10.0.0.1' }, 'tun')).toEqual([])
+    expect(validateEntry({ device_name: 'tun0', bogus: 1 }, 'tun').some((p) => p.path === 'bogus')).toBe(true)
+    // A TUN isn't a server entry.
+    expect(validateEntry({ device_name: 'tun0', address: '10.0.0.1' }).length).toBeGreaterThan(0)
+  })
 })

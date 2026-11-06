@@ -70,7 +70,9 @@
       "next": "Continue",
       "cancel": "Cancel",
       "generating": "Generating keys…",
-      "failed": "Couldn't generate keys: {message}"
+      "failed": "Couldn't generate keys: {message}",
+      "devices": "A device",
+      "tun": "TUN device (VPN mode)"
     },
     "adopt": {
       "comments": "The comment lines directly above this entry are removed from the YAML text, and so are comments inside it: a panel entry can't keep them.",

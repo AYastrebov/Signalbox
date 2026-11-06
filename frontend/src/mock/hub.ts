@@ -273,7 +273,7 @@ function status() {
     admin_version: 'mock',
     mode: 'hub',
     shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.6', last_error: null },
-    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt'],
+    features: ['controller-proxy', 'config-apply', 'forms-listeners', 'forms-adopt', 'forms-server-all'],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
   }
 }
@@ -500,16 +500,17 @@ const refuse = (message: string, line: number | null = null, entry: number | nul
 
 const unprocessable = (message: string) => json(422, { message })
 
-/** Stage 1 has forms for server entries only. */
+/** Stage 2 has forms for server entries and TUNs, as the hub's require_listener. */
 function requireServer(entry: unknown): Response | null {
   if (!isObject(entry)) return unprocessable('The entry must be a JSON object')
   const kind = entryKind(entry)
-  return kind === 'server' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
+  return kind === 'server' || kind === 'tun' ? null : unprocessable(`Forms for ${kind} entries come in a later stage`)
 }
 
+const isTun = (entry: unknown) => isObject(entry) && entryKind(entry) === 'tun'
 const label = (entry: unknown, fallback: string) => {
   const name = isObject(entry) && typeof entry.name === 'string' ? entry.name : null
-  return name === null ? fallback : `listener ${name}`
+  return name === null ? fallback : `${isTun(entry) ? 'TUN' : 'listener'} ${name}`
 }
 
 const messageOr = (given: unknown, fallback: string) => (typeof given === 'string' && given.trim() ? given : fallback)
@@ -558,7 +559,7 @@ function addEntry({ b, rows, custom }: EntryCtx) {
   if (!Number.isInteger(position) || position < 0 || position > rows.length) {
     return unprocessable(`Position ${position} is out of range (0 to ${rows.length})`)
   }
-  const message = messageOr(b.message, `Add ${label(b.entry, 'listener')}`)
+  const message = messageOr(b.message, `Add ${label(b.entry, isTun(b.entry) ? 'TUN' : 'listener')}`)
   rows.splice(position, 0, { id: nextRowId(rows), enabled: true, note: b.note ?? '', entry: b.entry })
   return { rows, custom, message }
 }
@@ -727,6 +728,13 @@ function generateRoute(kind: string, init: RequestInit): Response {
       return reply(200, { private_key: b64url(randomBytes(32)), public_key: b64url(randomBytes(1952)) })
     case 'wireguard-keypair':
       return reply(200, { private_key: b64(randomBytes(32)), public_key: b64(randomBytes(32)) })
+    case 'wireguard-public-key': {
+      // 32 bytes as 44 standard base64 characters.
+      if (typeof o.private_key !== 'string' || !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(o.private_key.trim())) {
+        return reply(422, { message: 'private_key must be 32 bytes as base64 (44 characters)' })
+      }
+      return reply(200, { public_key: b64(randomBytes(32)) })
+    }
     case 'ss2022-password': {
       const cipher = typeof o.cipher === 'string' ? o.cipher : ''
       if (!SS2022_CIPHERS.includes(cipher)) return reply(422, { message: `cipher must be one of ${SS2022_CIPHERS.join(', ')}` })

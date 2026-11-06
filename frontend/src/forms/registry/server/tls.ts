@@ -61,3 +61,36 @@ export const REALITY_TARGET_FIELDS: FieldSpec[] = [
   more('override_rules', { help: true }),
   alias('override_rule', 'override_rules'),
 ]
+
+/** The ShadowTLS page on the docs site. */
+export const SHADOWTLS_DOCS = docs('shadowtls')
+
+/** A `shadowtls_targets` entry. The map key is the server name; `handshake` and `protocol` are nested by the form. */
+export const SHADOWTLS_TARGET_FIELDS: FieldSpec[] = [
+  main('password', { widget: 'secret', label: 'shadowtlsPassword', help: true }),
+  main('handshake', { help: true }),
+  main('protocol'),
+  more('override_rules', { help: true }),
+  alias('override_rule', 'override_rules'),
+]
+
+/**
+ * A ShadowTLS handshake, in shoes' two forms: remote (a real TLS server's `address`) unless
+ * `cert` or `key` is set, then local (server.rs:620-670 at v0.3.6).
+ */
+export const SHADOWTLS_REMOTE_FIELDS: FieldSpec[] = [
+  main('address', { label: 'handshakeAddress', help: true }),
+  more('client_chain', { label: 'handshakeChain', help: true }),
+  more('client_proxies', { label: 'clientProxies', help: true }),
+  alias('client_proxy', 'client_proxies'),
+]
+export const SHADOWTLS_LOCAL_FIELDS: FieldSpec[] = [
+  main('cert', { widget: 'certificate', help: true }),
+  main('key', { widget: 'certificate', help: true }),
+  more('alpn_protocols', { widget: 'string-list', help: true }),
+  alias('alpn_protocol', 'alpn_protocols'),
+  more('client_ca_certs', { widget: 'string-list', help: true }),
+  alias('client_ca_cert', 'client_ca_certs'),
+  more('client_fingerprints', { widget: 'string-list', help: true }),
+  alias('client_fingerprint', 'client_fingerprints'),
+]
