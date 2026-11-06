@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Milestone 3, stages 1 and 2 (spec 27): listeners from forms instead of YAML.
+Milestone 3, stages 1 to 3 (spec 27): listeners and exits from forms instead of YAML.
 
 ### Added
+- Exits page (hub mode): every client group shoes connects out through, from the panel, the YAML editor and `main.yaml`, with its type, a line per member (`nl-1 · VLESS · Reality · 203.0.113.7:443`), the controller's current pick (a selector's choice, a URL test's fastest member with its delay, a fallback's member) linked to the Proxies page, and the entries that use it. Add one server (a group named after the exit, holding one client) or a group of existing exits: selector, URL test, fallback or round robin. Disable, reorder, delete, adopt and move back to YAML as on the Listeners page.
+- Client forms for every client protocol in shoes 0.3.6 (VLESS, VMess, Trojan, Shadowsocks, Snell, AnyTLS, NaiveProxy, SOCKS, HTTP, WireGuard, Port forward, direct) and the TLS, Reality, ShadowTLS, WebSocket and XHTTP wrappers, with a picker that offers only what shoes nests. A WireGuard client generates its own key pair. Where an exit can't carry UDP (SOCKS, HTTP, Trojan without H2mux, NaiveProxy, Port forward) the form says so.
+- The group form: members as cards that reorder, each another exit or a server written inline; switching the type keeps the members and remembers the settings the new type drops; a URL test starts with a probe URL, a fallback with a health check. The form flags what shoes 0.3.6 refuses before you save: an unnamed selector member, repeated members, a cycle or an unknown exit, a name another entry or inline client already has, an out-of-range interval or timeout, a probe URL shoes won't call.
+- Route a listener through an exit, or through a chain of exits with a pool at any hop, from its routing choice and the Add Listener dialog. Each hop is checked against the exits it names: direct, WireGuard and XHTTP over QUIC only at the first hop.
+- Deleting, disabling or renaming an exit that other entries use warns first and lists them, and renaming one a selector picks from says the saved pick goes.
+- Hub: client groups in the entries routes, check, Adopt and Edit as YAML (revisions read "Add exit nl", "Edit exit nl"), and the `forms-exits` feature flag. The name check now covers inline client names in group members, rule chains and pools.
 - Forms for every other server protocol and wrapper in shoes 0.3.6: VMess, Snell, NaiveProxy, WireGuard, Port forward, ShadowTLS targets (with a remote or local handshake), WebSocket targets and XHTTP. A wrapper's protocol picker offers only what shoes accepts inside it, and the forms flag what shoes 0.3.6 refuses before you save: XHTTP's HTTP version against its TLS ALPN, Reality or QUIC listener, WireGuard's address, UDP transport, MTU and explicit routing, VMess without AEAD, one server name in two kinds of target.
 - WireGuard listeners: add peers with new keys (the peer's private key is shown once, for the client's config, and the next free tunnel address is filled in), and the form shows the interface's public key, derived from its private key.
 - Routing and DNS for each listener as a choice instead of YAML: everything direct, block everything, a rule group, or your own rules; the system resolver, a DNS group, or your own DNS.
@@ -23,7 +29,7 @@ Milestone 3, stages 1 and 2 (spec 27): listeners from forms instead of YAML.
 - Hub: entries routes under `/api/v1/entries` and key generators under `/api/v1/generate` (Reality and ML-DSA-65 key pairs, the Reality public key for a stored private key, Shadowsocks 2022 passwords, UUIDs, VLESS encryption strings, WireGuard key pairs, Reality short ids). The `/status` feature flags `forms-listeners` and `forms-adopt` gate the page. Mock: `VITE_MOCK_HUB=true` covers all of it.
 
 ### Changed
-- On phones (768 px and narrower) the top bar no longer runs off the screen. The Configure pages (Listeners and Config, hub mode) fold into one Configure item that opens a menu, and Settings, the theme toggle and sign-out or lock move into a More menu, which also shows the connection status. Direct mode has no Configure item; its More menu holds the same controls.
+- On phones (768 px and narrower) the top bar no longer runs off the screen. The Configure pages (Listeners, Exits and Config, hub mode) fold into one Configure item that opens a menu, and Settings, the theme toggle and sign-out or lock move into a More menu, which also shows the connection status. Direct mode has no Configure item; its More menu holds the same controls.
 - Names must be unique within their kind, as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace, and servers, TUNs and client groups share the controller's names. The hub refuses a duplicate across panel entries, the YAML editor and `main.yaml` with a message naming the other entry, before `shoes check` runs.
 
 ### Fixed

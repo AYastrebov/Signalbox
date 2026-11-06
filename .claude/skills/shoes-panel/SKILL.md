@@ -10,7 +10,8 @@ description: >
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
   outbounds, rules, logs, traffic charts, the config editor, the Listeners page,
-  protocol forms (EntryForm, presets, Adopt, Edit as YAML), the form registry
+  the Exits page, protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
+  groups, chains of exits), the form registry
   and schema walker, or the hub's /entries and /generate routes. Even casual mentions
   like "add a page", "new card component", or "change the sidebar" should trigger
   this skill.
@@ -30,9 +31,11 @@ shoes config. It runs in two modes (`lib/app-mode.ts`): **direct**, where the
 browser holds controller URLs and secrets, and **hub**, where it is served by
 the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
 controller through the hub's proxy. In hub mode it also edits shoes' config: the
-YAML editor (`/config`, spec 26) and the protocol forms on the Listeners page
-(`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN);
-exits, routing, users and share links come with later stages and milestones. Project rules live
+YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
+(`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)
+and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
+listener through an exit or a chain of exits); rule and DNS forms, users and
+share links come with later stages and milestones. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
@@ -53,9 +56,10 @@ frontend/src/
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlow*, TopDestinationsCard
 │   ├── forms/               EntryForm and its parts (spec 27, lazy only)
 │   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
+│   ├── exits/               Exits page parts: list, rows, add dialog, exit-info
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
-├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, presets, entry-yaml
+├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, exit-rules, presets, entry-yaml
 ├── lib/                     app-mode, endpoint, hub-api, session-expiry, api-error,
 │                            runtime-config, vault, migrations
 ├── mock/                    Mock controller (data.ts + server.ts) and mock hub (hub.ts, VITE_MOCK_HUB)
@@ -68,7 +72,7 @@ frontend/src/
 
 For a file-by-file reference, read [references/architecture.md](references/architecture.md).
 For the protocol forms (schema walker, registry overlay, `EntryForm`, the Listeners
-page, the hub's `/entries` and `/generate` routes and the mock hub), read its
+and Exits pages, the hub's `/entries` and `/generate` routes and the mock hub), read its
 "Protocol forms" section and [references/component-patterns.md](references/component-patterns.md)
 ("Forms and Listeners Components").
 
