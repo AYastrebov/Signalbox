@@ -371,3 +371,24 @@ async fn check_reports_a_nested_client_name_clash() {
         "{res:?}"
     );
 }
+
+#[tokio::test]
+async fn check_reports_an_inline_name_repeating_its_servers() {
+    let c = ctx(false).await;
+    let managed = ManagedEntry {
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry: json!({ "client_group": "g", "client_proxies": [
+            { "name": "g", "address": "127.0.0.1:1", "protocol": { "type": "socks" } }
+        ] }),
+    };
+    let res = c.pipeline.check("", Some(vec![managed])).await.unwrap();
+    assert!(!res.ok);
+    assert!(
+        res.problems
+            .iter()
+            .any(|p| p.message == "name `g` is defined more than once in panel entry 1"),
+        "{res:?}"
+    );
+}

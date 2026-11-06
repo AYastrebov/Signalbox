@@ -28,6 +28,12 @@ use super::managed::{ManagedEntry, load_unresolved, resolve_scalar, yaml_to_json
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
+/// Stands in for the `name` of an inline client in `name_clashes`: it shares
+/// the control namespace, but unlike an item's own names it always clashes
+/// with an earlier name of the same item (shoes claims the item's own name
+/// first, then each nested client's).
+const INLINE: &str = "client";
+
 /// The top-level keys whose string value defines a name.
 const NAME_KEYS: [&str; 6] = [
     "name",
@@ -143,6 +149,9 @@ fn client(map: &serde_json::Map<String, Value>, out: &mut Vec<String>) {
 fn rules(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Array(items) => items.iter().for_each(|v| rules(v, out)),
+        // A block rule's chain is parsed and dropped (rules.rs:229-263,
+        // `visit_action` visits only Allow): its clients claim nothing.
+        Value::Object(rule) if rule.get("action").and_then(Value::as_str) == Some("block") => {}
         Value::Object(rule) => walk_keys(
             rule,
             &[
@@ -247,7 +256,7 @@ fn target(value: &Value, out: &mut Vec<String>) {
 /// The namespace a defining key belongs to, and how messages call the kind.
 fn namespace(key: &str) -> (&'static str, &'static str) {
     match key {
-        "name" => ("control", "name"),
+        "name" | INLINE => ("control", "name"),
         "client_group" => ("control", "client group"),
         "rule_group" => ("rule_group", "rule group"),
         "pem" => ("pem", "pem"),
@@ -333,7 +342,7 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
                 names.extend(
                     inline_client_names(&json)
                         .into_iter()
-                        .map(|name| ("name", name)),
+                        .map(|name| (INLINE, name)),
                 );
             }
             (line, names)
@@ -347,7 +356,15 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
 pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> Vec<Problem> {
     let mut defs: Vec<(Place, Vec<(&'static str, String)>)> = managed
         .iter()
-        .map(|row| (Place::Managed(row.id), defined_names(&row.entry)))
+        .map(|row| {
+            let mut names = own_names(&row.entry);
+            names.extend(
+                inline_client_names(&row.entry)
+                    .into_iter()
+                    .map(|name| (INLINE, name)),
+            );
+            (Place::Managed(row.id), names)
+        })
         .collect();
     // validate_custom's lines point at the item's `-`; fall back to the
     // node's own line when the text doesn't validate (it's refused earlier).
@@ -366,14 +383,17 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
     let mut first: HashMap<(&str, &str), Place> = HashMap::new();
     let mut problems = Vec::new();
     for (place, names) in &defs {
-        // One item can't be two kinds at once, so a `name` and a
-        // `client_group` of the same text there is not a clash; the same key
-        // twice (a nested client repeating a name) is.
+        // One item can't be two kinds at once, so its own `name` and
+        // `client_group` of the same text are not a clash; a nested client
+        // repeating any name of the item is.
         let mut seen_here: Vec<(&str, &str, &str)> = Vec::new();
         for (key, name) in names {
             let (ns, label) = namespace(key);
             let id = (ns, name.as_str());
-            if seen_here.iter().any(|s| (s.0, s.1) == id && s.2 != *key) {
+            if seen_here
+                .iter()
+                .any(|s| (s.0, s.1) == id && s.2 != *key && s.2 != INLINE && *key != INLINE)
+            {
                 continue;
             }
             seen_here.push((ns, name.as_str(), key));
@@ -764,5 +784,50 @@ mod tests {
             p[0].message,
             "name `nl` is already defined by the custom entry at line 1"
         );
+    }
+
+    #[test]
+    fn inline_name_clashes_with_its_own_item() {
+        let member = client("g");
+        let managed = [row(
+            1,
+            true,
+            json!({ "client_group": "g", "client_proxies": [member] }),
+        )];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `g` is defined more than once in panel entry 1"
+        );
+
+        let managed = [row(
+            2,
+            true,
+            json!({ "name": "edge", "address": "a:1", "rules": [{
+                "masks": "0.0.0.0/0", "client_chain": client("edge") }] }),
+        )];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `edge` is defined more than once in panel entry 2"
+        );
+    }
+
+    #[test]
+    fn block_rule_clients_claim_nothing() {
+        let managed = [
+            row(1, true, json!({ "name": "edge", "address": "a:1" })),
+            row(
+                2,
+                true,
+                json!({ "address": "a:2", "rules": [{
+                    "masks": "0.0.0.0/0", "action": "block", "client_chain": client("edge") }] }),
+            ),
+        ];
+        assert!(name_clashes(&managed, "", "").is_empty());
+        let allow = json!({ "rules": [{ "action": "allow", "client_chain": client("a") }] });
+        assert_eq!(inline_client_names(&allow), ["a"]);
     }
 }
