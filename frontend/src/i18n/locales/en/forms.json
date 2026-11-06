@@ -929,6 +929,60 @@
       "resolved": "Resolves to {path}",
       "detected": "Detected from the file. By its extension it's {format}.",
       "behaviorUnset": "Not set"
+    },
+    "dnsServer": {
+      "legend": "Server {n}",
+      "moveUpLabelled": "Move server {n} up",
+      "moveDownLabelled": "Move server {n} down",
+      "removeLabelled": "Remove server {n}",
+      "add": "Add server",
+      "addGroup": "Add DNS group",
+      "noGroups": "No other DNS groups yet, so there is none to add here.",
+      "kind": "Type",
+      "kindServer": "A DNS server",
+      "kindGroup": "Another DNS group",
+      "group": "DNS group",
+      "groupHelp": "Its servers are used here, in its order. A group with fake IP is better named directly.",
+      "protocol": "Protocol",
+      "systemHelp": "The operating system’s resolver. It has no host and no route.",
+      "host": "Host",
+      "hostHelp": "An IP address, or a hostname with a bootstrap resolver.",
+      "port": "Port",
+      "portHelp": "Empty: the protocol’s port.",
+      "path": "Path",
+      "pathHelp": "The DNS query path, usually /dns-query.",
+      "rawHelp": "This URL has parts the fields can’t show, so it’s edited as text and saved as typed.",
+      "bootNone": "None",
+      "bootUrl": "A DNS URL with an IP",
+      "bootGroup": "A DNS group",
+      "bootUrlLabel": "Bootstrap URL",
+      "bootGroupLabel": "Bootstrap DNS group",
+      "routeNone": "The system resolver takes no route. Pick Direct to remove this one.",
+      "routeDirectOnly": "{protocol} servers go direct only.",
+      "route": {
+        "direct": "Direct",
+        "exit": "Through an exit",
+        "chain": "Through a chain of exits",
+        "yaml": "Route as YAML"
+      }
+    },
+    "fakeIp": {
+      "mode": "Fake IP",
+      "off": "Off",
+      "on": "On, with shoes’ defaults",
+      "custom": "Custom",
+      "onHelp": "Fake addresses from 198.18.0.0/15, up to 65536 names.",
+      "customHelp": "Changing a range, the maximum or the state file restarts shoes when applied."
+    },
+    "dnsPreset": {
+      "cloudflare": "Cloudflare",
+      "cloudflareNote": "DNS over HTTPS at 1.1.1.1.",
+      "google": "Google",
+      "googleNote": "DNS over HTTPS at 8.8.8.8.",
+      "quad9": "Quad9",
+      "quad9Note": "DNS over HTTPS at 9.9.9.9, with malware blocking.",
+      "fakeIpTun": "Fake IP for TUN",
+      "fakeIpTunNote": "Cloudflare, answering with fake addresses so a TUN device can route by name."
     }
   }
 }
