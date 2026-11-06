@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/config/revisions/{id}/restore", post(restore))
         .route("/config/drift/import", post(drift_import))
         .route("/config/drift/overwrite", post(drift_overwrite))
+        .route("/config/reload", post(reload))
         .route("/config/schema", get(schema))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
@@ -96,6 +97,18 @@ async fn put_config(
         })
         .await;
     finish(&state, &session.username, Audit::Outcome, result).await
+}
+
+/// Reloads shoes on the live file, for files it reads that the hub doesn't
+/// write (rule sets, PEM paths). No revision; audited as `config_reloaded`.
+async fn reload(
+    session: Session,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let expected_live = if_match(&headers)?;
+    let result = state.pipeline.reload(expected_live).await;
+    finish(&state, &session.username, Audit::Reload, result).await
 }
 
 #[derive(Deserialize)]

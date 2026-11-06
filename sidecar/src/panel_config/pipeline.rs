@@ -165,13 +165,14 @@ pub enum DriftResolution {
 enum Work {
     Apply(ApplyRequest),
     Resolve { how: DriftResolution, actor: String },
+    Reload { expected_live: Option<i64> },
 }
 
 impl Work {
     fn urgency(&self) -> Urgency {
         match self {
             Work::Apply(req) => req.urgency,
-            Work::Resolve { .. } => Urgency::Now,
+            Work::Resolve { .. } | Work::Reload { .. } => Urgency::Now,
         }
     }
 }
@@ -275,6 +276,17 @@ impl Pipeline {
             actor: actor.to_owned(),
         })
         .await
+    }
+
+    /// Reloads shoes on the live file, unchanged: `shoes check`, SIGHUP and
+    /// confirm, as an apply does, but with no revision. It's for files shoes
+    /// reads that the hub doesn't write (rule sets, PEM paths), which
+    /// `--no-reload` keeps shoes from watching. Runs in the worker, so it is
+    /// serialised with applies; a hand-edited file is `Drift`, and an
+    /// `expected_live` that isn't live is `Stale`. The result carries the
+    /// live revision.
+    pub async fn reload(&self, expected_live: Option<i64>) -> Result<ApplyResult, ApplyError> {
+        self.submit(Work::Reload { expected_live }).await
     }
 
     async fn submit(&self, work: Work) -> Reply {
@@ -523,6 +535,7 @@ impl Inner {
         match work {
             Work::Apply(req) => self.run(req, RunMode::Normal).await,
             Work::Resolve { how, actor } => self.resolve(how, &actor).await,
+            Work::Reload { expected_live } => self.reload(expected_live).await,
         }
     }
 
@@ -583,6 +596,7 @@ impl Inner {
             let expected = match &job.work {
                 Work::Apply(req) => req.expected_live,
                 Work::Resolve { .. } => live,
+                Work::Reload { expected_live } => *expected_live,
             };
             if expected == live {
                 current.push(job);
@@ -638,6 +652,69 @@ impl Inner {
                 self.run(req, RunMode::OverDrift).await
             }
         }
+    }
+
+    /// See [`Pipeline::reload`]. Nothing on disk changes, so a refused
+    /// reload needs no rollback: shoes keeps the servers it has.
+    async fn reload(&self, expected_live: Option<i64>) -> Reply {
+        let db = &self.deps.db;
+        let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
+        let disk_hash = rendered_hash(&disk);
+        self.disk.saw(&disk_hash);
+        if self.disk.expected().is_some_and(|h| h != disk_hash) {
+            return Err(ApplyError::Drift);
+        }
+        let live = store::live_revision(db).await?;
+        let live_id = live.as_ref().map(|r| r.summary.id);
+        if live_id != expected_live {
+            return Err(ApplyError::Stale { live: live_id });
+        }
+        let custom = live.as_ref().map_or("", |r| r.custom_yaml.as_str());
+        let items = managed_items(live.as_ref().map_or(&[][..], |r| r.managed.as_slice()));
+        let info = validate_custom(custom).map_err(ApplyError::Invalid)?;
+        let revision = live.map(|r| r.summary);
+        // The candidate is a copy of the live file; dropping it removes it.
+        if let Err(problem) = self.shoes_check(&disk, &info, items).await? {
+            let message = problem.message.clone();
+            return Ok(ApplyResult {
+                outcome: ApplyOutcome::CheckFailed,
+                revision,
+                problems: vec![problem],
+                shoes_message: Some(message),
+            });
+        }
+        let sup = &self.deps.supervisor;
+        let mut rx = sup.subscribe();
+        let confirm = if sup.status().state == ShoesState::Ready && sup.reload().is_ok() {
+            let exit = |code| exit_message(sup, code);
+            let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
+            // A late answer settles no revision; it's only kept from the next run.
+            self.leave_outstanding(&confirm, None, rx);
+            confirm
+        } else {
+            self.restart(None).await?
+        };
+        let (outcome, shoes_message) = match confirm {
+            Confirm::Ready => (ApplyOutcome::Applied, None),
+            Confirm::Silent => (
+                ApplyOutcome::Unconfirmed,
+                Some(format!(
+                    "shoes did not confirm the reload within {}",
+                    human(self.timing.confirm_timeout)
+                )),
+            ),
+            Confirm::Rejected(msg) => (ApplyOutcome::Rejected, Some(msg)),
+            // shoes is down; the supervisor restarts it on the same file.
+            Confirm::Died(msg) | Confirm::SpawnFailed(msg) => {
+                (ApplyOutcome::FailedRestored, Some(msg))
+            }
+        };
+        Ok(ApplyResult {
+            outcome,
+            revision,
+            problems: Vec::new(),
+            shoes_message,
+        })
     }
 
     async fn refresh_live(&self) -> anyhow::Result<()> {
