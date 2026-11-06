@@ -55,6 +55,38 @@ pub async fn ctx_gen(
     generate_bin: Option<PathBuf>,
     generate_timeout: Duration,
 ) -> Ctx {
+    ctx_full(
+        tls,
+        controller_addr,
+        recheck,
+        generate_bin,
+        generate_timeout,
+        shoes_admin::acme_terms::AcmeFetch::new(),
+    )
+    .await
+}
+
+/// Like `ctx`, with ACME directories fetched by `acme` (a test's roots).
+pub async fn ctx_acme(acme: shoes_admin::acme_terms::AcmeFetch) -> Ctx {
+    ctx_full(
+        false,
+        "127.0.0.1:19090".parse().unwrap(),
+        shoes_admin::http::SESSION_RECHECK,
+        None,
+        Duration::from_secs(5),
+        acme,
+    )
+    .await
+}
+
+async fn ctx_full(
+    tls: bool,
+    controller_addr: SocketAddr,
+    recheck: Duration,
+    generate_bin: Option<PathBuf>,
+    generate_timeout: Duration,
+    acme: shoes_admin::acme_terms::AcmeFetch,
+) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
     let fake = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-shoes.sh");
@@ -119,6 +151,7 @@ pub async fn ctx_gen(
         http: shoes_admin::http::controller_client(),
         session_recheck: recheck,
         generate_timeout,
+        acme,
     };
     Ctx {
         app: router(state, Assets::Dir(dir.path().to_path_buf())),

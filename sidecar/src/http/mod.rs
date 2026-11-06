@@ -45,6 +45,8 @@ pub struct AppState {
     pub session_recheck: Duration,
     /// The cap on one run of a shoes generator.
     pub generate_timeout: Duration,
+    /// Fetches ACME directories for `generate/acme-terms`.
+    pub acme: crate::acme_terms::AcmeFetch,
 }
 
 /// Default for [`AppState::session_recheck`].

@@ -62,6 +62,7 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         http: shoes_admin::http::controller_client(),
         session_recheck: shoes_admin::http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
+        acme: shoes_admin::acme_terms::AcmeFetch::new(),
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
 }
