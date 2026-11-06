@@ -123,8 +123,8 @@ The rest of the spec still applies unchanged. Branch: `feat/27-protocol-forms-st
 - Test: `sidecar/tests/http_config.rs`, using `fake-shoes.sh reloadable`
 
 **Interfaces:**
-- `Pipeline::reload(expected_live: u64) -> Result<ApplyResult, ApplyError>`. It runs on the worker, like an apply:
-  1. drift check: a drifted file is `ApplyError::Drift` (409);
+- `Pipeline::reload(expected_live: Option<i64>) -> Result<ApplyResult, ApplyError>`. It runs on the worker, like an apply:
+  1. drift check: a drifted file is `ApplyError::Drift` (423, as for an apply);
   2. `shoes check` on the live rendered file;
   3. SIGHUP and confirm through `confirm.rs`, with the same outcomes as an apply (retained, restored, fatal).
 
@@ -134,7 +134,7 @@ The rest of the spec still applies unchanged. Branch: `feat/27-protocol-forms-st
 - [ ] **Step 1: Write the failing tests.**
   - `reload_confirms_and_records_no_revision` (the revision count is unchanged, and the audit has one `reload`);
   - `reload_with_stale_if_match_is_412`;
-  - `reload_over_drift_is_409`;
+  - `reload_over_drift_is_423`;
   - `reload_rejected_keeps_servers` (`hup-retained` → 422 carrying shoes' reason; the live revision is unchanged).
 - [ ] **Step 2: Run them.** 404.
 - [ ] **Step 3: Implement.** Reuse the apply path's check and confirm. Don't fork them.

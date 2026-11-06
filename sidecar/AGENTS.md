@@ -31,7 +31,7 @@ src/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
     ├── auth.rs      login/logout/me/password, session extractor, same-origin guard, login rate limiter
     ├── status.rs    GET /api/v1/status
-    ├── config.rs    /api/v1/config*: the editor's routes over the pipeline
+    ├── config.rs    /api/v1/config*: the editor's routes over the pipeline, and reload (no revision, for files shoes reads that the hub does not write)
     ├── entries.rs   /api/v1/entries*: form-managed rows (every kind but the controller), Adopt, Edit as YAML
     ├── generate.rs  /api/v1/generate/{kind}: the generators, no-store, nothing logged or audited
     ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status

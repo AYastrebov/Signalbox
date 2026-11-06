@@ -549,3 +549,122 @@ async fn failed_audit_write_does_not_fail_the_apply() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["outcome"], "applied");
 }
+
+const RELOAD: &str = "/abc123/api/v1/config/reload";
+
+async fn reload(c: &Ctx, t: &str, if_match: &str) -> (StatusCode, Value) {
+    let r = post(RELOAD, "")
+        .cookie(t)
+        .header("if-match", if_match)
+        .send(&c.app)
+        .await;
+    (r.status(), json_of(r).await)
+}
+
+async fn audit_actions(c: &Ctx) -> Vec<String> {
+    c.db.call(|c| {
+        let mut st = c.prepare("SELECT action FROM audit_log ORDER BY id")?;
+        st.query_map([], |r| r.get(0))?.collect()
+    })
+    .await
+    .unwrap()
+}
+
+async fn revision_total(c: &Ctx, t: &str) -> usize {
+    let r = get("/abc123/api/v1/config/revisions")
+        .cookie(t)
+        .send(&c.app)
+        .await;
+    json_of(r).await.as_array().unwrap().len()
+}
+
+fn hups(c: &Ctx) -> u32 {
+    let path = c._dir.path().join("panel.shoes.yaml.hups");
+    std::fs::read_to_string(path)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn reload_confirms_and_records_no_revision() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let (before, hups_before) = (revision_total(&c, &t).await, hups(&c));
+    let (s, v) = reload(&c, &t, &format!("\"{id}\"")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["outcome"], "applied");
+    assert_eq!(v["revision"]["id"], id);
+    assert_eq!(revision_total(&c, &t).await, before);
+    assert_eq!(hups(&c), hups_before + 1);
+    assert_eq!(audit_actions(&c).await.last().unwrap(), "config_reloaded");
+}
+
+#[tokio::test]
+async fn reload_with_stale_if_match_is_412() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let (s, v) = reload(&c, &t, &format!("\"{}\"", id + 1)).await;
+    assert_eq!(s, StatusCode::PRECONDITION_FAILED, "{v}");
+    assert_eq!(v["live"], id);
+}
+
+#[tokio::test]
+async fn reload_without_if_match_is_428() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = post(RELOAD, "").cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::PRECONDITION_REQUIRED);
+}
+
+#[tokio::test]
+async fn reload_over_drift_is_423() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (_, v) = put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let path = c._dir.path().join("panel.shoes.yaml");
+    let mut disk = std::fs::read_to_string(&path).unwrap();
+    disk.push_str("# hand edit\n");
+    std::fs::write(&path, disk).unwrap();
+    let hups_before = hups(&c);
+    let (s, _) = reload(&c, &t, &format!("\"{id}\"")).await;
+    assert_eq!(s, StatusCode::LOCKED);
+    assert_eq!(hups(&c), hups_before);
+}
+
+/// A reload shoes refuses keeps the servers it has: nothing to roll back,
+/// and the live revision stays as it was.
+#[tokio::test]
+async fn reload_rejected_keeps_servers() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    // A TUN route change makes this apply a restart, so the marker only
+    // answers the reload below.
+    let custom = format!(
+        "{}# fake: hup-retained\n- device_name: tun0\n  route_address: [10.0.0.0/8]\n",
+        socks(1080)
+    );
+    let (s, v) = put_cfg(&c, &t, &custom, "\"0\"").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let id = v["revision"]["id"].as_i64().unwrap();
+    let disk = std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml")).unwrap();
+    let (s, v) = reload(&c, &t, &format!("\"{id}\"")).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["outcome"], "rejected");
+    assert!(v["shoes_message"].as_str().unwrap().contains("fake"), "{v}");
+    assert_eq!(v["revision"]["id"], id);
+    assert_eq!(
+        std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml")).unwrap(),
+        disk
+    );
+    assert_eq!(
+        audit_actions(&c).await.last().unwrap(),
+        "config_reload_rejected"
+    );
+}
