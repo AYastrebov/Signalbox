@@ -183,12 +183,17 @@ export function policyGroups(rows: EntryRow[]): string[] {
   return out
 }
 
-/** DNS groups a listener's `dns.servers` can name, from every source. */
-export function dnsGroups(rows: EntryRow[]): string[] {
-  const out: string[] = []
+/**
+ * Every entry of `kind` by its name key, from every source, first one winning; a disabled panel
+ * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
+ * `dnsGroups`).
+ */
+export function entriesByName(rows: EntryRow[], kind: 'rule_group' | 'dns_group'): Map<string, Record<string, unknown>> {
+  const out = new Map<string, Record<string, unknown>>()
   for (const r of rows) {
-    const e = r.entry
-    if (r.kind === 'dns_group' && e && typeof e.dns_group === 'string' && !out.includes(e.dns_group)) out.push(e.dns_group)
+    const name = r.entry?.[kind]
+    if (r.kind !== kind || !r.entry || (r.source === 'panel' && r.enabled === false)) continue
+    if (typeof name === 'string' && name && !out.has(name)) out.set(name, r.entry)
   }
   return out
 }

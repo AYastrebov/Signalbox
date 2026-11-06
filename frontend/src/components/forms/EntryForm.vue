@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The form for one server, TUN or client group entry (specs/27-protocol-forms.md, "Forms" and
-// "Stage 3"; a client group is an exit, with side `client`). It edits the entry
+// The form for one server, TUN, client group or rule group entry (specs/27-protocol-forms.md,
+// "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
@@ -16,6 +16,8 @@ import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules } from '../../forms/exit-rules'
+import { ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
+import type { HubDirs } from '../../types/hub'
 import {
   CLIENT_GROUP_FIELDS,
   GROUP_TYPE_KEYS,
@@ -24,6 +26,7 @@ import {
   LISTENER_FIELDS,
   protocolSpec,
   QUIC_SETTINGS_FIELDS,
+  RULE_GROUP_FIELDS,
   TUN_DOCS,
   TUN_FIELDS,
   type Side,
@@ -39,6 +42,9 @@ import FieldShell from './FieldShell.vue'
 import MembersSection from './MembersSection.vue'
 import ProtocolSection from './ProtocolSection.vue'
 import RouteChoice, { routeProblems } from './RouteChoice.vue'
+import RulesSection from './RulesSection.vue'
+import RuleSourcesSection from './RuleSourcesSection.vue'
+import SchemaField from './SchemaField.vue'
 import ViewYaml from './ViewYaml.vue'
 
 const props = defineProps<{
@@ -51,20 +57,30 @@ const props = defineProps<{
   usedPorts: number[]
   /** A new entry: no problem counts as one it came with. */
   fresh?: boolean
-  /** Policy rule groups `rules` can name, from every source. */
-  ruleGroups?: string[]
-  /** DNS groups `dns` can name, from every source. */
-  dnsGroups?: string[]
-  /** A listener (the default), a TUN device or a client group (an exit, with side `client`). */
+  /** Every rule group by name, from every source, this one's previous version excluded. */
+  ruleGroups?: Map<string, Obj>
+  /** Every DNS group by name, from every source, this one's previous version excluded. */
+  dnsGroups?: Map<string, Obj>
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`) or a rule group. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
+  /** Every TUN entry, from every source, by row. */
+  tuns?: Map<string, Obj>
+  /** The hub's dirs (`/status`), where relative paths resolve. */
+  dirs?: HubDirs | null
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
 
 const root = props.schema as Schema
-const ctx = provideForm(root, props.side, { ruleGroups: props.ruleGroups, dnsGroups: props.dnsGroups, clientGroups: props.clientGroups })
+const ctx = provideForm(root, props.side, {
+  ruleGroups: props.ruleGroups,
+  dnsGroups: props.dnsGroups,
+  clientGroups: props.clientGroups,
+  tuns: props.tuns,
+  dirs: props.dirs,
+})
 const formEl = shallowRef<HTMLFormElement | null>(null)
 
 const entry = computed<Obj>(() => props.modelValue)
@@ -75,6 +91,7 @@ const quic = computed(() => effectiveTransport(entry.value) === 'quic')
 // where the operator can see the problem and remove it.
 const tun = computed(() => props.kind === 'tun')
 const group = computed(() => props.kind === 'client_group')
+const ruleGroup = computed(() => props.kind === 'rule_group')
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -82,7 +99,7 @@ const groupFields = computed(() => {
   return CLIENT_GROUP_FIELDS.filter((f) => !refused.has(f.key))
 })
 const fields = computed(() =>
-  group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
+  ruleGroup.value ? RULE_GROUP_FIELDS : group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
 )
 const parts = computed(() => expand({ $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
 const specOf = (key: string) => fields.value.find((f) => f.key === key)!
@@ -90,10 +107,12 @@ const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
 const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, siblingsOf(quicValue.value), root))
 
+const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns })
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
+  // A rule group's name isn't a controller name: only rule groups must differ (rule_set/mod.rs:166-180).
+  if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
-  const seen = new Set<string>()
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
   const rulesKey = 'rules' in e ? 'rules' : 'rule'
@@ -103,13 +122,25 @@ const problems = computed<FieldProblem[]>(() => {
     : tun.value
       ? [...tunRules(e), ...route, ...validateEntry(e, 'tun')]
       : [...fieldRules(e), ...route, ...validateEntry(e)]
-  return [...rules, ...names, ...ctx.locals.values()].filter((p) => {
+  return dedupe([...rules, ...names, ...ctx.locals.values()])
+})
+function dedupe(list: FieldProblem[]): FieldProblem[] {
+  const seen = new Set<string>()
+  return list.filter((p) => {
     const id = problemId(p)
     if (seen.has(id)) return false
     seen.add(id)
     return true
   })
-})
+}
+// What shoes only warns about: shown beside the field, never among the problems a save checks.
+watch(
+  entry,
+  (e) => {
+    ctx.warnings.value = ruleGroup.value ? ruleGroupWarnings(e) : []
+  },
+  { immediate: true },
+)
 let opened = false
 watch(
   problems,
@@ -219,6 +250,42 @@ function onAddress(key: string, v: { address: string | string[] | undefined; pat
   update(withKey(withKey(entry.value, key, v.address), 'path', v.path))
 }
 
+// A rule group's type, Rules or Rule-set files, comes from its items (groups.rs:445-497); a new
+// group starts as Rules. A group mixing both (refused) opens its items as YAML. Switching the
+// type with items asks first, since they leave the entry; they wait in memory, so switching
+// back before saving brings them back.
+type RuleGroupType = 'rules' | 'files'
+const itemsKey = computed(() => (Object.hasOwn(entry.value, 'rule') && !Object.hasOwn(entry.value, 'rules') ? 'rule' : 'rules'))
+const items = computed(() => {
+  const v = entry.value[itemsKey.value]
+  return Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]
+})
+const openedKind = ruleGroupKind(props.modelValue)
+const mixed = shallowRef(openedKind === 'mixed')
+const ruleGroupType = shallowRef<RuleGroupType>(openedKind === 'source' ? 'files' : 'rules')
+const pendingType = shallowRef<RuleGroupType | null>(null)
+const typeMemory = new Map<RuleGroupType, unknown>()
+const confirmEl = shallowRef<HTMLButtonElement | null>(null)
+function pickType(next: RuleGroupType) {
+  if (next === ruleGroupType.value) {
+    pendingType.value = null
+    return
+  }
+  if (items.value.length) {
+    pendingType.value = next
+    void nextTick(() => confirmEl.value?.focus())
+    return
+  }
+  switchType(next)
+}
+function switchType(next: RuleGroupType) {
+  typeMemory.set(ruleGroupType.value, entry.value[itemsKey.value])
+  ruleGroupType.value = next
+  pendingType.value = null
+  update(withKey(entry.value, itemsKey.value, typeMemory.get(next) ?? []))
+}
+const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.rules.yaml', helpKey: 'forms.help.ruleGroupRules' }))
+
 /** Marks the form submitted (problems are announced from now on), opens and focuses the first problem, and returns them all. */
 function submit(): FieldProblem[] {
   ctx.submitted.value = true
@@ -239,8 +306,52 @@ defineExpose({ submit })
       {{ t('forms.tun.intro') }}
       <a class="entry-docs-link touch-target" :href="TUN_DOCS" target="_blank" rel="noopener noreferrer">{{ t('forms.tun.docs') }}</a>
     </p>
+    <FieldGroup v-if="ruleGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['rules']" @update="update">
+      <template #field-rules="{ fieldKey }">
+        <SchemaField
+          v-if="mixed"
+          :spec="rulesSpec"
+          :schemas="schemasOf(fieldKey)"
+          :value="entry[fieldKey]"
+          :required="true"
+          :segments="[fieldKey]"
+          :siblings="entry"
+          @update="update(withKey(entry, fieldKey, $event))"
+        />
+        <template v-else>
+          <FieldShell path="rule_group.type" :label="t('forms.ruleGroup.type')" :help="t('forms.ruleGroup.typeHelp')" :problems="[]" :submitted="false">
+            <template #default="{ id, describedby }">
+              <select
+                :id="id"
+                class="form-input"
+                data-rule-group-type
+                :value="pendingType ?? ruleGroupType"
+                :aria-describedby="describedby"
+                @change="pickType(($event.target as HTMLSelectElement).value as RuleGroupType)"
+              >
+                <option value="rules">{{ t('forms.ruleGroup.typeRules') }}</option>
+                <option value="files">{{ t('forms.ruleGroup.typeFiles') }}</option>
+              </select>
+            </template>
+          </FieldShell>
+          <div v-if="pendingType" class="entry-confirm" role="group" :aria-label="t('forms.ruleGroup.switchLabel')">
+            <p class="entry-confirm-text">
+              {{ t(pendingType === 'files' ? 'forms.ruleGroup.switchToFiles' : 'forms.ruleGroup.switchToRules', { n: items.length }, items.length) }}
+            </p>
+            <div class="entry-confirm-actions">
+              <button ref="confirmEl" type="button" class="ui-btn ui-btn--danger ui-btn--small" data-type-confirm @click="switchType(pendingType)">
+                {{ t('forms.ruleGroup.switchConfirm') }}
+              </button>
+              <button type="button" class="ui-btn ui-btn--small" data-type-cancel @click="pendingType = null">{{ t('forms.ruleGroup.switchCancel') }}</button>
+            </div>
+          </div>
+          <RulesSection v-if="ruleGroupType === 'rules'" :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
+          <RuleSourcesSection v-else :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
+        </template>
+      </template>
+    </FieldGroup>
     <FieldGroup
-      v-if="group"
+      v-else-if="group"
       :value="entry"
       :fields="fields"
       :parts="parts"
@@ -394,6 +505,26 @@ defineExpose({ submit })
 .entry-section-help {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.entry-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.entry-confirm-text {
+  font-size: 0.82rem;
+  color: var(--text-primary);
+}
+
+.entry-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .entry-problems {

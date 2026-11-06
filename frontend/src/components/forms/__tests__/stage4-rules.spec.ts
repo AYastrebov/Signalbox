@@ -1,0 +1,227 @@
+// Stage 4's rule group forms (specs/27-protocol-forms.md, "Stage 4", the rules form and the
+// rule-set files form): EntryForm with kind 'rule_group', its rule cards and source cards.
+import { toRaw } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import EntryForm from '../EntryForm.vue'
+import { field, schema } from './helpers'
+
+vi.mock('../../../composables/useHubEntries', async () => {
+  const h = await import('./helpers')
+  return { useHubEntries: () => ({ generate: h.generate }) }
+})
+
+enableAutoUnmount(afterEach)
+
+type Entry = Record<string, unknown>
+
+const socks = (name: string): Entry => ({
+  client_group: name,
+  client_proxies: [{ name: `${name}-1`, address: '203.0.113.7:1080', protocol: { type: 'socks' } }],
+})
+const EXITS = new Map<string, Entry>([
+  ['nl', socks('nl')],
+  ['de', socks('de')],
+])
+
+function mountGroup(entry: Entry, extra: Partial<{ ruleGroups: Map<string, Entry>; dirs: { config: string; data: string }; fresh: boolean }> = {}) {
+  const wrapper = mount(EntryForm, {
+    props: {
+      modelValue: entry,
+      schema,
+      side: 'server' as const,
+      kind: 'rule_group' as const,
+      existingNames: [],
+      usedPorts: [],
+      clientGroups: EXITS,
+      ...extra,
+      'onUpdate:modelValue': (next: Entry) => wrapper.setProps({ modelValue: next }),
+    },
+    attachTo: document.body,
+  })
+  return wrapper
+}
+
+type Wrapper = ReturnType<typeof mountGroup>
+const last = (w: Wrapper) => (w.emitted('update:modelValue') as Entry[][] | undefined)?.at(-1)?.[0]
+const problems = (w: Wrapper) => w.emitted('problems')!.at(-1)![0] as { path: string; messageKey: string }[]
+const optionValues = (sel: { findAll(s: string): { attributes(n: string): string | undefined }[] }) => sel.findAll('option').map((o) => o.attributes('value'))
+
+describe('the rules form', () => {
+  it('a policy group with legacy masks opens as conditions and saves unchanged', async () => {
+    const rules = [
+      { mask: 'example.com', action: 'allow', client_chain: 'nl' },
+      { masks: ['10.0.0.0/8', 'example.org'], action: 'block' },
+      { masks: { domain_suffix: ['a.com', 'b.com'] } },
+      { masks: [{ ip_cidr: ['192.0.2.0/24'] }, 'example.net'], action: 'allow' },
+    ]
+    const entry = { rule_group: 'strict', rules }
+    const w = mountGroup(entry)
+    expect(w.findAll('[data-rule]')).toHaveLength(4)
+    expect(w.find('[data-match-yaml]').exists()).toBe(false)
+    // A single legacy string, a list of them, one predicate, and a list mixing both.
+    expect(w.findAll('[data-rule="0"] [data-condition]')).toHaveLength(1)
+    expect(w.findAll('[data-rule="1"] [data-condition]')).toHaveLength(1)
+    expect(w.findAll('[data-rule="1"] [data-condition-value]')).toHaveLength(2)
+    expect(w.findAll('[data-rule="3"] [data-condition]')).toHaveLength(2)
+    expect((w.get('[data-rule="2"] [data-condition-type]').element as HTMLSelectElement).value).toBe('domain_suffix')
+    expect(problems(w)).toEqual([])
+    // An edit and its undo: every mask is the value the entry came with, the `mask` alias kept.
+    const input = w.get('[data-rule="0"] [data-condition-value]')
+    await input.setValue('example.de')
+    expect(last(w)!.rules).toEqual([{ ...rules[0], mask: 'example.de' }, ...rules.slice(1)])
+    await input.setValue('example.com')
+    const out = last(w)!
+    expect(out).toEqual(entry)
+    expect(Object.keys((out.rules as Entry[])[0])).toEqual(['mask', 'action', 'client_chain'])
+    const value = w.get('[data-rule="3"] [data-condition-value]')
+    await value.setValue('192.0.2.0/25')
+    await value.setValue('192.0.2.0/24')
+    // The value itself, not an equal copy (the mount's props are reactive, hence toRaw).
+    expect(toRaw((last(w)!.rules as Entry[])[3].masks)).toBe(rules[3].masks)
+  })
+
+  it('all and not open as Match as YAML and survive a save of another field', async () => {
+    const masks = { all: [{ domain_suffix: ['example.com'] }, { not: { destination_port: [80] } }] }
+    const nested = [{ any: [{ domain: ['a.com'] }] }, 'b.com']
+    const entry = { rule_group: 'odd', rules: [{ masks, action: 'block' }, { masks: nested }, { masks: { domain: ['c.com'] } }] }
+    const w = mountGroup(entry)
+    expect(w.find('[data-rule="0"] [data-match-yaml]').exists()).toBe(true)
+    expect(w.find('[data-rule="1"] [data-match-yaml]').exists()).toBe(true)
+    // The rest of the card stays a form.
+    expect(w.find('[data-rule="0"] [data-rule-action]').exists()).toBe(true)
+    expect(w.find('[data-rule="2"] [data-match-yaml]').exists()).toBe(false)
+    await w.get(`${field('rule_group')} input`).setValue('odder')
+    const rules = last(w)!.rules as Entry[]
+    expect(toRaw(rules[0].masks)).toBe(masks)
+    expect(toRaw(rules[1].masks)).toBe(nested)
+    expect(last(w)).toEqual({ ...entry, rule_group: 'odder' })
+  })
+
+  it('block drops the chain and override_address and restores them', async () => {
+    const rule = { masks: 'example.com', action: 'allow', client_chain: 'nl', override_address: '192.0.2.1:443', no_resolve: true }
+    const w = mountGroup({ rule_group: 'r', rules: [rule] })
+    const action = w.get('[data-rule="0"] [data-rule-action]')
+    expect((action.element as HTMLSelectElement).value).toBe('exit')
+    await action.setValue('block')
+    expect(last(w)!.rules).toEqual([{ masks: 'example.com', action: 'block', no_resolve: true }])
+    expect(w.find('[data-rule="0"] [data-rule-exit]').exists()).toBe(false)
+    expect(w.find(field('rules.0.override_address')).exists()).toBe(false)
+    expect(problems(w)).toEqual([])
+    await w.get('[data-rule="0"] [data-rule-action]').setValue('exit')
+    const back = (last(w)!.rules as Entry[])[0]
+    expect(back).toEqual(rule)
+    expect(Object.keys(back)).toEqual(Object.keys(rule))
+    // Direct keeps the override (it's allow) and drops the chain; the exit comes back after it.
+    await w.get('[data-rule="0"] [data-rule-action]').setValue('direct')
+    expect((last(w)!.rules as Entry[])[0]).toEqual({ masks: 'example.com', action: 'allow', override_address: '192.0.2.1:443', no_resolve: true })
+    await w.get('[data-rule="0"] [data-rule-action]').setValue('exit')
+    expect((last(w)!.rules as Entry[])[0]).toEqual(rule)
+  })
+
+  it('warns, without blocking, about a block rule with no_resolve and an IP condition', () => {
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { ip_cidr: ['10.0.0.0/8'] }, action: 'block', no_resolve: true }] })
+    expect(problems(w)).toEqual([])
+    expect(w.get('[data-rule="0"] [data-warning]').text()).toContain('IP conditions')
+  })
+
+  it('a rule through a chain checks its hops', async () => {
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { domain_suffix: ['example.com'] }, client_chains: ['nl', 'direct'] }] })
+    expect((w.get('[data-rule="0"] [data-rule-action]').element as HTMLSelectElement).value).toBe('chain')
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.0.client_chains.1', 'forms.problem.exit.directHop0']])
+    expect(w.get('[data-rule="0"] [data-hop="1"]').text()).toMatch(/first hop/i)
+    // A new chain picked from Direct uses the spelling RouteChoice writes: client_chain.
+    const w2 = mountGroup({ rule_group: 'r2', rules: [{ masks: 'example.com' }] })
+    await w2.get('[data-rule="0"] [data-rule-action]').setValue('chain')
+    expect((last(w2)!.rules as Entry[])[0]).toEqual({ masks: 'example.com', client_chain: ['nl'] })
+  })
+
+  it('an inline client in a chain opens the action as YAML', () => {
+    const client = { address: '203.0.113.9:1080', protocol: { type: 'socks' } }
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: 'example.com', client_chain: [client] }] })
+    expect((w.get('[data-rule="0"] [data-rule-action]').element as HTMLSelectElement).value).toBe('yaml')
+    expect(w.find('[data-rule="0"] [data-route-yaml]').exists()).toBe(true)
+  })
+
+  it('the condition picker offers only policy-free rule-set groups for the rule-set condition', async () => {
+    const ruleGroups = new Map<string, Entry>([
+      ['geo', { rule_group: 'geo', rules: ['geosite.srs'] }],
+      ['ads', { rule_group: 'ads', rules: [{ path: 'ads.mrs', behavior: 'domain' }] }],
+      ['strict', { rule_group: 'strict', rules: [{ masks: 'example.com' }] }],
+    ])
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { rule_group: 'geo' }, action: 'block' }] }, { ruleGroups })
+    expect(optionValues(w.get('[data-rule="0"] [data-condition-group]'))).toEqual(['geo', 'ads'])
+    // A new condition switched to Rule-set group starts on the first file group.
+    await w.get('[data-rule="0"] [data-condition-add]').trigger('click')
+    await w.get('[data-rule="0"] [data-condition="1"] [data-condition-type]').setValue('rule_group')
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual([{ rule_group: 'geo' }, { rule_group: 'geo' }])
+    // Without any file group the condition type is offered only when the rule already uses it.
+    const w2 = mountGroup({ rule_group: 'r', rules: [{ masks: 'example.com' }] }, { ruleGroups: new Map([['strict', ruleGroups.get('strict')!]]) })
+    const types = w2.get('[data-rule="0"] [data-condition-type]').findAll('option')
+    expect(types.find((o) => o.attributes('value') === 'rule_group')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('switching Rules to Rule-set files with items asks first', async () => {
+    const entry = { rule_group: 'r', rules: [{ masks: 'example.com', action: 'block' }] }
+    const w = mountGroup(entry)
+    const type = w.get('[data-rule-group-type]')
+    expect((type.element as HTMLSelectElement).value).toBe('rules')
+    await type.setValue('files')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(w.find('[data-type-confirm]').exists()).toBe(true)
+    // Keep: nothing changes, and the select shows Rules again.
+    await w.get('[data-type-cancel]').trigger('click')
+    expect(w.find('[data-type-confirm]').exists()).toBe(false)
+    expect((w.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('rules')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await w.get('[data-rule-group-type]').setValue('files')
+    await w.get('[data-type-confirm]').trigger('click')
+    expect(last(w)).toEqual({ rule_group: 'r', rules: [] })
+    expect(w.find('[data-rule]').exists()).toBe(false)
+    expect(w.find('[data-source-add]').exists()).toBe(true)
+    // Back to Rules (no files yet, so no question): the rules come back.
+    await w.get('[data-rule-group-type]').setValue('rules')
+    expect(last(w)).toEqual(entry)
+    // A new group starts as Rules and switches without asking.
+    const fresh = mountGroup({ rule_group: '', rules: [] }, { fresh: true })
+    expect((fresh.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('rules')
+    await fresh.get('[data-rule-group-type]').setValue('files')
+    expect(fresh.find('[data-type-confirm]').exists()).toBe(false)
+    expect(fresh.find('[data-source-add]').exists()).toBe(true)
+  })
+})
+
+describe('the rule-set files form', () => {
+  it('a rule-set source asks for a format for .dat and code for DAT', async () => {
+    const w = mountGroup({ rule_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' } })
+    expect((w.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('files')
+    expect(w.findAll('[data-source]')).toHaveLength(2)
+    // A relative path resolves under the config dir; an absolute one is shown as it is.
+    expect(w.get('[data-source="0"] [data-source-resolved]').text()).toContain('/etc/shoes/geosite.dat')
+    expect(w.find('[data-source="1"] [data-source-resolved]').exists()).toBe(false)
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([
+      ['rules.0', 'forms.problem.rule.sourceDetect'],
+      ['rules.1', 'forms.problem.rule.sourceBehaviorRequired'],
+    ])
+    expect(w.get('[data-source="0"]').text()).toContain('needs its format picked')
+    await w.get('[data-source="0"] [data-source-format]').setValue('geosite_dat')
+    expect((last(w)!.rules as unknown[])[0]).toEqual({ path: 'geosite.dat', format: 'geosite_dat' })
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toContainEqual(['rules.0.code', 'forms.problem.rule.sourceCode'])
+    expect(w.find(field('rules.0.code')).exists()).toBe(true)
+    expect(w.find(field('rules.0.attributes')).exists()).toBe(true)
+    expect(w.find('[data-source="0"] [data-source-behavior]').exists()).toBe(false)
+    await w.get(`${field('rules.0.code')} input`).setValue('google')
+    expect((last(w)!.rules as unknown[])[0]).toEqual({ path: 'geosite.dat', format: 'geosite_dat', code: 'google' })
+    // GeoIP takes no attributes; Mihomo YAML takes a behavior and no code, which waits in memory.
+    await w.get('[data-source="0"] [data-source-format]').setValue('geoip_dat')
+    expect(w.find(field('rules.0.attributes')).exists()).toBe(false)
+    await w.get('[data-source="0"] [data-source-format]').setValue('mihomo_yaml')
+    expect((last(w)!.rules as unknown[])[0]).toEqual({ path: 'geosite.dat', format: 'mihomo_yaml' })
+    expect(w.find('[data-source="0"] [data-source-behavior]').exists()).toBe(true)
+    await w.get('[data-source="0"] [data-source-format]').setValue('geosite_dat')
+    expect((last(w)!.rules as unknown[])[0]).toEqual({ path: 'geosite.dat', format: 'geosite_dat', code: 'google' })
+    // A path-only source stays a string.
+    await w.get('[data-source="1"] [data-source-path]').setValue('/srv/rules/ads.txt')
+    expect((last(w)!.rules as unknown[])[1]).toBe('/srv/rules/ads.txt')
+  })
+})

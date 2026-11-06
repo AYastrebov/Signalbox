@@ -838,7 +838,19 @@
       "ruleGroup": "Rule-set group",
       "path": "Rule-set file",
       "anyDestination": "Everything",
-      "legacy": "Address masks"
+      "legacy": "Address masks",
+      "legend": "Condition {n}",
+      "typeLabel": "Condition {n} type",
+      "groupLabel": "Condition {n} rule-set group",
+      "groupPick": "Pick a group",
+      "noSourceGroups": "No groups of rule-set files yet. Add one on the Routing page.",
+      "valueLabel": "Condition {n}, value {m}",
+      "removeValueLabelled": "Remove value {m} from condition {n}",
+      "removeLabelled": "Remove condition {n}",
+      "addValue": "Add value",
+      "add": "Add condition",
+      "legacyHelp": "Hostnames match as a domain and its subdomains; IPs, CIDRs and ip:port as written.",
+      "anyDestinationHelp": "Matches every destination."
     },
     "ruleFormat": {
       "detect": "Detect",
@@ -869,6 +881,54 @@
     "acmeDirectoryName": {
       "letsencrypt": "Let's Encrypt",
       "staging": "Let's Encrypt staging"
+    },
+    "ruleGroup": {
+      "type": "Type",
+      "typeHelp": "Rules are tried in order until one matches. Rule-set files are lists of domains or IP ranges that rules in another group match against.",
+      "typeRules": "Rules",
+      "typeFiles": "Rule-set files",
+      "switchLabel": "Change the group's type",
+      "switchToFiles": "Switch to rule-set files? The {n} rule here leaves the group. It comes back if you switch back before saving. | Switch to rule-set files? The {n} rules here leave the group. They come back if you switch back before saving.",
+      "switchToRules": "Switch to rules? The {n} file here leaves the group. It comes back if you switch back before saving. | Switch to rules? The {n} files here leave the group. They come back if you switch back before saving.",
+      "switchConfirm": "Switch",
+      "switchCancel": "Keep the type"
+    },
+    "rule": {
+      "title": "Rules",
+      "help": "shoes takes the first rule that matches, from the top. Traffic no rule matches is blocked.",
+      "legend": "Rule {n}",
+      "moveUpLabelled": "Move rule {n} up",
+      "moveDownLabelled": "Move rule {n} down",
+      "removeLabelled": "Remove rule {n}",
+      "add": "Add rule",
+      "matchYaml": "Match (YAML)",
+      "matchYamlHelp": "This Match uses all, not or a nested any, which the conditions can't show. It's saved exactly as written.",
+      "toYaml": "Edit Match as YAML",
+      "toConditions": "Use conditions",
+      "routeYaml": "Route (YAML)",
+      "routeYamlHelp": "This route holds a server written in place, or another shape the chain editor can't show. It's saved exactly as written.",
+      "proxiesNote": "This rule's exits are in the old client_proxies field under More options.",
+      "blockHelp": "Matching traffic is dropped. The route and the rewritten destination are kept here and come back if you switch to an allow action.",
+      "action": {
+        "direct": "Direct",
+        "exit": "Through an exit",
+        "chain": "Through a chain of exits",
+        "block": "Block",
+        "yaml": "Route as YAML"
+      }
+    },
+    "ruleSource": {
+      "title": "Rule-set files",
+      "help": "Files on the hub's machine; the panel doesn't upload them. shoes reads a replaced file only on a reload: use Reload shoes on the Routing page.",
+      "legend": "File {n}",
+      "legendPath": "File {n} · {path}",
+      "moveUpLabelled": "Move file {n} up",
+      "moveDownLabelled": "Move file {n} down",
+      "removeLabelled": "Remove file {n}",
+      "add": "Add file",
+      "resolved": "Resolves to {path}",
+      "detected": "Detected from the file. By its extension it's {format}.",
+      "behaviorUnset": "Not set"
     }
   }
 }
