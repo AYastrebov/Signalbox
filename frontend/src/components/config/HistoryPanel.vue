@@ -110,10 +110,17 @@ interface EntryChanges {
 const entryChanges = shallowRef<EntryChanges | 'unavailable' | null>(null)
 
 /**
- * A row's `name`, else `#id`. Not the controller's `inbound-N`: that counts main.yaml's entries
- * first, and a past revision doesn't know main.yaml as it was then.
+ * A row's `name` or an exit's `client_group` (the hub's `own_names` order), else `#id`. Not the
+ * controller's `inbound-N`: that counts main.yaml's entries first, and a past revision doesn't
+ * know main.yaml as it was then.
  */
-const entryLabel = (r: ManagedEntry) => (typeof r.entry.name === 'string' && r.entry.name ? r.entry.name : `#${r.id}`)
+function entryLabel(r: ManagedEntry): string {
+  for (const key of ['name', 'client_group']) {
+    const v = r.entry[key]
+    if (typeof v === 'string' && v) return v
+  }
+  return `#${r.id}`
+}
 
 function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | null {
   const before = prev?.managed ?? []

@@ -8,7 +8,7 @@ import { routeProblems, routeThroughChain, routeThroughExit } from '../../compon
 import { namesInUse, rowKey } from '../../components/listeners/listener-info'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
 import type { EntryRow } from '../../types/hub'
-import { clientGroupRules } from '../exit-rules'
+import { clientGroupRules, nameRules } from '../exit-rules'
 import { fieldRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
 
@@ -139,6 +139,28 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'invalid or duplicate control name: edge',
     messageKey: exitKey('clientNameTaken'),
   },
+  // catalog.rs:205-216: DIRECT, REJECT and GLOBAL are the controller's own names.
+  'reserved-group-name': {
+    entries: [{ client_group: 'GLOBAL', client_proxies: ['direct'] }],
+    expect: 'invalid or duplicate control name: GLOBAL',
+    messageKey: 'forms.problem.nameReserved',
+  },
+  'reserved-listener-name': {
+    entries: [nl, listener(routeThroughExit('nl'), 'REJECT')],
+    expect: 'invalid or duplicate control name: REJECT',
+    messageKey: 'forms.problem.nameReserved',
+  },
+  'reserved-inline-name': {
+    entries: [{ client_group: 'nl', client_proxies: [{ name: 'DIRECT', ...server(7, 443, realityVision(7)) }] }],
+    expect: 'invalid or duplicate control name: DIRECT',
+    messageKey: 'forms.problem.nameReserved',
+  },
+  // validate.rs:98-101 and :153-160: `direct` is a built-in group.
+  'direct-group-name': {
+    entries: [oneServerExit('direct', server(7, 443, realityVision(7)))],
+    expect: 'client group already exists: direct',
+    messageKey: exitKey('directReserved'),
+  },
 }
 
 /** Each entry as a panel row, so the pages' own helpers read them. */
@@ -154,8 +176,7 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
     const others = rows.filter((r) => r !== row)
     const groups = clientGroups(others)
     const taken = namesInUse(rows, rowKey(row))
-    const nameKey = 'client_group' in e ? 'client_group' : 'name'
-    const names = taken.includes(e[nameKey]) ? [{ path: nameKey, messageKey: 'forms.problem.nameTaken' }] : []
+    const names = nameRules(e, 'client_group' in e, taken)
     if ('client_group' in e) return [...clientGroupRules(e, groups, taken), ...validateEntry(e, 'client_group'), ...names]
     return [...fieldRules(e), ...routeProblems(e.rules, groups, 'rules'), ...validateEntry(e), ...names]
   })

@@ -111,7 +111,12 @@ describe('HistoryPanel', () => {
     const row = (id: number, entry: Record<string, unknown>, enabled = true) => ({ id, enabled, note: '', entry })
     const managed: Record<number, Revision['managed']> = {
       29: [row(2, { address: '0.0.0.0:1', protocol: { type: 'socks' } }), row(3, { name: 'gone', protocol: { type: 'http' } }), row(4, { name: 'same' })],
-      30: [row(1, { name: 'edge', protocol: { type: 'http' } }), row(2, { address: '0.0.0.0:2', protocol: { type: 'socks' } }), row(4, { name: 'same' })],
+      30: [
+        row(1, { name: 'edge', protocol: { type: 'http' } }),
+        row(2, { address: '0.0.0.0:2', protocol: { type: 'socks' } }),
+        row(4, { name: 'same' }),
+        row(5, { client_group: 'nl', client_proxies: ['direct'] }),
+      ],
     }
     api.revision.mockImplementation(async (id: number): Promise<Revision> => ({
       ...summary(id),
@@ -127,7 +132,9 @@ describe('HistoryPanel', () => {
     expect(api.revision).toHaveBeenCalledWith(30)
     expect(api.revision).toHaveBeenCalledWith(29)
     const changes = first.find('[data-test="history-entries"]')
-    expect(changes.text()).toContain('Added: edge')
+    // An exit is labelled by its client_group, as the hub's own_names reads it.
+    expect(changes.text()).toContain('Added: edge, nl')
+    expect(changes.text()).not.toContain('#5')
     // Unnamed: `#id`. A past revision can't know main.yaml as it was, so no inbound-N.
     expect(changes.text()).toContain('Changed: #2')
     expect(changes.text()).not.toContain('inbound-')

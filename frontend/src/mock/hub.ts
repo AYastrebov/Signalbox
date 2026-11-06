@@ -1,5 +1,6 @@
 import { stringify } from 'yaml'
 import { customItems } from '../forms/custom-items'
+import { groupReferences } from '../forms/exit-rules'
 import type {
   ApplyResult,
   CheckResult,
@@ -34,7 +35,8 @@ import type {
 // Entries share the revisions with /config: a form save is a revision that
 // carries the managed rows, and the editor's apply keeps the live rows. A
 // name that two entries define, or `type: sock` in a managed entry, fail as
-// the hub's name check and `shoes check` do.
+// the hub's name check and `shoes check` do, and so does a reference to a
+// client group no rendered entry defines (shoes' "references unknown group").
 
 const SECRET_MASK = '••••••'
 const MAIN_YAML = `- clash_api_address: "127.0.0.1:19090"
@@ -224,7 +226,7 @@ function apply(
     return json(200, result)
   }
 
-  const bad = [...shoesProblems(customYaml), ...managedShoesProblems(managed)]
+  const bad = [...shoesProblems(customYaml), ...managedShoesProblems(managed, customYaml)]
   if (bad.length) {
     const rev = record(customYaml, 'check_failed', message, bad[0].message, restoredFrom, managed)
     return json(409, { outcome: 'check_failed', revision: summary(rev), problems: bad, shoes_message: bad[0].message } satisfies ApplyResult)
@@ -476,6 +478,12 @@ function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
       const keys = seen.get(id) ?? []
       if (keys.some((k) => k !== key && k !== 'client' && key !== 'client')) continue
       seen.set(id, [...keys, key])
+      // names.rs `reserved`: shoes' own controller names, and its built-in `direct` group.
+      const why = ns === 'control' && ['DIRECT', 'REJECT', 'GLOBAL'].includes(name) ? "is reserved by shoes' controller" : key === 'client_group' && name === 'direct' ? "is shoes' built-in group" : null
+      if (why) {
+        if (def.place.kind !== 'main') out.push({ source: 'rules', line: def.place.line, entry: null, message: `${label} \`${name}\` ${why}, in ${def.place.text}` })
+        continue
+      }
       const other = first.get(id)
       if (!other) first.set(id, def.place)
       else if (other.kind === 'main' && def.place.kind === 'main') continue
@@ -494,10 +502,34 @@ function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
   return out
 }
 
-function managedShoesProblems(managed: ManagedEntry[]): Problem[] {
-  return managed
+function managedShoesProblems(managed: ManagedEntry[], custom: string): Problem[] {
+  const sock = managed
     .filter((r) => r.enabled && isObject(r.entry.protocol) && r.entry.protocol.type === 'sock')
     .map((r) => ({ source: 'shoes' as const, line: null, entry: r.id, message: "unknown protocol type 'sock'" }))
+  return [...sock, ...unknownGroupProblems(managed, custom)]
+}
+
+/**
+ * A reference to a client group that no rendered entry defines, as the real `shoes check`
+ * refuses it in 0.3.6: a group's member in validate.rs:460-470 ("Client group 'auto' references
+ * unknown group 'nl'"), any other entry's chain in validate.rs:2329-2335 ("Unknown client_group
+ * in chain: nl"). A disabled row isn't rendered, so it neither defines nor refers. The real
+ * check stops at the first; the mock reports one per entry.
+ */
+function unknownGroupProblems(managed: ManagedEntry[], custom: string): Problem[] {
+  const entries = [
+    ...managed.filter((r) => r.enabled).map((r) => r.entry),
+    ...[...customItems(custom), ...customItems(MAIN_YAML)].flatMap((i) => (i.entry ? [i.entry] : [])),
+  ]
+  // validate.rs:98-101: `direct` is built in.
+  const known = new Set(['direct', ...entries.flatMap((e) => (typeof e.client_group === 'string' ? [e.client_group] : []))])
+  return entries.flatMap((e) => {
+    const unknown = groupReferences(e).find((name) => !known.has(name))
+    if (unknown === undefined) return []
+    const message =
+      typeof e.client_group === 'string' ? `Client group '${e.client_group}' references unknown group '${unknown}'` : `Unknown client_group in chain: ${unknown}`
+    return [problem('shoes', null, message)]
+  })
 }
 
 function entryRow(source: EntryRow['source'], index: number, entry: Record<string, unknown> | null): EntryRow {
@@ -679,7 +711,7 @@ function checkEntry(init: RequestInit): Response {
   } else {
     rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: b.entry as Record<string, unknown> })
   }
-  const problems = [...nameClashes(rows, state.customYaml), ...managedShoesProblems(rows)]
+  const problems = [...nameClashes(rows, state.customYaml), ...managedShoesProblems(rows, state.customYaml)]
   const result: CheckResult = {
     ok: problems.length === 0,
     problems,

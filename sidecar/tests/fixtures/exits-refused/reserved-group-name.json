@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "client_group": "GLOBAL",
+      "client_proxies": [
+        "direct"
+      ]
+    }
+  ],
+  "expect": "invalid or duplicate control name: GLOBAL"
+}

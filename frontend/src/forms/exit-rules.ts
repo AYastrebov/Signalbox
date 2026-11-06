@@ -148,6 +148,27 @@ export function clientRules(client: Obj, path: string): FieldProblem[] {
   return out
 }
 
+/**
+ * The controller names shoes keeps for itself (src/control/catalog.rs:205-216): no server, TUN,
+ * group or inline client may take one ("invalid or duplicate control name: GLOBAL"). The hub
+ * always has a controller, so the set always applies.
+ */
+const RESERVED_NAMES: ReadonlySet<string> = new Set(['DIRECT', 'REJECT', 'GLOBAL'])
+
+/**
+ * The name check every entry form runs on a server's or TUN's `name` or a group's `client_group`:
+ * shoes' reserved names first, then the names `taken` by other entries. validate.rs:98-101 and
+ * :153-160 make `direct` a built-in client group ("client group already exists: direct").
+ */
+export function nameRules(entry: Obj, group: boolean, taken: readonly string[]): FieldProblem[] {
+  const key = group ? 'client_group' : 'name'
+  const name = entry[key]
+  if (typeof name !== 'string' || !name) return []
+  if (RESERVED_NAMES.has(name)) return [{ path: key, messageKey: msg('nameReserved'), params: { name } }]
+  if (group && name === 'direct') return [{ path: key, messageKey: msg('exit.directReserved') }]
+  return taken.includes(name) ? [{ path: key, messageKey: msg('nameTaken'), params: { name } }] : []
+}
+
 /** api_group (src/control/catalog.rs:116-118): the built-in `direct` group's controller name. */
 const apiGroup = (name: string) => (name === 'direct' ? 'DIRECT' : name)
 
@@ -495,7 +516,8 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
   // one namespace with servers, TUNs and other groups ("invalid or duplicate control name").
   const claimed = new Set([...taken, ...(own ? [own] : [])])
   for (const c of inlineClientNames(entry)) {
-    if (claimed.has(c.name)) out.push({ path: c.path, messageKey: msg('exit.clientNameTaken'), params: { name: c.name } })
+    if (RESERVED_NAMES.has(c.name)) out.push({ path: c.path, messageKey: msg('nameReserved'), params: { name: c.name } })
+    else if (claimed.has(c.name)) out.push({ path: c.path, messageKey: msg('exit.clientNameTaken'), params: { name: c.name } })
     claimed.add(c.name)
   }
 
@@ -512,8 +534,10 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
  */
 export function chainRules(hops: unknown[], groups: Map<string, Obj>, path: string): FieldProblem[] {
   const out: FieldProblem[] = []
-  // rules.rs:131-141 ("chain cannot be empty"). A bare `client_chain: []` is read as no chain
-  // at all, which is direct: never what an empty chain editor means.
+  // The panel is stricter than shoes here. A rule's `client_chain: []` (or null) reads as no
+  // chain at all, which is direct (rules.rs:278-310 turns an empty value into the unspecified
+  // default), so `shoes check` accepts it; validate.rs:2200's "client_chains cannot be empty" is
+  // never reached from a rule. An empty chain editor never means direct, so it is flagged.
   if (hops.length === 0) {
     out.push({ path, messageKey: msg('exit.chainEmpty') })
     return out

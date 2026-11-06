@@ -126,6 +126,16 @@ describe('the group form', () => {
     expect(wrapper.get(`${field('client_proxies.0')} .field-problem`).text()).toContain('gone')
   })
 
+  it("flags a group named direct or a reserved controller name, and an inline client named so", async () => {
+    const at = (w: ReturnType<typeof mountGroup>) => problems(w).map((p) => `${p.path}:${p.messageKey}`)
+    const direct = mountGroup({ ...oneServer(), client_group: 'direct' })
+    await flushPromises()
+    expect(at(direct)).toContain('client_group:forms.problem.exit.directReserved')
+    const reserved = mountGroup({ client_group: 'REJECT', client_proxies: [{ ...(oneServer().client_proxies as Entry[])[0], name: 'DIRECT' }] })
+    await flushPromises()
+    expect(at(reserved)).toEqual(expect.arrayContaining(['client_group:forms.problem.nameReserved', 'client_proxies.0.name:forms.problem.nameReserved']))
+  })
+
   it('client picker inside TLS has no direct or WireGuard', () => {
     const wrapper = mountGroup({
       client_group: 'g',

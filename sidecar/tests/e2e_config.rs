@@ -219,8 +219,6 @@ fn fill_identity(v: &mut serde_json::Value, cert: &str, key: &str) {
     }
 }
 
-/// Each panel preset (written by frontend/src/forms/__tests__/presets.spec.ts)
-/// rendered as a managed row passes the pinned `shoes check`.
 /// The `main.yaml` every fixture check runs with: the controller entry only.
 fn write_main(dir: &std::path::Path) -> PathBuf {
     let main = dir.join("main.yaml");
@@ -295,6 +293,8 @@ fn read_json(file: &std::path::Path) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
 
+/// Each panel preset (written by frontend/src/forms/__tests__/presets.spec.ts)
+/// rendered as a managed row passes the pinned `shoes check`.
 #[test]
 fn presets_pass_shoes_check() {
     let Some(bin) = std::env::var_os("SHOES_BIN") else {
@@ -379,8 +379,8 @@ fn exit_refusals_match_shoes() {
     let files = fixture_files("exits-refused");
     assert_eq!(
         files.len(),
-        8,
-        "expected the eight refused cases of stage 3"
+        12,
+        "expected the twelve refused cases of stage 3 (the reserved names among them)"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());
