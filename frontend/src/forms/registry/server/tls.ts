@@ -1,10 +1,15 @@
-import { alias, docs, main, more } from '../fields'
+import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { FieldSpec, ProtocolSpec } from '../types'
 
 // The TLS container: standard targets, Reality and ShadowTLS, picked by SNI.
 export const tls: ProtocolSpec = {
   type: 'tls',
-  sides: ['server'],
+  sides: ['server', 'client'],
+  // The client is one TLS layer around one protocol; Reality and ShadowTLS are client types of
+  // their own (src/config/types/client.rs:187-265 at v0.3.6).
+  clientTitleKey: 'forms.protocol.tlsClient',
+  clientWrappers: ANY_WRAPPER,
+  clientCarries: 'protocol',
   docs: docs('tls'),
   titleKey: 'forms.protocol.tls',
   fields: {
@@ -18,8 +23,35 @@ export const tls: ProtocolSpec = {
       more('shadowtls_targets', { help: true }),
       more('tls_buffer_size', { help: true }),
     ],
-    client: [],
+    // `cert` and `key` (mTLS) go together (validate.rs:1551-1558); the deprecated
+    // `shadowtls_password` refuses Vision and `key_exchange_groups` (client.rs:223-237).
+    client: [
+      main('sni_hostname', { help: true }),
+      main('vision', { widget: 'modifier', label: 'tlsVision', help: true }),
+      main('protocol'),
+      ...clientTlsFields(),
+      more('tls_buffer_size', { help: true }),
+      more('shadowtls_password', { widget: 'secret', label: 'shadowtlsPasswordOld', help: true }),
+    ],
   },
+}
+
+/**
+ * A client's TLS settings, shared by the `tls` client and a QUIC client's `quic_settings`
+ * (TlsClientConfig, src/config/types/client.rs:598-634, and ClientQuicConfig, transport.rs:96,
+ * at v0.3.6). `cert` and `key` are the client's own, for mTLS.
+ */
+export function clientTlsFields(): FieldSpec[] {
+  return [
+    more('verify', { label: 'tlsVerify', help: true }),
+    more('server_fingerprints', { widget: 'string-list', help: true }),
+    alias('server_fingerprint', 'server_fingerprints'),
+    more('alpn_protocols', { widget: 'string-list', label: 'clientAlpnProtocols', help: true }),
+    alias('alpn_protocol', 'alpn_protocols'),
+    more('key_exchange_groups', { help: true }),
+    more('cert', { widget: 'certificate', label: 'mtlsCert', help: true }),
+    more('key', { widget: 'certificate', label: 'mtlsKey', help: true }),
+  ]
 }
 
 /** The Reality page on the docs site. */

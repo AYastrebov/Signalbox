@@ -5,12 +5,15 @@ import type { ProtocolSpec } from '../types'
 export const socks: ProtocolSpec = {
   type: 'socks',
   aliases: ['socks5'],
-  sides: ['server'],
+  sides: ['server', 'client'],
   docs: docs('socks5'),
   titleKey: 'forms.protocol.socks',
   wrappers: ANY_WRAPPER,
+  clientWrappers: ANY_WRAPPER,
+  // The SOCKS client is CONNECT only: no UDP ASSOCIATE (src/socks_handler.rs:533, tcp_handler.rs:139).
+  noUdp: true,
   fields: {
     server: [main('username', { help: true }), main('password', { widget: 'secret' }), more('udp_enabled', { help: true })],
-    client: [],
+    client: [main('username', { help: true }), main('password', { widget: 'secret' })],
   },
 }
