@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server, TUN, client group or rule group entry (specs/27-protocol-forms.md,
+// The form for one server, TUN, client group, rule group or DNS group entry (specs/27-protocol-forms.md,
 // "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
@@ -16,10 +16,11 @@ import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules } from '../../forms/exit-rules'
-import { ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
+import { dnsGroupRules, dnsGroupWarnings, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
   CLIENT_GROUP_FIELDS,
+  DNS_GROUP_FIELDS,
   GROUP_TYPE_KEYS,
   groupPrefill,
   HEALTH_CHECK_FIELDS,
@@ -36,6 +37,8 @@ import { validateEntry } from '../../forms/validate'
 import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
+import DnsServersSection from './DnsServersSection.vue'
+import FakeIpSection from './FakeIpSection.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
@@ -61,7 +64,7 @@ const props = defineProps<{
   ruleGroups?: Map<string, Obj>
   /** Every DNS group by name, from every source, this one's previous version excluded. */
   dnsGroups?: Map<string, Obj>
-  /** A listener (the default), a TUN device, a client group (an exit, with side `client`) or a rule group. */
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group or a DNS group. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
@@ -92,6 +95,7 @@ const quic = computed(() => effectiveTransport(entry.value) === 'quic')
 const tun = computed(() => props.kind === 'tun')
 const group = computed(() => props.kind === 'client_group')
 const ruleGroup = computed(() => props.kind === 'rule_group')
+const dnsGroup = computed(() => props.kind === 'dns_group')
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -99,7 +103,7 @@ const groupFields = computed(() => {
   return CLIENT_GROUP_FIELDS.filter((f) => !refused.has(f.key))
 })
 const fields = computed(() =>
-  ruleGroup.value ? RULE_GROUP_FIELDS : group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
+  dnsGroup.value ? DNS_GROUP_FIELDS : ruleGroup.value ? RULE_GROUP_FIELDS : group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
 )
 const parts = computed(() => expand({ $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
 const specOf = (key: string) => fields.value.find((f) => f.key === key)!
@@ -112,6 +116,8 @@ const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
   // A rule group's name isn't a controller name: only rule groups must differ (rule_set/mod.rs:166-180).
   if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
+  // A DNS group's name is only unique among DNS groups, which the hub's name check covers.
+  if (dnsGroup.value) return dedupe([...dnsGroupRules(e, routing()), ...validateEntry(e, 'dns_group'), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
@@ -137,7 +143,7 @@ function dedupe(list: FieldProblem[]): FieldProblem[] {
 watch(
   entry,
   (e) => {
-    ctx.warnings.value = ruleGroup.value ? ruleGroupWarnings(e) : []
+    ctx.warnings.value = ruleGroup.value ? ruleGroupWarnings(e) : dnsGroup.value ? dnsGroupWarnings(e) : []
   },
   { immediate: true },
 )
@@ -284,6 +290,7 @@ function switchType(next: RuleGroupType) {
   pendingType.value = null
   update(withKey(entry.value, itemsKey.value, typeMemory.get(next) ?? []))
 }
+const dnsGroupName = computed(() => (typeof entry.value.dns_group === 'string' ? entry.value.dns_group : ''))
 const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.rules.yaml', helpKey: 'forms.help.ruleGroupRules' }))
 
 /** Marks the form submitted (problems are announced from now on), opens and focuses the first problem, and returns them all. */
@@ -306,7 +313,15 @@ defineExpose({ submit })
       {{ t('forms.tun.intro') }}
       <a class="entry-docs-link touch-target" :href="TUN_DOCS" target="_blank" rel="noopener noreferrer">{{ t('forms.tun.docs') }}</a>
     </p>
-    <FieldGroup v-if="ruleGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['rules']" @update="update">
+    <FieldGroup v-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['dns_servers', 'fake_ip']" @update="update">
+      <template #field-dns_servers="{ fieldKey }">
+        <DnsServersSection :value="entry[fieldKey]" :segments="[fieldKey]" :own="dnsGroupName" @update="update(withKey(entry, fieldKey, $event))" />
+      </template>
+      <template #field-fake_ip>
+        <FakeIpSection :value="entry.fake_ip" :segments="['fake_ip']" @update="update(withKey(entry, 'fake_ip', $event))" />
+      </template>
+    </FieldGroup>
+    <FieldGroup v-else-if="ruleGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['rules']" @update="update">
       <template #field-rules="{ fieldKey }">
         <SchemaField
           v-if="mixed"
