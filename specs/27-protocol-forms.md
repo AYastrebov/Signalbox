@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** stage 1 merged; stage 2 implemented, in review (stages 3–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** stages 1 and 2 merged (stages 3–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
