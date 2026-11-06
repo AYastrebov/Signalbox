@@ -27,7 +27,7 @@ use crate::panel_config::adopt::{append_item, take_item};
 use crate::panel_config::managed::{
     ManagedEntry, entry_kind, load_yaml, odd_anchors_by_item, yaml_to_json,
 };
-use crate::panel_config::names::defined_names;
+use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::store;
 
@@ -84,7 +84,7 @@ impl EntryRow {
                 .pointer("/protocol/type")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            name: defined_names(&entry).into_iter().next().map(|(_, n)| n),
+            name: own_names(&entry).into_iter().next().map(|(_, n)| n),
             enabled: None,
             note: None,
             entry,

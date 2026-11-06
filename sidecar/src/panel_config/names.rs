@@ -14,15 +14,17 @@
 //! across the form-managed rows (enabled or not, so re-enabling one can never
 //! clash), the custom text and main.yaml. A clash between two main.yaml items
 //! is not reported: the panel can't edit that file and `shoes check` catches
-//! real duplicates there. Names that shoes derives (`inbound-N`, `tun-N`,
-//! `client-N-k`) and names of nested clients aren't checked here.
+//! real duplicates there. The explicit `name` of an inline client, wherever
+//! it is nested in an entry, claims a control name too (see
+//! [`inline_client_names`]) and is checked here. Names that shoes derives
+//! (`inbound-N`, `tun-N`, `client-N-k`) still aren't.
 
 use std::collections::HashMap;
 
-use saphyr::{MarkedYamlOwned, YamlDataOwned};
+use saphyr::{MarkedYamlOwned, YamlDataOwned, YamlOwned};
 use serde_json::Value;
 
-use super::managed::{ManagedEntry, load_unresolved, resolve_scalar};
+use super::managed::{ManagedEntry, load_unresolved, resolve_scalar, yaml_to_json};
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
@@ -36,9 +38,9 @@ const NAME_KEYS: [&str; 6] = [
     "certificate_source",
 ];
 
-/// The names an entry defines: its top-level `name`, `client_group`,
+/// The names an entry itself defines: its top-level `name`, `client_group`,
 /// `rule_group`, `pem`, `dns_group`, `certificate_source` string values.
-pub fn defined_names(entry: &Value) -> Vec<(&'static str, String)> {
+pub fn own_names(entry: &Value) -> Vec<(&'static str, String)> {
     let Some(map) = entry.as_object() else {
         return Vec::new();
     };
@@ -46,6 +48,200 @@ pub fn defined_names(entry: &Value) -> Vec<(&'static str, String)> {
         .iter()
         .filter_map(|key| Some((*key, map.get(*key)?.as_str()?.to_string())))
         .collect()
+}
+
+/// Every name an entry defines: [`own_names`], then the explicit name of each
+/// inline client nested in it (`("name", ..)`, in the control namespace).
+pub fn defined_names(entry: &Value) -> Vec<(&'static str, String)> {
+    let mut names = own_names(entry);
+    names.extend(
+        inline_client_names(entry)
+            .into_iter()
+            .map(|name| ("name", name)),
+    );
+    names
+}
+
+/// The explicit `name` of every inline client in the entry, in the order
+/// shoes visits them (`client_visit::visit_configs`, src/config/client_visit.rs
+/// at v0.3.6): a client group's members; a rule group's rules; a server's
+/// `rules`, then its protocol's nested clients, then its DNS servers; a TUN's
+/// `rules` then DNS; a DNS group's servers. A client's WireGuard
+/// `peer_client_chain` is visited before the client. shoes puts these names in
+/// the same controller namespace as groups, servers and TUNs
+/// (src/control/catalog.rs:~240-265). A client with no `name` claims a derived
+/// one, which isn't returned. A string hop or member is a group reference.
+pub fn inline_client_names(entry: &Value) -> Vec<String> {
+    let mut names = Vec::new();
+    let Some(map) = entry.as_object() else {
+        return names;
+    };
+    if map.contains_key("client_group") {
+        // groups.rs: `client_proxies`, alias `client_proxy`.
+        walk_keys(map, &["client_proxies", "client_proxy"], &mut names, chain);
+    } else if map.contains_key("rule_group") {
+        walk_keys(map, &["rules", "rule"], &mut names, rules);
+    } else if map.contains_key("dns_group") {
+        // dns.rs:196: `dns_servers`, alias `dns_server`.
+        walk_keys(map, &["dns_servers", "dns_server"], &mut names, dns_specs);
+    } else {
+        // Server: rules, protocol, dns (client_visit.rs `visit_configs`);
+        // a TUN has no protocol. server.rs:179 and dns.rs:208 give the aliases.
+        walk_keys(map, &["rules", "rule"], &mut names, rules);
+        if let Some(protocol) = map.get("protocol") {
+            server_protocol(protocol, &mut names);
+        }
+        if let Some(dns) = map.get("dns").and_then(Value::as_object) {
+            walk_keys(dns, &["servers", "server"], &mut names, dns_specs);
+        }
+    }
+    names
+}
+
+type Walker = fn(&Value, &mut Vec<String>);
+
+fn walk_keys(
+    map: &serde_json::Map<String, Value>,
+    keys: &[&str],
+    out: &mut Vec<String>,
+    walk: Walker,
+) {
+    for key in keys {
+        if let Some(v) = map.get(*key) {
+            walk(v, out);
+        }
+    }
+}
+
+/// A chain, hop, pool or selection value of any shape: a group name defines
+/// nothing, a list is walked in order, `{chain}` and `{pool}` are walked
+/// into, and an object with a `protocol` is an inline client.
+fn chain(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| chain(v, out)),
+        Value::Object(map) if map.contains_key("chain") => walk_keys(map, &["chain"], out, chain),
+        Value::Object(map) if map.contains_key("pool") => walk_keys(map, &["pool"], out, chain),
+        Value::Object(map) if map.contains_key("protocol") => client(map, out),
+        _ => {}
+    }
+}
+
+/// An inline client: its WireGuard `peer_client_chain` first (visit_client),
+/// then its own explicit name.
+fn client(map: &serde_json::Map<String, Value>, out: &mut Vec<String>) {
+    if let Some(protocol) = map.get("protocol").and_then(Value::as_object) {
+        walk_keys(protocol, &["peer_client_chain"], out, chain);
+    }
+    if let Some(name) = map.get("name").and_then(Value::as_str) {
+        out.push(name.to_string());
+    }
+}
+
+/// Rules, or one rule: only a rule's chains hold clients. `client_chain` is
+/// the alias of `client_chains`, `client_proxy` of the legacy
+/// `client_proxies` (rules.rs:242-247).
+fn rules(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| rules(v, out)),
+        Value::Object(rule) => walk_keys(
+            rule,
+            &[
+                "client_proxies",
+                "client_proxy",
+                "client_chains",
+                "client_chain",
+            ],
+            out,
+            chain,
+        ),
+        _ => {}
+    }
+}
+
+/// DNS servers: only the option form has a `client_chain` (dns.rs).
+fn dns_specs(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| dns_specs(v, out)),
+        Value::Object(spec) => walk_keys(spec, &["client_chain"], out, chain),
+        _ => {}
+    }
+}
+
+/// The targets of a map, in lexical key order (`sorted_targets`).
+fn sorted_targets(value: &Value, out: &mut Vec<String>, walk: Walker) {
+    if let Some(map) = value.as_object() {
+        let mut targets: Vec<_> = map.iter().collect();
+        targets.sort_unstable_by_key(|(key, _)| *key);
+        targets.into_iter().for_each(|(_, v)| walk(v, out));
+    }
+}
+
+/// A server protocol body (server.rs:705-830), by `type`.
+fn server_protocol(value: &Value, out: &mut Vec<String>) {
+    let Some(map) = value.as_object() else {
+        return;
+    };
+    match map.get("type").and_then(Value::as_str) {
+        Some("wireguard") => walk_keys(map, &["peer_client_chain"], out, chain),
+        Some("xhttp" | "splithttp") => {
+            if let Some(protocol) = map.get("protocol") {
+                server_protocol(protocol, out);
+            }
+        }
+        Some("websocket" | "ws") => {
+            for key in ["targets", "target"] {
+                match map.get(key) {
+                    Some(Value::Array(items)) => items.iter().for_each(|v| target(v, out)),
+                    Some(one) => target(one, out),
+                    None => {}
+                }
+            }
+        }
+        Some("tls") => {
+            // tls_targets (aliases sni_targets, targets), then the default
+            // target, then shadowtls and reality targets.
+            for key in ["tls_targets", "sni_targets", "targets"] {
+                if let Some(v) = map.get(key) {
+                    sorted_targets(v, out, target);
+                }
+            }
+            for key in ["default_tls_target", "default_target"] {
+                if let Some(v) = map.get(key) {
+                    target(v, out);
+                }
+            }
+            if let Some(v) = map.get("shadowtls_targets") {
+                sorted_targets(v, out, target);
+            }
+            if let Some(v) = map.get("reality_targets") {
+                sorted_targets(v, out, target);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A TLS, ShadowTLS, REALITY or WebSocket target: `override_rules` (alias
+/// `override_rule`), its protocol, then what only some targets carry: a
+/// ShadowTLS remote handshake's `client_chain` (alias `client_proxies`,
+/// server.rs:505-560) and a REALITY target's `dest_client_chain`.
+fn target(value: &Value, out: &mut Vec<String>) {
+    let Some(map) = value.as_object() else {
+        return;
+    };
+    walk_keys(map, &["override_rules", "override_rule"], out, rules);
+    if let Some(protocol) = map.get("protocol") {
+        server_protocol(protocol, out);
+    }
+    if let Some(handshake) = map.get("handshake").and_then(Value::as_object) {
+        walk_keys(
+            handshake,
+            &["client_proxies", "client_proxy", "client_chain"],
+            out,
+            chain,
+        );
+    }
+    walk_keys(map, &["dest_client_chain"], out, chain);
 }
 
 /// The namespace a defining key belongs to, and how messages call the kind.
@@ -61,7 +257,7 @@ fn namespace(key: &str) -> (&'static str, &'static str) {
 }
 
 /// Where a name is defined.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Place {
     Managed(u32),
     Custom(u32),
@@ -110,9 +306,17 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
     let Some(YamlDataOwned::Sequence(items)) = docs.first().map(|d| &d.data) else {
         return Vec::new();
     };
+    // The same items as JSON, the way GET entries reads them, for the names
+    // of nested clients; an item JSON can't hold has none here.
+    let plain = load_unresolved::<YamlOwned>(text).unwrap_or_default();
+    let plain = match plain.first() {
+        Some(YamlOwned::Sequence(plain)) => plain.as_slice(),
+        _ => &[],
+    };
     items
         .iter()
-        .map(|item| {
+        .enumerate()
+        .map(|(idx, item)| {
             let line = item.span.start.line() as u32;
             let mut names = Vec::new();
             if let YamlDataOwned::Mapping(map) = &item.data {
@@ -124,6 +328,13 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
                         names.push((*k, name.to_string()));
                     }
                 }
+            }
+            if let Some(Ok(json)) = plain.get(idx).map(yaml_to_json) {
+                names.extend(
+                    inline_client_names(&json)
+                        .into_iter()
+                        .map(|name| ("name", name)),
+                );
             }
             (line, names)
         })
@@ -155,16 +366,28 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
     let mut first: HashMap<(&str, &str), Place> = HashMap::new();
     let mut problems = Vec::new();
     for (place, names) in &defs {
-        let mut seen_here: Vec<(&str, &str)> = Vec::new();
+        // One item can't be two kinds at once, so a `name` and a
+        // `client_group` of the same text there is not a clash; the same key
+        // twice (a nested client repeating a name) is.
+        let mut seen_here: Vec<(&str, &str, &str)> = Vec::new();
         for (key, name) in names {
             let (ns, label) = namespace(key);
             let id = (ns, name.as_str());
-            if seen_here.contains(&id) {
+            if seen_here.iter().any(|s| (s.0, s.1) == id && s.2 != *key) {
                 continue;
             }
-            seen_here.push(id);
+            seen_here.push((ns, name.as_str(), key));
             match first.get(&id) {
                 Some(Place::Main(_)) if matches!(place, Place::Main(_)) => {}
+                Some(other) if other == place => problems.push(Problem {
+                    source: ProblemSource::Rules,
+                    line: place.line(),
+                    entry: None,
+                    message: format!(
+                        "{label} `{name}` is defined more than once in {}",
+                        place.describe()
+                    ),
+                }),
                 Some(other) => problems.push(Problem {
                     source: ProblemSource::Rules,
                     line: place.line().or_else(|| other.line()),
@@ -352,6 +575,194 @@ mod tests {
         assert_eq!(
             got,
             vec![("name", "a".to_string()), ("pem", "p".to_string())]
+        );
+    }
+
+    fn client(name: &str) -> Value {
+        json!({ "name": name, "protocol": { "type": "direct" } })
+    }
+
+    #[test]
+    fn inline_member_clashes_with_server_name() {
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "client_group": "g", "client_proxies": [client("edge"), "other"] }),
+            ),
+            row(2, true, json!({ "name": "edge", "address": "a:1" })),
+        ];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `edge` is already defined by panel entry 1"
+        );
+    }
+
+    #[test]
+    fn inline_rule_client_clashes_with_group() {
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "address": "a:1", "rules": [{
+                    "masks": "0.0.0.0/0",
+                    "action": "allow",
+                    "client_chain": [client("nl")],
+                }] }),
+            ),
+            row(
+                2,
+                true,
+                json!({ "client_group": "nl", "client_proxies": ["direct"] }),
+            ),
+        ];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "client group `nl` is already defined by panel entry 1"
+        );
+    }
+
+    #[test]
+    fn pool_and_wireguard_chain_clients_are_named() {
+        let wg = json!({
+            "name": "wg",
+            "protocol": { "type": "wireguard", "peer_client_chain": [client("hop")] },
+        });
+        let entry = json!({
+            "address": "a:1",
+            "rules": { "masks": "0.0.0.0/0", "client_chains": [
+                { "chain": [{ "pool": [client("p1"), "grp", client("p2")] }, wg] },
+                client("last"),
+            ] },
+        });
+        // The WireGuard client's own chain is visited before the client.
+        assert_eq!(
+            inline_client_names(&entry),
+            ["p1", "p2", "hop", "wg", "last"]
+        );
+    }
+
+    #[test]
+    fn nested_places_are_walked_in_shoes_order() {
+        let entry = json!({
+            "name": "srv",
+            "address": "a:1",
+            "protocol": {
+                "type": "tls",
+                "tls_targets": {
+                    "b.example": { "protocol": { "type": "socks" }, "override_rule": {
+                        "mask": "0.0.0.0/0", "client_proxy": client("tb") } },
+                    "a.example": { "protocol": { "type": "socks" }, "override_rules": [{
+                        "masks": "0.0.0.0/0", "client_chain": client("ta") }] },
+                },
+                "default_tls_target": { "protocol": { "type": "socks" }, "override_rules": [{
+                    "masks": "0.0.0.0/0", "client_chain": client("td") }] },
+                "shadowtls_targets": { "s": {
+                    "password": "p",
+                    "handshake": { "address": "x:443", "client_chain": [client("sh")] },
+                    "protocol": { "type": "socks" },
+                } },
+                "reality_targets": { "r": {
+                    "private_key": "k", "dest": "x:443",
+                    "dest_client_chain": client("rd"),
+                    "protocol": { "type": "websocket", "targets": [{
+                        "protocol": { "type": "socks" },
+                        "override_rules": [{ "masks": "0.0.0.0/0", "client_chain": client("ws") }],
+                    }] },
+                } },
+            },
+            "dns": { "servers": [
+                "system",
+                { "url": "tls://1.1.1.1", "client_chain": client("dns") },
+            ] },
+        });
+        assert_eq!(
+            inline_client_names(&entry),
+            ["ta", "tb", "td", "sh", "ws", "rd", "dns"]
+        );
+        let tun = json!({ "device_name": "t", "rules": [{ "masks": "::/0", "client_chain": client("t1") }],
+            "dns": { "server": { "url": "udp://1.1.1.1", "client_chain": client("t2") } } });
+        assert_eq!(inline_client_names(&tun), ["t1", "t2"]);
+        let rg = json!({ "rule_group": "r", "rules": [{ "masks": "::/0", "client_chain": client("rg") }] });
+        assert_eq!(inline_client_names(&rg), ["rg"]);
+        let dg = json!({ "dns_group": "d", "dns_server": { "url": "udp://1.1.1.1", "client_chain": client("dg") } });
+        assert_eq!(inline_client_names(&dg), ["dg"]);
+        let grp = json!({ "client_group": "g", "client_proxy": client("m") });
+        assert_eq!(inline_client_names(&grp), ["m"]);
+    }
+
+    #[test]
+    fn group_references_are_not_names() {
+        let entry = json!({
+            "client_group": "g",
+            "client_proxies": ["a", "direct"],
+        });
+        assert!(inline_client_names(&entry).is_empty());
+        let entry = json!({ "address": "a:1", "rules": [
+            "some-group",
+            { "masks": "0.0.0.0/0", "client_chain": ["x", { "pool": ["y", "z"] }] },
+        ] });
+        assert!(inline_client_names(&entry).is_empty());
+        assert!(defined_names(&entry).is_empty());
+    }
+
+    #[test]
+    fn own_names_leave_out_inline_clients() {
+        let entry = json!({ "client_group": "g", "client_proxies": [client("m")] });
+        assert_eq!(own_names(&entry), [("client_group", "g".to_string())]);
+        assert_eq!(
+            defined_names(&entry),
+            [("client_group", "g".to_string()), ("name", "m".to_string())]
+        );
+    }
+
+    #[test]
+    fn unnamed_inline_clients_never_clash() {
+        let bare = json!({ "protocol": { "type": "direct" } });
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "client_group": "a", "client_proxies": [bare, bare] }),
+            ),
+            row(
+                2,
+                true,
+                json!({ "client_group": "b", "client_proxies": [bare] }),
+            ),
+        ];
+        assert!(name_clashes(&managed, "", "").is_empty());
+    }
+
+    #[test]
+    fn repeated_inline_name_in_one_entry_clashes() {
+        let managed = [row(
+            4,
+            true,
+            json!({ "client_group": "g", "client_proxies": [client("a"), client("a")] }),
+        )];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `a` is defined more than once in panel entry 4"
+        );
+    }
+
+    #[test]
+    fn custom_inline_names_clash() {
+        let custom = "- client_group: g1\n  client_proxies:\n    - name: nl\n      protocol:\n        type: direct\n\
+- address: a:1\n  rules:\n    - masks: 0.0.0.0/0\n      client_chain:\n        - pool:\n            - name: nl\n              protocol:\n                type: direct\n";
+        let p = name_clashes(&[], custom, "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(p[0].line, Some(6));
+        assert_eq!(
+            p[0].message,
+            "name `nl` is already defined by the custom entry at line 1"
         );
     }
 }
