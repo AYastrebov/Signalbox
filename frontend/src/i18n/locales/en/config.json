@@ -5,6 +5,7 @@
     "loading": "Loading the configuration…",
     "loadError": "Couldn't load the configuration: {message}",
     "phoneReadOnly": "Use a larger screen to edit. On a phone the config is read-only.",
+    "manageListeners": "Manage in Listeners",
     "editor": {
       "title": "Custom entries",
       "label": "Custom entries, YAML",

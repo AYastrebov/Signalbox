@@ -142,3 +142,77 @@ describe('locale loading', () => {
     expect(fresh.i18n.global.locale.value).toBe('en')
   })
 })
+
+describe('lazy areas', () => {
+  afterEach(() => {
+    vi.doUnmock('../locales/en/forms.json')
+    vi.resetModules()
+  })
+
+  // A fresh module: nothing but English's static areas is loaded yet.
+  async function fresh() {
+    vi.resetModules()
+    return import('..')
+  }
+
+  it('are not loaded until a route asks', async () => {
+    const m = await fresh()
+    expect(m.i18n.global.te('forms.field.address', 'en')).toBe(false)
+    expect(m.i18n.global.te('nav.settings', 'en')).toBe(true)
+  })
+
+  it('load in English and the current locale', async () => {
+    const m = await fresh()
+    await m.setLocale('ru')
+    await m.loadAreas(['forms'])
+    expect(m.i18n.global.te('forms.field.address', 'en')).toBe(true)
+    expect(m.i18n.global.te('forms.field.address', 'ru')).toBe(true)
+    expect(m.i18n.global.t('forms.field.address')).not.toBe('forms.field.address')
+    expect(m.i18n.global.te('listeners.title', 'en')).toBe(false)
+  })
+
+  it('a later locale switch loads the areas already loaded', async () => {
+    const m = await fresh()
+    await m.loadAreas(['exits'])
+    expect(m.i18n.global.te('exits.title', 'ru')).toBe(false)
+    expect(await m.setLocale('ru')).toBe(true)
+    expect(m.i18n.global.te('exits.title', 'ru')).toBe(true)
+  })
+
+  it('an area asked for while a locale loads is in that locale when it lands', async () => {
+    const m = await fresh()
+    const switching = m.setLocale('ru')
+    const area = m.loadAreas(['listeners'])
+    await Promise.all([switching, area])
+    expect(m.i18n.global.locale.value).toBe('ru')
+    expect(m.i18n.global.te('listeners.title', 'ru')).toBe(true)
+    expect(m.i18n.global.te('listeners.title', 'en')).toBe(true)
+  })
+
+  it('concurrent calls share one load', async () => {
+    let calls = 0
+    vi.doMock('../locales/en/forms.json', async () => {
+      calls++
+      return { default: (await vi.importActual<{ default: object }>('../locales/en/forms.json')).default }
+    })
+    const m = await fresh()
+    await Promise.all([m.loadAreas(['forms']), m.loadAreas(['forms', 'exits']), m.loadAreas(['forms'])])
+    expect(calls).toBe(1)
+    expect(m.i18n.global.te('forms.field.address', 'en')).toBe(true)
+  })
+
+  it('a failed load rejects and the next call retries', async () => {
+    let fail = true
+    vi.doMock('../locales/en/forms.json', async () => {
+      if (fail) throw new Error('chunk failed')
+      return { default: (await vi.importActual<{ default: object }>('../locales/en/forms.json')).default }
+    })
+    const m = await fresh()
+    await expect(m.loadAreas(['forms'])).rejects.toThrow()
+    // The failed area doesn't hold a locale switch hostage.
+    expect(await m.setLocale('ru')).toBe(true)
+    fail = false
+    await m.loadAreas(['forms'])
+    expect(m.i18n.global.te('forms.field.address', 'en')).toBe(true)
+  })
+})

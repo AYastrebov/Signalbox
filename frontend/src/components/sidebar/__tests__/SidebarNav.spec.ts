@@ -1,3 +1,4 @@
+import type { MessageSchema } from '../../../i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -28,7 +29,8 @@ describe('config nav item', () => {
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
     })
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    // English's static areas only: the sidebar is in the main bundle, so it may not need a lazy one.
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } as unknown as { en: MessageSchema } })
     await router.push(at)
     return mount(SidebarNav, { attachTo: document.body, global: { plugins: [router, i18n] } })
   }

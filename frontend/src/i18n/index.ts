@@ -1,9 +1,10 @@
 import { shallowRef } from 'vue'
 import { createI18n } from 'vue-i18n'
-import en from './locales/en'
+import en, { type LazyArea, type LazyMessages } from './locales/en'
 import { DEFAULT_LOCALE, detectLocale, type LocaleCode } from './registry'
 
-export type MessageSchema = typeof en
+export type { LazyArea } from './locales/en'
+export type MessageSchema = typeof en & LazyMessages
 
 const ruRules = new Intl.PluralRules('ru')
 const RU_FORM = { one: 0, few: 1, many: 2, other: 1 } as const
@@ -29,17 +30,67 @@ export const i18n = createI18n<[MessageSchema], LocaleCode, false>({
   fallbackWarn: false,
 })
 
-// Every other locale is a lazy chunk: English stays in the main bundle, and
-// the others load only when chosen.
+// Every other locale is a lazy chunk, one per area file: English's static
+// areas stay in the main bundle, the rest loads when chosen. The lazy areas
+// (forms, listeners, exits: see LazyAreas in locales/en/index.ts) load in
+// every locale only with the routes that use them (`loadAreas`).
 const sources = import.meta.glob<{ default: Record<string, unknown> }>('./locales/*/*.json')
-const loaded = new Set<LocaleCode>([DEFAULT_LOCALE])
+// Each area file holds one top-level key named after it (the parity test checks).
+const STATIC_AREAS: readonly string[] = Object.keys(en)
+// Areas some route asked for. Every locale loaded from then on loads them too.
+const areas = new Set<string>()
+// One load per `<locale>/<area>`, shared by concurrent callers; a failed one is dropped so it can retry.
+const files = new Map<string, Promise<void>>(STATIC_AREAS.map((a) => [`${DEFAULT_LOCALE}/${a}`, Promise.resolve()]))
 
+function loadFile(code: LocaleCode, area: string): Promise<void> {
+  const key = `${code}/${area}`
+  const known = files.get(key)
+  if (known) return known
+  const source = sources[`./locales/${key}.json`]
+  // A locale without the file falls back to English, key by key.
+  if (!source) return Promise.resolve()
+  const done = source().then(
+    (m) => i18n.global.mergeLocaleMessage(code, m.default as MessageSchema),
+    (e: unknown) => {
+      files.delete(key)
+      throw e
+    },
+  )
+  files.set(key, done)
+  return done
+}
+
+/** Loads a locale's static areas and every area a route has loaded so far. */
 export async function loadLocale(code: LocaleCode): Promise<void> {
-  if (loaded.has(code)) return
-  const files = Object.entries(sources).filter(([path]) => path.startsWith(`./locales/${code}/`))
-  const parts = await Promise.all(files.map(([, load]) => load()))
-  i18n.global.setLocaleMessage(code, Object.assign({}, ...parts.map((p) => p.default)) as MessageSchema)
-  loaded.add(code)
+  // An area requested while this waits joins the next round.
+  for (;;) {
+    const names = [...STATIC_AREAS, ...areas]
+    await Promise.all(names.map((a) => loadFile(code, a)))
+    if ([...areas].every((a) => names.includes(a))) return
+  }
+}
+
+/**
+ * Loads lazy areas in English (the fallback) and the current locale, for a
+ * route that uses their keys; `setLocale` loads them for later locales. Rejects
+ * if a file fails to load; the next call retries.
+ */
+export async function loadAreas(names: readonly LazyArea[]): Promise<void> {
+  const added = names.filter((a) => !areas.has(a))
+  for (const a of added) areas.add(a)
+  try {
+    // A locale switch that lands meanwhile has loaded them too (they're in
+    // `areas` already); loop once more in case it landed after our snapshot.
+    for (;;) {
+      const code = currentLocale()
+      await Promise.all(names.flatMap((a) => [loadFile(DEFAULT_LOCALE, a), loadFile(code, a)]))
+      if (currentLocale() === code) return
+    }
+  } catch (e) {
+    // Don't make later locale switches fetch an area no route has.
+    for (const a of added) areas.delete(a)
+    throw e
+  }
 }
 
 // Each call takes a ticket; only the newest one applies. Picking Russian then

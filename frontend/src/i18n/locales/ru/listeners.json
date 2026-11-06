@@ -92,7 +92,6 @@
       "socks5": "SOCKS5",
       "http": "HTTP",
       "realityNote": "Этот шаблон берёт www.google.com как цель Reality. Выберите свой сайт для dest: имя сервера и dest меняются вместе."
-    },
-    "manage": "Управлять во «Входах»"
+    }
   }
 }

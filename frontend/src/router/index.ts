@@ -5,7 +5,14 @@ import { appBasePath } from '../lib/app-mode'
 import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
-import { t } from '../i18n'
+import { loadAreas, t, type LazyArea } from '../i18n'
+
+// The Configure pages' strings (the forms, Listeners and Exits areas) load with
+// their view, in parallel, and the route renders once both are in.
+const FORMS_AREAS: readonly LazyArea[] = ['forms', 'listeners', 'exits']
+function withAreas<T>(names: readonly LazyArea[], view: () => Promise<T>): () => Promise<T> {
+  return () => Promise.all([view(), loadAreas(names)]).then(([m]) => m)
+}
 
 const router = createRouter({
   history: createWebHistory(appBasePath()),
@@ -38,15 +45,15 @@ const router = createRouter({
     {
       path: '/listeners',
       name: 'listeners',
-      // Lazy: the forms (and ajv) load with this route, never with the entry.
-      component: () => import('../views/ListenersView.vue'),
+      // Lazy: the forms (and ajv, and their strings) load with this route, never with the entry.
+      component: withAreas(FORMS_AREAS, () => import('../views/ListenersView.vue')),
       meta: { feature: 'forms-listeners' },
     },
     {
       path: '/exits',
       name: 'exits',
       // Lazy, as the Listeners page: the forms load with this route.
-      component: () => import('../views/ExitsView.vue'),
+      component: withAreas(FORMS_AREAS, () => import('../views/ExitsView.vue')),
       meta: { feature: 'forms-exits' },
     },
     {
