@@ -50,6 +50,7 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
   { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
+  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
   { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
@@ -234,6 +235,10 @@ const themeLabel = computed(() => {
           <svg aria-hidden="true" v-else-if="item.icon === 'listeners'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <circle cx="4" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
             <path d="M6.5 9H16M12.5 5.5L16 9l-3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'exits'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <path d="M2 9h8.5M7 5.5L10.5 9 7 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="14" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
           </svg>
           <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>

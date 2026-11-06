@@ -148,6 +148,7 @@ frontend/src/
     ├── LogsView.vue                 Live log tail (spec 20): ?level=&q=, pause, clear, quiet-stream and process-level hints
     ├── ConfigView.vue               Hub YAML editor (spec 26): editor, review dialog, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
+    ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -257,6 +258,7 @@ Pipeline, in the order data flows:
 3. **Rules and validation** (`forms/rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.6, each cited and tested, and ajv for types, enums and required. The ajv validators (server and TUN entries) are generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
 4. **`EntryForm`** (`components/forms/`): renders one server or TUN entry (`kind`), keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
 5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; the form, drafts, review and row actions come from `useEntriesPage({ page: 'listeners', … })`.
+6. **`ExitsView`** (+ `components/exits/`): lists every `client_group` row from all three sources with its members (`exit-info.ts` `memberLine`), the live pick from `useProxies()` and the entries that use it (`usedBy`, from every source); adds a one-server exit (`oneServerExit`, client named `<group>-1`) or a group of existing exits; warns in the review dialog's `notes` slot before deleting, disabling or renaming a group in use (and when a selector's saved pick would drop); `useEntriesPage({ page: 'exits', kinds: ['client_group'], … })`.
 
 **Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
 
@@ -383,6 +385,7 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | `/logs` | logs | LogsView | — (`?level=&q=`) |
 | `/config` | config | ConfigView | hub only, `feature: config-apply` |
 | `/listeners` | listeners | ListenersView | hub only, `feature: forms-listeners`; lazy, carries ajv |
+| `/exits` | exits | ExitsView | hub only, `feature: forms-exits`; lazy, carries ajv |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |

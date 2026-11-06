@@ -7,6 +7,7 @@
     "logs": "Logs",
     "config": "Config",
     "listeners": "Listeners",
+    "exits": "Exits",
     "configure": "Configure",
     "more": "More",
     "current": "{label}: {page} is open",

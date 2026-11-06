@@ -23,7 +23,7 @@ describe('config nav item', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'exits', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -59,6 +59,13 @@ describe('config nav item', () => {
     expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
     const without = await mountNav('hub', ['config-apply'])
     expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Listeners')
+  })
+
+  it('lists Exits between Listeners and Config only with forms-exits', async () => {
+    const w = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits'])
+    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Config'])
+    const without = await mountNav('hub', ['config-apply', 'forms-listeners'])
+    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Exits')
   })
 
   describe('on a phone (the top bar)', () => {
