@@ -221,6 +221,25 @@ describe('ExitsView', () => {
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
   })
 
+  it('warns before disabling a group in use, as before deleting it (a disabled group is not rendered)', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'auto', type: 'url-test', client_proxies: ['nl'], url: 'https://www.gstatic.com/generate_204' } })
+    const w = await mountView()
+    await rowNamed(w, 'nl').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Disable exit nl')
+    const warning = w.get('.review-dialog [data-test="exit-warning"]')
+    expect(warning.text()).toContain("nl is in use. While it's off")
+    expect(warning.text()).toContain('group auto (Panel)')
+    // auto itself is used by nothing: disabling it needs no warning.
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    await rowNamed(w, 'auto').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Disable exit auto')
+    expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
+  })
+
   it('warns on renaming a selector member', async () => {
     await hubWrite('/entries', 'POST', { entry: exit('nl') })
     await hubWrite('/entries', 'POST', { entry: { client_group: 'sel', type: 'selector', client_proxies: ['nl', 'direct'] } })

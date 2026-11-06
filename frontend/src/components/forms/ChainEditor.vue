@@ -4,7 +4,7 @@
 // that hop). Hops name groups only, never inline clients: an exit is made once on the Exits page
 // and reused. Hops move up and down, since the first hop is the one dialled first. The hop
 // checks (chainRules, forms/exit-rules.ts) run in the form; each hop shows its own.
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj } from '../../forms/field-shape'
 import { pathOf, useForm, useProblems } from './context'
@@ -30,6 +30,10 @@ const under = (p: string, base: string) => p === base || p.startsWith(`${base}.`
 const problems = useProblems(() => path.value, true)
 const chainShown = () => problems.shown().filter((p) => p.path === path.value)
 const hopShown = (i: number) => problems.shown().filter((p) => under(p.path, hopPath(i)))
+// A hop's problems describe its selects, as FieldShell links a field's.
+const uid = useId()
+const problemId = (i: number) => `${uid}-hop-${i}-problem`
+const describedby = (i: number) => (hopShown(i).length ? problemId(i) : undefined)
 
 // A stable key per hop, so removing or moving one doesn't hand its local state to another.
 let next = 0
@@ -100,6 +104,7 @@ const removeMember = (i: number, j: number) => set(i, { pool: poolOf(props.hops[
         data-hop-group
         :value="hop"
         :aria-label="t('forms.chain.groupLabel', { n: i + 1 })"
+        :aria-describedby="describedby(i)"
         :aria-invalid="hopShown(i).length > 0"
         @change="set(i, ($event.target as HTMLSelectElement).value)"
       >
@@ -112,6 +117,7 @@ const removeMember = (i: number, j: number) => set(i, { pool: poolOf(props.hops[
             data-pool-member
             :value="m"
             :aria-label="t('forms.chain.memberLabel', { n: i + 1, m: j + 1 })"
+            :aria-describedby="describedby(i)"
             :aria-invalid="hopShown(i).length > 0"
             @change="setMember(i, j, ($event.target as HTMLSelectElement).value)"
           >
@@ -131,9 +137,11 @@ const removeMember = (i: number, j: number) => set(i, { pool: poolOf(props.hops[
           <button type="button" class="ui-btn ui-btn--small" data-pool-add @click="addMember(i)">{{ t('forms.chain.addMember') }}</button>
         </div>
       </template>
-      <p v-for="(p, k) in hopShown(i)" :key="k" class="chain-problem" :role="problems.submitted.value ? 'alert' : undefined">
-        {{ t(p.messageKey, p.params ?? {}) }}
-      </p>
+      <div v-if="hopShown(i).length" :id="problemId(i)" class="hop-problems">
+        <p v-for="(p, k) in hopShown(i)" :key="k" class="chain-problem" :role="problems.submitted.value ? 'alert' : undefined">
+          {{ t(p.messageKey, p.params ?? {}) }}
+        </p>
+      </div>
     </fieldset>
     <div class="chain-add">
       <button type="button" class="ui-btn ui-btn--tinted" data-chain-add-hop @click="addHop">{{ t('forms.chain.addHop') }}</button>
@@ -201,12 +209,55 @@ const removeMember = (i: number, j: number) => set(i, { pool: poolOf(props.hops[
 }
 
 .pool-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pool-row > .form-input {
+  flex: 1 1 0;
+}
+
+.pool-row > .ui-btn {
+  flex: none;
+}
+
+/* The hop selects sit outside a FieldShell, so they take its control style here (FieldShell.vue). */
+.hop .form-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  transition: border-color 0.2s;
+}
+
+.hop .form-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.hop .form-input[aria-invalid='true'] {
+  border-color: var(--danger-border);
 }
 
 @media (max-width: 480px) {
   .hop {
     padding: 12px;
+  }
+}
+
+/* Touch screens: full-size controls (The Thumb Rule). */
+@media (max-width: 768px), (pointer: coarse) {
+  .hop .form-input {
+    min-height: 44px;
   }
 }
 </style>
