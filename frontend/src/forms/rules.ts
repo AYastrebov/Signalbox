@@ -49,8 +49,12 @@ function hybridOnly(groups: unknown): boolean {
   return Array.isArray(groups) && groups.length > 0 && groups.every((g) => typeof g === 'string' && HYBRID.has(g))
 }
 
-/** certificate_source XOR (cert AND key) (certificates/mod.rs:660-683). */
-const identity = (base: string, o: Obj, out: FieldProblem[]) => out.push(...identityRules(o, base))
+/**
+ * certificate_source XOR (cert AND key) (certificates/mod.rs:660-683). With the certificate
+ * sources, an unknown one and a server name outside an ACME source's domains too (:671-694).
+ */
+const identity = (base: string, o: Obj, out: FieldProblem[], where: Pick<Where, 'sources'>, sni?: string) =>
+  out.push(...identityRules(o, base, { sources: where.sources, sni }))
 
 const nativeEncryption = (v: unknown) => typeof v === 'string' && v !== '' && v !== 'none'
 
@@ -78,6 +82,8 @@ interface Where {
   alpn?: unknown
   /** The listener's transport. */
   transport: Transport
+  /** Every certificate source by name, when the page gives them. */
+  sources?: Map<string, Obj>
 }
 
 const XHTTP_TLS_ALPN: Record<string, string[]> = { auto: ['h2', 'http/1.1'], h1: ['http/1.1'], h2: ['h2'] }
@@ -127,7 +133,7 @@ function protocol(p: unknown, base: string, out: FieldProblem[], where: Where) {
   if (type === 'vmess' && p.force_aead === false) out.push({ path: join(base, 'force_aead'), messageKey: msg('forceAead') })
   if (type === 'xhttp' || type === 'splithttp') {
     xhttpChecks(p, base, where, out)
-    protocol(p.protocol, join(base, 'protocol'), out, { parent: 'xhttp', transport: where.transport })
+    protocol(p.protocol, join(base, 'protocol'), out, { parent: 'xhttp', transport: where.transport, sources: where.sources })
     return
   }
   if (type === 'websocket' || type === 'ws') {
@@ -138,7 +144,7 @@ function protocol(p: unknown, base: string, out: FieldProblem[], where: Where) {
     list.forEach((t, i) => {
       if (!isObj(t)) return
       const at = Array.isArray(value) ? join(base, key, String(i)) : join(base, key)
-      protocol(t.protocol, join(at, 'protocol'), out, { parent: 'websocket', transport: where.transport })
+      protocol(t.protocol, join(at, 'protocol'), out, { parent: 'websocket', transport: where.transport, sources: where.sources })
     })
     return
   }
@@ -154,38 +160,40 @@ function protocol(p: unknown, base: string, out: FieldProblem[], where: Where) {
       if (isObj(p[kind])) {
         for (const [name, t] of Object.entries(p[kind])) {
           claim(name, 'TLS', join(base, kind, name))
-          target(t, join(base, kind, name), false, out, where.transport)
+          target(t, join(base, kind, name), false, out, where, name)
         }
       }
     }
     if (isObj(p.shadowtls_targets)) {
       for (const [name, t] of Object.entries(p.shadowtls_targets)) {
         claim(name, 'ShadowTLS', join(base, 'shadowtls_targets', name))
-        if (isObj(t)) protocol(t.protocol, join(base, 'shadowtls_targets', name, 'protocol'), out, { parent: 'shadowtls', transport: where.transport })
+        if (isObj(t)) protocol(t.protocol, join(base, 'shadowtls_targets', name, 'protocol'), out, { parent: 'shadowtls', transport: where.transport, sources: where.sources })
       }
     }
     if (isObj(p.reality_targets)) {
       for (const [name, t] of Object.entries(p.reality_targets)) {
         claim(name, 'Reality', join(base, 'reality_targets', name))
-        target(t, join(base, 'reality_targets', name), true, out, where.transport)
+        target(t, join(base, 'reality_targets', name), true, out, where)
       }
     }
     const def = pick(p, 'default_tls_target', 'default_target')
-    if (def) target(p[def], join(base, def), false, out, where.transport)
+    // The default target has no server name of its own: no ACME domain check (mod.rs:684-694).
+    if (def) target(p[def], join(base, def), false, out, where)
     return
   }
-  protocol(p.protocol, join(base, 'protocol'), out, { transport: where.transport, parent: where.parent })
+  protocol(p.protocol, join(base, 'protocol'), out, { transport: where.transport, parent: where.parent, sources: where.sources })
 }
 
-/** A TLS or Reality target: identity, key exchange, Vision, then its inner protocol. */
-function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[], transport: Transport) {
+/** A TLS or Reality target: identity, key exchange, Vision, then its inner protocol. `sni` is a named TLS target's server name. */
+function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[], where: Where, sni?: string) {
+  const transport = where.transport
   if (!isObj(t)) return
   if (isReality) {
     for (const k of ['private_key', 'dest']) {
       if (typeof t[k] !== 'string' || t[k] === '') out.push({ path: join(base, k), messageKey: msg('required') })
     }
   } else {
-    identity(base, t, out)
+    identity(base, t, out, where, sni)
   }
   const groups = pick(t, 'key_exchange_groups')
   const inner = t.protocol
@@ -195,7 +203,7 @@ function target(t: unknown, base: string, isReality: boolean, out: FieldProblem[
     if (groups && hybridOnly(t[groups])) out.push({ path: join(base, groups), messageKey: msg('hybridVision') })
   }
   const alpn = pick(t, 'alpn_protocols', 'alpn_protocol')
-  protocol(inner, join(base, 'protocol'), out, { parent: isReality ? 'reality' : 'tls', alpn: alpn ? t[alpn] : undefined, transport })
+  protocol(inner, join(base, 'protocol'), out, { parent: isReality ? 'reality' : 'tls', alpn: alpn ? t[alpn] : undefined, transport, sources: where.sources })
 }
 
 /** A literal `ip:port` with a nonzero port: `1.2.3.4:51820` or `[::]:51820`. */
@@ -249,8 +257,11 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
   }
 }
 
-/** The checks for one server entry (the object shoes reads). Returns no problems for a sound entry. */
-export function fieldRules(entry: Obj): FieldProblem[] {
+/**
+ * The checks for one server entry (the object shoes reads). Returns no problems for a sound entry.
+ * With `sources` (every certificate source by name), identities naming one are checked against it.
+ */
+export function fieldRules(entry: Obj, opts: { sources?: Map<string, Obj> } = {}): FieldProblem[] {
   const out: FieldProblem[] = []
   const type = protocolType(entry)
   const wireguard = type === 'wireguard'
@@ -285,7 +296,7 @@ export function fieldRules(entry: Obj): FieldProblem[] {
   }
   const quic = entry.quic_settings
   if (isObj(quic) && !badUdp && !wireguard) {
-    identity('quic_settings', quic, out)
+    identity('quic_settings', quic, out, opts)
     // Row 21 (config/types/tls.rs:63-85, validate.rs:1067-1072): TUIC 0-RTT with hybrid-only groups.
     const p = entry.protocol
     if (isObj(p) && p.zero_rtt_handshake === true && hybridOnly(quic.key_exchange_groups)) {
@@ -301,7 +312,7 @@ export function fieldRules(entry: Obj): FieldProblem[] {
       out.push({ path: `quic_settings.${alpn}`, messageKey: msg('xhttpQuicAlpn') })
     }
   }
-  protocol(entry.protocol, 'protocol', out, { transport })
+  protocol(entry.protocol, 'protocol', out, { transport, sources: opts.sources })
   return out
 }
 

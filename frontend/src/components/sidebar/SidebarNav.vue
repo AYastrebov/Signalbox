@@ -52,6 +52,7 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
   { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
   { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
+  { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'configure' },
   { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
@@ -244,6 +245,12 @@ const themeLabel = computed(() => {
           <svg aria-hidden="true" v-else-if="item.icon === 'routing'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <circle cx="3.5" cy="9" r="1.75" stroke="currentColor" stroke-width="1.4"/>
             <path d="M5.25 9H8c1.5 0 2-4.5 4-4.5h3M8 9c1.5 0 2 4.5 4 4.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'certificates'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <rect x="2" y="3" width="14" height="9.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M5 6.5h5M5 9h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="12.5" cy="11.5" r="2" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M11.5 13.3V16l1-0.7 1 0.7v-2.7" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
           </svg>
           <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>

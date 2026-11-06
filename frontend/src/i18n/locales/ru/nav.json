@@ -9,6 +9,7 @@
     "listeners": "Входы",
     "exits": "Выходы",
     "routing": "Маршрутизация",
+    "certificates": "Сертификаты",
     "configure": "Управление",
     "more": "Ещё",
     "current": "{label}: открыт раздел «{page}»",

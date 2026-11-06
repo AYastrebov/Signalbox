@@ -1,14 +1,18 @@
 <script setup lang="ts">
 // "View YAML": the entry as it will be rendered, read-only. The panel sends entries with
 // their keys in schema order (sortKeys) and the hub renders that order, so this shows it.
+// A PEM's text stays folded here as in its field: it may hold a private key.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { entryToYaml } from '../../forms/entry-yaml'
+import { withKey } from '../../forms/field-shape'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
 
-const props = defineProps<{ entry: Record<string, unknown>; root: Schema }>()
+const props = defineProps<{ entry: Record<string, unknown>; root: Schema; kind?: EntryKind }>()
 const { t } = useI18n()
-const yaml = computed(() => entryToYaml(sortKeys(props.entry, { $ref: '#/$defs/serverEntry' }, props.root)).trimEnd())
+const shown = computed(() => (props.kind === 'pem' && typeof props.entry.data === 'string' && props.entry.data ? withKey(props.entry, 'data', t('forms.pem.yamlHidden')) : props.entry))
+const yaml = computed(() => entryToYaml(sortKeys(shown.value, { $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, props.root)).trimEnd())
 </script>
 
 <template>

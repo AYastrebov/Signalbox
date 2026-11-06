@@ -1,0 +1,76 @@
+{
+  "certificates": {
+    "title": "Certificates",
+    "subtitle": "Certificate sources give TLS and QUIC listeners their certificates: files on disk or ACME. PEMs are named certificates and keys. From the panel, the YAML editor and main.yaml.",
+    "noun": {
+      "source": "certificate source",
+      "pem": "PEM"
+    },
+    "add": "Add certificate",
+    "loadError": "Couldn't load the certificates: {message}",
+    "sources": "Certificate sources",
+    "pems": "PEMs",
+    "emptySources": "No certificate sources yet.",
+    "emptyPems": "No PEMs yet.",
+    "kind": {
+      "files": "Files",
+      "acme": "ACME",
+      "pem": "PEM"
+    },
+    "summary": {
+      "resolved": "{path} → {resolved}",
+      "noDomains": "No domains yet"
+    },
+    "pem": {
+      "text": "PEM text",
+      "certs": "1 certificate | {n} certificates",
+      "key": "a private key",
+      "none": "no PEM blocks"
+    },
+    "logs": "Issuance in Logs",
+    "warn": {
+      "delete": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then delete {name}:",
+      "disable": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then turn {name} off:",
+      "rename": "{before} is in use under that name, and shoes refuses the rename while these entries name it. To rename it, add it again as {after}, move these entries to {after}, then delete {before}:"
+    },
+    "draft": {
+      "found": "An unsaved new certificate is waiting.",
+      "resume": "Resume",
+      "discard": "Discard"
+    },
+    "form": {
+      "newSource": "New certificate source",
+      "newPem": "New PEM",
+      "edit": "Edit {name}"
+    },
+    "review": {
+      "add": "Add {noun} {name}",
+      "save": "Save {noun} {name}",
+      "enable": "Enable {noun} {name}",
+      "disable": "Disable {noun} {name}",
+      "move": "Move {noun} {name}",
+      "delete": "Delete {noun} {name}",
+      "toYaml": "Move {noun} {name} to the YAML editor",
+      "adopt": "Adopt {noun} {name}",
+      "reload": "Reload shoes"
+    },
+    "reload": {
+      "action": "Reload shoes",
+      "label": "Reload shoes to read the file of {name} again",
+      "note": "shoes reads its PEM files again, {name}'s among them. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
+    },
+    "addDialog": {
+      "title": "Add a certificate",
+      "name": "Name",
+      "start": "Start from",
+      "files": "Files source",
+      "filesHint": "A certificate and key on the hub's machine. shoes picks up replaced files on its own.",
+      "acme": "ACME source",
+      "acmeHint": "shoes gets and renews certificates from a CA such as Let's Encrypt.",
+      "pem": "PEM",
+      "pemHint": "A named certificate or key, as a file path or pasted text, that certificate and key fields can name.",
+      "next": "Continue",
+      "cancel": "Cancel"
+    }
+  }
+}

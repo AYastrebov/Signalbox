@@ -21,6 +21,7 @@ import type { ExitItem, UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups, inSelector, memberLine, membersOf, usedBy } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
+import { pemNames } from '../components/certificates/certificate-info'
 import { controlNames, namesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
 import type { EntryAction } from '../composables/useEntriesPage'
 import { useEntriesPage } from '../composables/useEntriesPage'
@@ -186,6 +187,8 @@ function onSave() {
 const existingNames = computed(() => namesInUse(allRows.value, editing.value?.key))
 /** Every other group, from every source: the form's reference picker and its checks. */
 const formGroups = computed(() => clientGroups(allRows.value.filter((r) => rowKey(r) !== editing.value?.key)))
+/** Every PEM's name from every source: offered in a client's mTLS certificate and key. */
+const formPems = computed(() => pemNames(allRows.value))
 const formTitle = computed(() =>
   editing.value?.id === null ? t('exits.form.new') : t('exits.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
 )
@@ -274,6 +277,7 @@ const showList = computed(() => desk.value || !editing.value)
             :existing-names="existingNames"
             :used-ports="[]"
             :client-groups="formGroups"
+            :pems="formPems"
             :fresh="editing.fresh"
           />
         </div>

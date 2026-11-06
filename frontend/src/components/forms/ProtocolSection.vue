@@ -19,6 +19,7 @@ import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import OtherFields from './OtherFields.vue'
 import PublicKey, { keyFingerprint } from './PublicKey.vue'
+import TargetCard from './TargetCard.vue'
 import TargetsSection from './TargetsSection.vue'
 import WireguardPeers from './WireguardPeers.vue'
 import WsTargetsSection from './WsTargetsSection.vue'
@@ -81,7 +82,7 @@ const setKey = (key: string, v: unknown) => emit('update', withKey(obj.value, ke
 
 // Fields this section renders itself, by type: the wrappers' nested parts and WireGuard's peers.
 const CUSTOM: Record<string, string[]> = {
-  tls: ['tls_targets', 'reality_targets', 'shadowtls_targets'],
+  tls: ['tls_targets', 'reality_targets', 'shadowtls_targets', 'default_tls_target'],
   websocket: ['targets'],
   xhttp: ['protocol'],
   wireguard: ['peers'],
@@ -189,6 +190,24 @@ const rest = computed(() => {
           @update="setKey(fieldKey, $event)"
         />
       </template>
+      <template #field-default_tls_target="{ fieldKey }">
+        <TargetCard
+          v-if="isObj(obj[fieldKey])"
+          kind="tls"
+          server-name=""
+          fallback
+          :value="obj[fieldKey] as Obj"
+          :taken="[]"
+          :segments="[...segments, fieldKey]"
+          :depth="depth"
+          @update="setKey(fieldKey, $event)"
+          @remove="setKey(fieldKey, undefined)"
+        />
+        <div v-else class="protocol-default" data-default-target>
+          <p class="protocol-note">{{ t('forms.target.defaultHelp') }}</p>
+          <button type="button" class="ui-btn" data-default-target-add @click="setKey(fieldKey, { protocol: { type: 'vless' } })">{{ t('forms.target.addDefault') }}</button>
+        </div>
+      </template>
       <template #field-targets="{ fieldKey }">
         <WsTargetsSection :value="obj[fieldKey]" :segments="[...segments, fieldKey]" :depth="depth" @update="setKey(fieldKey, $event)" />
       </template>
@@ -223,10 +242,20 @@ const rest = computed(() => {
   min-width: 0;
 }
 
+.protocol-default {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
 .protocol-note {
   margin-top: -10px;
   font-size: 0.75rem;
   color: var(--text-secondary);
+}
+
+.protocol-default .protocol-note {
+  margin-top: 0;
 }
 
 .protocol--nested {
