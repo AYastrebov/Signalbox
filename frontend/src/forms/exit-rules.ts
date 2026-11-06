@@ -255,6 +255,33 @@ export function groupReferences(entry: Obj): string[] {
   return refsOf(entry).map((r) => r.name)
 }
 
+/** The keys whose values hold inline clients: chains, pools, group members, hops (names.rs `inline_client_names`). */
+const CLIENT_KEYS = new Set(['client_proxies', 'client_proxy', 'client_chains', 'client_chain', 'dest_client_chain', 'peer_client_chain', 'chain', 'pool'])
+
+function namedClients(value: unknown, path: string, inChain: boolean, out: Ref[]) {
+  if (Array.isArray(value)) value.forEach((v, i) => namedClients(v, join(path, String(i)), inChain, out))
+  else if (isObj(value) && value.action !== 'block') {
+    if (inChain && 'protocol' in value && !('chain' in value) && !('pool' in value)) {
+      if (typeof value.name === 'string') out.push({ name: value.name, path: join(path, 'name') })
+      if (isObj(value.protocol)) namedClients(value.protocol.peer_client_chain, join(path, 'protocol', 'peer_client_chain'), true, out)
+    } else {
+      for (const [k, v] of Object.entries(value)) namedClients(v, join(path, k), CLIENT_KEYS.has(k), out)
+    }
+  }
+}
+
+/**
+ * The explicit `name` of every inline client in an entry, and where it sits: the walk shoes uses
+ * for inline clients (src/config/client_visit.rs, mirrored by names.rs `inline_client_names`).
+ * A client is an object with a `protocol` in a chain, pool or member position; a block rule's
+ * chains are dropped (rules.rs:229-263).
+ */
+export function inlineClientNames(entry: Obj): Array<{ name: string; path: string }> {
+  const out: Ref[] = []
+  namedClients(entry, '', false, out)
+  return out
+}
+
 /** An inline client a name reaches, and whether a fallback group lies on the way. */
 interface Reached {
   client: Obj
@@ -376,10 +403,11 @@ const URL_TEST_KEYS = ['url', 'interval', 'timeout', 'tolerance', 'lazy']
 
 /**
  * The checks for one `client_group` entry. `groups` maps every client group name, from every
- * source, to its entry; the entry itself may be in it under its old or new name. Inline members
- * get clientRules too.
+ * source, to its entry; the entry itself may be in it under its old or new name. `taken` holds
+ * the controller names other entries claim (servers, TUNs, groups and their inline clients).
+ * Inline members get clientRules too.
  */
-export function clientGroupRules(entry: Obj, groups: Map<string, Obj>): FieldProblem[] {
+export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: string[] = []): FieldProblem[] {
   const out: FieldProblem[] = []
   const kind = typeof entry.type === 'string' ? entry.type : 'round-robin'
   const own = typeof entry.client_group === 'string' ? entry.client_group : ''
@@ -461,6 +489,14 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>): FieldPro
     if (ref.name === own) out.push({ path: ref.path, messageKey: msg('exit.selfReference') })
     else if (!groups.has(ref.name)) out.push({ path: ref.path, messageKey: msg('exit.unknownGroup'), params: { name: ref.name } })
     else if (own && reaches(ref.name, own, groups)) out.push({ path: ref.path, messageKey: msg('exit.cycle'), params: { name: ref.name } })
+  }
+
+  // catalog.rs:205-265: the group's name, then each inline client's, claims a controller name,
+  // one namespace with servers, TUNs and other groups ("invalid or duplicate control name").
+  const claimed = new Set([...taken, ...(own ? [own] : [])])
+  for (const c of inlineClientNames(entry)) {
+    if (claimed.has(c.name)) out.push({ path: c.path, messageKey: msg('exit.clientNameTaken'), params: { name: c.name } })
+    claimed.add(c.name)
   }
 
   members.forEach((m, i) => {

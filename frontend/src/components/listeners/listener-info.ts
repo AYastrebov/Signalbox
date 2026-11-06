@@ -1,6 +1,7 @@
 // What the Listeners page derives from `GET entries` rows: render order, the controller's
 // default names, protocol layers, addresses and ports, names in use and rule groups.
 import { entryToYaml } from '../../forms/entry-yaml'
+import { inlineClientNames } from '../../forms/exit-rules'
 import type { EntryRow, ManagedEntry } from '../../types/hub'
 
 type Obj = Record<string, unknown>
@@ -144,7 +145,7 @@ export function entryRanges(r: EntryRow): Array<[number, number]> {
 /** Port ranges other listeners and the controller hold, in any source. */
 export const rangesInUse = (rows: EntryRow[], except?: string) => rows.filter((r) => !except || rowKey(r) !== except).flatMap(entryRanges)
 
-/** Control names other entries define (servers' and TUNs' `name`, `client_group`), for the form's name check. */
+/** Control names other entries define (servers' and TUNs' `name`, `client_group`, inline clients' `name`), for the form's name check. */
 export function namesInUse(rows: EntryRow[], except?: string): string[] {
   const out = new Set<string>()
   for (const r of rows) {
@@ -153,6 +154,8 @@ export function namesInUse(rows: EntryRow[], except?: string): string[] {
     if (!e) continue
     if ((r.kind === 'server' || r.kind === 'tun') && typeof e.name === 'string') out.add(e.name)
     if (typeof e.client_group === 'string') out.add(e.client_group)
+    // Inline clients claim controller names too (control/catalog.rs:241-265 at shoes v0.3.6).
+    for (const c of inlineClientNames(e)) out.add(c.name)
   }
   return [...out]
 }

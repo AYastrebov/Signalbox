@@ -1,0 +1,16 @@
+[
+  {
+    "client_group": "snell-exit",
+    "client_proxies": [
+      {
+        "name": "snell-exit-1",
+        "address": "203.0.113.14:8388",
+        "protocol": {
+          "type": "snell",
+          "cipher": "chacha20-ietf-poly1305",
+          "password": "snell-secret"
+        }
+      }
+    ]
+  }
+]

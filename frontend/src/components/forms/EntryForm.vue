@@ -44,7 +44,7 @@ const props = defineProps<{
   modelValue: Record<string, unknown>
   schema: object
   side: Side
-  /** Names other entries of this kind use (not this entry's own). */
+  /** Controller names other entries claim, inline clients' included (not this entry's own). */
   existingNames: string[]
   /** Ports other listeners use, in any source (not this entry's own). */
   usedPorts: number[]
@@ -101,7 +101,7 @@ const problems = computed<FieldProblem[]>(() => {
   const rulesKey = 'rules' in e ? 'rules' : 'rule'
   const route = group.value ? [] : routeProblems(e[rulesKey], ctx.clientGroups, rulesKey)
   const rules = group.value
-    ? [...clientGroupRules(e, ctx.clientGroups), ...validateEntry(e, 'client_group')]
+    ? [...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...validateEntry(e, 'client_group')]
     : tun.value
       ? [...tunRules(e), ...route, ...validateEntry(e, 'tun')]
       : [...fieldRules(e), ...route, ...validateEntry(e)]

@@ -1,0 +1,19 @@
+[
+  {
+    "client_group": "wireguard-exit",
+    "client_proxies": [
+      {
+        "name": "wireguard-exit-1",
+        "address": "203.0.113.19:51820",
+        "protocol": {
+          "type": "wireguard",
+          "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+          "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+          "addresses": [
+            "10.8.0.2/32"
+          ]
+        }
+      }
+    ]
+  }
+]

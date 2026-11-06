@@ -221,19 +221,87 @@ fn fill_identity(v: &mut serde_json::Value, cert: &str, key: &str) {
 
 /// Each panel preset (written by frontend/src/forms/__tests__/presets.spec.ts)
 /// rendered as a managed row passes the pinned `shoes check`.
+/// The `main.yaml` every fixture check runs with: the controller entry only.
+fn write_main(dir: &std::path::Path) -> PathBuf {
+    let main = dir.join("main.yaml");
+    std::fs::write(
+        &main,
+        "- clash_api_address: \"127.0.0.1:19090\"\n  secret: \"e2e-secret\"\n",
+    )
+    .unwrap();
+    main
+}
+
+struct Check {
+    ok: bool,
+    /// shoes' stderr, then its stdout.
+    output: String,
+    rendered: String,
+}
+
+/// `shoes check` on `main` and the entries, rendered as the hub renders panel rows.
+fn shoes_check(
+    bin: &OsString,
+    dir: &std::path::Path,
+    main: &std::path::Path,
+    entries: Vec<serde_json::Value>,
+) -> Check {
+    let rows: Vec<ManagedEntry> = entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, entry)| ManagedEntry {
+            id: u32::try_from(i).unwrap() + 1,
+            enabled: true,
+            note: String::new(),
+            entry,
+        })
+        .collect();
+    let rendered = render_managed(&rows);
+    let panel = dir.join("panel.shoes.yaml");
+    std::fs::write(&panel, &rendered).unwrap();
+    let out = std::process::Command::new(bin)
+        .arg("check")
+        .arg(main)
+        .arg(&panel)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    Check {
+        ok: out.status.success(),
+        output: format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        ),
+        rendered,
+    }
+}
+
+/// The JSON files in `tests/fixtures/<name>`, sorted.
+fn fixture_files(name: &str) -> Vec<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn read_json(file: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
 #[test]
 fn presets_pass_shoes_check() {
     let Some(bin) = std::env::var_os("SHOES_BIN") else {
         eprintln!("SHOES_BIN not set; skipping");
         return;
     };
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&fixtures)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
-    files.sort();
+    let files = fixture_files("presets");
     assert_eq!(files.len(), 8, "expected the eight stage 1 presets");
 
     let dir = tempfile::tempdir().unwrap();
@@ -243,43 +311,93 @@ fn presets_pass_shoes_check() {
     let key_path = dir.path().join("test.key");
     std::fs::write(&cert_path, cert.pem()).unwrap();
     std::fs::write(&key_path, signing_key.serialize_pem()).unwrap();
-    let main = dir.path().join("main.yaml");
-    std::fs::write(
-        &main,
-        "- clash_api_address: \"127.0.0.1:19090\"\n  secret: \"e2e-secret\"\n",
-    )
-    .unwrap();
+    let main = write_main(dir.path());
 
     let mut failures = vec![];
     for file in &files {
-        let mut entry: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let mut entry = read_json(file);
         fill_identity(
             &mut entry,
             cert_path.to_str().unwrap(),
             key_path.to_str().unwrap(),
         );
-        let rendered = render_managed(&[ManagedEntry {
-            id: 1,
-            enabled: true,
-            note: String::new(),
-            entry,
-        }]);
-        let panel = dir.path().join("panel.shoes.yaml");
-        std::fs::write(&panel, &rendered).unwrap();
-        let out = std::process::Command::new(&bin)
-            .arg("check")
-            .arg(&main)
-            .arg(&panel)
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        if !out.status.success() {
+        let check = shoes_check(&bin, dir.path(), &main, vec![entry]);
+        if !check.ok {
             failures.push(format!(
-                "{}: {}{}\n{rendered}",
+                "{}: {}\n{}",
                 file.display(),
-                String::from_utf8_lossy(&out.stderr),
-                String::from_utf8_lossy(&out.stdout)
+                check.output,
+                check.rendered
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Exits, groups and routing modes the panel's forms build (`exit-fixtures.spec.ts` writes
+/// them): each fixture is a list of entries rendered after the controller entry.
+#[test]
+fn exits_pass_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let files = fixture_files("exits");
+    assert_eq!(
+        files.len(),
+        23,
+        "expected four group types, two routing modes and 17 client protocols"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let main = write_main(dir.path());
+    let mut failures = vec![];
+    for file in &files {
+        let serde_json::Value::Array(entries) = read_json(file) else {
+            panic!("{}: not a list of entries", file.display());
+        };
+        let check = shoes_check(&bin, dir.path(), &main, entries);
+        if !check.ok {
+            failures.push(format!(
+                "{}: {}\n{}",
+                file.display(),
+                check.output,
+                check.rendered
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Each case the panel's exit rules refuse is refused by shoes too, for the same reason:
+/// `{ "entries": [...], "expect": "<substring of shoes' error>" }`.
+#[test]
+fn exit_refusals_match_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let files = fixture_files("exits-refused");
+    assert_eq!(
+        files.len(),
+        8,
+        "expected the eight refused cases of stage 3"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let main = write_main(dir.path());
+    let mut failures = vec![];
+    for file in &files {
+        let fixture = read_json(file);
+        let entries = fixture["entries"].as_array().unwrap().clone();
+        let expect = fixture["expect"].as_str().unwrap();
+        let check = shoes_check(&bin, dir.path(), &main, entries);
+        if check.ok {
+            failures.push(format!("{}: accepted\n{}", file.display(), check.rendered));
+        } else if !check.output.contains(expect) {
+            failures.push(format!(
+                "{}: refused without {expect:?}: {}\n{}",
+                file.display(),
+                check.output,
+                check.rendered
             ));
         }
     }
