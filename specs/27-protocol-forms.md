@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** stages 1 to 3 merged (stages 4–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** stages 1 to 3 merged; stage 4 specced (stages 4–5 remain) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
@@ -118,6 +118,7 @@ Each list shows every entry of its kinds from all three sources, labelled **Pane
 | `wireguard-keypair` | the hub, with `x25519-dalek` (shoes has no command) |
 | `wireguard-public-key` `{ private_key }` | the hub, with `x25519-dalek`: the public key of a stored WireGuard private key (standard base64, as `wg pubkey` reads it), so a WireGuard listener's form shows the key its clients need. A malformed key is a 422 that doesn't repeat it. Added in stage 2. |
 | `short-id` (Reality) | the hub: 8 random bytes as hex |
+| `acme-terms` `{ directory_url }` | the hub: fetches the ACME directory over HTTPS and returns its `meta.termsOfService`. Added in stage 4. |
 
 Each runs with a 5 s timeout and a fixed argument list (no shell). Output that doesn't parse is a 502 with shoes' text. Generated private keys are returned once to the browser that asked and are never logged.
 
@@ -152,13 +153,14 @@ Under `/<p>/api/v1/`, with M2's session, same-origin guard, body cap and error s
 | `DELETE entries/{id}` | Remove and apply. |
 | `POST entries/{id}/move` `{ position }` | Reorder and apply. |
 | `POST entries/adopt` `{ index, message? }` · `POST entries/{id}/to-yaml` `{ message? }` | As above. |
+| `POST config/reload` | Stage 4: check the live file, SIGHUP and confirm, with no revision (rule-set and PEM files changed on disk). |
 | `POST generate/{kind}` | Generators (below): 422 for bad arguments, 404 for an unknown kind, 502 when shoes' output doesn't parse or times out; every response is `no-store`. |
 
 A mutation whose `If-Match` isn't the live revision is a 412 before any id or index is looked up; an unknown row id is a 404. A `position` out of range is a 422: for an add it must be at most the number of rows, and for a move less than it. In stage 1 every entry sent or adopted must be a server entry; from stage 2 a TUN entry is accepted too. Any other kind is a 422 ("Forms for … entries come in a later stage"). A new row's id is the largest live id plus one, from 1. `POST entries/check` checks a disabled row as if it were enabled. Without a `message`, the revision gets one naming the entry: "Add listener edge", "Disable listener edge", "Add TUN vpn", "Adopt entry 2" for an unnamed one. Private keys never go into it. `DELETE` and `to-yaml` take an optional body.
 
 `GET config` and `PUT config` keep working for the editor; `PUT config` refuses a name that clashes with a managed row (422). `GET config` also returns the live revision's `managed` rows, and `GET config/revisions/{id}` returns that revision's. `PUT config` changes only the custom text and keeps the live rows; a restore brings back the restored revision's rows with its text; a drift import moves everything in the file, managed items included, into the custom text.
 
-`/status` gains feature flags, so a newer panel against an older hub hides what the hub can't do. Stage 1 adds `forms-listeners` (the Listeners page and the entries and generate routes) and `forms-adopt` (Adopt and Edit as YAML); stage 2 adds `forms-server-all` (TUN entries in the entries routes, and the `wireguard-public-key` generator); later stages add `forms-exits` and `forms-routing` as they ship. The stage 2 protocol forms need no flag: a stage 1 hub already takes any server entry.
+`/status` gains feature flags, so a newer panel against an older hub hides what the hub can't do. Stage 1 adds `forms-listeners` (the Listeners page and the entries and generate routes) and `forms-adopt` (Adopt and Edit as YAML); stage 2 adds `forms-server-all` (TUN entries in the entries routes, and the `wireguard-public-key` generator); stage 3 adds `forms-exits`, and stage 4 adds `forms-routing`, `forms-certificates` and `forms-global`. The stage 2 protocol forms need no flag: a stage 1 hub already takes any server entry.
 
 ## Storage
 
@@ -173,7 +175,7 @@ One tracking issue for M3 and one PR per stage, each leaving master shippable. A
 1. **Listeners, the common protocols.** Storage, the entries API, rendering, revisions with managed state; the registry overlay and coverage test; the form framework (unknown fields, view YAML, drafts, checks); the Listeners page; server forms and presets for VLESS (with TLS, Reality, Vision), Hysteria2, TUIC, Trojan, Shadowsocks, AnyTLS, SOCKS, HTTP and Mixed; the generators; Adopt and Edit as YAML for server entries.
 2. **Every server protocol and wrapper.** Snell, VMess, NaiveProxy, Port forward, WireGuard (with peers), ShadowTLS, WebSocket, XHTTP; per-listener rules and `dns`; TUN on the Listeners page. The Sudoku mask moves out: it is on shoes master only, not in the pinned 0.3.6 (its schema has no `sudoku_mask`), so it comes when the pin moves. See "Stage 2" below.
 3. **Exits.** Client sides of every protocol, `client_group` (round-robin, selector, url-test, fallback), and chains of exits (with the hop rules) in a listener's routing. See "Stage 3" below.
-4. **Routing, certificates, global.** `rule_group` (rules or files), `dns_group` (including fake DNS), `certificate_source` (files and ACME), `pem`, `global_limits`, `cache_file_path`; the certificate picker uses them.
+4. **Routing, certificates, global.** `rule_group` (rules or files), `dns_group` (including fake DNS), `certificate_source` (files and ACME), `pem`, `global_limits`, `cache_file_path`; the certificate picker uses them. See "Stage 4" below.
 5. **Polish.** The design pass (`/impeccable critique` and `polish`) across all forms at 375 px and desk, Russian copy review, and the coverage test extended to every kind, so the schema has no unplaced field.
 
 ## Stage 2
@@ -268,6 +270,147 @@ Hop rules, checked after expanding each named group to its members from every so
 
 **Not in stage 3:** rule forms with per-rule chains (stage 4 brings `rule_group` and reuses the chain editor), `dest_client_chain` on Reality targets and `peer_client_chain` on WireGuard (they stay in "Other fields"), DNS server chains (stage 4), multi-hop group members and `client_chains` on groups (shoes master only), importing an exit from a share link (M5), and presets for exits (the one-server form is short; a URL test prefills its probe).
 
+## Stage 4
+
+What stage 4 builds: three Configure pages for the entries that aren't listeners or exits. **Routing** holds rule groups and DNS groups, **Certificates** holds certificate sources and PEMs, and **Global** holds the limits and the selection cache. The listener forms' certificate and routing fields then pick from them. Everything below was read from shoes `v0.3.6` (`src/config/types/groups.rs`, `rules.rs`, `dns.rs`, `global.rs`, `src/config/validate.rs`, `src/rules/`, `src/rule_set/mod.rs`, `src/dns/`, `src/certificates/`, `src/control/`, `src/process.rs`). Paths are under `src/`. The builder runs each refused case below through the pinned `shoes check`, as in stage 3.
+
+### Routing (`/routing`, behind `forms-routing`)
+
+The page lists every `rule_group` and `dns_group` from the three sources, in two sections, with Panel, YAML editor and main.yaml rows as on the other pages. A row shows the name and kind (Rules, Rule-set files or DNS), a one-line summary (`3 rules · 1 through nl`, `2 files · geosite`, `https://1.1.1.1/dns-query · fake IP`) and the entries that use it. Uses are found by shape, as the Exits page does: a name in a server's, TUN's or target's `rules`/`override_rules`, a `{rule_group: name}` mask, a `dns: {servers: name}`, a DNS group's member or `bootstrap_url`. The Observe page **Rules** (`/rules`, spec 19) stays as it is. The controller expands rule groups before it projects rules (`control/rules.rs:52-78`), so it can't attribute live hits to a group, and the Routing page shows none.
+
+**What a rule group is in 0.3.6.** `{rule_group: <name>, rules: […]}` (alias `rule`, `deny_unknown_fields`, `types/groups.rs:430-436`) is one of two kinds, decided by its items (`groups.rs:445-497`). A string or a mapping with `path` is a rule-set file source, and anything else is a rule object. A group that mixes them is refused: "rule group cannot mix policies with file sources" (`groups.rs:480-481`).
+- A **policy group** (all rule objects) is named in a server's, TUN's or target's `rules:`. It can't contain another group's name, because a bare string would be read as a file path. So policy groups don't nest, and cycles can't arise.
+- A **source group** (all files) is used only as a mask, `masks: {rule_group: <name>}`, inside a rule with its own action. Naming one in `rules:` is refused: "rule group '<name>' contains file sources; reference it with masks: {rule_group: <name>} and an action" (`rule_set/mod.rs:189-190`). Naming a policy group as a mask is refused the other way round (`rules/compile.rs:156-160`).
+- Names need only be non-empty and unique among rule groups, `allow-all-direct` and `block-all` included: "duplicate or empty rule group name" (`rule_set/mod.rs:169-179`). There is no character rule, unlike certificate sources.
+
+**The rules form** (`EntryForm` with `kind: 'rule_group'`, checked against `$defs/ruleGroupEntry`) is a name and a list of rule cards that reorder. Order matters: shoes takes the first rule that matches (`client_proxy_selector.rs:670-698`). Each card has:
+- **Match:** a list of conditions, any of which matches. Each condition is a type and its values:
+
+  | Condition | Written | Values |
+  |---|---|---|
+  | Domain and its subdomains | `domain_suffix` | names |
+  | Exact domain | `domain` | names |
+  | Subdomains only | `subdomains` | names |
+  | Domain pattern | `domain_pattern` | wildcard patterns |
+  | Domain keyword | `domain_keyword` | words |
+  | Domain regex | `domain_regex` | regexes |
+  | IP range | `ip_cidr` | CIDRs |
+  | Port | `destination_port` | 1–65535 |
+  | Port range | `destination_port_range` | `start:end`, ascending, within 1–65535 (`rules/compile.rs:132-148`) |
+  | Rule-set group | `rule_group` | one source group |
+  | Rule-set file | `{path, …}` | one file, as in a source group |
+  | Everything | `any_destination: true` | none |
+  | Address masks | legacy strings | hostnames, CIDRs, `ip:port`, as written |
+
+  One condition is written as a single predicate object, and several as a list, which shoes reads as `any` (`rules/config.rs:13-60`). The editor never writes an empty list, which shoes refuses as "masks cannot be empty". "Address masks" keeps shoes' legacy strings as they are: a hostname there matches as a domain suffix, and `*.x` or `.x` is refused, "use subdomains or domain_pattern" (`rules/compile.rs:279-325`). The form flags both. A mask that uses `all` or `not`, or an `any` nested inside a list, opens as a **Match as YAML** block on that card, and the rest of the card stays a form. Rule strings must be ASCII and at most 64 KiB (`compile.rs:65-66`).
+- **Action:** Direct, Through an exit, Through a chain of exits, or Block. These reuse stage 3's chain editor and hop checks, and are written as `action: allow` plus `client_chain`, or as `action: block`. shoes silently ignores `client_chain` and `override_address` on a block rule (`types/rules.rs:263`). The form drops them when Block is picked and keeps them in its memory, as a type switch does. A chain with an inline client opens the action as YAML, as stage 3's routing choice does.
+- **More options:** `override_address` (`host` or `host:port`, allow only, `types/rules.rs:266-271`) and `no_resolve`. Without `no_resolve`, an IP condition on a hostname resolves the connection's target with the listener's DNS. With it, the condition doesn't match and the next rule is tried (`client_proxy_selector.rs:670-698`). shoes warns that a block rule with `no_resolve` IP conditions can let traffic fall through (`types/rules.rs:50-56`), and so does the form.
+
+**The rule-set files form** (same kind, the "Rule-set files" type) is a name and a list of sources. Each source has a `path` and optional `format`, `behavior`, `code` and `attributes` (`rule_set/mod.rs:40-51`):
+- `format` is Detect (no key) or one of `srs`, `mrs`, `singbox_json`, `mihomo_yaml`, `mihomo_text`, `geosite_dat`, `geoip_dat`. Detection reads magic bytes, then the extension (`.srs`, `.mrs`, `.json`, `.yaml`/`.yml`, `.txt`), and otherwise fails (`rule_set/mod.rs:93-116`). A `.dat` file never detects, so the form asks for a format when the path ends in `.dat`.
+- `behavior` (`domain`, `ipcidr`, `classical`) is shown only for the Mihomo formats. It is required for YAML and text (`rule_set/mod.rs:257-302`). `code` (required) and `attributes` are shown only for DAT, with `attributes` for `geosite_dat` alone (`:264-309`).
+- A relative path is anchored to the directory of the file that declares it (`rule_set/mod.rs:153-163`). For a panel row that is the hub's config dir, and the form shows the resolved path. `shoes check` opens and decodes every file (`process.rs:605-606` → `validate.rs:84`), so a missing or bad file is a check problem before anything applies. The panel doesn't upload files (below).
+- shoes watches source files and reloads when one changes, but not under `--no-reload` (`process.rs:655-666`, `cli.rs:24`), which is how the hub runs it. An unchanged apply is a no-op (M2), so applying again wouldn't load a replaced file. The row offers **Reload shoes** instead (`POST config/reload`, below), and the form says when that's needed. A file that no longer parses fails that reload, and shoes keeps the servers it has ("Reload rejected; current servers retained", `process.rs:689-700`).
+
+**The listener's routing choice** (stage 2) keeps its modes. Its rule-group picker now lists policy groups only, and links to the Routing page. A rule group in use warns before it's deleted, disabled or renamed, as an exit does. shoes refuses an unknown name with "unknown rule group: <name>" (`rule_set/mod.rs:193`). `override_rules` on TLS, Reality, ShadowTLS and WebSocket targets (`server.rs:400`, `:453`, `:463`, `:679`), which replace the listener's rules for that target when set (`control/rules.rs:72-84`), stays in the targets' "Other fields".
+
+**What a DNS group is in 0.3.6.** `{dns_group: <name>, fake_ip?, dns_servers: …}` (alias `dns_server`, `types/dns.rs:189-198`). Each item in `dns_servers` is one of three things:
+- a URL string;
+- a server object with `url`, `client_chain`, `server_name`, `bootstrap_url`, `ip_strategy`, `timeout_secs`, `connect_timeout_secs`, `attempts` and `native_cache_secs` (`dns.rs:35-76`);
+- the name of another DNS group, whose servers are spliced in (composition, `dns.rs:81-93`, `validate.rs:655-712`).
+
+An empty list passes validation but fails when shoes builds the resolver, "no DNS servers configured" (`dns/builder.rs:857-858`), so the form requires at least one item.
+
+**The DNS form** (`kind: 'dns_group'`, checked against `$defs/dnsGroupEntry`) is a name, a list of server cards that reorder, and Fake IP.
+- **A server card** is either another DNS group (a picker over every DNS group name; an unknown one is refused as "DNS group '<g>' references unknown group '<r>'", and a cycle as "Circular dependency detected in DNS groups (composition)", `validate.rs:643-675`) or a server:
+  - **Protocol** `system`, `udp`, `tcp`, `tls`, `https` or `h3`, then host, port (default 53, 53, 853, 443, 443) and, for `https` and `h3`, the path (default `/dns-query` in the form; shoes uses the URL's path, `dns/parsed.rs:180-250`). There is no `quic://`. A host is required, as an IP or a hostname.
+  - `server_name` (`tls`, `https`, `h3`; it defaults to the host).
+  - `bootstrap_url`: None, an IP-only URL, or a DNS group. A hostname there is refused, "must use IP address or dns_group name" (`validate.rs:926-937`), and so is a bootstrap through a WireGuard-routed group (`validate.rs:424-433`). A hostname server with no bootstrap passes `shoes check` (no rule enforces the IP-only comment at `dns.rs:39`), and the form only warns, since resolving it needs another resolver.
+  - **Route:** Direct, Through an exit or Through a chain (stage 3's editor). `system` takes no chain (`validate.rs:889-891`). `udp` and `h3` take direct only (exactly one hop of `direct` members, `validate.rs:899-908`, `:974-993`), so for them the form shows Direct alone.
+  - **More options:** `ip_strategy` (`ipv4_then_ipv6` by default, also `ipv4_only`, `ipv6_only`, `ipv4_and_ipv6`, `ipv6_then_ipv4`, `dns/parsed.rs:14-28`), `timeout_secs` (5; 0 turns it off), `connect_timeout_secs` (5), `attempts` (1), and `native_cache_secs` for `system` only (`validate.rs:863-866`; an explicit `null` is refused, `dns.rs:26-31`).
+  - A server written as a plain URL with every default stays a string.
+- **Fake IP:** Off (no key), On (`fake_ip: true`, shoes' defaults) or Custom. Custom shows `ipv4_range` (default `198.18.0.0/15`), `ipv6_range`, `max_entries` (65536), `bypass_domains`, `missing_family` (`forward`/`nodata`), `https_records` (`forward`/`suppress`) and `state_file` (`dns/fake_ip/options.rs:6-63`). Field rules, from `dns/fake_ip/pool.rs:28-192` and `responder.rs:132-149`:
+  - a range with host bits, or an IPv6 range overlapping IPv4-mapped addresses, is refused;
+  - Custom needs at least one family;
+  - `max_entries` must fit the ranges;
+  - `state_file` can't be empty or end in `.lock`.
+
+  The form flags a TUN `address` or `destination` inside the range ("TUN interface/gateway overlaps…", `config/fake_dns.rs:13-45`) and a DNS server IP inside it (`dns/builder.rs:716-725`), using the TUN entries from every source. Composing a group that has fake IP needs a fake IP policy of its own (`validate.rs:295-313`), and the form says to name the group directly instead.
+- **Restart.** A reload keeps fake IP pools. Changing a live group's `ipv4_range`, `ipv6_range`, `max_entries` or `state_file` fails the reload, "changes fake IP pool ownership/range/capacity; explicit restart required" (`dns/builder.rs:31-46`, `:739-751`). The hub already counts those four keys as restart-only (`impact.rs`), so the review dialog says the apply restarts shoes. Turning fake IP off is a reload, and shoes keeps the old range reserved until it restarts (`builder.rs:668-686`, `:772-776`).
+
+**Presets** in the Add DNS group dialog, each with literal IPs so no bootstrap is needed: Cloudflare (`https://1.1.1.1/dns-query`), Google (`https://8.8.8.8/dns-query`) and Quad9 (`https://9.9.9.9/dns-query`), plus "Fake IP for TUN": Cloudflare with `fake_ip: true`. The listener's DNS choice (stage 2) keeps its modes, and its DNS-group picker links here. An inline `dns: {fake_ip, servers}` on a listener still opens as custom.
+
+### Certificates (`/certificates`, behind `forms-certificates`)
+
+The page lists every `certificate_source` and `pem` from the three sources. A row shows the name, the type (Files, ACME or PEM), the domains or paths, and the TLS targets and QUIC listeners that use it. shoes' controller exposes nothing about certificates (no expiry, no ACME state, `control/` at v0.3.6), so the page states no certificate status of its own. An ACME row links to Logs searching for `certificate source <name>`, where shoes reports "issued and persisted", a failed attempt with its retry, or "has no usable cached certificate" (`certificates/acme.rs:533`, `:730`, `:1049`).
+
+**A certificate source** is `{certificate_source: <name>, type: files | acme, …}` (`certificates/mod.rs:27-37`, `deny_unknown_fields`). Its name is 1–128 characters from `[A-Za-z0-9-_.]` and unique: "invalid or duplicate certificate_source name" (`mod.rs:573-582`). The form checks the characters and the length. The hub's name check already refuses a duplicate.
+- **Files:** `cert` and `key`, both file paths. Inline PEM, and PEM entry names, are refused: "requires a file path, not inline material" (`mod.rs:44-46`, `:589-592`). `shoes check` reads both files and refuses a missing file, a chain out of order, a certificate that isn't valid now, and a key that doesn't match (`mod.rs:98-101`, `:170-235`). shoes watches the files and rotates to new ones without a reload (`certificates/runtime.rs:335-395`), and the form says so.
+- **ACME:** the fields are listed below (`mod.rs:69-86`, `:426-480`; `acme.rs:32-67`).
+  - `domains`: 1–100 unique lowercase DNS names, each with a dot and no wildcards or IPs.
+  - `directory_url`: Let's Encrypt (the form's default), Let's Encrypt staging, or Other. It must be HTTPS, or plain HTTP to a numeric loopback address.
+  - `contacts`: email addresses, written as `mailto:` URLs.
+  - `challenge`: HTTP-01 (`listen`: 1–16 addresses with nonzero ports; the form fills `0.0.0.0:80`) or TLS-ALPN-01.
+  - `state_dir`: required, and distinct across sources (`mod.rs:602`).
+  - `terms_of_service` and `ca_cert`, as below.
+- **Terms of service.** shoes checks `terms_of_service` against the directory's `meta.termsOfService` when it orders, and a mismatch, or a missing value where the CA has terms, fails issuance rather than `shoes check` (`acme.rs:135-152`). So the form fetches the terms URL through the hub (`POST generate/acme-terms`, below), shows it as a link, and writes it only when the operator ticks "I accept these terms". If the fetch fails, the operator can paste the URL.
+- **state_dir** defaults to `<data dir>/acme/<name>`, which the hub reports in `/status`. shoes creates it owner-only at start (`acme.rs:404-427`). The hub's data dir is already private to the service user, and both `install.sh`'s unit and the image can write there. `shoes check` neither contacts the CA nor needs the directory (`acme.rs:479-485`). If `state.json` exists, though, the check refuses a source whose `directory_url` or `domains` differ from it: "use a distinct state_dir when changing CA or domains" (`acme.rs:466-468`). So when the operator changes either, the form proposes a new `state_dir`.
+- `ca_cert` is a path (`mod.rs:58-59`) and is read by the check.
+- **Cross-entry rules** the form flags, using every source:
+  - HTTP-01 listen addresses that overlap each other or a TCP listener (`mod.rs:622`, `:631`; the same port with the same or an unspecified IP);
+  - a TLS target bound to an ACME source whose server name isn't in its `domains` (`mod.rs:689`; the default target is exempt);
+  - TLS-ALPN-01 without an outer TCP TLS target, by name or the default, bound to the source for every domain (`mod.rs:720-734`).
+- A source change is a reload. Unchanged sources keep their worker, and a changed ACME source with the same `state_dir` keeps its current certificate (`certificates/runtime.rs:27-150`).
+
+**A PEM** is `{pem: <name>, path | data}`, exactly one of the two (`types/groups.rs:537-577`). Its name is only unique, "named pem already exists" (`mod.rs:566-567`). `path` is read as is, so a relative path resolves against shoes' working directory (`pem.rs:515-519`; see the supervisor fix below). `data` is pasted PEM text. One PEM can hold a chain. A PEM with a private key in `data` is a secret: its value never appears in logs, the audit log or revision summaries, as with generated keys.
+
+**The certificate picker.** A TLS target's and a server `quic_settings`' identity (`server.rs:406`, `transport.rs:72`) becomes a choice: **Certificate source** (a picker over every source, with the ACME domain rule above) or **Certificate and key**. The second keeps stage 1's `CertificateField`, whose reference mode now offers PEM names from every source beside a path. Combining a source with `cert`/`key` is refused, and so is giving only one of `cert`/`key` (`mod.rs:649-663`). The choice switches between the two and keeps the other in memory. `client_ca_certs` and a ShadowTLS local handshake's `cert`/`key`, which take PEMs but no source (`server.rs:425`, `:468-482`), and client-side `cert`/`key`, get the PEM-aware `CertificateField` too. Stage 1's presets that come without an identity open on the source picker when a source exists.
+
+### Global (`/global`, behind `forms-global`)
+
+shoes allows one `global_limits` and one `cache_file_path` across all files ("may only be specified once across all config files", `validate.rs:138`, `:147`). The page shows one form for each. If the entry already exists in the YAML editor, the page shows that entry with Adopt instead. If it exists in `main.yaml`, the page shows it read-only. The hub's name check refuses a second one before `shoes check`, with the panel's message.
+
+**Limits** (`{global_limits: {…}}`, `types/global.rs:6-110`, `deny_unknown_fields`; `global_limits:` with no value is all defaults, `groups.rs:686`). The form shows sizes in KiB or MiB and writes bytes.
+
+| Field | Default | Range |
+|---|---|---|
+| `max_connections`, `max_connections_per_ip`, `max_streams`, `max_udp_destinations`, `quic_memory_bytes` | unlimited (no key) | ≥ 1 |
+| `max_streams_per_connection` | unlimited | 1–65535 |
+| `quic_receive_window`, `quic_send_window` | 2 MiB | 64 KiB – 64 MiB |
+| `quic_stream_window` | 256 KiB | 16 KiB – 64 MiB |
+| `quic_dns_memory_bytes` | 16 MiB | 1 MiB – 1 GiB |
+| `quic_socket_buffer` | 1 MiB | 64 KiB – 16 MiB |
+| `reload_grace_secs` | 300 | ≤ 86400 |
+
+"Unlimited" is the absence of the key. The form never writes `0`, which shoes refuses: "omit it for unlimited". `reload_grace_secs` is how long old TCP connections may drain after a reload; QUIC connections drop at once (`listener_tasks.rs:107-110`, `cli.rs:26-28`). The process budgets apply on every reload (`process.rs:289`, `resources.rs:16-23`). Whether the QUIC windows reach endpoints that a reload keeps is not checked (below).
+
+**Selection cache** (`{cache_file_path: <path>}`): a switch, "Remember selector picks across restarts". Off is no entry. On writes `<data dir>/selections.json`, and the path can be edited. The cache holds only selector picks, `{"version":1,"selected":{…}}` (`control/store.rs:8-16`), with an owner-only `<file>.lock` beside it (`store.rs:61-67`). Fake IP keeps its own `state_file`. Field rules: a non-empty file name that doesn't end in `.lock` (`types/clash_api.rs:158`), and no overlap with a fake IP `state_file` or its lock (`control/validation.rs:8-27`). Any change, turning it on or off included, needs a restart: shoes refuses the reload with "controller listeners, credentials, origins, and cache_file_path require a restart" (`control/runtime.rs:195-200`, `process.rs:80-86`). The hub's impact check counts it as restart-only from this stage.
+
+### The hub
+
+- **Entries routes, check, Adopt and Edit as YAML** take `rule_group`, `dns_group`, `certificate_source`, `pem`, `global_limits` and `cache_file_path` entries. Default revision messages: "Add rule group ads", "Edit DNS group cf", "Add certificate example", "Delete PEM ca", "Edit global limits", "Turn on the selection cache".
+- **The name check** refuses a second `global_limits` or `cache_file_path` from any source, as it refuses a duplicate name.
+- **Impact:** a change to `cache_file_path` (added, changed or removed) is a restart, keyed like the fake IP keys.
+- **The supervisor runs shoes in the config dir**, as `shoes check` already does (`check.rs`). Today the child inherits shoes-admin's working directory, so a relative PEM `path` or `cache_file_path` would pass the check against one directory and be read from another at runtime. Rule-set paths are anchored to their file and aren't affected.
+- **`/status`** adds `forms-routing`, `forms-certificates` and `forms-global`, plus `dirs: { config, data }` for the forms' defaults and resolved paths. These are signed-in admin routes, and the paths are the hub's own.
+- **`POST config/reload`** (with `If-Match` on the live revision) runs `shoes check` on the live file, sends SIGHUP and confirms, as an apply does, but records no revision, only an audit entry. It's for files shoes reads that the hub doesn't write: rule sets, and PEM paths. A drifted file is a 409, as for an apply.
+- **`POST generate/acme-terms` `{ directory_url }`** fetches the ACME directory (HTTPS only, 5 s timeout, at most 64 KiB, no redirects) and returns `meta.termsOfService`, or a 502 with the reason. It uses rustls with `ring` and Mozilla's roots (`webpki-roots`). It's the hub's first outbound HTTPS request, which is why it is the only one and it takes a URL from a signed-in admin.
+
+### Not checked in stage 4
+
+- Whether QUIC window and buffer limits reach QUIC listeners that a reload keeps, or only new ones.
+- A real ACME issuance on the test VPS. `shoes check` accepts every fixture, and the staging directory is the one to try first.
+- Whether a multi-certificate PEM works as `client_ca_certs`. It works as a chain.
+- Whether the controller's `/logs` stream carries the certificate lines the Logs link searches for, or only stderr does. If only stderr does, the link goes.
+
+### Not in stage 4
+
+- Uploading files: rule sets, certificates, PEM files. The forms take paths on the hub's machine, which the operator fills by other means. An upload route is a later item.
+- Structured editors for `all`/`not` masks (they stay a YAML block per card) and for `override_rules` (it stays in the targets' "Other fields").
+- Remote rule sources (`url`, `update_interval`), `rule_source_group`, `global_settings` with `default_dns`, and NTP: all shoes master only.
+- Live certificate status (expiry, last issuance): the controller has none, and reading shoes' `state.json` would tie the hub to shoes' private format.
+- The `clash_api` entry, which stays in `main.yaml` (non-goals).
+
 ## Acceptance criteria
 
 Ticked boxes are met by stages 1 to 3 and say how they are checked.
@@ -288,6 +431,23 @@ Ticked boxes are met by stages 1 to 3 and say how they are checked.
 - [x] Stage 3: a listener routed through an exit or a chain of exits renders the rule as written in "Stage 3", reopens in the same mode, and an unrecognised `rules` value still opens as custom. *`writes and reopens the exit mode`, `writes and reopens a two-hop chain with a pool`, `a rule with another mask or with block stays custom, unchanged`, `an exit or chain naming an unknown group opens in its own mode, flagged there` and `an empty chain opens in chain mode, flagged` (`RouteChoice.spec.ts`); `Add dialog offers Through exit for each client group` (`AddListenerDialog.spec.ts`); the `route-exit` and `route-chain` fixtures pass the pinned `shoes check`.*
 - [x] Stage 3: deleting or renaming a group in use warns with the entries that use it, from every source. *`warns before deleting a group a listener uses, naming it`, `warns before disabling a group in use, as before deleting it`, `warns on renaming a group in use in the form pane, beside the refusal the hub check gives` and `shows a passing rename warning in the form pane and in the review dialog` (`ExitsView.spec.ts`, with the mock hub refusing an unknown group reference as shoes does: `refuses a reference to a client group no rendered entry defines, in check and apply, as shoes does` in `hub-entries.spec.ts`); `finds the entries that use a group, from every source, not the group itself` (`exit-info.spec.ts`) and `collects names in chain and member positions` (`exit-rules.spec.ts`) for the references.*
 - [x] Stage 3: client groups are added, edited, adopted and moved back to YAML; the hub takes them in its entries routes and its name check covers inline client names. *`client_group_entries_have_forms` (`sidecar/tests/entries.rs`: add, edit, adopt, to-yaml, the "Add exit"/"Edit exit" messages); the inline-name tests in `sidecar/src/panel_config/names.rs` (`inline_member_clashes_with_server_name`, `inline_rule_client_clashes_with_group`, `pool_and_wireguard_chain_clients_are_named`, `inline_name_clashes_with_its_own_item`, …) and `check_reports_a_nested_client_name_clash` (`sidecar/tests/config_managed.rs`); on the panel, `adds a one-server exit named <group>-1 and saves through the review dialog`, `adds a URL test group of existing exits` and `adopts a client group from the YAML editor and moves it back` (`ExitsView.spec.ts`), and the mock hub's `accepts client groups and names their revisions` (`hub-entries.spec.ts`).*
+- [ ] Stage 4: the coverage test places every property of `ruleGroupEntry`, `rule`, `maskPredicate`, `ruleSource`, `dnsGroupEntry`, `dnsServerSpec`, `fakeIp`, `certificateSourceEntry`, `pemEntry`, `globalLimitsEntry` and `cacheFileEntry` in the 0.3.6 schema, in both languages.
+- [ ] Stage 4: a policy group, a rule-set group, a DNS group of each protocol (with composition, a bootstrap and fake IP), a files and an ACME certificate source, a PEM, limits and the selection cache each save an entry `shoes check` accepts (sidecar e2e fixtures written by the panel's tests). Each refused case in "Stage 4" is flagged by the form, and the pinned `shoes check` refuses it with the reason cited.
+- [ ] Stage 4: a rule whose mask the conditions can't express keeps it byte-for-byte as a YAML block, and the rest of its card stays a form. A rule group saved without changes is a no-op.
+- [ ] Stage 4: a TLS target and a QUIC listener take a certificate source or a certificate and key, with PEM names offered from every source; the two can't be combined.
+- [ ] Stage 4: a second `global_limits` or `cache_file_path` from any source is refused by the hub before `shoes check`. A `cache_file_path` change is reviewed and applied as a restart.
+- [ ] Stage 4: shoes runs in the config dir, so a relative PEM path resolves the same in `shoes check` and at runtime (sidecar test).
+- [ ] Stage 4: `POST config/reload` reloads an unchanged config and records no revision. `generate/acme-terms` refuses a non-HTTPS URL and a redirect, and times out (sidecar tests against a local server).
+- [ ] Stage 4: deleting, disabling or renaming a rule group, DNS group, certificate source or PEM in use warns with the entries that use it, from every source.
+
+## Implementation steps (stage 4)
+
+1. Sidecar: the six kinds in the entries routes, check, Adopt and Edit as YAML; the singleton check; `cache_file_path` in the impact check; the supervisor's working directory; `POST config/reload`; `generate/acme-terms` (with `webpki-roots`, `ring` only); the new flags and `dirs` in `/status`; revision messages.
+2. Panel: the registry overlay and coverage test for the stage 4 defs; the field rules with citations.
+3. Panel: the Routing page: the rules form (condition list, Match as YAML, the action with stage 3's chain editor), the rule-set files form, the DNS form (server cards, composition, fake IP), the DNS presets, uses and warnings.
+4. Panel: the Certificates page (files, ACME with the terms fetch and `state_dir`, PEMs) and the certificate picker in TLS targets and `quic_settings`; the PEM-aware `CertificateField`.
+5. Panel: the Global page (limits, selection cache); the nav items and the mock hub.
+6. Fixtures through the pinned `shoes check` for every kind; the design pass at 375 px in both languages.
 
 ## Implementation steps (stage 3)
 
@@ -333,6 +493,10 @@ Later stages get their steps in their own PRs.
 - Form saves apply at once, through the review dialog; the batch window stays for M4's automated changes.
 - `main.yaml` entries are read-only, with no Adopt.
 - Stage 1's protocol set follows spec 22's wizard presets plus SOCKS, HTTP and Mixed for testing.
+- Stage 4: the rules form edits the one-level conditions a rule usually has. `all` and `not` stay YAML on that card rather than in a tree editor.
+- Stage 4: no file uploads. Rule sets, certificate files and PEM paths are typed as paths on the hub's machine.
+- Stage 4: the hub fetches the ACME terms URL, its one outbound request, so the form can show the exact URL being accepted. Otherwise a wrong value fails only at issuance.
+- Stage 4: a selection cache path and an ACME `state_dir` default to the hub's data dir, the one place the service user can always write.
 
 **Left to the builder:**
 
