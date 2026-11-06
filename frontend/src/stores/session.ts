@@ -3,6 +3,7 @@ import { shallowRef } from 'vue'
 import { fetchHubStatus, hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { clearEntryDrafts } from '../composables/useEntryDraft'
+import type { HubDirs } from '../types/hub'
 
 /** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
 async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -22,13 +23,18 @@ export const useSessionStore = defineStore('session', () => {
   const username = shallowRef<string | null>(null)
   const checked = shallowRef(false)
   const features = shallowRef<string[]>([])
+  /** Where the hub keeps shoes' config and its data (`/status` `dirs`): the forms resolve relative paths against it. */
+  const dirs = shallowRef<HubDirs | null>(null)
 
-  /** Feature flags from /status. A failure leaves them empty: gated UI stays hidden. */
+  /** Feature flags and dirs from /status. A failure leaves them empty: gated UI stays hidden. */
   async function loadFeatures(): Promise<void> {
     try {
-      features.value = (await fetchHubStatus()).features ?? []
+      const status = await fetchHubStatus()
+      features.value = status.features ?? []
+      dirs.value = status.dirs ?? null
     } catch {
       features.value = []
+      dirs.value = null
     }
   }
 
@@ -71,6 +77,7 @@ export const useSessionStore = defineStore('session', () => {
     await authFetch('/auth/logout', { method: 'POST' })
     username.value = null
     features.value = []
+    dirs.value = null
   }
 
   async function changePassword(current: string, next: string): Promise<void> {
@@ -80,5 +87,5 @@ export const useSessionStore = defineStore('session', () => {
     })
   }
 
-  return { username, checked, features, refresh, login, logout, changePassword }
+  return { username, checked, features, dirs, refresh, login, logout, changePassword }
 })

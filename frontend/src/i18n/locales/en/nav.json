@@ -8,6 +8,7 @@
     "config": "Config",
     "listeners": "Listeners",
     "exits": "Exits",
+    "routing": "Routing",
     "configure": "Configure",
     "more": "More",
     "current": "{label}: {page} is open",

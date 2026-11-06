@@ -1,0 +1,262 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { EntriesView } from '../../types/hub'
+
+const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
+
+// CodeMirror's diff can't lay out in jsdom.
+vi.mock('../../components/config/DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
+
+import { mockHubFetch, resetMockHub } from '../../mock/hub'
+import { useSessionStore } from '../../stores/session'
+import ListenersView from '../ListenersView.vue'
+import RoutingView from '../RoutingView.vue'
+
+enableAutoUnmount(afterEach)
+
+type W = VueWrapper
+type Obj = Record<string, unknown>
+const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
+const rowsIn = (w: W, section: string) => w.findAll(`[data-test="${section}"] [data-test="routing-row"]`)
+const rowNamed = (w: W, name: string) => w.findAll('[data-test="routing-row"]').find((r) => r.find('.routing-name').text() === name)!
+
+/** RouterLink as a plain link that shows where it goes. */
+const RouterLink = {
+  props: ['to'],
+  template: `<a class="link-stub" :data-to="typeof to === 'string' ? to : to.name"><slot /></a>`,
+}
+
+async function hubWrite(path: string, method: string, body: unknown) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  return mockHubFetch(path, { method, headers: { 'If-Match': `"${live}"`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function setCustom(yaml: string) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': `"${live}"` }, body: JSON.stringify({ custom_yaml: yaml }) })
+}
+
+async function settle() {
+  for (let i = 0; i < 6; i++) await flushPromises()
+}
+
+const FEATURES = ['forms-listeners', 'forms-exits', 'forms-routing', 'forms-adopt']
+
+async function mountView(features = FEATURES) {
+  useSessionStore().features = features
+  useSessionStore().username = 'admin'
+  const w = mount(RoutingView, { attachTo: document.body, global: { stubs: { RouterLink } } })
+  await settle()
+  return w
+}
+
+async function confirmReview(w: W) {
+  expect(w.find('.review-dialog [data-test="confirm"]').exists()).toBe(true)
+  await w.find('.review-dialog [data-test="confirm"]').trigger('click')
+  await settle()
+}
+
+const posted = () => hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST').map(([, i]) => JSON.parse(i.body).entry as Obj)
+const history = async () => JSON.stringify(await (await mockHubFetch('/config/revisions')).json())
+
+const strict: Obj = { rule_group: 'strict', rules: [{ masks: { rule_group: 'ads' }, action: 'block' }, { masks: { domain_suffix: ['example.com'] }, action: 'allow' }] }
+const ads: Obj = { rule_group: 'ads', rules: [{ path: 'geosite.dat', format: 'geosite_dat', code: 'category-ads-all' }, 'extra.srs'] }
+const edge: Obj = { name: 'edge', address: '0.0.0.0:1080', protocol: { type: 'socks' }, rules: ['strict'], dns: { servers: 'cloudflare' } }
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  resetMockHub()
+  localStorage.clear()
+  hub.fetch.mockReset()
+  hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
+  await mockHubFetch('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('RoutingView', () => {
+  it('lists rule and DNS groups from every source in two sections', async () => {
+    await hubWrite('/entries', 'POST', { entry: ads })
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: edge })
+    await setCustom('- dns_group: cloudflare\n  fake_ip: true\n  dns_servers:\n    - https://1.1.1.1/dns-query\n    - https://1.0.0.1/dns-query\n')
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      const res = await mockHubFetch(p, i)
+      if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+      const view = (await res.json()) as EntriesView
+      view.rows.push({ source: 'main', index: 1, kind: 'dns_group', name: 'sys', entry: { dns_group: 'sys', dns_servers: ['cloudflare'] } })
+      return new Response(JSON.stringify(view), { status: 200 })
+    })
+    const w = await mountView()
+    expect(rowsIn(w, 'rule-groups').map((r) => r.get('.routing-name').text())).toEqual(['ads', 'strict'])
+    expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['sys', 'cloudflare'])
+    expect(rowsIn(w, 'dns-groups').map((r) => r.get('[data-test="routing-source"]').text())).toEqual(['main.yaml', 'YAML editor'])
+    expect(rowNamed(w, 'ads').get('[data-test="routing-kind"]').text()).toBe('Rule-set files')
+    expect(rowNamed(w, 'strict').get('[data-test="routing-kind"]').text()).toBe('Rules')
+    expect(rowNamed(w, 'cloudflare').get('[data-test="routing-kind"]').text()).toBe('DNS')
+    expect(rowNamed(w, 'ads').get('[data-test="routing-summary"]').text()).toBe('2 files · geosite · srs')
+    expect(rowNamed(w, 'strict').get('[data-test="routing-summary"]').text()).toBe('2 rules · 1 blocked')
+    expect(rowNamed(w, 'cloudflare').get('[data-test="routing-summary"]').text()).toBe('https://1.1.1.1/dns-query +1 · fake IP')
+    // Uses, found by shape: a mask, a listener's rules, a listener's DNS, a DNS group's member.
+    expect(rowNamed(w, 'ads').get('[data-test="routing-used-by"]').text()).toContain('rule group strict')
+    expect(rowNamed(w, 'strict').get('[data-test="routing-used-by"]').text()).toContain('listener edge')
+    const dnsUses = rowNamed(w, 'cloudflare').get('[data-test="routing-used-by"]')
+    expect(dnsUses.text()).toContain('listener edge')
+    expect(dnsUses.text()).toContain('DNS group sys')
+    // main.yaml is read-only, the YAML editor's offers Adopt, the panel's open their form.
+    expect(rowNamed(w, 'sys').text()).toContain('Read-only')
+    expect(rowNamed(w, 'sys').find('button').exists()).toBe(false)
+    expect(rowNamed(w, 'cloudflare').find('[data-test="action-adopt"]').exists()).toBe(true)
+    expect(rowNamed(w, 'strict').find('[data-test="action-edit"]').exists()).toBe(true)
+    // Only a rule-set files group offers a reload.
+    expect(rowNamed(w, 'ads').find('[data-test="action-reload"]').exists()).toBe(true)
+    expect(rowNamed(w, 'strict').find('[data-test="action-reload"]').exists()).toBe(false)
+  })
+
+  it('adds a rule group and a DNS group from a preset through the review dialog', async () => {
+    const w = await mountView()
+    await $(w, 'add-routing').trigger('click')
+    await settle()
+    await $(w, 'add-name').setValue('ads')
+    await w.find('.add-routing').trigger('submit')
+    await settle()
+    expect($(w, 'routing-form').exists()).toBe(true)
+    await w.get('[data-rule="0"] [data-condition-value]').setValue('ads.example')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add rule group ads')
+    await w.get('.review-dialog [data-test="message"]').setValue('Block the ad hosts')
+    await confirmReview(w)
+    expect($(w, 'routing-form').exists()).toBe(false)
+    expect(posted()).toEqual([{ rule_group: 'ads', rules: [{ masks: { domain_suffix: ['ads.example'] }, action: 'allow' }] }])
+    expect(await history()).toContain('Block the ad hosts')
+    expect(rowNamed(w, 'ads').get('[data-test="routing-source"]').text()).toBe('Panel')
+
+    await $(w, 'add-routing').trigger('click')
+    await settle()
+    await $(w, 'start-dns').setValue(true)
+    await $(w, 'preset-quad9').setValue(true)
+    await w.find('.add-routing').trigger('submit')
+    await settle()
+    expect(w.get('#routing-form-title').text()).toBe('New DNS group')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add DNS group quad9')
+    await confirmReview(w)
+    expect(posted().at(-1)).toEqual({ dns_group: 'quad9', dns_servers: ['https://9.9.9.9/dns-query'] })
+    // Without a message, the hub names the entry.
+    expect(await history()).toContain('Add DNS group quad9')
+    expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['quad9'])
+  })
+
+  it('warns before deleting a rule group a listener uses', async () => {
+    await hubWrite('/entries', 'POST', { entry: ads })
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    await hubWrite('/entries', 'POST', { entry: { rule_group: 'spare', rules: [{ masks: { any_destination: true }, action: 'block' }] } })
+    const w = await mountView()
+    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete rule group strict')
+    const warning = w.get('.review-dialog [data-test="exit-warning"]')
+    expect(warning.text()).toContain('strict is in use, and shoes refuses this change while these entries name it. Change them first, then delete strict')
+    expect(warning.text()).toContain('listener edge (Panel)')
+    expect(warning.get('.link-stub').attributes('data-to')).toBe('listeners')
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    // A rule-set group a mask names warns too, when turned off.
+    await rowNamed(w, 'ads').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Disable rule group ads')
+    expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('rule group strict (Panel)')
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    // A group nothing uses deletes without one.
+    await rowNamed(w, 'spare').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete rule group spare')
+    expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
+  })
+
+  it('warns on renaming a group in use, in the form pane', async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    const w = await mountView()
+    await rowNamed(w, 'strict').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="rule_group"] input').setValue('strict2')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    const warning = $(w, 'form-rename-warning')
+    expect(warning.text()).toContain('add the group again as strict2, move these entries to strict2, then delete strict')
+    expect(warning.text()).toContain('listener edge (Panel)')
+  })
+
+  it("the listener's rule-group picker lists policy groups only", async () => {
+    await hubWrite('/entries', 'POST', { entry: ads })
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    useSessionStore().features = FEATURES
+    useSessionStore().username = 'admin'
+    const w = mount(ListenersView, { attachTo: document.body, global: { stubs: { RouterLink } } })
+    await settle()
+    const row = w.findAll('[data-test="listener-row"]').find((r) => r.text().includes('edge'))!
+    await row.get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const rules = w.get('[data-route="rules"]')
+    expect((rules.get('[data-route-mode]').element as HTMLSelectElement).value).toBe('group')
+    expect(rules.get('[data-route-group]').findAll('option').map((o) => o.attributes('value'))).toEqual(['strict'])
+    // Both choices link to the Routing page, where the groups live.
+    expect(rules.get('[data-route-manage]').attributes('data-to')).toBe('routing')
+    expect(w.get('[data-route="dns"] [data-route-manage]').attributes('data-to')).toBe('routing')
+  })
+
+  it('reload shoes confirms and shows the outcome', async () => {
+    await hubWrite('/entries', 'POST', { entry: ads })
+    const before = await history()
+    const w = await mountView()
+    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Reload shoes')
+    // A confirm step with no diff and no message: nothing in the config changes.
+    expect(w.find('.review-dialog .review-diff').exists()).toBe(false)
+    expect(w.find('.review-dialog [data-test="message"]').exists()).toBe(false)
+    expect(w.get('.review-dialog [data-test="reload-note"]').text()).toContain('reads its rule-set files again')
+    await confirmReview(w)
+    expect(hub.fetch.mock.calls.some(([p, i]) => p === '/config/reload' && i?.method === 'POST')).toBe(true)
+    expect(w.get('.review-dialog [data-test="outcome-applied"]').text()).toBe('shoes reloaded the live config and confirmed it. No revision was made.')
+    expect(await history()).toBe(before)
+    await w.get('.review-dialog [data-test="close"]').trigger('click')
+    await settle()
+
+    // shoes stays silent: unconfirmed, with the way to Logs.
+    await setCustom('# mock: silent\n')
+    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await settle()
+    await confirmReview(w)
+    // The editor's apply moved the live revision under the page: the hub answers 412.
+    expect(w.find('.review-dialog [data-test="outcome-stale"]').exists()).toBe(true)
+    await w.get('.review-dialog [data-test="load-live"]').trigger('click')
+    await settle()
+    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(w.find('.review-dialog [data-test="outcome-unconfirmed"]').exists()).toBe(true)
+    expect(w.find('.review-dialog [data-test="open-logs"]').exists()).toBe(true)
+  })
+
+  it('hides the page without forms-routing', async () => {
+    const { default: router } = await import('../../router')
+    const route = router.getRoutes().find((r) => r.name === 'routing')!
+    expect(route.path).toBe('/routing')
+    expect(route.meta.feature).toBe('forms-routing')
+    expect(typeof route.components?.default).toBe('function')
+  })
+})

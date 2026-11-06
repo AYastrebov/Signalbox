@@ -24,7 +24,7 @@ describe('config nav item', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'exits', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'exits', 'routing', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -68,6 +68,27 @@ describe('config nav item', () => {
     expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Config'])
     const without = await mountNav('hub', ['config-apply', 'forms-listeners'])
     expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Exits')
+  })
+
+  it('lists Routing after Exits only with forms-routing, and in the phone Configure menu', async () => {
+    const features = ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing']
+    const w = await mountNav('hub', features)
+    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Config'])
+    const without = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits'])
+    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Routing')
+    w.unmount()
+    without.unmount()
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
+    try {
+      const phone = await mountNav('hub', features, '/routing')
+      const button = phone.get('[data-test="nav-menu-configure"]')
+      expect(button.attributes('aria-label')).toBe('Configure: Routing is open')
+      const panel = phone.get(`#${button.attributes('aria-controls')}`)
+      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Config'])
+      phone.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   describe('on a phone (the top bar)', () => {

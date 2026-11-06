@@ -84,6 +84,7 @@
       "messageLabel": "Message (optional)",
       "messageHint": "Saved with the revision in History.",
       "confirmApply": "Apply",
+      "confirmReload": "Reload shoes",
       "confirmRestore": "Restore",
       "cancel": "Cancel",
       "close": "Close",
@@ -111,6 +112,13 @@
       "failedRestored": "shoes failed to activate the config and stopped: {message} The previous config was restored.",
       "checkFailed": "shoes check found problems. Nothing was applied.",
       "noDetails": "no details."
+    },
+    "reloadOutcome": {
+      "applied": "shoes reloaded the live config and confirmed it. No revision was made.",
+      "unconfirmed": "shoes didn't confirm the reload in time. Check Logs.",
+      "rejected": "shoes refused the reload: {message} It keeps the servers it had.",
+      "failedRestored": "shoes stopped on the reload: {message} The hub starts it again on the same config.",
+      "checkFailed": "shoes check found problems in the live config. Nothing was reloaded."
     },
     "stale": "Someone applied revision {id} while you were editing.",
     "staleLoad": "Load it",
