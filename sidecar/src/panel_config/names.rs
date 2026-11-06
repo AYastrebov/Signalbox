@@ -21,6 +21,11 @@
 //! `direct` as a client group (see [`RESERVED`]). Names that shoes derives
 //! (`inbound-N`, `tun-N`, `client-N-k`) still aren't, nor the 1–256
 //! character, no-control-character rule for a control name.
+//!
+//! The singletons are checked the same way: shoes allows one `global_limits`
+//! and one `cache_file_path` across all files ("… may only be specified once
+//! across all config files", validate.rs:138, :147), so each counts as one
+//! name in a namespace of its own (see [`SINGLETONS`]).
 
 use std::collections::HashMap;
 
@@ -67,6 +72,18 @@ const NAME_KEYS: [&str; 6] = [
     "certificate_source",
 ];
 
+/// Entry kinds shoes allows once across all files (validate.rs:138, :147).
+/// The key stands in for the name, so a second one clashes with the first.
+const SINGLETONS: [&str; 2] = ["global_limits", "cache_file_path"];
+
+/// The singleton an entry is, as a name entry: `(key, key)`.
+fn singleton(has: impl Fn(&str) -> bool) -> Option<(&'static str, String)> {
+    SINGLETONS
+        .iter()
+        .find(|key| has(key))
+        .map(|key| (*key, key.to_string()))
+}
+
 /// The names an entry itself defines: its top-level `name`, `client_group`,
 /// `rule_group`, `pem`, `dns_group`, `certificate_source` string values.
 pub fn own_names(entry: &Value) -> Vec<(&'static str, String)> {
@@ -83,6 +100,9 @@ pub fn own_names(entry: &Value) -> Vec<(&'static str, String)> {
 /// inline client nested in it, tagged [`INLINE`] (the control namespace).
 fn entry_names(entry: &Value) -> Vec<(&'static str, String)> {
     let mut names = own_names(entry);
+    if let Some(map) = entry.as_object() {
+        names.extend(singleton(|key| map.contains_key(key)));
+    }
     names.extend(inline_names(entry));
     names
 }
@@ -286,6 +306,8 @@ fn namespace(key: &str) -> (&'static str, &'static str) {
         "rule_group" => ("rule_group", "rule group"),
         "pem" => ("pem", "pem"),
         "dns_group" => ("dns_group", "dns group"),
+        "global_limits" => ("global_limits", "global_limits"),
+        "cache_file_path" => ("cache_file_path", "cache_file_path"),
         _ => ("certificate_source", "certificate source"),
     }
 }
@@ -354,6 +376,8 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
             let line = item.span.start.line() as u32;
             let mut names = Vec::new();
             if let YamlDataOwned::Mapping(map) = &item.data {
+                let keys: Vec<String> = map.keys().filter_map(string_value).collect();
+                names.extend(singleton(|key| keys.iter().any(|k| k == key)));
                 for (key, value) in map.iter() {
                     if let Some(k) =
                         string_value(key).and_then(|k| NAME_KEYS.iter().find(|n| **n == k))
@@ -437,10 +461,17 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
                     source: ProblemSource::Rules,
                     line: place.line().or_else(|| other.line()),
                     entry: None,
-                    message: format!(
-                        "{label} `{name}` is already defined by {}",
-                        other.describe()
-                    ),
+                    message: if SINGLETONS.contains(key) {
+                        format!(
+                            "{label} is already defined by {}; shoes allows one",
+                            other.describe()
+                        )
+                    } else {
+                        format!(
+                            "{label} `{name}` is already defined by {}",
+                            other.describe()
+                        )
+                    },
                 }),
                 None => {
                     first.insert(id, *place);
@@ -508,6 +539,47 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].line, Some(1));
         assert!(p[0].message.contains("custom entry at line 1"));
+    }
+
+    #[test]
+    fn second_global_limits_is_refused() {
+        let managed = [row(
+            1,
+            false,
+            json!({ "global_limits": { "max_connections": 9 } }),
+        )];
+        let p = name_clashes(&managed, "- global_limits:\n    max_streams: 4\n", "");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].line, Some(1));
+        assert_eq!(
+            p[0].message,
+            "global_limits is already defined by panel entry 1; shoes allows one"
+        );
+        // A null value is still the entry (all defaults).
+        assert_eq!(name_clashes(&managed, "- global_limits:\n", "").len(), 1);
+    }
+
+    #[test]
+    fn cache_file_in_main_yaml_blocks_a_managed_one() {
+        let managed = [row(2, true, json!({ "cache_file_path": "/tmp/a.json" }))];
+        let main = "- cache_file_path: /tmp/b.json\n";
+        let p = name_clashes(&managed, "", main);
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            p[0].message,
+            "cache_file_path is already defined by panel entry 2; shoes allows one"
+        );
+    }
+
+    #[test]
+    fn one_of_each_singleton_is_fine() {
+        let managed = [
+            row(1, true, json!({ "global_limits": {} })),
+            row(2, true, json!({ "cache_file_path": "/tmp/a.json" })),
+        ];
+        assert!(
+            name_clashes(&managed, "- rule_group: global_limits\n  rules: []\n", "").is_empty()
+        );
     }
 
     #[test]

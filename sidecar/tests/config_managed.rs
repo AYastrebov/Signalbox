@@ -325,6 +325,41 @@ async fn apply_refuses_duplicate_name() {
 }
 
 #[tokio::test]
+async fn apply_refuses_a_second_global_limits() {
+    let c = ctx(false).await;
+    let before = revision_count(&c).await;
+    let err = c
+        .pipeline
+        .apply(ApplyRequest {
+            custom_yaml: "- global_limits:\n    max_connections: 10\n".to_string(),
+            message: "test".to_string(),
+            actor: "admin".to_string(),
+            expected_live: None,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed: Some(vec![ManagedEntry {
+                id: 1,
+                enabled: false,
+                note: String::new(),
+                entry: json!({ "global_limits": { "max_streams": 4 } }),
+            }]),
+        })
+        .await
+        .expect_err("a second global_limits is refused");
+    match err {
+        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+            assert_eq!(
+                p[0].message,
+                "global_limits is already defined by panel entry 1; shoes allows one"
+            );
+            assert_eq!(p[0].line, Some(1));
+        }
+        other => panic!("expected Invalid, got {other}"),
+    }
+    assert_eq!(revision_count(&c).await, before);
+}
+
+#[tokio::test]
 async fn check_reports_a_name_clash_without_running_shoes_check() {
     let c = ctx(false).await;
     // The marker makes the fake shoes check fail, so a Shoes problem would
