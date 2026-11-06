@@ -4,6 +4,10 @@ import { validateEntry } from '../validate'
 const good = { name: 'edge', address: '0.0.0.0:443', protocol: { type: 'trojan', password: 'p' } }
 
 describe('validateEntry', () => {
+  it('validates a client group against $defs/clientGroupEntry', () => {
+    const problems = validateEntry({ client_group: 'a' }, 'client_group')
+    expect(problems.some((p) => p.path === 'client_proxies' && p.messageKey === 'forms.problem.required')).toBe(true)
+  })
   it('accepts a good server entry', () => {
     expect(validateEntry(good)).toEqual([])
   })

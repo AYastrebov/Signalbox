@@ -9,12 +9,15 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import Ajv2020, { type ErrorObject } from 'ajv/dist/2020'
 import { parse } from 'yaml'
-import { validateServerEntry, validateTunEntry } from '../entry-validator.generated'
+import { validateClientGroupEntry, validateServerEntry, validateTunEntry } from '../entry-validator.generated'
 
 const root = join(import.meta.dirname, '../../../..')
 const generated = join(root, 'frontend/src/forms/entry-validator.generated.js')
 const pinnedVersion = readFileSync(join(root, 'deploy/shoes-pins.env'), 'utf8').match(/^SHOES_VERSION=v?(\S+)$/m)?.[1] ?? ''
 const schema = JSON.parse(readFileSync(join(root, `schema/shoes-config.v${pinnedVersion}.json`), 'utf8')) as object
+
+const shape = (errors: ErrorObject[] | null | undefined) =>
+  (errors ?? []).map((e) => JSON.stringify([e.instancePath, e.keyword, e.params])).sort()
 
 describe('entry-validator.generated.js', () => {
   it('is what tools/gen-entry-validator.mjs generates from the pinned schema', () => {
@@ -58,8 +61,6 @@ describe('entry-validator.generated.js', () => {
     })
     const corpus = [...entries, ...broken, null, 'x', [], {}]
     expect(entries.length).toBeGreaterThan(100)
-    const shape = (errors: ErrorObject[] | null | undefined) =>
-      (errors ?? []).map((e) => JSON.stringify([e.instancePath, e.keyword, e.params])).sort()
     let failing = 0
     for (const entry of corpus) {
       const ok = validateServerEntry(entry)
@@ -81,6 +82,28 @@ describe('entry-validator.generated.js', () => {
     for (const entry of [...corpus, ...tuns]) {
       expect(validateTunEntry(entry)).toBe(tunRuntime(entry))
       expect(shape(validateTunEntry.errors)).toEqual(shape(tunRuntime.errors))
+    }
+  })
+
+  it('validates client groups as a runtime ajv compile does', () => {
+    const ajv = new Ajv2020({ strict: false, allErrors: true })
+    ajv.addSchema(schema, 'shoes')
+    const runtime = ajv.getSchema('shoes#/$defs/clientGroupEntry')!
+    const member = { address: 'a:1', protocol: { type: 'socks' } }
+    const groups = [
+      { client_group: 'nl', client_proxies: [member] },
+      { client_group: 'nl', client_proxies: [member, member], type: 'fallback' },
+      { client_group: 'nl', client_proxies: [member], type: 'url_test', health_check: { url: 'http://x/', interval_secs: 5 } },
+      { client_group: 'nl', client_proxies: [member], bogus: 1 },
+      { client_group: 'nl' },
+      { client_group: 5, client_proxies: 'x' },
+    ]
+    expect(validateClientGroupEntry(groups[0])).toBe(true)
+    expect(validateClientGroupEntry(groups[1])).toBe(true)
+    expect(validateClientGroupEntry(groups[3])).toBe(false)
+    for (const entry of groups) {
+      expect(validateClientGroupEntry(entry)).toBe(runtime(entry))
+      expect(shape(validateClientGroupEntry.errors)).toEqual(shape(runtime.errors))
     }
   })
 })

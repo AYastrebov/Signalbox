@@ -157,7 +157,7 @@ describe('useHubEntries', () => {
     expect((await e.check(server('fresh'))).ok).toBe(true)
     expect((await e.check({ protocol: { type: 'sock' } })).ok).toBe(false)
     expect(callsTo('/entries', 'GET').length).toBe(before)
-    await expect(e.check({ client_group: 'g' })).rejects.toMatchObject({ status: 422 })
+    await expect(e.check({ rule_group: 'g' })).rejects.toMatchObject({ status: 422 })
   })
 
   it('generate returns the body or throws the hub message', async () => {
