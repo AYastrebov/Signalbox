@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The form for one server or TUN entry (specs/27-protocol-forms.md, "Forms"). It edits the entry
+// The form for one server, TUN or client group entry (specs/27-protocol-forms.md, "Forms" and
+// "Stage 3"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
@@ -14,13 +15,27 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { LISTENER_FIELDS, protocolSpec, QUIC_SETTINGS_FIELDS, TUN_DOCS, TUN_FIELDS, type Side } from '../../forms/registry'
+import { clientGroupRules } from '../../forms/exit-rules'
+import {
+  CLIENT_GROUP_FIELDS,
+  GROUP_TYPE_KEYS,
+  groupPrefill,
+  HEALTH_CHECK_FIELDS,
+  LISTENER_FIELDS,
+  protocolSpec,
+  QUIC_SETTINGS_FIELDS,
+  TUN_DOCS,
+  TUN_FIELDS,
+  type Side,
+} from '../../forms/registry'
 import { effectiveTransport, fieldRules, tunRules, type FieldProblem } from '../../forms/rules'
 import { validateEntry, type EntryKind } from '../../forms/validate'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
-import { problemId, provideForm, unclaimed } from './context'
+import { problemId, provideForm, unclaimed, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
+import FieldShell from './FieldShell.vue'
+import MembersSection from './MembersSection.vue'
 import ProtocolSection from './ProtocolSection.vue'
 import RouteChoice from './RouteChoice.vue'
 import ViewYaml from './ViewYaml.vue'
@@ -39,14 +54,16 @@ const props = defineProps<{
   ruleGroups?: string[]
   /** DNS groups `dns` can name, from every source. */
   dnsGroups?: string[]
-  /** A listener (the default) or a TUN device. */
+  /** A listener (the default), a TUN device or a client group (an exit, with side `client`). */
   kind?: EntryKind
+  /** Every client group by name, from every source, this one's previous version excluded. */
+  clientGroups?: Map<string, Obj>
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
 
 const root = props.schema as Schema
-const ctx = provideForm(root, props.side, { ruleGroups: props.ruleGroups, dnsGroups: props.dnsGroups })
+const ctx = provideForm(root, props.side, { ruleGroups: props.ruleGroups, dnsGroups: props.dnsGroups, clientGroups: props.clientGroups })
 const formEl = shallowRef<HTMLFormElement | null>(null)
 
 const entry = computed<Obj>(() => props.modelValue)
@@ -56,8 +73,18 @@ const quic = computed(() => effectiveTransport(entry.value) === 'quic')
 // QUIC settings show only for a QUIC listener; otherwise a stray block sits in Other fields,
 // where the operator can see the problem and remove it.
 const tun = computed(() => props.kind === 'tun')
-const fields = computed(() => (tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings')))
-const parts = computed(() => expand({ $ref: `#/$defs/${tun.value ? 'tunEntry' : 'serverEntry'}` }, siblingsOf(entry.value), root))
+const group = computed(() => props.kind === 'client_group')
+const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
+// A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
+const groupFields = computed(() => {
+  const refused = new Set(Object.entries(GROUP_TYPE_KEYS).flatMap(([k, keys]) => (k === groupType.value ? [] : keys)))
+  return CLIENT_GROUP_FIELDS.filter((f) => !refused.has(f.key))
+})
+const fields = computed(() =>
+  group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
+)
+const SCHEMA = { server: 'serverEntry', tun: 'tunEntry', client_group: 'clientGroupEntry' } as const
+const parts = computed(() => expand({ $ref: `#/$defs/${SCHEMA[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
 const specOf = (key: string) => fields.value.find((f) => f.key === key)!
 const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
@@ -65,10 +92,16 @@ const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, 
 
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
-  const name = typeof e.name === 'string' ? e.name : ''
-  const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: 'name', messageKey: 'forms.problem.nameTaken', params: { name } }] : []
+  const nameKey = group.value ? 'client_group' : 'name'
+  const name = typeof e[nameKey] === 'string' ? (e[nameKey] as string) : ''
+  const names: FieldProblem[] = name && props.existingNames.includes(name) ? [{ path: nameKey, messageKey: 'forms.problem.nameTaken', params: { name } }] : []
   const seen = new Set<string>()
-  const rules = tun.value ? [...tunRules(e), ...validateEntry(e, 'tun')] : [...fieldRules(e), ...validateEntry(e)]
+  // clientGroupRules runs clientRules on every inline member itself.
+  const rules = group.value
+    ? [...clientGroupRules(e, ctx.clientGroups), ...validateEntry(e, 'client_group')]
+    : tun.value
+      ? [...tunRules(e), ...validateEntry(e, 'tun')]
+      : [...fieldRules(e), ...validateEntry(e)]
   return [...rules, ...names, ...ctx.locals.values()].filter((p) => {
     const id = problemId(p)
     if (seen.has(id)) return false
@@ -94,6 +127,10 @@ const others = computed(() => unclaimed(ctx).filter((p) => ctx.submitted.value |
 
 /** Every write goes through here. Hysteria2 and TUIC always carry `transport: quic` (shoes 0.3.6 requires it). */
 function update(next: Obj) {
+  if (group.value) {
+    emit('update:modelValue', onGroupType(next))
+    return
+  }
   const f = protocolSpec(typeOf(next))?.transport
   emit('update:modelValue', f && next.transport !== f ? withKey(next, 'transport', f) : next)
 }
@@ -132,6 +169,51 @@ function onProtocol(p: Obj) {
   update(next)
 }
 
+// A group type switch keeps the members and drops the keys the new type refuses
+// (groups.rs:100-117), holding them in session memory so switching back restores them; a type
+// that needs a key it doesn't have yet gets its starting value (groupPrefill).
+const groupMemory = new Map<string, unknown>()
+const typeKeyOf = (e: Obj) => (typeof e.type === 'string' ? e.type : 'round-robin')
+function onGroupType(next: Obj): Obj {
+  const before = typeKeyOf(entry.value)
+  const after = typeKeyOf(next)
+  if (before === after) return next
+  const allowed = new Set(GROUP_TYPE_KEYS[after] ?? [])
+  let out = next
+  for (const key of Object.values(GROUP_TYPE_KEYS).flat()) {
+    if (allowed.has(key) || !Object.hasOwn(out, key)) continue
+    groupMemory.set(key, out[key])
+    out = withKey(out, key, undefined)
+  }
+  const prefill = groupPrefill(after)
+  for (const key of allowed) {
+    if (Object.hasOwn(out, key)) continue
+    if (groupMemory.has(key)) out = withKey(out, key, groupMemory.get(key))
+    else if (Object.hasOwn(prefill, key)) out = withKey(out, key, prefill[key])
+  }
+  return out
+}
+
+// A selector's `default`: one of its members' names; unset, the first member is picked
+// (src/control/selection.rs:178-201).
+const membersKey = computed(() => (Object.hasOwn(entry.value, 'client_proxy') && !Object.hasOwn(entry.value, 'client_proxies') ? 'client_proxy' : 'client_proxies'))
+const memberNames = computed(() => {
+  const v = entry.value[membersKey.value]
+  const list = Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]
+  const out: string[] = []
+  for (const m of list) {
+    const n = typeof m === 'string' ? m : isObj(m) && typeof m.name === 'string' ? m.name : ''
+    if (n && !out.includes(n)) out.push(n)
+  }
+  return out
+})
+const defaultValue = computed(() => (typeof entry.value.default === 'string' ? entry.value.default : ''))
+const defaultChoices = computed(() => (defaultValue.value && !memberNames.value.includes(defaultValue.value) ? [...memberNames.value, defaultValue.value] : memberNames.value))
+// Claimed only while the field shows; a stray `default` sits in Other fields, which claims it.
+const defaultProblems = useProblems(() => (group.value && groupType.value === 'selector' ? 'default' : []))
+const healthValue = computed<Obj>(() => (isObj(entry.value.health_check) ? entry.value.health_check : {}))
+const healthParts = computed(() => schemasOf('health_check').flatMap((s) => expand(s, siblingsOf(healthValue.value), root)))
+
 function onAddress(key: string, v: { address: string | string[] | undefined; path: string | undefined }) {
   update(withKey(withKey(entry.value, key, v.address), 'path', v.path))
 }
@@ -157,6 +239,59 @@ defineExpose({ submit })
       <a class="entry-docs-link touch-target" :href="TUN_DOCS" target="_blank" rel="noopener noreferrer">{{ t('forms.tun.docs') }}</a>
     </p>
     <FieldGroup
+      v-if="group"
+      :value="entry"
+      :fields="fields"
+      :parts="parts"
+      :segments="[]"
+      name="root"
+      :custom="['client_proxies', 'default', 'health_check']"
+      @update="update"
+    >
+      <template #field-client_proxies="{ fieldKey }">
+        <MembersSection :value="entry[fieldKey]" :segments="[fieldKey]" :selector="groupType === 'selector'" @update="update(withKey(entry, fieldKey, $event))" />
+      </template>
+      <template #field-default>
+        <FieldShell
+          path="default"
+          :label="t('forms.field.groupDefault')"
+          :help="t('forms.help.groupDefault')"
+          :problems="defaultProblems.shown()"
+          :submitted="defaultProblems.submitted.value"
+          @touch="defaultProblems.touch()"
+        >
+          <template #default="{ id, describedby, invalid }">
+            <select
+              :id="id"
+              class="form-input"
+              :value="defaultValue"
+              :aria-describedby="describedby"
+              :aria-invalid="invalid"
+              @change="update(withKey(entry, 'default', ($event.target as HTMLSelectElement).value || undefined))"
+            >
+              <option value="">{{ t('forms.member.defaultFirst') }}</option>
+              <option v-for="n in defaultChoices" :key="n" :value="n">{{ n }}</option>
+            </select>
+          </template>
+        </FieldShell>
+      </template>
+      <template #field-health_check="{ fieldKey }">
+        <fieldset class="entry-section" data-section="health_check">
+          <legend class="entry-section-title">{{ t('forms.field.healthCheck') }}</legend>
+          <p class="entry-section-help">{{ t('forms.help.healthCheck') }}</p>
+          <FieldGroup
+            :value="healthValue"
+            :fields="HEALTH_CHECK_FIELDS"
+            :parts="healthParts"
+            :segments="[fieldKey]"
+            name="health_check"
+            @update="update(withKey(entry, fieldKey, $event))"
+          />
+        </fieldset>
+      </template>
+    </FieldGroup>
+    <FieldGroup
+      v-else
       :value="entry"
       :fields="fields"
       :parts="parts"

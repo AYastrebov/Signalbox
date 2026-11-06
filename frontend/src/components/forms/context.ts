@@ -27,18 +27,21 @@ export interface FormContext {
   ruleGroups: string[]
   /** DNS groups a listener's `dns.servers` can name. */
   dnsGroups: string[]
+  /** Every client group by name, from every source (the edited one's previous version excluded): what an exit's members can name. */
+  clientGroups: Map<string, Record<string, unknown>>
 }
 
 export { problemId } from '../../forms/rules'
 
 const KEY: InjectionKey<FormContext> = Symbol('entry-form')
 
-export function provideForm(root: Schema, side: Side, groups: { ruleGroups?: string[]; dnsGroups?: string[] } = {}): FormContext {
+export function provideForm(root: Schema, side: Side, groups: { ruleGroups?: string[]; dnsGroups?: string[]; clientGroups?: Map<string, Record<string, unknown>> } = {}): FormContext {
   const ctx: FormContext = {
     root,
     side,
     ruleGroups: groups.ruleGroups ?? [],
     dnsGroups: groups.dnsGroups ?? [],
+    clientGroups: groups.clientGroups ?? new Map(),
     submitted: shallowRef(false),
     problems: shallowRef([]),
     claims: reactive(new Map()),
