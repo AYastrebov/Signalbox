@@ -149,9 +149,47 @@ describe('mock hub entries: mutations', () => {
     expect(twice.body.problems[0].message).toBe('name `x` is defined more than once in panel entry 2')
     const own = await add({ client_group: 'g3', client_proxies: [hop('g3')] })
     expect(own.status).toBe(422)
-    // a block rule's clients, and a string hop, claim nothing
-    const quiet = await add({ ...server('s2', 9), rules: [{ action: 'block', client_chain: hop('edge') }, { client_chain: ['edge'] }] })
+    // a block rule's clients claim nothing, and a string hop is a group reference, not a name:
+    // no group `edge` exists, so shoes refuses it for that, not for a clash
+    const quiet = await add({ ...server('s2', 9), rules: [{ action: 'block', client_chain: hop('edge') }] })
     expect(quiet.status).toBe(200)
+    const hop2 = await add({ ...server('s3', 10), rules: [{ masks: '0.0.0.0/0', action: 'allow', client_chain: ['edge'] }] })
+    expect(hop2.status).toBe(409)
+    expect(hop2.body.shoes_message).toBe('Unknown client_group in chain: edge')
+  })
+
+  it("refuses shoes' reserved names with the hub wording (names.rs `reserved`)", async () => {
+    const global = await add(server('GLOBAL'))
+    expect(global.status).toBe(422)
+    expect(global.body.problems[0].message).toBe("name `GLOBAL` is reserved by shoes' controller, in panel entry 1")
+    const direct = await add({ client_group: 'direct', client_proxies: [{ name: 'REJECT', address: 'a:1', protocol: { type: 'socks' } }] })
+    expect(direct.body.problems.map((p: { message: string }) => p.message)).toEqual([
+      "client group `direct` is shoes' built-in group, in panel entry 1",
+      "name `REJECT` is reserved by shoes' controller, in panel entry 1",
+    ])
+    expect((await add(server('direct'))).status).toBe(200)
+  })
+
+  it('refuses a reference to a client group no rendered entry defines, in check and apply, as shoes does', async () => {
+    const nl = { client_group: 'nl', client_proxies: ['direct'] }
+    const auto = { client_group: 'auto', type: 'url-test', url: 'https://www.gstatic.com/generate_204', client_proxies: ['nl'] }
+    expect((await add(nl)).status).toBe(200)
+    expect((await add(auto)).status).toBe(200)
+    // Renaming nl leaves auto naming a group that's gone.
+    const check = await send('POST', '/entries/check', { entry: { ...nl, client_group: 'nl2' }, id: 1 }, null)
+    expect(check.body).toMatchObject({ ok: false, impact: null })
+    expect(check.body.problems.map((p: { message: string }) => p.message)).toEqual(["Client group 'auto' references unknown group 'nl'"])
+    const rename = await send('PUT', '/entries/1', { entry: { ...nl, client_group: 'nl2' } }, await live())
+    expect(rename.status).toBe(409)
+    expect(rename.body).toMatchObject({ outcome: 'check_failed', shoes_message: "Client group 'auto' references unknown group 'nl'" })
+    // A disabled group isn't rendered, so it defines nothing.
+    const off = await send('PUT', '/entries/1', { entry: nl, enabled: false }, await live())
+    expect(off.body.shoes_message).toBe("Client group 'auto' references unknown group 'nl'")
+    expect((await send('DELETE', '/entries/1', undefined, await live())).status).toBe(409)
+    // A group in the YAML editor counts: references cross sources.
+    const cfg = await call('/config')
+    expect((await send('PUT', '/config', { custom_yaml: '- client_group: de\n  client_proxies: [direct]\n' }, cfg.headers.get('ETag'))).status).toBe(200)
+    expect((await add({ client_group: 'pick', type: 'selector', client_proxies: ['de', 'direct'] })).status).toBe(200)
   })
 
   it('replaces, disables and reports 404 for an unknown id', async () => {

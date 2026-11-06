@@ -1,19 +1,22 @@
 <script setup lang="ts">
 // The Exits page (specs/27-protocol-forms.md, "Stage 3"): every client group from all three
 // sources, the group form for panel rows, Adopt and Edit as YAML. A row shows its members, the
-// controller's live pick and the entries that use it; deleting or renaming a group in use warns
-// with those entries first. Every change goes through the review dialog and the hub's pipeline.
+// controller's live pick and the entries that use it. Deleting, disabling or renaming a group in
+// use warns with those entries: shoes refuses the change while they name it. A rename's warning
+// stays in the form pane beside the hub's refusal. Every change goes through the review dialog
+// and the hub's pipeline.
 // Phone: the list, then a full-screen form; desk (≥ 1024 px): list and form side by side. The
 // form, drafts, review and row actions are the entries page's (useEntriesPage).
 //
 // This route is lazy, and with it the forms (ajv included).
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import AddExitDialog from '../components/exits/AddExitDialog.vue'
 import ExitList from '../components/exits/ExitList.vue'
+import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
 import type { ExitItem, UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups, inSelector, memberLine, membersOf, usedBy } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
@@ -149,31 +152,32 @@ const items = computed<ExitItem[]>(() =>
 )
 
 // ── Warnings: a group in use, before it's deleted, disabled or renamed ──
-interface Warning {
-  text: string
-  uses: UseRef[]
-  selector: boolean
-}
-const warning = shallowRef<Warning | null>(null)
+// A row action's shows in the review dialog. A rename's shows in the form pane, since the hub's
+// check refuses a rename while other entries name the group and the dialog never opens then.
+const rowWarning = shallowRef<ExitWarningInfo | null>(null)
+const renameWarning = shallowRef<ExitWarningInfo | null>(null)
+const reviewWarning = computed(() => (pending.value?.kind === 'form' ? renameWarning.value : rowWarning.value))
+// Another entry opened in the form: its own save decides.
+watch(formKey, () => (renameWarning.value = null))
 
 function onRowAction(action: EntryAction, item: ExitItem) {
-  warning.value = null
+  rowWarning.value = null
   const off = action === 'toggle' && item.row.enabled !== false
   if ((action === 'delete' || off) && item.usedBy.length) {
-    warning.value = { text: t(action === 'delete' ? 'exits.warn.delete' : 'exits.warn.disable', { name: item.label }), uses: item.usedBy, selector: false }
+    rowWarning.value = { text: t(action === 'delete' ? 'exits.warn.delete' : 'exits.warn.disable', { name: item.label }), uses: item.usedBy, selector: false }
   }
   rowAction(action, item)
 }
 
 function onSave() {
-  warning.value = null
+  renameWarning.value = null
   const original = editing.value?.original
   const before = original?.client_group
   const after = editedName.value
   if (original && typeof before === 'string' && before && after && after !== before) {
     const uses = usesOf(before)
     const selector = inSelector(groups.value, before, original)
-    if (uses.length || selector) warning.value = { text: uses.length ? t('exits.warn.rename', { before, after }) : '', uses, selector }
+    if (uses.length || selector) renameWarning.value = { text: uses.length ? t('exits.warn.rename', { before, after }) : '', uses, selector }
   }
   void save()
 }
@@ -246,6 +250,7 @@ const showList = computed(() => desk.value || !editing.value)
             <li v-for="(m, i) in refused" :key="i">{{ m }}</li>
           </ul>
         </div>
+        <ExitWarning v-if="renameWarning" :warning="renameWarning" data-test="form-rename-warning" />
         <p v-if="draftRestored" class="form-banner" data-test="form-draft">{{ t('listeners.form.draftRestored') }}</p>
         <div v-if="conflict" id="exit-draft-conflict" class="form-banner form-banner--warn" role="alert" data-test="form-draft-conflict">
           <span>{{ t('listeners.form.draftConflict', conflictNames ?? { draft: '', current: '' }) }} {{ t('listeners.form.draftChoose') }}</span>
@@ -313,23 +318,7 @@ const showList = computed(() => desk.value || !editing.value)
       @load-live="loadLive"
     >
       <template #notes>
-        <div v-if="warning" class="exit-warning" role="alert" data-test="exit-warning">
-          <template v-if="warning.uses.length">
-            <p class="exit-warning-text">{{ warning.text }}</p>
-            <ul class="exit-warning-list">
-              <li v-for="u in warning.uses" :key="u.key">
-                <i18n-t keypath="exits.warn.source" scope="global">
-                  <template #entry>
-                    <RouterLink v-if="u.to" :to="u.to" class="exit-warning-link touch-target">{{ u.text }}</RouterLink>
-                    <span v-else>{{ u.text }}</span>
-                  </template>
-                  <template #source>{{ t(`listeners.source.${u.source}`) }}</template>
-                </i18n-t>
-              </li>
-            </ul>
-          </template>
-          <p v-if="warning.selector" class="exit-warning-text" data-test="exit-warning-selector">{{ t('exits.renameSelector') }}</p>
-        </div>
+        <ExitWarning v-if="reviewWarning" :warning="reviewWarning" />
       </template>
     </ReviewDialog>
   </div>
@@ -461,34 +450,6 @@ const showList = computed(() => desk.value || !editing.value)
   margin: 0;
   padding-left: 1.1rem;
   overflow-wrap: anywhere;
-}
-
-.exit-warning {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px;
-  border: 1px solid var(--warning);
-  border-radius: var(--radius-sm);
-  font-size: 0.84rem;
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-
-.exit-warning-text {
-  margin: 0;
-}
-
-.exit-warning-list {
-  margin: 0;
-  padding-left: 1.1rem;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-
-.exit-warning-link {
-  color: var(--accent);
 }
 
 @media (max-width: 480px) {

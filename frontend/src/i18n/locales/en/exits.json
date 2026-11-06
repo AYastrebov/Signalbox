@@ -32,9 +32,9 @@
       "other": "entry {name}"
     },
     "warn": {
-      "delete": "{name} is in use. Once it's gone, shoes check refuses these entries until they're changed:",
-      "disable": "{name} is in use. While it's off, shoes check refuses these entries until they're changed:",
-      "rename": "{before} is in use under that name. Renaming doesn't change these entries, so shoes check refuses them until they name {after}:",
+      "delete": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then delete {name}:",
+      "disable": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then turn {name} off:",
+      "rename": "{before} is in use under that name, and shoes refuses the rename while these entries name it. To rename it, add the exit again as {after}, move these entries to {after}, then delete {before}:",
       "source": "{entry} ({source})"
     },
     "renameSelector": "A selector saves its pick by name: renaming drops the saved pick, and the selector starts from its default again.",

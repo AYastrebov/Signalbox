@@ -145,6 +145,12 @@ describe('EntryForm', () => {
     expect(wrapper.get(`${field('name')} .field-problem`).text()).toContain('taken')
   })
 
+  it("refuses a name shoes' controller keeps for itself (catalog.rs:205-216)", async () => {
+    const wrapper = mountForm({ name: 'GLOBAL', address: '0.0.0.0:1', protocol: { type: 'socks' } })
+    await flushPromises()
+    expect(wrapper.get(`${field('name')} .field-problem`).text()).toContain('shoes keeps GLOBAL for its controller')
+  })
+
   it('edits Reality server names as the map keys, keeping their order', async () => {
     const entry = realityEntry()
     const targets = (entry.protocol as Entry).reality_targets as Record<string, Entry>

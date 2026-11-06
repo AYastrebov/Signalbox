@@ -208,7 +208,7 @@ describe('ExitsView', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete exit nl')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')
-    expect(warning.text()).toContain('nl is in use')
+    expect(warning.text()).toContain('nl is in use, and shoes refuses this change while these entries name it. Change them first, then delete nl')
     expect(warning.text()).toContain('listener edge (Panel)')
     expect(warning.get('.link-stub').attributes('data-to')).toBe('listeners')
     expect(warning.text()).not.toContain('selector')
@@ -229,7 +229,7 @@ describe('ExitsView', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable exit nl')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')
-    expect(warning.text()).toContain("nl is in use. While it's off")
+    expect(warning.text()).toContain('shoes refuses this change while these entries name it. Change them first, then turn nl off')
     expect(warning.text()).toContain('group auto (Panel)')
     // auto itself is used by nothing: disabling it needs no warning.
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
@@ -240,7 +240,7 @@ describe('ExitsView', () => {
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
   })
 
-  it('warns on renaming a selector member', async () => {
+  it('warns on renaming a group in use in the form pane, beside the refusal the hub check gives', async () => {
     await hubWrite('/entries', 'POST', { entry: exit('nl') })
     await hubWrite('/entries', 'POST', { entry: { client_group: 'sel', type: 'selector', client_proxies: ['nl', 'direct'] } })
     const w = await mountView()
@@ -249,11 +249,38 @@ describe('ExitsView', () => {
     await w.get('[data-field="client_group"] input').setValue('nl2')
     await $(w, 'form-save').trigger('click')
     await settle()
-    expect(w.find('.review-title').text()).toBe('Save exit nl2')
-    const warning = w.get('.review-dialog [data-test="exit-warning"]')
-    expect(warning.text()).toContain('nl is in use under that name')
+    // shoes refuses it while sel names nl, so no review dialog opens.
+    expect(w.find('.review-title').exists()).toBe(false)
+    expect($(w, 'form-refused').text()).toContain("Client group 'sel' references unknown group 'nl'")
+    const warning = $(w, 'form-rename-warning')
+    expect(warning.text()).toContain('nl is in use under that name, and shoes refuses the rename')
+    expect(warning.text()).toContain('add the exit again as nl2, move these entries to nl2, then delete nl')
     expect(warning.text()).toContain('group sel (Panel)')
     expect(warning.get('[data-test="exit-warning-selector"]').text()).toContain('saves its pick by name')
+    // The warning sits right after the refusal.
+    expect($(w, 'form-refused').element.nextElementSibling).toBe(warning.element)
+    // Closing the form takes it along; opening another row doesn't bring it back.
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    await rowNamed(w, 'sel').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'form-rename-warning').exists()).toBe(false)
+  })
+
+  it('shows a passing rename warning in the form pane and in the review dialog', async () => {
+    // A selector renamed: nothing names it, so the check passes, but its saved pick goes.
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'sel', type: 'selector', client_proxies: ['nl', 'direct'] } })
+    const w = await mountView()
+    await rowNamed(w, 'sel').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="client_group"] input').setValue('pick')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Save exit pick')
+    expect(w.get('.review-dialog [data-test="exit-warning-selector"]').text()).toContain('saves its pick by name')
+    expect($(w, 'form-rename-warning').find('[data-test="exit-warning-selector"]').exists()).toBe(true)
+    expect($(w, 'form-refused').exists()).toBe(false)
   })
 
   it('hides the page without forms-exits', async () => {
