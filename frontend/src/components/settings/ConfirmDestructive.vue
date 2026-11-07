@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -16,6 +16,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const input = ref('')
+const inputId = useId()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 
 watch(
@@ -49,12 +50,13 @@ const canConfirm = computed(() => input.value === props.confirmText)
       <h3 class="dialog-title">{{ title }}</h3>
       <p class="dialog-desc">{{ description }}</p>
       <div class="dialog-input-wrap">
-        <label class="dialog-input-label">
+        <label class="dialog-input-label" :for="inputId">
           <i18n-t keypath="settings.confirm.prompt" scope="global">
             <template #text><strong>{{ confirmText }}</strong></template>
           </i18n-t>
         </label>
         <input
+          :id="inputId"
           v-model="input"
           type="text"
           class="dialog-input"

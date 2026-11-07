@@ -260,7 +260,7 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 
 ### Inputs / Fields
 - **Style:** Card Graphite fill, Hairline border, 6 px radius, 8–12 px padding, 40 px tall (44 px on phones); Plex Mono for technical values such as URLs, search terms and secrets.
-- **Focus:** the buttons' ring, a 2 px accent outline 2 px out, while the border stays a Hairline; no glow. Checkboxes, radios, switches (on the track) and the YAML editor take the same ring. Accent is at least 4.7:1 against every surface in both themes, above the 3:1 WCAG 2.2 asks of a focus indicator. Browsers show a text field's `:focus-visible` on any focus, a click included.
+- **Focus:** the buttons' ring, a 2 px accent outline 2 px out, while the border stays a Hairline; no glow. Checkboxes, radios, switches (on the track) and the YAML editor take the same ring, and so do links and every other focusable by default (inset on the nav items and on a scrolling dialog). Accent is at least 4.7:1 against every surface in both themes, above the 3:1 WCAG 2.2 asks of a focus indicator. Browsers show a text field's `:focus-visible` on any focus, a click included.
 - **Error / Disabled:** an error message in Alarm Red below the field, tied with `aria-describedby`; disabled at 50% opacity.
 
 ### Navigation
@@ -288,7 +288,7 @@ A small round dot plus an uppercase mono label: accent with "Live", amber with "
 - **Do** build new sections as cards: 10 px radius, a Title-style caption, a 24 px body.
 - **Do** check every new component in both themes and at 375, 768 and 1280 px.
 - **Do** keep motion short (0.2 s state changes, 0.4 s fade-in on mount, 0.6 s band and bar width tweens) and respect reduced motion.
-- **Do** keep the browser's own surfaces in the palette: text selection in a strong accent tint, an accent caret, Moss Grey placeholders, and thin Moss Grey scrollbars (set globally in `main.css`).
+- **Do** keep the browser's own surfaces in the palette: text selection in a strong accent tint, an accent caret, Moss Grey placeholders, thin Moss Grey scrollbars, and native controls in the theme's `color-scheme` (set globally in `main.css`).
 
 ### Don't:
 - **Don't** use the accent on resting surfaces or as decoration; it means live, active or selected.

@@ -21,6 +21,8 @@
 /* ── Dark theme (default) ── */
 :root,
 :root[data-theme="dark"] {
+  /* Native parts (radio and checkbox fills, select popups, date pickers) follow the theme. */
+  color-scheme: dark;
   --bg-deep: #070908;
   --bg-primary: #0b0e0c;
   --bg-surface: #101411;
@@ -55,6 +57,7 @@
 
 /* ── Light theme ── */
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg-deep: #f3f4ef;
   --bg-primary: #ffffff;
   --bg-surface: #ffffff;
@@ -189,6 +192,20 @@ select {
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A dialog that scrolls is a tab stop of its own in Chromium (keyboard scrolling); its ring sits
+   inside its rounded edge rather than the browser's default. */
+dialog:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Every other focusable (links, name buttons, summaries, tab stops) takes the same ring rather than
+   the browser's default. `:where()` keeps it at zero specificity, so a component's own ring wins. */
+:where(a, button, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

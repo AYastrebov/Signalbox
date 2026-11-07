@@ -323,6 +323,22 @@ describe('ReviewDialog: a change to an entry in use', () => {
     expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeDefined()
   })
 
+  it('keeps the checkbox in the pinned footer beside Apply, and the outcome’s Close pinned too', async () => {
+    // On a phone the diff and the notes run past the first screen; the footer stays in view.
+    const w = mountInUse()
+    await flushPromises()
+    const footer = w.get('.review-actions--sticky')
+    expect(footer.find('[data-test="acknowledge"]').exists()).toBe(true)
+    expect(footer.find('[data-test="confirm"]').exists()).toBe(true)
+    expect(footer.find('[data-test="cancel"]').exists()).toBe(true)
+    // Nothing follows the footer, so it sits on the dialog's bottom edge.
+    expect(footer.element.nextElementSibling).toBeNull()
+    await w.setProps({ phase: 'done', outcome: res(409, { outcome: 'rejected', shoes_message: 'no' }) })
+    const done = w.get('.review-actions--sticky')
+    expect(done.find('[data-test="close"]').exists()).toBe(true)
+    expect(done.element.nextElementSibling).toBeNull()
+  })
+
   it('asks nothing without one', async () => {
     const w = mountInUse({ acknowledge: null })
     await flushPromises()

@@ -219,7 +219,7 @@ button.pick:disabled {
   }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .pick {
     min-height: 44px;
   }

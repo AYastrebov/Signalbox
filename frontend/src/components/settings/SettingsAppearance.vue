@@ -49,8 +49,10 @@ function saveProbeUrl() {
         :label="t('settings.appearance.language.label')"
         :helper="t('settings.appearance.language.helper')"
         :saved-at="saved.locale"
+        for="settings-locale"
       >
         <select
+          id="settings-locale"
           :value="locale"
           @change="save('locale', () => settings.setLocale(($event.target as HTMLSelectElement).value as LocaleSetting))"
         >
@@ -64,8 +66,10 @@ function saveProbeUrl() {
         :label="t('settings.appearance.theme.label')"
         :helper="t('settings.appearance.theme.helper')"
         :saved-at="saved.theme"
+        for="settings-theme"
       >
         <select
+          id="settings-theme"
           :value="theme"
           @change="save('theme', () => settings.setTheme(($event.target as HTMLSelectElement).value as any))"
         >
@@ -79,8 +83,10 @@ function saveProbeUrl() {
         :label="t('settings.appearance.dateFormat.label')"
         :helper="t('settings.appearance.dateFormat.helper')"
         :saved-at="saved.dateFormat"
+        for="settings-date-format"
       >
         <select
+          id="settings-date-format"
           :value="dateFormat"
           @change="save('dateFormat', () => settings.setDateFormat(($event.target as HTMLSelectElement).value as any))"
         >
@@ -94,8 +100,10 @@ function saveProbeUrl() {
         :label="t('settings.appearance.byteUnits.label')"
         :helper="t('settings.appearance.byteUnits.helper')"
         :saved-at="saved.byteUnits"
+        for="settings-byte-units"
       >
         <select
+          id="settings-byte-units"
           :value="byteUnits"
           @change="save('byteUnits', () => settings.setByteUnits(($event.target as HTMLSelectElement).value as any))"
         >

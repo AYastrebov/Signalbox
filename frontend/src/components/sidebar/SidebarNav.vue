@@ -762,6 +762,15 @@ const themeLabel = computed(() => {
   }
 }
 
+/* The buttons' accent ring, not the browser's default. Drawn inside the item: the phone bar's
+   items sit edge to edge, and a ring outside would be clipped or touch the next one. */
+.nav-item:focus-visible,
+.lock-btn:focus-visible,
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* Touch screens at any width (a touch laptop keeps the side layout). */
 @media (pointer: coarse) {
   .nav-item,

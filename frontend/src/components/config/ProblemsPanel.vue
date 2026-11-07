@@ -95,7 +95,6 @@ const sourceLabel = (source: ProblemSource) => t(`config.problems.source.${sourc
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--danger-border);
-  border-left-width: 3px;
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--text-primary);

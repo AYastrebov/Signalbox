@@ -38,7 +38,7 @@ function width(n: FlowNode, max: number) {
 <template>
   <div class="flow-list">
     <section v-for="s in sections" :key="s.key" class="section">
-      <h4 class="section-title">{{ s.title }}</h4>
+      <h3 class="section-title">{{ s.title }}</h3>
       <ul class="items">
         <li v-for="n in s.nodes" :key="n.id">
           <RouterLink :to="flowLink(n)" class="item" :class="{ idle: n.idle, reject: n.reject }">

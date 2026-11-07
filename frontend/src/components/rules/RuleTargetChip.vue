@@ -50,7 +50,7 @@ a.chip:hover {
 
 .kind {
   font-family: var(--font-display);
-  font-size: 0.62rem;
+  font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);

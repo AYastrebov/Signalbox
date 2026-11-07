@@ -233,11 +233,19 @@ function onCancel(e: Event) {
   accent-color: var(--accent);
 }
 
+/* Pinned to the dialog's bottom edge while the choices above scroll, as the review dialog's is. */
 .add-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  margin: 0 -24px -24px;
+  padding: 14px 24px max(24px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
