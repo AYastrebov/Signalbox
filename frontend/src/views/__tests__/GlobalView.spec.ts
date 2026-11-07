@@ -15,6 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import GlobalView from '../GlobalView.vue'
+import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -240,5 +241,28 @@ describe('GlobalView', () => {
     expect(route.path).toBe('/global')
     expect(route.meta.feature).toBe('forms-global')
     expect(typeof route.components?.default).toBe('function')
+  })
+})
+
+describe('GlobalView: stale saves and focus after review', () => {
+  it('names the row in a stale save when the newer revision changed it', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    const w = await mountView()
+    await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
+    await settle()
+    await type(w, `${field('max_connections')} input`, '200')
+    await hubWrite('/entries/1', 'PUT', { entry: { global_limits: { max_connections: 300 } } })
+    await expectStaleSave(w, true)
+  })
+
+  it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    const w = await mountView()
+    const edit = () => w.get('[data-test="limits"] [data-test="action-edit"]').element
+    ;(edit() as HTMLElement).focus()
+    await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
+    await settle()
+    await type(w, `${field('max_connections')} input`, '200')
+    await expectSaveFocusReturn(w, edit)
   })
 })

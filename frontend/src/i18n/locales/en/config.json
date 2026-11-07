@@ -125,6 +125,11 @@
     "staleCopy": "Copy my text",
     "staleCopied": "Copied. Your text is on the clipboard.",
     "staleCopyFailed": "Couldn't copy. Select the text in the editor and copy it by hand.",
+    "entryStale": {
+      "text": "Someone applied revision {id} while you were editing. Your values are kept: save again to apply them over it.",
+      "row": "This entry was changed in that revision too; saving replaces that change.",
+      "reload": "Reload the list"
+    },
     "drift": "panel.shoes.yaml was changed outside the panel.",
     "driftHint": "Applying is paused until you choose which version to keep.",
     "driftImport": "Check and apply the file on disk",
