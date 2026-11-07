@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // One rule group or DNS group in the list: its name, kind and source, a one-line summary, and
-// the entries that use it, with the actions its source allows. Panel rows open their form;
-// YAML editor rows offer Adopt; main.yaml rows are read-only. A rule-set files group offers
+// the entries that use it, with the actions its source allows. Panel rows show Edit and put
+// the rest behind their More menu (row-menu.ts); YAML editor rows offer Adopt, and Reload shoes
+// beside it; main.yaml rows are read-only. A rule-set files group offers
 // Reload shoes from every source, since shoes reads the files from disk (the hub runs it with
 // --no-reload, so a replaced file waits for a reload). Groups are named, never placed, so
 // there is no Up or Down: their order doesn't change what shoes does.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
+import { rowMenuItems } from '../config/row-menu'
 import type { EntryAction } from '../../composables/useEntriesPage'
 import type { EntryRow } from '../../types/hub'
 import type { UseRef } from '../exits/ExitRow.vue'
@@ -36,7 +39,8 @@ const { t } = useI18n()
 const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
-const hintId = computed(() => `routing-hint-${props.item.key.replace(/[^a-z0-9]/gi, '-')}`)
+const menu = computed(() => rowMenuItems(t, { off: disabled.value, reload: props.item.reload ? t('routing.reload.action') : null }))
+const choose = (a: RoutingAction) => emit('action', a)
 </script>
 
 <template>
@@ -63,24 +67,7 @@ const hintId = computed(() => `routing-hint-${props.item.key.replace(/[^a-z0-9]/
     <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="group-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">
-        {{ disabled ? t('listeners.actions.enable') : t('listeners.actions.disable') }}
-      </button>
-      <button v-if="item.reload && !disabled" type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('routing.reload.label', { name: item.label })" data-test="action-reload" @click="emit('action', 'reload')">
-        {{ t('routing.reload.action') }}
-      </button>
-      <button
-        type="button"
-        class="ui-btn ui-btn--small"
-        :disabled="busy || disabled"
-        :aria-describedby="disabled ? hintId : undefined"
-        data-test="action-to-yaml"
-        @click="emit('action', 'toYaml')"
-      >
-        {{ t('listeners.actions.toYaml') }}
-      </button>
-      <button type="button" class="ui-btn ui-btn--small ui-btn--danger" :disabled="busy" data-test="action-delete" @click="emit('action', 'delete')">{{ t('listeners.actions.delete') }}</button>
-      <small v-if="disabled" :id="hintId" class="group-hint">{{ t('listeners.toYamlDisabled') }}</small>
+      <ActionMenu :name="item.label" :items="menu" :disabled="busy" @select="choose" />
     </div>
     <div v-else-if="(row.source === 'custom' && adoptable && row.entry) || item.reload" class="group-actions">
       <button v-if="row.source === 'custom' && adoptable && row.entry" type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">

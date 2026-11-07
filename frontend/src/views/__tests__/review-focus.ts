@@ -1,7 +1,7 @@
 // Shared checks for the entries pages' review dialog (specs/27-protocol-forms.md, Stage 5,
 // "Focus comes back after the review dialog"). Not a spec file: the view specs call it.
 import { expect } from 'vitest'
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 
 async function settle() {
   for (let i = 0; i < 6; i++) await flushPromises()
@@ -99,4 +99,28 @@ export async function expectRowDraft(opts: {
   w = await opts.mount()
   expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(false)
   return w
+}
+
+type Row = Pick<DOMWrapper<Element>, 'get' | 'find' | 'findAll'>
+
+/**
+ * Chooses an action from a row's More menu as a click does (`action` is the item's `data-test`
+ * after `action-`: `toggle`, `up`, `down`, `reload`, `to-yaml`, `delete`). The menu puts focus
+ * on its button before the page hears of it, so the page records that button as the opener.
+ */
+export async function chooseRowAction(row: Row, action: string) {
+  await row.get('[data-test="row-menu"]').trigger('click')
+  await row.get(`[data-test="action-${action}"]`).trigger('click')
+}
+
+/** A row's More menu items, by their `data-test` after `action-` (unavailable ones in brackets); the menu is closed again. */
+export async function rowMenu(row: Row): Promise<string[]> {
+  const button = row.get('[data-test="row-menu"]')
+  await button.trigger('click')
+  const items = row.findAll('[role="menuitem"]').map((i) => {
+    const id = (i.attributes('data-test') ?? '').replace(/^action-/, '')
+    return i.attributes('aria-disabled') === 'true' ? `(${id})` : id
+  })
+  await row.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+  return items
 }

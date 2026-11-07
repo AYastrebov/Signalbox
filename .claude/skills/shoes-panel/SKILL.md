@@ -55,7 +55,7 @@ frontend/src/
 ├── composables/             useApi, useStream + streams.ts, useNow, useTheme (deprecated)
 ├── components/
 │   ├── auth/                Welcome / unlock flow pieces (direct mode)
-│   ├── common/              DataCard, BrandMark
+│   ├── common/              DataCard, BrandMark, VirtualList, ActionMenu (a row's More menu)
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlow*, TopDestinationsCard
 │   ├── forms/               EntryForm and its parts (spec 27, lazy only)
 │   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
