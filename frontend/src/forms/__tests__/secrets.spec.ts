@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ACME_CHALLENGE_FIELDS,
+  CACHE_FIELDS,
+  CERT_SOURCE_FIELDS,
+  CLIENT_FIELDS,
+  CLIENT_GROUP_FIELDS,
+  CLIENT_PROTOCOLS,
+  CLIENT_QUIC_SETTINGS_FIELDS,
+  DNS_GROUP_FIELDS,
+  DNS_SERVER_FIELDS,
+  FAKE_IP_FIELDS,
+  GLOBAL_LIMIT_FIELDS,
+  HEALTH_CHECK_FIELDS,
+  LISTENER_FIELDS,
+  PEM_FIELDS,
+  QUIC_SETTINGS_FIELDS,
+  REALITY_TARGET_FIELDS,
+  RULE_FIELDS,
+  RULE_GROUP_FIELDS,
+  RULE_SOURCE_FIELDS,
+  SERVER_PROTOCOLS,
+  SHADOWTLS_LOCAL_FIELDS,
+  SHADOWTLS_REMOTE_FIELDS,
+  SHADOWTLS_TARGET_FIELDS,
+  TLS_TARGET_FIELDS,
+  TUN_FIELDS,
+  WG_PEER_FIELDS,
+  WS_TARGET_FIELDS,
+  type FieldSpec,
+} from '../registry'
+import { SECRET_KEYS, isSecret, maskSecrets, registryFieldLists } from '../secrets'
+
+// Every field list the registry exports, gathered here on its own, so a list secrets.ts forgets
+// fails the walk below.
+const LISTS: FieldSpec[][] = [
+  ...[...SERVER_PROTOCOLS, ...CLIENT_PROTOCOLS].flatMap((p) => [p.fields.server, p.fields.client]),
+  LISTENER_FIELDS, TLS_TARGET_FIELDS, REALITY_TARGET_FIELDS, QUIC_SETTINGS_FIELDS, SHADOWTLS_TARGET_FIELDS,
+  SHADOWTLS_REMOTE_FIELDS, SHADOWTLS_LOCAL_FIELDS, WS_TARGET_FIELDS, WG_PEER_FIELDS, TUN_FIELDS, CLIENT_FIELDS,
+  CLIENT_QUIC_SETTINGS_FIELDS, CLIENT_GROUP_FIELDS, HEALTH_CHECK_FIELDS, RULE_GROUP_FIELDS, RULE_FIELDS,
+  RULE_SOURCE_FIELDS, DNS_GROUP_FIELDS, DNS_SERVER_FIELDS, FAKE_IP_FIELDS, CERT_SOURCE_FIELDS.files,
+  CERT_SOURCE_FIELDS.acme, ACME_CHALLENGE_FIELDS, PEM_FIELDS, GLOBAL_LIMIT_FIELDS, CACHE_FIELDS,
+]
+const all = LISTS.flat()
+const label = (n: number) => `[hidden ${n}]`
+
+describe('the secret rule', () => {
+  it('covers every registry list', () => {
+    expect(new Set(registryFieldLists().flat())).toEqual(new Set(all))
+  })
+
+  it('marks every field the registry edits with the secret widget', () => {
+    const secret = all.filter((f) => f.widget === 'secret')
+    expect(secret.length).toBeGreaterThan(10)
+    for (const f of secret) expect(isSecret(['protocol', f.key], 'x', {}), f.key).toBe(true)
+  })
+
+  it('marks generated private keys, seeds, passwords and UUIDs, not short IDs', () => {
+    for (const f of all.filter((x) => x.widget === 'generate')) {
+      expect(isSecret(['protocol', f.key], 'x', {}), `${f.key} (${f.generate})`).toBe(f.generate !== 'short-id')
+    }
+    for (const key of ['private_key', 'pre_shared_key', 'password', 'mldsa65_seed', 'user_id', 'uuid', 'decryption', 'secret']) {
+      expect(SECRET_KEYS.has(key), key).toBe(true)
+    }
+  })
+
+  it('leaves public halves and plain settings visible', () => {
+    for (const key of ['public_key', 'short_ids', 'short_id', 'encryption', 'username', 'name', 'address', 'cert', 'key', 'path']) {
+      expect(isSecret(['protocol', key], 'x', {}), key).toBe(false)
+    }
+  })
+
+  it('marks a PEM entry’s data, and only a PEM entry’s', () => {
+    expect(isSecret(['data'], '-----BEGIN CERTIFICATE-----', { pem: 'site', data: '…' })).toBe(true)
+    expect(isSecret(['data'], 'x', { name: 'other' })).toBe(false)
+  })
+
+  it('marks an inline private key wherever it sits, not a path or a certificate', () => {
+    const key = '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n'
+    expect(isSecret(['protocol', 'tls_targets', 'a', 'key'], key, {})).toBe(true)
+    expect(isSecret(['protocol', 'tls_targets', 'a', 'key'], '-----BEGIN EC PRIVATE KEY-----\n', {})).toBe(true)
+    expect(isSecret(['protocol', 'tls_targets', 'a', 'key'], '/etc/ssl/key.pem', {})).toBe(false)
+    expect(isSecret(['cert'], '-----BEGIN CERTIFICATE-----\n', {})).toBe(false)
+  })
+
+  it('marks users lists’ passwords', () => {
+    expect(isSecret(['protocol', 'users', 0, 'password'], 'p', {})).toBe(true)
+    expect(isSecret(['protocol', 'users', 0, 'name'], 'alice', {})).toBe(false)
+  })
+})
+
+const PEM = '-----BEGIN PRIVATE KEY-----\nMIIEsecretpem\n-----END PRIVATE KEY-----\n'
+const file = (pw: string, wg: string, pem = PEM) =>
+  [
+    '# managed: 1',
+    '- name: main',
+    '  address: 0.0.0.0:443',
+    '  protocol:',
+    '    type: shadowsocks',
+    '    cipher: 2022-blake3-aes-256-gcm',
+    `    password: ${pw} # comment kept`,
+    '# managed: 2',
+    '- name: wg',
+    '  address: 0.0.0.0:51820',
+    '  protocol:',
+    '    type: wireguard',
+    `    private_key: ${wg}`,
+    '    peers:',
+    '      - public_key: PUBLICKEYvisible=',
+    '        pre_shared_key: PSKsecret=',
+    '# managed: 3',
+    '- pem: site',
+    '  data: |',
+    ...pem.trimEnd().split('\n').map((l) => `    ${l}`),
+    '- name: after',
+    '',
+  ].join('\n')
+
+describe('maskSecrets', () => {
+  it('hides every secret on both sides and keeps everything else', () => {
+    const m = maskSecrets(file('pw-old', 'WGold='), file('pw-new', 'WGold='), label)
+    for (const text of [m.base, m.next]) {
+      for (const s of ['pw-old', 'pw-new', 'WGold=', 'PSKsecret=', 'MIIEsecretpem', 'BEGIN PRIVATE']) expect(text).not.toContain(s)
+      expect(text).toContain('PUBLICKEYvisible=')
+      expect(text).toContain('# comment kept')
+      expect(text).toContain('- name: after')
+    }
+    expect(m.hidden).toBe(8)
+  })
+
+  it('keeps an unchanged secret’s line the same and gives a changed one a different line', () => {
+    const m = maskSecrets(file('pw-old', 'WGold='), file('pw-new', 'WGold='), label)
+    const lines = (t: string, key: string) => t.split('\n').find((l) => l.includes(`${key}:`))
+    expect(lines(m.base, 'password')).not.toBe(lines(m.next, 'password'))
+    expect(lines(m.base, 'private_key')).toBe(lines(m.next, 'private_key'))
+    expect(lines(m.base, 'pre_shared_key')).toBe(lines(m.next, 'pre_shared_key'))
+    expect(lines(m.base, 'data')).toBe(lines(m.next, 'data'))
+    // The secret's line stays where it was.
+    expect(m.next.split('\n')[6]).toBe('    password: [hidden 5] # comment kept')
+  })
+
+  it('folds a PEM to one line and marks a changed one', () => {
+    const other = '-----BEGIN PRIVATE KEY-----\nMIIEother\n-----END PRIVATE KEY-----\n'
+    const m = maskSecrets(file('p', 'w'), file('p', 'w', other), label)
+    expect(m.next).not.toContain('MIIEother')
+    const data = (t: string) => t.split('\n').find((l) => l.startsWith('  data:'))
+    expect(data(m.base)).not.toBe(data(m.next))
+    expect(m.next).toContain('\n- name: after\n')
+  })
+
+  it('hides secrets in text the parser refuses, line by line', () => {
+    const broken = 'password: hunter2\n  bad: [\ndata: |\n  -----BEGIN PRIVATE KEY-----\n  abc\n  -----END PRIVATE KEY-----\nname: x\n'
+    const m = maskSecrets('', broken, label)
+    expect(m.next).not.toContain('hunter2')
+    expect(m.next).not.toContain('abc')
+    expect(m.next).toContain('name: x')
+  })
+})

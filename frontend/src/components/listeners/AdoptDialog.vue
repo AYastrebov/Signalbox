@@ -30,6 +30,7 @@ const { t } = useI18n()
 <template>
   <ReviewDialog
     :open="open"
+    file="panel"
     :title="title"
     :base="base"
     :next="next"

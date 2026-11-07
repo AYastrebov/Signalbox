@@ -243,6 +243,18 @@ describe('CertificatesView', () => {
     expect(w.find('[data-field="data"] textarea').exists()).toBe(false)
     expect(w.get('[data-pem-summary]').text()).toBe('PEM text · 1 certificate')
     expect(w.get('[data-test="certificates-form"]').text()).not.toContain(SECRET)
+
+    // The review diff of panel.shoes.yaml hides it too, until Show.
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+    const review = () => w.get('.review-dialog .review')
+    expect(review().get('[data-test="diff-title"]').text()).toBe('Changes to panel.shoes.yaml')
+    expect(review().get('.diff-stub').text()).toContain('pem: root')
+    expect(review().text()).not.toContain(SECRET)
+    await review().get('[data-test="show-secrets"]').trigger('click')
+    expect(review().text()).toContain(SECRET)
   })
 
   it('flags a duplicate name in its own kind only, not the edited row', async () => {
