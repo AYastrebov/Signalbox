@@ -2,7 +2,7 @@ import type { FieldSpec, Parent } from './types'
 
 const camel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 
-interface Options extends Pick<FieldSpec, 'widget' | 'generate' | 'aliasOf'> {
+interface Options extends Pick<FieldSpec, 'widget' | 'generate' | 'aliasOf' | 'fields' | 'presence' | 'item'> {
   /** Label under `forms.field.<label>` when it isn't the camelCased key. */
   label?: string
   /** Also has a help text under `forms.help.<label>`. */
@@ -15,6 +15,9 @@ function make(section: FieldSpec['section'], key: string, o: Options = {}): Fiel
   if (o.widget) spec.widget = o.widget
   if (o.generate) spec.generate = o.generate
   if (o.aliasOf) spec.aliasOf = o.aliasOf
+  if (o.fields) spec.fields = o.fields
+  if (o.presence) spec.presence = o.presence
+  if (o.item) spec.item = o.item
   if (o.help) spec.helpKey = `forms.help.${name}`
   return spec
 }

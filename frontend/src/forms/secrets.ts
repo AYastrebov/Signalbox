@@ -55,8 +55,15 @@ export const SECRET_GENERATORS: ReadonlySet<GenerateKind> = new Set<GenerateKind
   'vless-encryption',
 ])
 
+/** A list and the nested groups' lists under it (`users`, the Shadowsocks layer), at any depth. */
+const withNested = (list: FieldSpec[]): FieldSpec[][] => [list, ...list.flatMap((f) => (f.fields ? withNested(f.fields) : []))]
+
 /** Every field list in the registry: each protocol's sides and every nested list. */
 export function registryFieldLists(): FieldSpec[][] {
+  return topLevelLists().flatMap(withNested)
+}
+
+function topLevelLists(): FieldSpec[][] {
   return [
     ...[...SERVER_PROTOCOLS, ...CLIENT_PROTOCOLS].flatMap((p) => [p.fields.server, p.fields.client]),
     LISTENER_FIELDS, TLS_TARGET_FIELDS, REALITY_TARGET_FIELDS, QUIC_SETTINGS_FIELDS, SHADOWTLS_TARGET_FIELDS,

@@ -36,8 +36,10 @@ import { direct } from './client/direct'
 import { reality } from './client/reality'
 import { shadowtls } from './client/shadowtls'
 import { CLIENT_GROUP_FIELDS, GROUP_TYPE_KEYS, HEALTH_CHECK_FIELDS, PROBE_URL, groupPrefill } from './client/group'
+import { TCP_SETTINGS_FIELDS } from './nested'
 
 export * from './types'
+export * from './nested'
 export { TUN_DOCS, TUN_FIELDS } from './tun'
 export {
   CONDITION_TYPES,
@@ -113,7 +115,7 @@ export const LISTENER_FIELDS: FieldSpec[] = [
   main('rules', { help: true }),
   alias('rule', 'rules'),
   more('path', { help: true }),
-  more('tcp_settings', { help: true }),
+  more('tcp_settings', { help: true, fields: TCP_SETTINGS_FIELDS }),
   more('dns', { help: true }),
   more('sniff', { help: true }),
 ]
@@ -164,7 +166,7 @@ export const CLIENT_FIELDS: FieldSpec[] = [
   main('protocol'),
   more('transport', { label: 'clientTransport', help: true }),
   more('bind_interface', { label: 'clientBindInterface', help: true }),
-  more('tcp_settings', { help: true }),
+  more('tcp_settings', { help: true, fields: TCP_SETTINGS_FIELDS }),
   more('quic_settings', { label: 'clientQuicSettings', help: true }),
 ]
 
