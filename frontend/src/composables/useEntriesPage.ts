@@ -2,7 +2,8 @@
 // page and the Exits page list the hub's entries of their kinds, open panel rows in a form,
 // keep unsaved forms as drafts, and send every change through the review dialog and the hub's
 // pipeline (useEntriesReview). A page keeps what is its own (the list's columns, presets, the Add dialog) and
-// names its template refs `form`, `formHeading` and `listCard`, which this reads.
+// names its template refs `form`, `formHeading`, `formSave` (the form's top Save) and `listCard`,
+// which this reads.
 //
 // Drafts live in the page's namespace (`<page>:new`, `<page>:<id>`), so one page never shows,
 // overwrites or drops another's.
@@ -132,6 +133,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
   const form = useTemplateRef<InstanceType<typeof EntryForm>>('form')
   const formHeading = useTemplateRef<HTMLElement>('formHeading')
   const listCard = useTemplateRef<{ $el: HTMLElement }>('listCard')
+  const formSave = useTemplateRef<HTMLButtonElement>('formSave')
   /** A 412: the revision that won, and whether it changed this row too. The form keeps the operator's values. */
   const stale = shallowRef<{ live: number | null; rowChanged: boolean } | null>(null)
   const refused = shallowRef<string[]>([])
@@ -272,14 +274,38 @@ export function useEntriesPage(opts: EntriesPageOptions) {
       back.focus()
       return
     }
-    const heading = listCard.value?.$el.querySelector<HTMLElement>('.card-title')
+    focusHeading()
+  }
+
+  /** The list's heading, else the page's. */
+  function focusHeading() {
+    const heading = listCard.value?.$el.querySelector<HTMLElement>('.card-title') ?? document.querySelector<HTMLElement>('.page-title')
     if (heading) {
       heading.tabIndex = -1
       heading.focus()
     }
   }
 
+  const usable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el?.isConnected && !(el as HTMLButtonElement).disabled
+
+  /**
+   * After a review closes over a page whose form stayed as it was (Escape, Cancel, a 412 or
+   * 422, a row action's outcome): back to the control that opened it, else the open form's
+   * Save, else the heading. It runs after the dialog's own close, which would focus `<body>`.
+   */
+  async function focusAfterReview(back: HTMLElement | null) {
+    await nextTick()
+    if (usable(back)) back.focus()
+    else if (editing.value && usable(formSave.value)) formSave.value.focus()
+    else focusHeading()
+  }
+
+  /** How many times the form has closed: a review the form closed under leaves focus to closeForm. */
+  let formCloses = 0
+  let formClosesAtReview = 0
+
   function closeForm() {
+    formCloses++
     editing.value = null
     stale.value = null
     refused.value = []
@@ -308,10 +334,17 @@ export function useEntriesPage(opts: EntriesPageOptions) {
   watch(
     () => review.open.value,
     (open) => {
-      if (!open && focusAfterDialog) {
+      if (open) {
+        formClosesAtReview = formCloses
+        return
+      }
+      const back = actions.takeOpener()
+      if (focusAfterDialog) {
         focusAfterDialog = false
         void returnFocus()
-      }
+      } else if (formCloses === formClosesAtReview) void focusAfterReview(back)
+      // Otherwise the form closed under the review (an applied save, its row deleted), and
+      // closeForm has sent focus to the form's opener.
     },
   )
 

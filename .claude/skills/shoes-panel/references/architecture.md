@@ -48,7 +48,7 @@ frontend/src/
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
 │   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate
 │   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort), keys `<page>:new` / `<page>:<id>`
-│   ├── useEntriesPage.ts            An entries page (Listeners, Exits): form, drafts, focus return; review/apply/row actions/Adopt in useEntriesReview.ts
+│   ├── useEntriesPage.ts            An entries page (Listeners, Exits, Routing, Certificates, Global): form, drafts, focus return (also after every review); review/apply/row actions/Adopt in useEntriesReview.ts
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │

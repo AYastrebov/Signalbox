@@ -20,6 +20,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ExitsView from '../ExitsView.vue'
+import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -289,5 +290,28 @@ describe('ExitsView', () => {
     expect(route.path).toBe('/exits')
     expect(route.meta.feature).toBe('forms-exits')
     expect(typeof route.components?.default).toBe('function')
+  })
+})
+
+describe('ExitsView: stale saves and focus after review', () => {
+  it('names the row in a stale save when the newer revision changed it', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    const w = await mountView()
+    await rowNamed(w, 'nl').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="client_group"] input').setValue('nl2')
+    await hubWrite('/entries/1', 'PUT', { entry: exit('nl-theirs') })
+    await expectStaleSave(w, true)
+  })
+
+  it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    const w = await mountView()
+    const edit = () => rowsOf(w)[0].get('[data-test="action-edit"]').element
+    ;(edit() as HTMLElement).focus()
+    await rowNamed(w, 'nl').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="client_group"] input').setValue('nl2')
+    await expectSaveFocusReturn(w, edit)
   })
 })
