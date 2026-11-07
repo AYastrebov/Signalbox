@@ -29,6 +29,18 @@ export interface FieldSpec {
   helpKey?: string
   /** This key is shoes' alias of another key: forms render the canonical one and write aliases back untouched. */
   aliasOf?: string
+  /**
+   * The keys of the mapping under this one, rendered as a nested group (SubgroupField.vue):
+   * `tcp_settings`, `h2mux`, XHTTP `limits` and so on. An emptied group writes no key.
+   */
+  fields?: FieldSpec[]
+  /** The group is on whenever the key is there, even empty (`h2mux`): a switch adds or removes it. */
+  presence?: true
+  /**
+   * A list of such mappings (or one on its own), one card each (`users`); the cards' legend and
+   * buttons come from `forms.<item>.*` (`legend`, `legendNamed`, `add`, `removeLabelled`).
+   */
+  item?: string
 }
 
 export interface ProtocolSpec {

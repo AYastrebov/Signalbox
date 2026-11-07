@@ -239,9 +239,12 @@ describe('inline clients', () => {
     expect(note(2).exists()).toBe(true)
     // Trojan carries UDP once H2mux is on.
     expect(note(3).exists()).toBe(true)
-    await wrapper.get(`${field('client_proxies.3.protocol.protocol.h2mux')} textarea`).setValue('max_connections: 4')
-    expect(((last(wrapper)!.client_proxies as Entry[])[3].protocol as Entry).protocol).toMatchObject({ h2mux: { max_connections: 4 } })
+    // H2mux is a switch: on writes `h2mux: {}`, which shoes takes as on with its defaults.
+    await wrapper.get(`${field('client_proxies.3.protocol.protocol.h2mux')} input[role="switch"]`).setValue(true)
+    expect(((last(wrapper)!.client_proxies as Entry[])[3].protocol as Entry).protocol).toMatchObject({ h2mux: {} })
     expect(note(3).exists()).toBe(false)
+    await wrapper.get(`${field('client_proxies.3.protocol.protocol.h2mux.max_connections')} input`).setValue('8')
+    expect(((last(wrapper)!.client_proxies as Entry[])[3].protocol as Entry).protocol).toMatchObject({ h2mux: { max_connections: 8 } })
   })
 
   it('Reality client without short_id shows the note, not a problem', async () => {

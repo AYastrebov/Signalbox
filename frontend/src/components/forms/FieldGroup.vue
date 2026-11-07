@@ -4,6 +4,9 @@
 // key it came in as (an alias stays an alias); see sourceKey in forms/field-shape.ts. A field
 // with the `identity` widget (a TLS target's or `quic_settings`' `certificate_source`) renders
 // IdentityChoice, which edits `cert` and `key` with it, so those two don't render on their own.
+// A field with `fields` (`tcp_settings`, `h2mux`, `users`) renders SubgroupField, a nested
+// FieldGroup; a nested group with nothing under More options has no disclosure, and shows its
+// Other fields only when it holds an unknown key.
 import { computed, shallowRef } from 'vue'
 import { knownKeys, sourceKey, withKey, type Obj } from '../../forms/field-shape'
 import { splitKnown } from '../../forms/entry-yaml'
@@ -13,6 +16,7 @@ import IdentityChoice from './IdentityChoice.vue'
 import MoreOptions from './MoreOptions.vue'
 import OtherFields from './OtherFields.vue'
 import SchemaField from './SchemaField.vue'
+import SubgroupField from './SubgroupField.vue'
 
 const props = defineProps<{
   value: Obj
@@ -26,6 +30,8 @@ const props = defineProps<{
   /** Known keys rendered elsewhere, or not at all (`type`). */
   skip?: string[]
   locked?: string[]
+  /** Sits under another field (SubgroupField): no More options unless some field goes there. */
+  nested?: boolean
 }>()
 const emit = defineEmits<{ update: [Obj]; generated: [key: string, out: Record<string, string>] }>()
 
@@ -75,6 +81,14 @@ const at = (key: string) => [...props.segments, key]
     <template v-for="row in mainRows" :key="row.spec.key">
       <slot v-if="row.custom" :name="`field-${row.spec.key}`" :field-key="row.key" />
       <IdentityChoice v-else-if="row.spec.widget === 'identity'" :value="value" :fields="fields" :parts="parts" :segments="segments" @update="emit('update', $event)" />
+      <SubgroupField
+        v-else-if="row.spec.fields"
+        :spec="row.spec"
+        :schemas="row.schemas"
+        :value="value[row.key]"
+        :segments="at(row.key)"
+        @update="set(row.key, $event)"
+      />
       <SchemaField
         v-else
         :spec="row.spec"
@@ -89,9 +103,17 @@ const at = (key: string) => [...props.segments, key]
       />
       <slot :name="`after-${row.spec.key}`" />
     </template>
-    <MoreOptions v-model:open="moreOpen">
+    <MoreOptions v-if="!nested || moreRows.length" v-model:open="moreOpen">
       <template v-for="row in moreRows" :key="row.spec.key">
         <slot v-if="row.custom" :name="`field-${row.spec.key}`" :field-key="row.key" />
+        <SubgroupField
+          v-else-if="row.spec.fields"
+          :spec="row.spec"
+          :schemas="row.schemas"
+          :value="value[row.key]"
+          :segments="at(row.key)"
+          @update="set(row.key, $event)"
+        />
         <SchemaField
           v-else
           :spec="row.spec"
@@ -107,6 +129,7 @@ const at = (key: string) => [...props.segments, key]
       </template>
       <OtherFields :known="split.known" :other="split.other" :owned="owned" :segments="segments" :name="name" @update="emit('update', $event)" />
     </MoreOptions>
+    <OtherFields v-else-if="hasOther" :known="split.known" :other="split.other" :owned="owned" :segments="segments" :name="name" @update="emit('update', $event)" />
   </div>
 </template>
 

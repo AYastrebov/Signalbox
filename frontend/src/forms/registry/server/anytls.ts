@@ -1,5 +1,6 @@
 import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
+import { ANYTLS_USER_FIELDS } from '../nested'
 
 // Should sit inside TLS or Reality (specs/research/shoes-protocols.md §11).
 export const anytls: ProtocolSpec = {
@@ -11,7 +12,7 @@ export const anytls: ProtocolSpec = {
   clientWrappers: ANY_WRAPPER,
   fields: {
     server: [
-      main('users', { help: true }),
+      main('users', { help: true, fields: ANYTLS_USER_FIELDS, item: 'user' }),
       alias('user', 'users'),
       more('padding_scheme', { widget: 'string-list', help: true }),
       alias('padding', 'padding_scheme'),

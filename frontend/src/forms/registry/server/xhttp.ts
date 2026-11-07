@@ -1,5 +1,6 @@
 import { docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
+import { XHTTP_LIMITS_FIELDS, XHTTP_POOL_FIELDS } from '../nested'
 
 // A wrapper over HTTP requests. Inside TLS its ALPN must fit http_version; inside Reality
 // http_version is auto or h2; h3 needs a top-level QUIC listener whose ALPN is h3. WebSocket
@@ -31,7 +32,7 @@ export const xhttp: ProtocolSpec = {
       more('sc_stream_up_server_secs', { help: true }),
       more('server_max_header_bytes', { help: true }),
       more('no_sse_header', { help: true }),
-      more('limits', { label: 'xhttpLimits', help: true }),
+      more('limits', { label: 'xhttpLimits', help: true, fields: XHTTP_LIMITS_FIELDS }),
     ],
     client: [
       main('path', { label: 'xhttpPath', help: true }),
@@ -46,8 +47,8 @@ export const xhttp: ProtocolSpec = {
       more('no_grpc_header', { help: true }),
       more('download_idle_timeout_secs', { help: true }),
       more('packet_pipeline_depth', { help: true }),
-      more('pool', { label: 'xhttpPool', help: true }),
-      more('limits', { label: 'xhttpLimits', help: true }),
+      more('pool', { label: 'xhttpPool', help: true, fields: XHTTP_POOL_FIELDS }),
+      more('limits', { label: 'xhttpLimits', help: true, fields: XHTTP_LIMITS_FIELDS }),
     ],
   },
 }

@@ -65,6 +65,13 @@ describe('validateEntry', () => {
       expect(problems.filter((p) => p.path === 'quic_settings')).toEqual([])
       expect(problems.some((p) => p.path === 'quic_settings.num_endpoints' && p.messageKey === 'forms.problem.schema.type.integer')).toBe(true)
     })
+    it('a missing or unknown key under a nullable mapping sits on the key, not on the mapping', () => {
+      const problems = validateEntry({ ...good, protocol: { type: 'trojan', password: 'p', shadowsocks: {} } })
+      expect(problems.filter((p) => p.path === 'protocol.shadowsocks')).toEqual([])
+      expect(problems.map((p) => p.path)).toEqual(expect.arrayContaining(['protocol.shadowsocks.cipher', 'protocol.shadowsocks.password']))
+      const unknown = validateEntry({ ...good, tcp_settings: { keepalive: 1 } })
+      expect(unknown.map((p) => p.path)).toEqual(['tcp_settings.keepalive'])
+    })
     it('a valid value of an anyOf field raises nothing', () => {
       expect(validateEntry({ ...good, address: ['0.0.0.0:1'], quic_settings: null })).toEqual([])
     })
