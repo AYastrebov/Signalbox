@@ -3,6 +3,8 @@
 // refuses the case, by path under src/. Like rules.ts, these are the checks the JSON Schema
 // can't express, and an alias counts as its canonical key (`rule`, `mask`, `client_chain`,
 // `client_proxy`, `dns_server`).
+import { isObj } from './field-shape'
+import { samePath } from '../lib/paths'
 import { chainRules, expandGroup } from './exit-rules'
 import { DNS_PROTOCOLS, RULE_SOURCE_FORMATS } from './registry'
 import type { DnsProtocol } from './registry/types'
@@ -20,9 +22,10 @@ export interface RoutingContext {
   clientGroups: Map<string, Obj>
   /** Every TUN entry, for the fake IP overlap. */
   tuns: Map<string, Obj>
+  /** The hub's config dir, which shoes runs in: relative paths resolve against it. */
+  configDir?: string
 }
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const present = (v: unknown) => v !== undefined && v !== null
 const pick = (o: Obj, ...names: string[]) => names.find((n) => n in o)
 const join = (...parts: string[]) => parts.filter((p) => p !== '').join('.')
@@ -431,7 +434,7 @@ export function parseDnsUrl(url: string): DnsUrl | null {
 }
 
 /** DnsServerSpec::is_url_string (types/dns.rs:82-84): anything else names a DNS group. */
-const isUrlString = (s: string) => s === 'system' || s.includes('://')
+export const isUrlString = (s: string) => s === 'system' || s.includes('://')
 
 /** The clients one hop holds, its groups expanded. */
 function hopClients(hop: unknown, groups: Map<string, Obj>): Obj[] {
@@ -538,9 +541,11 @@ function fakeIpRules(entry: Obj, ctx: RoutingContext, out: FieldProblem[]): Net[
     else if (typeof file === 'string') {
       // pool.rs:152-158: "persistent fake IP max_entries must not exceed …".
       if (max > MAX_PERSISTENT_ENTRIES) out.push({ path: 'fake_ip.max_entries', messageKey: msg('dns.fakeIpPersistMax'), params: { max: MAX_PERSISTENT_ENTRIES } })
-      // validate.rs:284-295: "multiple fake DNS contexts own the same state_file".
+      // validate.rs:284-295: "multiple fake DNS contexts own the same state_file" (PathBuf equality;
+      // each file is locked when it opens, so `./x` and `x` collide at start too): compared resolved.
       for (const [name, g] of ctx.dnsGroups) {
-        if (name !== entry.dns_group && isObj(g.fake_ip) && g.fake_ip.state_file === file) {
+        const theirs = isObj(g.fake_ip) ? g.fake_ip.state_file : undefined
+        if (name !== entry.dns_group && typeof theirs === 'string' && theirs !== '' && samePath(theirs, file, ctx.configDir)) {
           out.push({ path: 'fake_ip.state_file', messageKey: msg('dns.stateFileShared'), params: { name } })
         }
       }

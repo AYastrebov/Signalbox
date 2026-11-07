@@ -24,23 +24,24 @@ const mode = computed(() => chosen.value ?? (looksInline(props.value) ? 'pem' : 
       {{ t('forms.certificate.pem') }}
     </button>
   </div>
-  <input
-    v-if="mode === 'ref'"
-    :id="id"
-    class="form-input"
-    type="text"
-    :value="value"
-    :list="pems?.length ? `${id}-pems` : undefined"
-    :aria-describedby="describedby"
-    :aria-invalid="invalid"
-    autocomplete="off"
-    autocapitalize="off"
-    spellcheck="false"
-    @input="emit('update', ($event.target as HTMLInputElement).value)"
-  />
-  <datalist v-if="mode === 'ref' && pems?.length" :id="`${id}-pems`">
-    <option v-for="p in pems" :key="p" :value="p" />
-  </datalist>
+  <template v-if="mode === 'ref'">
+    <input
+      :id="id"
+      class="form-input"
+      type="text"
+      :value="value"
+      :list="pems?.length ? `${id}-pems` : undefined"
+      :aria-describedby="describedby"
+      :aria-invalid="invalid"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      @input="emit('update', ($event.target as HTMLInputElement).value)"
+    />
+    <datalist v-if="pems?.length" :id="`${id}-pems`">
+      <option v-for="p in pems" :key="p" :value="p" />
+    </datalist>
+  </template>
   <textarea
     v-else
     :id="id"

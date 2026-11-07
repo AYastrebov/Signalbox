@@ -166,7 +166,18 @@ export function nameRules(entry: Obj, group: boolean, taken: readonly string[]):
   if (typeof name !== 'string' || !name) return []
   if (RESERVED_NAMES.has(name)) return [{ path: key, messageKey: msg('nameReserved'), params: { name } }]
   if (group && name === 'direct') return [{ path: key, messageKey: msg('exit.directReserved') }]
-  return taken.includes(name) ? [{ path: key, messageKey: msg('nameTaken'), params: { name } }] : []
+  return takenNameRules(entry, key, taken)
+}
+
+/**
+ * An entry's name under `key` that another entry already holds in the same namespace (`taken`).
+ * The hub's name check keeps one namespace per key (sidecar names.rs `namespace`): controller
+ * names (`name`, `client_group`, inline clients), and rule groups, DNS groups, certificate
+ * sources and PEMs each on their own.
+ */
+export function takenNameRules(entry: Obj, key: string, taken: readonly string[]): FieldProblem[] {
+  const name = entry[key]
+  return typeof name === 'string' && name !== '' && taken.includes(name) ? [{ path: key, messageKey: msg('nameTaken'), params: { name } }] : []
 }
 
 /** api_group (src/control/catalog.rs:116-118): the built-in `direct` group's controller name. */

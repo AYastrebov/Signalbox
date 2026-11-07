@@ -5,7 +5,9 @@
 // (src/certificates/acme.rs:135-152 at v0.3.6). So this asks the hub for the directory's terms
 // (`POST generate/acme-terms`), shows them as a link, and writes the URL only once the operator
 // ticks "I accept these terms"; unticking takes it out. When the hub can't read the directory,
-// its message shows as it came, with a field to paste the terms URL instead.
+// its message shows as it came, with a field to paste the terms URL instead. Only an absolute
+// https URL becomes a link or can be accepted (the hub refuses any other, this is defence in
+// depth): anything else from the directory shows as plain text, and a pasted one is flagged.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
@@ -53,9 +55,25 @@ async function load() {
 }
 watch(() => props.directory, load, { immediate: true })
 
+/** An absolute https URL: the only terms shown as a link or accepted. */
+function isHttpsUrl(v: string): boolean {
+  try {
+    return new URL(v).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+const fetchedOk = computed(() => fetched.value !== null && isHttpsUrl(fetched.value))
+const pastedTrim = computed(() => pasted.value.trim())
+const pastedBad = computed(() => pastedTrim.value !== '' && !isHttpsUrl(pastedTrim.value))
+
 const current = computed(() => (typeof props.value === 'string' ? props.value : ''))
 /** The URL a tick accepts: the fetched one, or the pasted one when the fetch failed. */
-const candidate = computed(() => (phase.value === 'done' ? (fetched.value ?? '') : phase.value === 'error' ? pasted.value.trim() : ''))
+const candidate = computed(() => {
+  if (phase.value === 'done') return fetchedOk.value ? fetched.value! : ''
+  if (phase.value === 'error') return pastedBad.value ? '' : pastedTrim.value
+  return ''
+})
 const accepted = computed(() => candidate.value !== '' && current.value === candidate.value)
 /** The entry accepts terms other than the directory's current ones (an older version, or another CA's). */
 const stale = computed(() => current.value !== '' && phase.value === 'done' && current.value !== fetched.value)
@@ -86,12 +104,15 @@ const problems = useProblems(() => 'terms_of_service')
       <p v-if="phase === 'idle'" class="terms-note">{{ t('forms.acme.termsIdle') }}</p>
       <p v-else-if="phase === 'loading'" class="terms-note" role="status">{{ t('forms.acme.termsLoading') }}</p>
       <template v-else-if="phase === 'done'">
-        <p v-if="fetched" class="terms-note">
+        <p v-if="fetched && fetchedOk" class="terms-note">
           <i18n-t keypath="forms.acme.termsLink" scope="global">
             <template #link>
               <a class="terms-link touch-target" data-acme-terms-link :href="fetched" target="_blank" rel="noopener noreferrer">{{ fetched }}</a>
             </template>
           </i18n-t>
+        </p>
+        <p v-else-if="fetched" class="terms-note terms-note--warn" data-acme-terms-unsafe>
+          {{ t('forms.acme.termsUnsafe') }} <span class="terms-message">{{ fetched }}</span>
         </p>
         <p v-else class="terms-note" data-acme-terms-none>{{ t('forms.acme.termsNone') }}</p>
       </template>
@@ -106,12 +127,14 @@ const problems = useProblems(() => 'terms_of_service')
           type="url"
           data-acme-terms-paste
           :value="pasted"
-          :aria-describedby="describedby"
+          :aria-describedby="pastedBad ? `${id}-paste-error ${describedby ?? ''}`.trim() : describedby"
+          :aria-invalid="pastedBad"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
           @input="paste(($event.target as HTMLInputElement).value)"
         />
+        <p v-if="pastedBad" :id="`${id}-paste-error`" class="terms-error" data-acme-terms-paste-error>{{ t('forms.acme.termsPasteHttps') }}</p>
       </template>
       <p v-if="stale" class="terms-note terms-note--warn" data-acme-terms-stale>{{ t('forms.acme.termsStale', { url: current }) }}</p>
       <label v-if="candidate" class="terms-accept">

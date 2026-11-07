@@ -20,7 +20,7 @@ import type { UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { controlNames, namesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
+import { controlNames, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
 import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
 import { dnsGroups, isSourceRow, ruleGroupKind, ruleGroups, summary, usedBy } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
@@ -181,7 +181,8 @@ function onSave() {
 // ── The form ──
 /** Every row but the one being edited: the form looks across the rest, its previous version excluded. */
 const otherRows = computed(() => allRows.value.filter((r) => rowKey(r) !== editing.value?.key))
-const existingNames = computed(() => namesInUse(otherRows.value))
+/** The other groups' names of the edited kind: rule groups and DNS groups are separate namespaces. */
+const existingNames = computed(() => (editing.value ? kindNamesInUse(otherRows.value, editing.value.kind === 'dns_group' ? 'dns_group' : 'rule_group') : []))
 const formRuleGroups = computed(() => ruleGroups(otherRows.value))
 const formDnsGroups = computed(() => dnsGroups(otherRows.value))
 const formExits = computed(() => clientGroups(allRows.value))

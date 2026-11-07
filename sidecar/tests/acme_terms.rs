@@ -123,6 +123,27 @@ async fn acme_terms_null_without_meta() {
 }
 
 #[tokio::test]
+async fn acme_terms_refuses_terms_that_arent_https() {
+    for terms in [
+        "javascript:alert(1)",
+        "http://ca.example/tos.pdf",
+        "/tos.pdf",
+    ] {
+        let body = json!({ "meta": { "termsOfService": terms } }).to_string();
+        let (c, t, url) = hub(ok(&body), Duration::from_secs(5)).await;
+        let (s, v) = ask(&c, &t, &url).await;
+        assert_eq!(s, StatusCode::BAD_GATEWAY, "{terms}: {v}");
+        assert!(
+            v["message"]
+                .as_str()
+                .unwrap()
+                .contains("isn't an https URL"),
+            "{terms}: {v}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn acme_terms_refuses_http_url() {
     let (c, t, _) = hub(ok("{}"), Duration::from_secs(5)).await;
     for url in ["http://localhost/directory", "", "https://u:p@localhost/d"] {

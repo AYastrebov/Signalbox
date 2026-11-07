@@ -1,6 +1,8 @@
 // Cross-field rules for stage 4's certificate kinds: certificate sources (files and ACME), PEMs,
 // and a TLS target's or `quic_settings`' identity (specs/27-protocol-forms.md, "Stage 4",
 // Certificates). Each rule cites where shoes v0.3.6 refuses the case, by path under src/.
+import { isObj } from './field-shape'
+import { samePath } from '../lib/paths'
 import { protocolSpec } from './registry'
 import { parseIp, type Ip } from './routing-rules'
 import type { FieldProblem } from './rules'
@@ -15,9 +17,10 @@ export interface CertificateContext {
   servers: Obj[]
   /** Every PEM entry's name. */
   pems: string[]
+  /** The hub's config dir, which shoes runs in: relative paths resolve against it. */
+  configDir?: string
 }
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const present = (v: unknown) => v !== undefined && v !== null
 const filled = (v: unknown) => present(v) && v !== ''
 const join = (...parts: string[]) => parts.filter((p) => p !== '').join('.')
@@ -191,8 +194,11 @@ export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
   if (entry.type !== 'acme') return out
   const own = entry.certificate_source
   const others = [...ctx.sources].filter(([n]) => n !== own).map(([, s]) => s)
-  // mod.rs:600-603: "ACME sources must have distinct state_dir paths".
-  const shared = others.find((s) => s.type === 'acme' && filled(entry.state_dir) && s.state_dir === entry.state_dir)
+  // mod.rs:600-603: "ACME sources must have distinct state_dir paths", and runtime.rs:165-170
+  // canonicalizes them: "ACME sources must not alias the same state_dir". So they compare resolved.
+  const dir = entry.state_dir
+  const shared =
+    typeof dir === 'string' && dir !== '' ? others.find((s) => s.type === 'acme' && typeof s.state_dir === 'string' && s.state_dir !== '' && samePath(s.state_dir, dir, ctx.configDir)) : undefined
   if (shared) out.push({ path: 'state_dir', messageKey: msg('cert.stateDirShared'), params: { name: String(shared.certificate_source) } })
 
   const ch = isObj(entry.challenge) ? entry.challenge : {}
