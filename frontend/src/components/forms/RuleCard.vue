@@ -189,7 +189,7 @@ const ruleWarnings = computed(() => form.warnings.value.filter((w) => w.path ===
     >
       <template #field-masks>
         <div v-if="yamlMatch" class="rule-match" data-match-yaml>
-          <MatchYaml :value="rule[mk]" :segments="at(mk)" :label="t('forms.rule.matchYaml')" :help="t('forms.rule.matchYamlHelp')" @update="setMask" />
+          <MatchYaml :value="rule[mk]" :segments="at(mk)" :label="t('forms.rule.matchYaml')" :help="readable ? t('forms.rule.matchYamlChosenHelp') : t('forms.rule.matchYamlHelp')" @update="setMask" />
           <div v-if="readable">
             <button type="button" class="ui-btn ui-btn--small" data-match-conditions @click="toConditions">{{ t('forms.rule.toConditions') }}</button>
           </div>

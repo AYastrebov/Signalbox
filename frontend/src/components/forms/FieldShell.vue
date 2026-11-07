@@ -152,8 +152,15 @@ const message = (p: FieldProblem) => t(p.messageKey, p.params ?? {})
   min-width: 0;
 }
 
+/* Side by side while each keeps room; on a phone a long choice wraps to its own line
+   rather than cutting its text short under the select's arrow. */
 .field-control :deep(.form-row > .form-input) {
-  flex: 1 1 0;
+  flex: 1 1 10rem;
+}
+
+.field-control :deep(.form-row > select.form-input) {
+  width: auto;
+  flex-basis: auto;
 }
 
 .field-control :deep(.form-row > .ui-btn) {

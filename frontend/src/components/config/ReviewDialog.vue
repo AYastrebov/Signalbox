@@ -333,8 +333,7 @@ function confirm() {
   flex-direction: column;
   gap: 4px;
   padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--warning);
+  border: 1px solid var(--warning);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
 }

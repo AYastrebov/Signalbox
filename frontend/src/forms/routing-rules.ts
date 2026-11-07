@@ -413,6 +413,10 @@ export function parseDnsUrl(url: string): DnsUrl | null {
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(url)
   const proto = m ? DNS_PROTOCOLS.find((p) => p.scheme === m[1].toLowerCase() && p.scheme !== 'system') : undefined
   if (!proto) return null
+  // No host between `://` and the path. shoes' url crate (WHATWG) reads `https:///dns-query`
+  // as the host `dns-query`, but that's the form's blank server, its Host field empty: the
+  // panel asks for the host rather than save a server named after its path.
+  if (/^[^:]+:\/\/(?:[/?#]|$)/.test(url)) return null
   let u: URL
   try {
     u = new URL(url)

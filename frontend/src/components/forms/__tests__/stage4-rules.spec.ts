@@ -98,6 +98,16 @@ describe('the rules form', () => {
     expect(last(w)).toEqual({ ...entry, rule_group: 'odder' })
   })
 
+  it('says why a Match is YAML: all or not, or the operator chose it', async () => {
+    const entry = { rule_group: 'why', rules: [{ masks: { not: { domain: ['a.com'] } }, action: 'block' }, { masks: { domain: ['c.com'] } }] }
+    const w = mountGroup(entry)
+    expect(w.get('[data-rule="0"] [data-match-yaml]').text()).toContain('all, not or a nested any')
+    await w.get('[data-rule="1"] [data-match-to-yaml]').trigger('click')
+    const chosen = w.get('[data-rule="1"] [data-match-yaml]').text()
+    expect(chosen).toContain('Saved exactly as written. Use conditions')
+    expect(chosen).not.toContain('all, not or a nested any')
+  })
+
   it('block drops the chain and override_address and restores them', async () => {
     const rule = { masks: 'example.com', action: 'allow', client_chain: 'nl', override_address: '192.0.2.1:443', no_resolve: true }
     const w = mountGroup({ rule_group: 'r', rules: [rule] })
