@@ -118,6 +118,9 @@ describe('the rules form', () => {
     expect(block.find('[aria-invalid="true"]').exists()).toBe(false)
     // Nothing typed yet: the rule has no Match, which a save flags as the rules do.
     expect((last(w)!.rules as Entry[])[0]).toEqual({ action: 'allow' })
+    // Only the rule's own message: not what's left of the item shapes the schema tried (a
+    // rule-set file's path, "action" unknown there, the mask alias), found in the 2026-11-07 retest.
+    expect(problems(w)).toEqual([{ path: 'rules.0.masks', messageKey: 'forms.problem.rule.matchEmpty', covers: 'rules.0' }])
     // Use conditions brings the blank condition back, first in the rule.
     await w.get('[data-rule="0"] [data-match-conditions]').trigger('click')
     expect(w.findAll('[data-rule="0"] [data-condition]')).toHaveLength(1)

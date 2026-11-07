@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ConfigStatusStrip, { type CheckState } from '../components/config/ConfigStatusStrip.vue'
@@ -13,6 +13,7 @@ import { useHubConfig, type ApplyResponse } from '../composables/useHubConfig'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { CheckInterruptedError, useReviewDialog } from '../composables/useReviewDialog'
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
+import { activeControl, focusBack } from '../lib/focus-return'
 import type { CheckResult, Impact, Problem } from '../types/hub'
 import { useSessionStore } from '../stores/session'
 
@@ -210,8 +211,26 @@ function showProblems() {
   tab.value = 'problems'
 }
 
+/**
+ * What opened the review: Apply, recorded before it disables itself for the check. When the
+ * dialog closes, however it closes, focus goes back there, or to the page's heading once Apply
+ * has nothing left to apply (the 2026-11-07 retest found it on <body>).
+ */
+let applyOpener: HTMLElement | null = null
+watch(
+  () => dialog.open.value,
+  async (open) => {
+    if (open) return
+    const back = applyOpener
+    applyOpener = null
+    await nextTick()
+    if (!gone) focusBack(back, () => document.querySelector<HTMLElement>('.config-view .page-title'))
+  },
+)
+
 async function startApply() {
   if (applyBlock.value) return
+  applyOpener = activeControl()
   starting.value = true
   if (checkTimer) {
     clearTimeout(checkTimer)

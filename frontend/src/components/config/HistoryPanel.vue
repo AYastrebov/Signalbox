@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ReviewDialog from './ReviewDialog.vue'
 import { injectHubConfig } from '../../composables/config-context'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
+import { activeControl, focusBack } from '../../lib/focus-return'
 import { useSettingsStore } from '../../stores/settings'
 import { formatSince } from '../../utils/format'
 import type { Impact, ManagedEntry, Revision, RevisionSummary } from '../../types/hub'
@@ -140,7 +141,28 @@ function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | nu
   return out.added.length || out.changed.length || out.removed.length ? out : null
 }
 
+/**
+ * A row's buttons disable themselves while its revision loads, which drops their focus: the
+ * button pressed is recorded first, and focus goes back to it (View once the text is in; Diff
+ * and Restore when their dialog closes), else to the panel.
+ */
+let opener: HTMLElement | null = null
+const root = shallowRef<HTMLElement | null>(null)
+async function restoreFocus(back: HTMLElement | null) {
+  await nextTick()
+  if (!gone) focusBack(back, () => root.value?.closest<HTMLElement>('[role="tabpanel"]') ?? root.value)
+}
+
 async function toggleView(id: number) {
+  const back = activeControl()
+  try {
+    await showView(id)
+  } finally {
+    void restoreFocus(back)
+  }
+}
+
+async function showView(id: number) {
   if (viewing.value?.id === id) {
     viewing.value = null
     return
@@ -167,8 +189,14 @@ const restoreImpact = shallowRef<Impact | null>(null)
 let checkGeneration = 0
 
 async function openDialog(id: number, as: 'restore' | 'diff') {
+  opener = activeControl()
   const rev = await fetchRevision(id)
-  if (gone || !rev) return
+  if (gone) return
+  if (!rev) {
+    void restoreFocus(opener)
+    opener = null
+    return
+  }
   target.value = rev
   mode.value = as
   restoreImpact.value = null
@@ -206,6 +234,16 @@ function loadLive() {
   emit('load-live')
 }
 
+watch(
+  () => review.open.value,
+  (open) => {
+    if (open) return
+    const back = opener
+    opener = null
+    void restoreFocus(back)
+  },
+)
+
 // ── Display ──
 const SHAPES: Record<string, string> = {
   pending: 'ring-dashed',
@@ -236,7 +274,7 @@ defineExpose({ refresh: loadFirst })
 </script>
 
 <template>
-  <div class="history">
+  <div ref="root" class="history">
     <p v-if="loading && !rows.length" class="state" role="status">{{ t('config.history.loading') }}</p>
     <p v-else-if="error && !rows.length" class="state state-error" role="alert">
       {{ t('config.history.loadError', { message: error }) }}
