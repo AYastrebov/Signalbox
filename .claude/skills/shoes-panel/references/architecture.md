@@ -162,6 +162,7 @@ frontend/src/
     ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
     ├── RoutingView.vue              Hub Routing page (spec 27, stage 4): rule groups, DNS groups, used by, Reload shoes
     ├── CertificatesView.vue         Hub Certificates page (spec 27, stage 4): certificate sources, PEMs, used by, Reload shoes
+    ├── GlobalView.vue               Hub Global page (spec 27, stage 4): the limits form and the selection cache switch
     ├── SettingsView.vue             Settings sections
     ├── LoginView.vue                Hub sign-in
     ├── WelcomeView.vue              First run: mode → (passphrase) → server
@@ -274,6 +275,7 @@ Pipeline, in the order data flows:
 6. **`ExitsView`** (+ `components/exits/`): lists every `client_group` row from all three sources with its members (`exit-info.ts` `memberLine`), the live pick from `useProxies()` and the entries that use it (`usedBy`, from every source); adds a one-server exit (`oneServerExit`, client named `<group>-1`) or a group of existing exits; warns with `ExitWarning` before deleting or disabling a group in use (the review dialog's `notes` slot) and on renaming one (the form pane, beside the hub check's refusal, and the review dialog when the check passes), since shoes refuses all three while other entries name the group (and when a selector's saved pick would drop); `useEntriesPage({ page: 'exits', kinds: ['client_group'], … })`.
 7. **`RoutingView`** (+ `components/routing/`): lists every `rule_group` and `dns_group` row from all three sources in two sections, with the kind, `summary` and `usedBy(rows, kind, name)` from `routing-info.ts` (by shape: `rules`/`override_rules`, `{rule_group}` masks, `dns.servers`, DNS members, `bootstrap_url`); adds Rules, Rule-set files or a DNS group (blank or a `DNS_PRESETS` preset); warns like the Exits page before deleting, disabling or renaming a group in use; a rule-set files row offers Reload shoes (`askReload`, `POST config/reload`, `ReviewDialog` `mode="reload"`); `useEntriesPage({ page: 'routing', kinds: ['rule_group', 'dns_group'], … })`, drafts under `routing:`.
 8. **`CertificatesView`** (+ `components/certificates/`): lists every `certificate_source` and `pem` row from all three sources in two sections, with the kind (Files, ACME, PEM), `summary(row, dirs)` (paths, domains and challenge, a relative PEM path with where it resolves, a PEM's text only as what it holds) and `usedBy(rows, kind, name)` from `certificate-info.ts` (by shape: `certificate_source` on server entries; a PEM name in `cert`, `key` or `client_ca_certs` anywhere); adds a Files source, an ACME source (Let's Encrypt, HTTP-01 on `0.0.0.0:80`, `state_dir` `<dirs.data>/acme/<name>`) or a PEM; an ACME row links to `/logs?q=certificate%20source%20<name>`; a PEM file row offers Reload shoes; warns like the Routing page; `useEntriesPage({ page: 'certificates', kinds: ['certificate_source', 'pem'], … })`, drafts under `certificates:`.
+9. **`GlobalView`** (+ `components/global/`): shoes' two singletons, one card each. Each shows the row from whichever source holds it (`renderOrder`; rows are `kind` `global_limits` or `cache_file`, unnamed, labelled by their noun and passed as `named: true`, so Adopt never renames one and opens no form after): a panel row opens the limits form or is the cache switch, a YAML editor row offers Adopt and the card offers no form of its own, a `main.yaml` row is read-only; with none anywhere the card offers Set limits. The limits are `EntryForm` `kind: 'global_limits'` (**LimitsForm**, a **LimitField** per key: counts, seconds, or a size in KiB or MiB written in bytes; an empty field writes no key; defaults as placeholders; summaries from `global-info.ts`). The cache is **CacheSwitch**: off is no entry (a delete), on adds `{cache_file_path: <dirs.data>/selections.json}`, a file of the operator's own is kept and changed under More options (`cacheFileRules`), and each change goes straight to the review dialog as a restart (the hub check's impact, or a restart when there's nothing to check, as for a delete); `useEntriesPage({ page: 'global', kinds: ['global_limits', 'cache_file'], … })`, drafts under `global:`.
 
 **Hub routes** (all under `<base>api/v1/`, via `useHubEntries`; mutations send `If-Match: "<live revision id>"`):
 
@@ -407,6 +409,7 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 | `/exits` | exits | ExitsView | hub only, `feature: forms-exits`; lazy, carries ajv |
 | `/routing` | routing | RoutingView | hub only, `feature: forms-routing`; lazy, carries ajv and the `routing` area |
 | `/certificates` | certificates | CertificatesView | hub only, `feature: forms-certificates`; lazy, carries ajv and the `certificates` area |
+| `/global` | global | GlobalView | hub only, `feature: forms-global`; lazy, carries ajv and the `global` area |
 | `/settings` | settings | SettingsView | `requiresUnlock` |
 | `/welcome` | welcome | WelcomeView | `blank` |
 | `/unlock` | unlock | UnlockView | `blank` |
@@ -427,6 +430,7 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
   { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
   { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'configure' },
+  { to: { name: 'global' }, label: 'nav.global', icon: 'global', match: ['global'], feature: 'forms-global', group: 'configure' },
   { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]

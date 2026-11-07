@@ -10,6 +10,7 @@
     "exits": "Exits",
     "routing": "Routing",
     "certificates": "Certificates",
+    "global": "Global",
     "configure": "Configure",
     "more": "More",
     "current": "{label}: {page} is open",

@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { EntriesView } from '../../types/hub'
+
+const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
+
+// CodeMirror's diff can't lay out in jsdom.
+vi.mock('../../components/config/DiffView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
+})
+
+import { mockHubFetch, resetMockHub } from '../../mock/hub'
+import { useSessionStore } from '../../stores/session'
+import GlobalView from '../GlobalView.vue'
+
+enableAutoUnmount(afterEach)
+
+type W = VueWrapper
+type Obj = Record<string, unknown>
+const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
+const field = (key: string) => `[data-field="global_limits.${key}"]`
+const valueOf = (w: W, sel: string) => (w.get(sel).element as HTMLInputElement | HTMLSelectElement).value
+
+const RouterLink = {
+  props: ['to'],
+  template: `<a class="link-stub" :data-to="typeof to === 'string' ? to : to.name"><slot /></a>`,
+}
+
+async function hubWrite(path: string, method: string, body: unknown) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  return mockHubFetch(path, { method, headers: { 'If-Match': `"${live}"`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function setCustom(yaml: string) {
+  const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live ?? 0
+  await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': `"${live}"` }, body: JSON.stringify({ custom_yaml: yaml }) })
+}
+
+async function settle() {
+  for (let i = 0; i < 6; i++) await flushPromises()
+}
+
+/** Typing: `input` only (setValue fires `change` too). */
+async function type(w: W, sel: string, text: string) {
+  const el = w.get(sel)
+  ;(el.element as HTMLInputElement).value = text
+  await el.trigger('input')
+}
+
+const FEATURES = ['forms-listeners', 'forms-global', 'forms-adopt']
+const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+
+async function mountView(features = FEATURES) {
+  const session = useSessionStore()
+  session.features = features
+  session.username = 'admin'
+  session.dirs = DIRS
+  const w = mount(GlobalView, { attachTo: document.body, global: { stubs: { RouterLink } } })
+  await settle()
+  // The schema loads with a dynamic import: the page is busy until it's in.
+  for (let i = 0; i < 50 && w.get('.global-view').attributes('aria-busy') !== 'false'; i++) await new Promise((r) => setTimeout(r, 10))
+  await settle()
+  return w
+}
+
+async function confirmReview(w: W) {
+  expect(w.find('dialog[open] [data-test="confirm"]').exists()).toBe(true)
+  await w.find('dialog[open] [data-test="confirm"]').trigger('click')
+  await settle()
+}
+
+const calls = (method: string, path: (p: string) => boolean) =>
+  hub.fetch.mock.calls.filter(([p, i]) => path(p) && (i?.method ?? 'GET') === method).map(([, i]) => (i?.body ? (JSON.parse(i.body) as Obj) : {}))
+const posted = () => calls('POST', (p) => p === '/entries').map((b) => b.entry as Obj)
+const replaced = () => calls('PUT', (p) => /^\/entries\/\d+$/.test(p)).map((b) => b.entry as Obj)
+const history = async () => JSON.stringify(await (await mockHubFetch('/config/revisions')).json())
+
+beforeEach(async () => {
+  setActivePinia(createPinia())
+  resetMockHub()
+  localStorage.clear()
+  hub.fetch.mockReset()
+  hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
+  await mockHubFetch('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('GlobalView', () => {
+  it('edits limits and writes bytes', async () => {
+    const w = await mountView()
+    expect($(w, 'limits').text()).toContain('No limits set')
+    await $(w, 'limits-add').trigger('click')
+    await settle()
+    expect(w.get('#global-form-title').text()).toBe('New global limits')
+    // Defaults as placeholders: unlimited caps, shoes' sizes in the unit that reads best.
+    expect(w.get(`${field('max_connections')} input`).attributes('placeholder')).toBe('Unlimited')
+    expect(w.get(`${field('reload_grace_secs')} input`).attributes('placeholder')).toBe('300')
+    expect(w.get(`${field('quic_receive_window')} input`).attributes('placeholder')).toBe('2')
+    expect(valueOf(w, `${field('quic_receive_window')} select`)).toBe('mib')
+    expect(valueOf(w, `${field('quic_stream_window')} select`)).toBe('kib')
+    expect(w.get(`${field('quic_stream_window')} input`).attributes('placeholder')).toBe('256')
+
+    await type(w, `${field('max_connections')} input`, '1000')
+    // The unsaved form is a draft in the page's own namespace.
+    expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some((k) => k?.includes('global:new'))).toBe(true)
+    await type(w, `${field('quic_receive_window')} input`, '4')
+    // Switching the unit keeps what's typed as a size: the text follows, the bytes don't move.
+    await type(w, `${field('quic_stream_window')} input`, '512')
+    await w.get(`${field('quic_stream_window')} select`).setValue('mib')
+    expect(valueOf(w, `${field('quic_stream_window')} input`)).toBe('0.5')
+    expect(w.get(`${field('quic_stream_window')} input`).attributes('placeholder')).toBe('0.25')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('dialog[open] .review-title').text()).toBe('Add global limits')
+    await confirmReview(w)
+    expect(posted()).toEqual([{ global_limits: { max_connections: 1000, quic_receive_window: 4 * 1024 * 1024, quic_stream_window: 512 * 1024 } }])
+    expect(await history()).toContain('Add global limits')
+
+    // The panel row now, with what it sets; no second form on offer.
+    expect($(w, 'limits-add').exists()).toBe(false)
+    const row = w.get('[data-test="limits"] [data-test="global-row"]')
+    expect(row.get('[data-test="global-source"]').text()).toBe('Panel')
+    expect(row.get('[data-test="global-summary"]').text()).toContain('Connections 1,000')
+    expect(row.get('[data-test="global-summary"]').text()).toContain('QUIC receive window 4 MiB')
+    await row.get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(w.get('#global-form-title').text()).toBe('Edit global limits')
+    expect(valueOf(w, `${field('quic_receive_window')} input`)).toBe('4')
+    expect(valueOf(w, `${field('quic_receive_window')} select`)).toBe('mib')
+    expect(valueOf(w, `${field('quic_stream_window')} input`)).toBe('512')
+    expect(valueOf(w, `${field('quic_stream_window')} select`)).toBe('kib')
+  })
+
+  it('an empty limit removes the key', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100, quic_send_window: 1024 * 1024 } } })
+    const w = await mountView()
+    await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(valueOf(w, `${field('quic_send_window')} input`)).toBe('1')
+    expect(valueOf(w, `${field('quic_send_window')} select`)).toBe('mib')
+    // 0 isn't unlimited to shoes: it's refused, with the way to say unlimited.
+    await type(w, `${field('max_connections')} input`, '0')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('dialog[open]').exists()).toBe(false)
+    expect(w.get(field('max_connections')).text()).toContain("0 isn't allowed: leave it empty for unlimited.")
+    await type(w, `${field('max_connections')} input`, '')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('dialog[open] .review-title').text()).toBe('Save global limits')
+    await confirmReview(w)
+    expect(replaced()).toEqual([{ global_limits: { quic_send_window: 1024 * 1024 } }])
+  })
+
+  it('a custom global_limits is shown with Adopt and no second form', async () => {
+    await setCustom('- global_limits:\n    max_streams: 4\n')
+    const w = await mountView()
+    const row = w.get('[data-test="limits"] [data-test="global-row"]')
+    expect(row.get('[data-test="global-source"]').text()).toBe('YAML editor')
+    expect(row.get('[data-test="global-summary"]').text()).toContain('Multiplexed streams 4')
+    expect($(w, 'limits-add').exists()).toBe(false)
+    expect(row.find('[data-test="action-edit"]').exists()).toBe(false)
+    await row.get('[data-test="action-adopt"]').trigger('click')
+    await settle()
+    expect(w.get('dialog[open] .review-title').text()).toBe('Adopt global limits')
+    await confirmReview(w)
+    expect(w.get('[data-test="limits"] [data-test="global-source"]').text()).toBe('Panel')
+    // A singleton has nothing to name, so no form opens after Adopt.
+    expect($(w, 'global-form').exists()).toBe(false)
+    expect(await history()).toContain('Adopt')
+
+    // main.yaml's are read-only: no Adopt, no form, and the cache switch stands down too.
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      const res = await mockHubFetch(p, i)
+      if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+      const view = (await res.json()) as EntriesView
+      view.rows = view.rows.filter((r) => r.kind !== 'global_limits')
+      view.rows.push({ source: 'main', index: 1, kind: 'global_limits', entry: { global_limits: { max_connections: 50 } } })
+      view.rows.push({ source: 'main', index: 2, kind: 'cache_file', entry: { cache_file_path: 'state/picks.json' } })
+      return new Response(JSON.stringify(view), { status: 200 })
+    })
+    const m = await mountView()
+    const main = m.get('[data-test="limits"] [data-test="global-row"]')
+    expect(main.get('[data-test="global-source"]').text()).toBe('main.yaml')
+    expect(main.text()).toContain('Read-only')
+    expect(main.find('button').exists()).toBe(false)
+    expect($(m, 'limits-add').exists()).toBe(false)
+    expect($(m, 'cache-switch').exists()).toBe(false)
+    expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/shoes/state/picks.json')
+  })
+
+  it('turning on the cache is reviewed as a restart', async () => {
+    const w = await mountView()
+    const sw = () => w.get('[data-test="cache-switch"]')
+    expect(sw().attributes('aria-checked')).toBe('false')
+    expect(w.get('[data-test="cache"]').text()).toContain('/var/lib/shoes-admin/selections.json')
+    await sw().trigger('click')
+    await settle()
+    expect(w.get('dialog[open] .review-title').text()).toBe('Turn on the selection cache')
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
+    await confirmReview(w)
+    expect(posted()).toEqual([{ cache_file_path: '/var/lib/shoes-admin/selections.json' }])
+    expect(await history()).toContain('Add selection cache')
+    expect(sw().attributes('aria-checked')).toBe('true')
+
+    // A path of its own, under More options: kept, and changing it is a restart too.
+    await w.get('[data-test="cache-more"] summary').trigger('click')
+    await type(w, '[data-test="cache-path"]', 'picks.lock')
+    expect(w.get('[data-test="cache"]').text()).toContain('The .lock suffix is reserved.')
+    expect($(w, 'cache-save').attributes('disabled')).toBeDefined()
+    await type(w, '[data-test="cache-path"]', 'state/picks.json')
+    expect(w.get('[data-test="cache"]').text()).toContain('/etc/shoes/state/picks.json')
+    await $(w, 'cache-save').trigger('click')
+    await settle()
+    expect(w.get('dialog[open] .review-title').text()).toBe('Change the selection cache file')
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
+    await confirmReview(w)
+    expect(replaced()).toEqual([{ cache_file_path: 'state/picks.json' }])
+    expect(valueOf(w, '[data-test="cache-path"]')).toBe('state/picks.json')
+
+    // Off is no entry: a delete, reviewed as a restart.
+    await sw().trigger('click')
+    await settle()
+    expect(w.get('dialog[open] .review-title').text()).toBe('Turn off the selection cache')
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
+    await confirmReview(w)
+    expect(calls('DELETE', (p) => /^\/entries\/\d+$/.test(p))).toHaveLength(1)
+    expect(sw().attributes('aria-checked')).toBe('false')
+  })
+
+  it('hides the page without forms-global', async () => {
+    const { default: router } = await import('../../router')
+    const route = router.getRoutes().find((r) => r.name === 'global')!
+    expect(route.path).toBe('/global')
+    expect(route.meta.feature).toBe('forms-global')
+    expect(typeof route.components?.default).toBe('function')
+  })
+})
