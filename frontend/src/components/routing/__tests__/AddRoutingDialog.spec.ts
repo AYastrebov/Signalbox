@@ -6,8 +6,8 @@ enableAutoUnmount(afterEach)
 
 type Obj = Record<string, unknown>
 
-async function open(ruleGroups: string[] = [], dnsGroups: string[] = []) {
-  const w = mount(AddRoutingDialog, { props: { open: false, ruleGroups, dnsGroups }, attachTo: document.body })
+async function open(ruleGroups: string[] = [], dnsGroups: string[] = [], start?: 'rules' | 'dns') {
+  const w = mount(AddRoutingDialog, { props: { open: false, ruleGroups, dnsGroups, start }, attachTo: document.body })
   await w.setProps({ open: true })
   await flushPromises()
   return w
@@ -24,6 +24,15 @@ describe('AddRoutingDialog', () => {
     await w.get('[data-test="add-name"]').setValue('ads')
     await w.get('.add-routing').trigger('submit')
     expect(created(w)).toEqual([{ rule_group: 'ads', rules: [{ masks: { domain_suffix: [''] }, action: 'allow' }] }, 'rule_group'])
+  })
+
+  it('opens on the DNS type when the DNS groups card asks', async () => {
+    const w = await open(['rules'], ['dns'], 'dns')
+    expect((w.get('[data-test="start-dns"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-test="preset-none"]').exists()).toBe(true)
+    expect(name(w)).toBe('dns-2')
+    await w.get('.add-routing').trigger('submit')
+    expect(created(w)?.[1]).toBe('dns_group')
   })
 
   it('starts a rule-set files group with one source', async () => {

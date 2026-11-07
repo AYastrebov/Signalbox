@@ -16,7 +16,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ListenersView from '../ListenersView.vue'
 import RoutingView from '../RoutingView.vue'
-import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -157,6 +157,41 @@ describe('RoutingView', () => {
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['quad9'])
   })
 
+  it("the DNS groups card has its own Add, which opens on the DNS type and returns focus to it", async () => {
+    const w = await mountView()
+    expect(w.find('[data-test="rule-groups"] [data-test="add-routing"]').exists()).toBe(true)
+    const add = w.get('[data-test="dns-groups"] [data-test="add-dns"]')
+    expect(add.text()).toBe('Add DNS group')
+    await add.trigger('click')
+    await settle()
+    expect((w.get('[data-test="start-dns"]').element as HTMLInputElement).checked).toBe(true)
+    await $(w, 'add-cancel').trigger('click')
+    await settle()
+    // The rules card's Add still opens on Rules.
+    await $(w, 'add-routing').trigger('click')
+    await settle()
+    expect((w.get('[data-test="start-rules"]').element as HTMLInputElement).checked).toBe(true)
+    await $(w, 'add-cancel').trigger('click')
+    await settle()
+    await w.get('[data-test="add-dns"]').trigger('click')
+    await settle()
+    await w.find('.add-routing').trigger('submit')
+    await settle()
+    expect(w.get('#routing-form-title').text()).toBe('New DNS group')
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(w.get('[data-test="add-dns"]').element)
+  })
+
+  it('names an unnamed listener in "used by" by its address and protocol, not inbound-N', async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { address: '0.0.0.0:1080', protocol: { type: 'socks' }, rules: ['strict'] } })
+    const w = await mountView()
+    const uses = rowNamed(w, 'strict').get('[data-test="routing-used-by"]').text()
+    expect(uses).toContain('listener 0.0.0.0:1080 · SOCKS5')
+    expect(uses).not.toContain('inbound-')
+  })
+
   it('warns before deleting a rule group a listener uses', async () => {
     await hubWrite('/entries', 'POST', { entry: ads })
     await hubWrite('/entries', 'POST', { entry: strict })
@@ -260,7 +295,7 @@ describe('RoutingView', () => {
     // A confirm step with no diff and no message: nothing in the config changes.
     expect(w.find('.review-dialog .review-diff').exists()).toBe(false)
     expect(w.find('.review-dialog [data-test="message"]').exists()).toBe(false)
-    expect(w.get('.review-dialog [data-test="reload-note"]').text()).toContain('reads its rule-set files again')
+    expect(w.get('.review-dialog [data-test="reload-note"]').text()).toContain('reads every rule-set file again, including the ones in ads')
     await confirmReview(w)
     expect(hub.fetch.mock.calls.some(([p, i]) => p === '/config/reload' && i?.method === 'POST')).toBe(true)
     expect(w.get('.review-dialog [data-test="outcome-applied"]').text()).toBe('shoes reloaded the live config and confirmed it. No revision was made.')
@@ -389,5 +424,12 @@ describe('RoutingView: apply results and changes to a group in use', () => {
     await settle()
     expect(status(w)).toContain(`shoes refused the reload: ${msg}.`)
     expect(w.get('[data-test="apply-status"]').classes()).toContain('entry-apply-status--failed')
+  })
+})
+
+describe('RoutingView: an edited row\'s draft', () => {
+  it('shows in the list after a reload, with Resume and Discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await expectRowDraft({ page: 'routing', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'strict') })
   })
 })

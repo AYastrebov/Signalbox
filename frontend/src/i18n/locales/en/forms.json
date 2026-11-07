@@ -410,7 +410,7 @@
       "ruleGroupName": "Listeners and rules refer to the group by this name. It must differ from every other rule group, allow-all-direct and block-all included.",
       "ruleGroupRules": "Either rules, tried in order until one matches, or rule-set files that rules match against. A group can't mix the two.",
       "ruleMatch": "The destinations this rule matches. It matches when any condition does.",
-      "ruleAction": "Allow sends matching traffic on its route; block drops it.",
+      "ruleAction": "Direct sends matching traffic straight out, Through an exit or a chain of exits sends it through them, and Block drops it.",
       "ruleChains": "How matching traffic leaves: direct, through an exit, or through a chain of exits. Several chains are used in turn.",
       "overrideAddress": "Send matching traffic to this host or host:port instead. Allow rules only.",
       "noResolve": "IP conditions don't resolve a hostname destination: the rule doesn't match it, and the next rule is tried.",
@@ -798,7 +798,7 @@
         "custom": "Custom rules (YAML)",
         "yaml": "Rules (YAML)",
         "groupLabel": "Rule group",
-        "noGroups": "No policy rule groups yet. Add a rule_group entry in the YAML editor to pick one here.",
+        "noGroups": "No policy rule groups yet. Add one in the YAML editor to pick it here.",
         "noGroupsLinked": "No policy rule groups yet. Add one on the Routing page to pick it here.",
         "manage": "Rule groups on the Routing page",
         "explicitHelp": "WireGuard needs its rules written out: everything direct is written as allow-all-direct.",
@@ -813,7 +813,7 @@
         "custom": "Custom DNS (YAML)",
         "yaml": "DNS (YAML)",
         "groupLabel": "DNS group",
-        "noGroups": "No DNS groups yet. Add a dns_group entry in the YAML editor to pick one here.",
+        "noGroups": "No DNS groups yet. Add one in the YAML editor to pick it here.",
         "noGroupsLinked": "No DNS groups yet. Add one on the Routing page to pick it here.",
         "manage": "DNS groups on the Routing page"
       }
@@ -944,7 +944,7 @@
       "routeYaml": "Route (YAML)",
       "routeYamlHelp": "This route holds a server written in place, or another shape the chain editor can't show. It's saved exactly as written.",
       "proxiesNote": "This rule's exits are in the old client_proxies field under More options.",
-      "blockHelp": "Matching traffic is dropped. The route and the rewritten destination are kept here and come back if you switch to an allow action.",
+      "blockHelp": "Matching traffic is dropped. The route and the rewritten destination are kept here and come back if you pick another action.",
       "action": {
         "direct": "Direct",
         "exit": "Through an exit",
@@ -955,7 +955,7 @@
     },
     "ruleSource": {
       "title": "Rule-set files",
-      "help": "Files on the hub's machine; the panel doesn't upload them. shoes reads a replaced file only on a reload: use Reload shoes on the Routing page.",
+      "help": "Files on the hub's machine; the panel doesn't upload them. shoes reads a replaced file only on a reload: after saving, use Reload shoes on this group's row.",
       "legend": "File {n}",
       "legendPath": "File {n} · {path}",
       "moveUpLabelled": "Move file {n} up",

@@ -1,7 +1,8 @@
 // The items of the editor's custom text, located the way the hub's span-keeping parser
 // locates them (specs/27-protocol-forms.md, "Which lines go"): each item's lines, plus the
 // comment and blank lines directly above it. The mock hub cuts with it; the Listeners page
-// uses it to preview what Adopt does to the custom text. The hub stays the authority.
+// uses it to preview what Adopt does to the custom text, and the Config page to link to the
+// pages that can adopt its rows (`customKinds`). The hub stays the authority.
 import { LineCounter, isMap, isSeq, parseDocument } from 'yaml'
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -54,4 +55,24 @@ export function customItems(text: string): CustomItem[] {
 export function cutItem(text: string, index: number): string | null {
   const item = customItems(text)[index]
   return item ? text.slice(0, item.from) + text.slice(item.to) : null
+}
+
+/** The kind shoes gives an entry, by key presence in shoes' order (managed.rs `entry_kind`). */
+export function entryKind(entry: Record<string, unknown>): string {
+  const has = (...keys: string[]) => keys.some((k) => k in entry)
+  if (has('clash_api_address', 'clash_api_path')) return 'clash_api'
+  if (has('cache_file_path')) return 'cache_file'
+  if (has('global_limits')) return 'global_limits'
+  if (has('certificate_source')) return 'certificate_source'
+  if (has('pem')) return 'pem'
+  if (has('client_group')) return 'client_group'
+  if (has('rule_group')) return 'rule_group'
+  if (has('dns_group')) return 'dns_group'
+  if (has('device_name', 'device_fd')) return 'tun'
+  return 'server'
+}
+
+/** The kinds of the custom text's items; empty while the text doesn't parse. */
+export function customKinds(text: string): Set<string> {
+  return new Set(customItems(text).flatMap((i) => (i.entry ? [entryKind(i.entry)] : [])))
 }

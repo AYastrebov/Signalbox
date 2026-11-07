@@ -153,6 +153,43 @@ describe('wrappers', () => {
   })
 })
 
+// validate.rs:1648-1667 and pem.rs:286-306 at v0.3.6: Vision needs VLESS inside, without native decryption.
+describe('Vision', () => {
+  const cert = { cert: 'test.crt', key: 'test.key' }
+  const tlsWith = (target: Entry, key = 'tls_targets'): Entry => ({
+    address: '0.0.0.0:443',
+    protocol: { type: 'tls', [key]: key === 'default_tls_target' ? target : { localhost: target } },
+  })
+  const problems = (w: ReturnType<typeof mountForm>) => (w.emitted('problems')!.at(-1)![0] as { path: string; messageKey: string }[]).map((p) => `${p.path} ${p.messageKey}`)
+
+  it('a TLS target shows the switch only with VLESS inside', async () => {
+    const w = mountForm(tlsWith({ ...cert, protocol: { type: 'trojan', password: 'p' } }))
+    expect(w.find(field('protocol.tls_targets.localhost.vision')).exists()).toBe(false)
+    await w.get(`${field('protocol.tls_targets.localhost.protocol.type')} select`).setValue('vless')
+    expect(w.find(field('protocol.tls_targets.localhost.vision')).exists()).toBe(true)
+    // VLESS with native decryption refuses outer Vision too.
+    const decrypting = mountForm(tlsWith({ ...cert, protocol: { type: 'vless', user_id: 'u', decryption: 'mlkem768x25519plus.native.600s.key' } }))
+    expect(decrypting.find(field('protocol.tls_targets.localhost.vision')).exists()).toBe(false)
+  })
+
+  it('the default target and a Reality target follow the same rule', () => {
+    const def = mountForm(tlsWith({ ...cert, protocol: { type: 'anytls', password: 'p' } }, 'default_tls_target'))
+    expect(def.find(field('protocol.default_tls_target.vision')).exists()).toBe(false)
+    const reality = mountForm(tlsWith({ dest: 'www.example.com:443', private_key: 'k', short_ids: ['ab'], protocol: { type: 'vless', user_id: 'u' } }, 'reality_targets'))
+    expect(reality.find(field('protocol.reality_targets.localhost.vision')).exists()).toBe(true)
+  })
+
+  it('keeps an adopted vision: true on another protocol visible and flagged, and a false one out of Other fields', () => {
+    const w = mountForm(tlsWith({ ...cert, vision: true, protocol: { type: 'trojan', password: 'p' } }))
+    expect(w.find(field('protocol.tls_targets.localhost.vision')).exists()).toBe(true)
+    expect(problems(w)).toContain('protocol.tls_targets.localhost.vision forms.problem.visionNeedsVless')
+    const off = mountForm(tlsWith({ ...cert, vision: false, protocol: { type: 'trojan', password: 'p' } }))
+    expect(off.find(field('protocol.tls_targets.localhost.vision')).exists()).toBe(false)
+    expect(off.findAll('[data-target="localhost"] [data-other]').map((o) => o.text()).join(' ')).not.toContain('vision')
+    expect(((off.props('modelValue') as Entry).protocol as Entry).tls_targets).toEqual({ localhost: { ...cert, vision: false, protocol: { type: 'trojan', password: 'p' } } })
+  })
+})
+
 describe('WireGuard', () => {
   const entry = (): Entry => ({
     address: '0.0.0.0:51820',

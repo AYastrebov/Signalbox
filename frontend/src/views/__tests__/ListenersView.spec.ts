@@ -20,7 +20,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import { useEntryDraft } from '../../composables/useEntryDraft'
 import ListenersView from '../ListenersView.vue'
-import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -606,5 +606,12 @@ describe('ListenersView: apply results', () => {
     expect(status(w)).toBe('')
     await confirmReview(w)
     expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+  })
+})
+
+describe('ListenersView: an edited row\'s draft', () => {
+  it('shows in the list after a reload, with Resume and Discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: { name: 'edge', address: '0.0.0.0:1080', protocol: { type: 'socks' } } })
+    await expectRowDraft({ page: 'listeners', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'edge') })
   })
 })

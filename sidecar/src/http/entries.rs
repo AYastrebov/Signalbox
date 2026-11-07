@@ -25,7 +25,7 @@ use super::{AppState, Session};
 use crate::error::ApiError;
 use crate::panel_config::adopt::{append_item, take_item};
 use crate::panel_config::managed::{
-    ManagedEntry, entry_kind, load_yaml, odd_anchors_by_item, yaml_to_json,
+    ManagedEntry, entry_kind, kind_noun, load_yaml, odd_anchors_by_item, yaml_to_json,
 };
 use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
@@ -173,27 +173,10 @@ fn require_form_kind(entry: &Value) -> Result<(), ApiError> {
     }
 }
 
-/// The noun a revision message uses for an entry's kind, and the key that
-/// holds its name. `global_limits` and `cache_file_path` are singletons,
-/// so they have no name.
-fn noun(entry: &Value) -> (&'static str, Option<&'static str>) {
-    match entry_kind(entry) {
-        "tun" => ("TUN", Some("name")),
-        "client_group" => ("exit", Some("client_group")),
-        "rule_group" => ("rule group", Some("rule_group")),
-        "dns_group" => ("DNS group", Some("dns_group")),
-        "certificate_source" => ("certificate", Some("certificate_source")),
-        "pem" => ("PEM", Some("pem")),
-        "global_limits" => ("global limits", None),
-        "cache_file" => ("selection cache", None),
-        _ => ("listener", Some("name")),
-    }
-}
-
 /// How default revision messages name an entry: a named one by kind and name,
 /// a singleton by its kind, otherwise `fallback`.
 fn label(entry: &Value, fallback: String) -> String {
-    match noun(entry) {
+    match kind_noun(entry) {
         (kind, None) => kind.to_string(),
         (kind, Some(key)) => match entry.get(key).and_then(Value::as_str) {
             Some(name) => format!("{kind} {name}"),
@@ -204,7 +187,7 @@ fn label(entry: &Value, fallback: String) -> String {
 
 /// What an unnamed new entry is called in its revision message.
 fn new_label(entry: &Value) -> String {
-    noun(entry).0.to_string()
+    kind_noun(entry).0.to_string()
 }
 
 fn message_or(given: Option<String>, default: String) -> String {

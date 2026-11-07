@@ -102,18 +102,18 @@ describe('mock hub entries: mutations', () => {
     const cfg2 = await call('/config')
     const clash = await send('PUT', '/config', { custom_yaml: '- client_group: edge\n  client_proxies: []\n' }, cfg2.headers.get('ETag'))
     expect(clash.status).toBe(422)
-    expect(clash.body.problems[0].message).toBe('client group `edge` is already defined by panel entry 1')
+    expect(clash.body.problems[0].message).toBe("client group `edge` is already defined by the panel's listener `edge`")
   })
 
   it('refuses a duplicate name with the hub wording, and a clash from the editor', async () => {
     await add(server('edge'))
     const dup = await add(server('edge', 2))
     expect(dup.status).toBe(422)
-    expect(dup.body.problems[0].message).toBe('name `edge` is already defined by panel entry 1')
+    expect(dup.body.problems[0].message).toBe("name `edge` is already defined by the panel's listener `edge`")
     const cfg = await call('/config')
     const clash = await send('PUT', '/config', { custom_yaml: '- address: 0.0.0.0:1\n  protocol: {type: socks}\n  name: edge\n' }, cfg.headers.get('ETag'))
     expect(clash.status).toBe(422)
-    expect(clash.body.problems[0].message).toContain('panel entry 1')
+    expect(clash.body.problems[0].message).toContain("the panel's listener `edge`")
   })
 
   it('refuses the controller entry: it lives in main.yaml', async () => {
@@ -164,14 +164,14 @@ describe('mock hub entries: mutations', () => {
     expect((await add({ global_limits: { max_connections: 1 } })).status).toBe(200)
     const again = await add({ global_limits: { max_connections: 2 } })
     expect(again.status).toBe(422)
-    expect(again.body.problems[0].message).toBe('global_limits is already defined by panel entry 1; shoes allows one')
+    expect(again.body.problems[0].message).toBe("global_limits is already defined by the panel's global limits; shoes allows one")
     // In the YAML editor's text, too.
     const cfg = await call('/config')
     const custom = await send('PUT', '/config', { custom_yaml: '- global_limits:\n    max_streams: 3\n' }, cfg.headers.get('ETag'))
     expect(custom.status).toBe(422)
-    expect(custom.body.problems[0]).toMatchObject({ line: 1, message: 'global_limits is already defined by panel entry 1; shoes allows one' })
+    expect(custom.body.problems[0]).toMatchObject({ line: 1, message: "global_limits is already defined by the panel's global limits; shoes allows one" })
     const check = await send('POST', '/entries/check', { entry: { global_limits: null } }, null)
-    expect(check.body.problems[0].message).toBe('global_limits is already defined by panel entry 1; shoes allows one')
+    expect(check.body.problems[0].message).toBe("global_limits is already defined by the panel's global limits; shoes allows one")
     // Editing the one there is is fine.
     expect((await send('POST', '/entries/check', { entry: { global_limits: null }, id: 1 }, null)).body.ok).toBe(true)
   })
@@ -181,7 +181,7 @@ describe('mock hub entries: mutations', () => {
     expect((await send('PUT', '/config', { custom_yaml: '- cache_file_path: a.json\n' }, cfg.headers.get('ETag'))).status).toBe(200)
     const again = await add({ cache_file_path: 'b.json' })
     expect(again.status).toBe(422)
-    expect(again.body.problems[0]).toMatchObject({ line: 1, message: 'cache_file_path is already defined by panel entry 1; shoes allows one' })
+    expect(again.body.problems[0]).toMatchObject({ line: 1, message: "cache_file_path is already defined by the panel's selection cache; shoes allows one" })
   })
 
   it('cache path change is a restart', async () => {
@@ -221,10 +221,10 @@ describe('mock hub entries: mutations', () => {
     const hop = (name: string) => ({ name, address: 'a:1', protocol: { type: 'socks' } })
     const clash = await add({ client_group: 'g', client_proxies: [hop('edge')] })
     expect(clash.status).toBe(422)
-    expect(clash.body.problems[0].message).toBe('name `edge` is already defined by panel entry 1')
+    expect(clash.body.problems[0].message).toBe("name `edge` is already defined by the panel's listener `edge`")
     const twice = await add({ client_group: 'g2', client_proxies: [hop('x'), { chain: [hop('x')] }] })
     expect(twice.status).toBe(422)
-    expect(twice.body.problems[0].message).toBe('name `x` is defined more than once in panel entry 2')
+    expect(twice.body.problems[0].message).toBe("name `x` is defined more than once in the panel's exit `g2`")
     const own = await add({ client_group: 'g3', client_proxies: [hop('g3')] })
     expect(own.status).toBe(422)
     // a block rule's clients claim nothing, and a string hop is a group reference, not a name:
@@ -239,11 +239,11 @@ describe('mock hub entries: mutations', () => {
   it("refuses shoes' reserved names with the hub wording (names.rs `reserved`)", async () => {
     const global = await add(server('GLOBAL'))
     expect(global.status).toBe(422)
-    expect(global.body.problems[0].message).toBe("name `GLOBAL` is reserved by shoes' controller, in panel entry 1")
+    expect(global.body.problems[0].message).toBe("name `GLOBAL` is reserved by shoes' controller, in the panel's listener `GLOBAL`")
     const direct = await add({ client_group: 'direct', client_proxies: [{ name: 'REJECT', address: 'a:1', protocol: { type: 'socks' } }] })
     expect(direct.body.problems.map((p: { message: string }) => p.message)).toEqual([
-      "client group `direct` is shoes' built-in group, in panel entry 1",
-      "name `REJECT` is reserved by shoes' controller, in panel entry 1",
+      "client group `direct` is shoes' built-in group, in the panel's exit `direct`",
+      "name `REJECT` is reserved by shoes' controller, in the panel's exit `direct`",
     ])
     expect((await add(server('direct'))).status).toBe(200)
   })
@@ -305,7 +305,7 @@ describe('mock hub entries: mutations', () => {
     expect(ok.body).toMatchObject({ ok: true, problems: [] })
     const clash = await send('POST', '/entries/check', { entry: server('edge', 3) }, null)
     expect(clash.body.ok).toBe(false)
-    expect(clash.body.problems[0].message).toContain('panel entry 1')
+    expect(clash.body.problems[0].message).toContain("the panel's listener `edge`")
     // Editing the row itself is not a clash.
     expect((await send('POST', '/entries/check', { entry: server('edge'), id: 1 }, null)).body.ok).toBe(true)
     const bad = await send('POST', '/entries/check', { entry: { address: 'x:1', protocol: { type: 'sock' } } }, null)
@@ -527,7 +527,7 @@ describe('mock hub entries: review fixes', () => {
     await seed('- name: taken\n  address: 0.0.0.0:1\n  protocol: {type: socks}\n')
     const res = await send('POST', '/entries/check', { entry: server('taken', 3) }, null)
     expect(res.body.ok).toBe(false)
-    expect(res.body.problems[0]).toMatchObject({ source: 'rules', line: 1, message: 'name `taken` is already defined by panel entry 1' })
+    expect(res.body.problems[0]).toMatchObject({ source: 'rules', line: 1, message: "name `taken` is already defined by the panel's listener `taken`" })
   })
 })
 

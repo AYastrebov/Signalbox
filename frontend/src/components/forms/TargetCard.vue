@@ -10,7 +10,7 @@ export type TargetKind = 'tls' | 'reality' | 'shadowtls'
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siblingsOf, type Obj } from '../../forms/field-shape'
-import { REALITY_DOCS, REALITY_TARGET_FIELDS, SHADOWTLS_DOCS, SHADOWTLS_TARGET_FIELDS, TLS_TARGET_FIELDS } from '../../forms/registry'
+import { REALITY_DOCS, REALITY_TARGET_FIELDS, SHADOWTLS_DOCS, SHADOWTLS_TARGET_FIELDS, TLS_TARGET_FIELDS, showsVision } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
@@ -42,6 +42,9 @@ const KINDS = {
 const meta = computed(() => KINDS[props.kind])
 const segments = computed(() => (props.fallback ? props.segments : [...props.segments, props.serverName]))
 const fields = computed(() => meta.value.fields)
+// Vision only where shoes takes it: VLESS inside (showsVision). A hidden `vision: false` stays
+// in the entry, out of Other fields.
+const skip = computed(() => (props.kind !== 'shadowtls' && !showsVision(props.value, 'server') ? ['vision'] : []))
 const parts = computed(() => expand({ $ref: `#/$defs/${meta.value.schema}` }, siblingsOf(props.value), form.root))
 const legend = computed(() => (props.fallback ? t('forms.target.default') : t(meta.value.legend, { name: props.serverName })))
 const helpKey = computed(() => (props.kind === 'tls' ? 'forms.target.serverNameHelp' : props.kind === 'reality' ? 'forms.target.serverNameRealityHelp' : 'forms.target.serverNameShadowtlsHelp'))
@@ -124,6 +127,7 @@ const privateKey = computed(() => (typeof props.value.private_key === 'string' ?
       :segments="segments"
       :name="`${kind}-target`"
       :custom="[...meta.custom]"
+      :skip="skip"
       @update="emit('update', $event)"
       @generated="onGenerated"
     >

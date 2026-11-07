@@ -4,6 +4,7 @@
 // It builds the entry and hands it to the page, whose form does the rest. The name follows the
 // choice until the operator types one; it's free among the groups of its kind, the only names
 // shoes compares it with (rule_set/mod.rs:169-179, validate.rs:643-675 at v0.3.6).
+// Each section's Add opens it on its own kind (`start`).
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DNS_PRESETS, dnsPresetById } from '../../forms/dns-presets'
@@ -19,6 +20,8 @@ const props = defineProps<{
   ruleGroups: string[]
   /** Every DNS group name, from every source. */
   dnsGroups: string[]
+  /** The type it opens on: the DNS groups card's Add opens on a DNS group. */
+  start?: 'rules' | 'dns'
 }>()
 const emit = defineEmits<{ create: [entry: Obj, kind: 'rule_group' | 'dns_group']; close: [] }>()
 const { t } = useI18n()
@@ -51,7 +54,7 @@ watch(
     const el = dialog.value
     if (!el) return
     if (open) {
-      start.value = 'rules'
+      start.value = props.start ?? 'rules'
       preset.value = 'none'
       typed.value = false
       name.value = suggested.value

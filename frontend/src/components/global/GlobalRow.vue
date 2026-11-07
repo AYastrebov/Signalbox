@@ -6,6 +6,7 @@
 // read-only. Unnamed, so it's labelled by kind; one of a kind, so no Up or Down.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EntryRowDraft from '../config/EntryRowDraft.vue'
 import type { EntryAction, EntryItem } from '../../composables/useEntriesPage'
 
 export interface GlobalItem extends EntryItem {
@@ -34,6 +35,7 @@ const hintId = computed(() => `global-hint-${props.item.key.replace(/[^a-z0-9]/g
     </div>
     <p class="global-summary" data-test="global-summary">{{ item.summary }}</p>
 
+    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel && item.editable" class="global-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">

@@ -15,7 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import GlobalView from '../GlobalView.vue'
-import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -334,5 +334,12 @@ describe('GlobalView: the impact of turning a row off or on', () => {
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
     expect(w.find('dialog[open] [data-test="impact"]').exists()).toBe(false)
+  })
+})
+
+describe('GlobalView: an edited row\'s draft', () => {
+  it('shows in the list after a reload, with Resume and Discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 1000 } } })
+    await expectRowDraft({ page: 'global', id: 1, mount: () => mountView(), row: (w) => w.get('[data-test="limits"] [data-test="global-row"]') })
   })
 })
