@@ -226,11 +226,6 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   transition: border-color 0.2s;
 }
 
-.search input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .actions {
   display: flex;
   gap: 8px;
@@ -281,11 +276,6 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   font-family: var(--font-mono);
   font-size: 0.76rem;
   text-overflow: ellipsis;
-}
-
-.facet select:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .net {

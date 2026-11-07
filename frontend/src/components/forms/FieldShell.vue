@@ -131,11 +131,6 @@ const message = (p: FieldProblem) => t(p.messageKey, p.params ?? {})
   line-height: 1.5;
 }
 
-.field-control :deep(.form-input:focus) {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .field-control :deep(.form-input:disabled),
 .field-control :deep(.form-input[readonly]) {
   opacity: 0.5;

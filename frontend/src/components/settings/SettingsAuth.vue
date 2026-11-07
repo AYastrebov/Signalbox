@@ -200,11 +200,6 @@ select {
   transition: border-color 0.2s;
 }
 
-.passphrase-form input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .error-text {
   color: var(--danger);
   font-size: 0.78rem;

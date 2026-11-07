@@ -71,11 +71,6 @@ function onSubmit() {
   transition: border-color 0.2s;
 }
 
-.field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .form-error {
   font-size: 0.85rem;
   color: var(--danger);

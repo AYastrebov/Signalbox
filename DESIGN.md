@@ -260,7 +260,7 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 
 ### Inputs / Fields
 - **Style:** Card Graphite fill, Hairline border, 6 px radius, 8–12 px padding, 40 px tall (44 px on phones); Plex Mono for technical values such as URLs, search terms and secrets.
-- **Focus:** the border turns accent; no glow ring.
+- **Focus:** the buttons' ring, a 2 px accent outline 2 px out, while the border stays a Hairline; no glow. Checkboxes, radios, switches (on the track) and the YAML editor take the same ring. Accent is at least 4.7:1 against every surface in both themes, above the 3:1 WCAG 2.2 asks of a focus indicator. Browsers show a text field's `:focus-visible` on any focus, a click included.
 - **Error / Disabled:** an error message in Alarm Red below the field, tied with `aria-describedby`; disabled at 50% opacity.
 
 ### Navigation

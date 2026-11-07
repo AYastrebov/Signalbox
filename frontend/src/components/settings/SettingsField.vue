@@ -88,12 +88,6 @@ const showSaved = computed(() => {
   min-height: 40px;
 }
 
-.field-control :deep(select:focus),
-.field-control :deep(input:focus) {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .field-helper {
   font-size: 0.72rem;
   color: var(--text-muted);

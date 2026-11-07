@@ -98,11 +98,6 @@ input {
   transition: border-color 0.2s;
 }
 
-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .form-actions {
   display: flex;
   gap: 10px;

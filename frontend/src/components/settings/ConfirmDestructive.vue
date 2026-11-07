@@ -140,11 +140,6 @@ const canConfirm = computed(() => input.value === props.confirmText)
   transition: border-color 0.2s;
 }
 
-.dialog-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
