@@ -1,0 +1,8 @@
+[
+  {
+    "dns_group": "quad9",
+    "dns_servers": [
+      "https://9.9.9.9/dns-query"
+    ]
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "rule_group": "lists",
+      "rules": [
+        {
+          "path": "files/ads.srs"
+        },
+        {
+          "path": "files/geosite.dat",
+          "format": "geosite_dat",
+          "code": "ads",
+          "attributes": [
+            "tracker"
+          ]
+        }
+      ]
+    },
+    {
+      "address": "127.0.0.1:20000",
+      "protocol": {
+        "type": "socks"
+      },
+      "rules": "lists"
+    }
+  ],
+  "expect": "rule group 'lists' contains file sources; reference it with masks: {rule_group: lists}"
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "dns_group": "sys",
+    "dns_servers": [
+      {
+        "url": "system",
+        "native_cache_secs": 30
+      }
+    ]
+  },
+  {
+    "address": "127.0.0.1:20000",
+    "protocol": {
+      "type": "socks"
+    },
+    "dns": {
+      "servers": "sys"
+    }
+  }
+]

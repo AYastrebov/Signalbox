@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "ipv4_range": "198.18.0.0/24",
+        "max_entries": 1000
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "max_entries must be positive and fit the address ranges"
+}

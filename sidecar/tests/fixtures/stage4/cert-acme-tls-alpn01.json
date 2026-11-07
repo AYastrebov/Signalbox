@@ -1,0 +1,33 @@
+[
+  {
+    "certificate_source": "alpn",
+    "type": "acme",
+    "domains": [
+      "example.com"
+    ],
+    "directory_url": "https://acme-v02.api.letsencrypt.org/directory",
+    "state_dir": "acme/alpn",
+    "terms_of_service": "https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf",
+    "contacts": [
+      "mailto:admin@example.com"
+    ],
+    "challenge": {
+      "type": "tls_alpn01"
+    }
+  },
+  {
+    "address": "127.0.0.1:20443",
+    "protocol": {
+      "type": "tls",
+      "tls_targets": {
+        "example.com": {
+          "certificate_source": "alpn",
+          "protocol": {
+            "type": "vless",
+            "user_id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    }
+  }
+]

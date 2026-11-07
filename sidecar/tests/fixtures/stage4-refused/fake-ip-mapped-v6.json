@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "ipv4_range": null,
+        "ipv6_range": "::ffff:0:0/112"
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "fake IPv6 range must not overlap IPv4-mapped addresses"
+}

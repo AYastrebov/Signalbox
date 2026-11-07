@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": {
+            "destination_port": [
+              0
+            ]
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "typed destination ports must be 1-65535"
+}

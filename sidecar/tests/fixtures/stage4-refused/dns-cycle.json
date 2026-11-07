@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "dns_group": "a",
+      "dns_servers": [
+        "b"
+      ]
+    },
+    {
+      "dns_group": "b",
+      "dns_servers": [
+        "a"
+      ]
+    }
+  ],
+  "expect": "Circular dependency detected in DNS groups"
+}

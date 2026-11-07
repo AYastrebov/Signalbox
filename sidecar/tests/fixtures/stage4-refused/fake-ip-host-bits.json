@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "ipv4_range": "198.18.0.1/15"
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "fake IP range must have the specified family and no host bits"
+}

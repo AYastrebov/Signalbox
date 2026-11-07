@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": true,
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    },
+    {
+      "dns_group": "outer",
+      "dns_servers": [
+        "fake"
+      ]
+    }
+  ],
+  "expect": "DNS composition referencing a fake IP group requires an explicit fake_ip policy"
+}

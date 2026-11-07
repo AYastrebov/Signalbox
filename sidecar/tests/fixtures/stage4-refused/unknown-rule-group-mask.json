@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "rule_group": "outer",
+      "rules": [
+        {
+          "masks": {
+            "rule_group": "nope"
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "unknown rule group: nope"
+}

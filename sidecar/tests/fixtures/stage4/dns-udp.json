@@ -1,0 +1,8 @@
+[
+  {
+    "dns_group": "plain",
+    "dns_servers": [
+      "udp://9.9.9.9"
+    ]
+  }
+]

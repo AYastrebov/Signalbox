@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/geosite.dat",
+          "format": "geosite_dat"
+        }
+      ]
+    }
+  ],
+  "expect": "DAT sources require an explicit code"
+}

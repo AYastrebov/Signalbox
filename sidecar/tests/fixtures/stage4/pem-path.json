@@ -1,0 +1,26 @@
+[
+  {
+    "pem": "local-cert",
+    "path": "test.crt"
+  },
+  {
+    "pem": "local-key",
+    "path": "test.key"
+  },
+  {
+    "address": "127.0.0.1:20443",
+    "protocol": {
+      "type": "tls",
+      "tls_targets": {
+        "localhost": {
+          "cert": "local-cert",
+          "key": "local-key",
+          "protocol": {
+            "type": "vless",
+            "user_id": "00000000-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    }
+  }
+]

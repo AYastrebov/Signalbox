@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": {
+            "destination_port_range": [
+              "200:100"
+            ]
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "port range must be within 1-65535 and ascending"
+}

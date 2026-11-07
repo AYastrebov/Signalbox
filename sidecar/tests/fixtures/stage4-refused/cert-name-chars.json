@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "certificate_source": "local/x",
+      "type": "files",
+      "cert": "test.crt",
+      "key": "test.key"
+    }
+  ],
+  "expect": "invalid or duplicate certificate_source name"
+}

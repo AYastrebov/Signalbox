@@ -1,0 +1,40 @@
+[
+  {
+    "rule_group": "lists",
+    "rules": [
+      {
+        "path": "files/ads.srs"
+      },
+      {
+        "path": "files/geosite.dat",
+        "format": "geosite_dat",
+        "code": "ads",
+        "attributes": [
+          "tracker"
+        ]
+      }
+    ]
+  },
+  {
+    "rule_group": "ads",
+    "rules": [
+      {
+        "masks": {
+          "rule_group": "lists"
+        },
+        "action": "block"
+      },
+      {
+        "masks": "0.0.0.0/0",
+        "action": "allow"
+      }
+    ]
+  },
+  {
+    "address": "127.0.0.1:20000",
+    "protocol": {
+      "type": "socks"
+    },
+    "rules": "ads"
+  }
+]

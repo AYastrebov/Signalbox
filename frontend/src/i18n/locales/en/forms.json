@@ -589,6 +589,7 @@
         "anyDestination": "Everything must be true.",
         "unknownGroup": "No rule group is named {name}.",
         "groupNotSource": "{name} holds rules, not files. Name it in a listener's routing instead.",
+        "groupIsSource": "{name} holds rule-set files. Use it as a condition in a rule group instead.",
         "overrideAddress": "Write host or host:port.",
         "proxiesAndChains": "Use client_chains or the old client_proxies, not both.",
         "blockNoResolve": "Without resolving, IP conditions may miss and let traffic through.",

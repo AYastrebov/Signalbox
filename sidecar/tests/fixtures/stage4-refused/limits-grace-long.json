@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "global_limits": {
+        "reload_grace_secs": 86401
+      }
+    }
+  ],
+  "expect": "global_limits.reload_grace_secs must be at most 86400"
+}

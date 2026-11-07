@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/geosite.dat",
+          "format": "geoip_dat",
+          "code": "ads",
+          "attributes": [
+            "tracker"
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": "GeoIP has no attribute filters"
+}

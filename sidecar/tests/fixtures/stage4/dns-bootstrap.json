@@ -1,0 +1,21 @@
+[
+  {
+    "dns_group": "boot",
+    "dns_servers": [
+      "udp://8.8.8.8"
+    ]
+  },
+  {
+    "dns_group": "named",
+    "dns_servers": [
+      {
+        "url": "https://dns.google/dns-query",
+        "bootstrap_url": "boot"
+      },
+      {
+        "url": "tls://dns.quad9.net",
+        "bootstrap_url": "udp://9.9.9.9"
+      }
+    ]
+  }
+]

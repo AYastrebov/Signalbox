@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "block-all",
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "duplicate or empty rule group name: block-all"
+}
