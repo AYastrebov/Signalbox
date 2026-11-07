@@ -19,6 +19,17 @@ export interface FieldProblem {
 /** A problem's identity, for dropping duplicates and comparing problems across renders. */
 export const problemId = (p: FieldProblem) => `${p.path}|${p.messageKey}|${JSON.stringify(p.params ?? {})}`
 
+/**
+ * A form's field rules with the schema's problems: on a path a field rule flags, the rule wins
+ * and the schema's problem there is dropped. The rule says what shoes refuses in the panel's
+ * words ("0 isn't allowed: leave it empty for unlimited."); the schema's bound beside it would
+ * only repeat it less clearly.
+ */
+export function withSchema(rules: FieldProblem[], schema: FieldProblem[]): FieldProblem[] {
+  const flagged = new Set(rules.map((p) => p.path))
+  return [...rules, ...schema.filter((p) => !flagged.has(p.path))]
+}
+
 type Obj = Record<string, unknown>
 export type Transport = 'tcp' | 'quic' | 'udp'
 

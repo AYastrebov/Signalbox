@@ -491,15 +491,34 @@
       "schema": {
         "unknownKey": "shoes does not know the field \"{key}\".",
         "enum": "Pick one of: {allowed}.",
-        "type": "Expected a value of type {type}.",
+        "type": {
+          "integer": "Enter a whole number.",
+          "number": "Enter a number.",
+          "string": "Enter text.",
+          "boolean": "Use true or false.",
+          "array": "Enter a list.",
+          "object": "Enter a mapping of keys and values.",
+          "null": "Leave this empty."
+        },
+        "types": {
+          "integerString": "Enter a number or text.",
+          "booleanObject": "Use true, false or a mapping of keys and values.",
+          "objectString": "Enter text or a mapping of keys and values.",
+          "arrayString": "Enter text or a list.",
+          "arrayObject": "Enter a list or a mapping of keys and values.",
+          "arrayObjectString": "Enter text, a list or a mapping of keys and values."
+        },
         "minItems": "Add at least one item.",
-        "minimum": "The value is too small.",
-        "maximum": "The value is too large.",
+        "maxItems": "Too many items: use at most {limit}.",
+        "minLength": "This can't be empty.",
+        "minProperties": "Add a key.",
+        "maxProperties": "Too many keys: use at most {limit}.",
+        "minimum": "Use {limit} or more.",
+        "maximum": "Use {limit} or less.",
         "pattern": "The value is not in the expected format.",
         "format": "The value is not in the expected format.",
         "const": "The value is not allowed here.",
         "uniqueItems": "The items must be different from each other.",
-        "anyOfTypes": "Expected one of: {types}.",
         "anyOf": "The value does not match any accepted form."
       },
       "transportRequiredQuic": "{protocol} listeners need the quic transport set explicitly.",
@@ -652,6 +671,8 @@
       "global": {
         "unlimited": "0 isn't allowed: leave it empty for unlimited.",
         "range": "Use {min} to {max}.",
+        "rangeIn": "Use {min} to {max} {unit}.",
+        "rangeBoth": "Use {min} to {max}.",
         "cacheName": "Name a file.",
         "cacheOverlap": "DNS group {name} keeps its fake IP state here."
       }

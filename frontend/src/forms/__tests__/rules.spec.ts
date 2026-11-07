@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { effectiveTransport, fieldRules, type FieldProblem } from '../rules'
+import { effectiveTransport, fieldRules, withSchema, type FieldProblem } from '../rules'
+import { SCHEMA_MESSAGE_KEYS } from '../validate'
 
 type E = Record<string, unknown>
 const cert = { cert: 'c.pem', key: 'k.pem' }
@@ -269,7 +270,7 @@ describe('problem messages', () => {
   it('every key the rules and the validator emit has English and Russian text', () => {
     const src = ['../rules.ts', '../validate.ts'].map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n')
     const ids = [...src.matchAll(/msg\('([A-Za-z0-9.]+)'\)|forms\.problem\.(?:schema\.)?([A-Za-z0-9]+)/g)].map((m) => m[1] ?? `${m[0].includes('.schema.') ? 'schema.' : ''}${m[2]}`)
-    const keywords = ['unknownKey', 'enum', 'type', 'minItems', 'minimum', 'maximum', 'pattern', 'format', 'const', 'uniqueItems', 'anyOf', 'anyOfTypes'].map((k) => `schema.${k}`)
+    const keywords = SCHEMA_MESSAGE_KEYS.map((k) => k.replace(/^forms\.problem\./, ''))
     const all = new Set([...ids.filter((i) => i !== 'schema.' && i !== 'schema'), ...keywords, 'otherNotMapping'])
     expect(all.size).toBeGreaterThan(20)
     for (const [code, messages] of [['en', en], ['ru', ru]] as const) {
@@ -278,5 +279,17 @@ describe('problem messages', () => {
         expect(typeof v === 'string' && v.length > 0, `${code}: forms.problem.${id}`).toBe(true)
       }
     }
+  })
+})
+
+describe('withSchema', () => {
+  it("a field rule wins over the schema's problem on the same path; others stay", () => {
+    const rule: FieldProblem = { path: 'global_limits.max_connections', messageKey: 'forms.problem.global.unlimited' }
+    const schema: FieldProblem[] = [
+      { path: 'global_limits.max_connections', messageKey: 'forms.problem.schema.minimum', params: { limit: 1 } },
+      { path: 'global_limits.max_streams', messageKey: 'forms.problem.schema.type.integer' },
+    ]
+    expect(withSchema([rule], schema)).toEqual([rule, schema[1]])
+    expect(withSchema([], schema)).toEqual(schema)
   })
 })

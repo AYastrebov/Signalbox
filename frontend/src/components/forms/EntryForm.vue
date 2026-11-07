@@ -34,7 +34,7 @@ import {
   TUN_FIELDS,
   type Side,
 } from '../../forms/registry'
-import { effectiveTransport, fieldRules, tunRules, type FieldProblem } from '../../forms/rules'
+import { effectiveTransport, fieldRules, tunRules, withSchema, type FieldProblem } from '../../forms/rules'
 import { validateEntry } from '../../forms/validate'
 import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
@@ -139,14 +139,14 @@ const problems = computed<FieldProblem[]>(() => {
   // only has to differ from the other entries of its kind (rule_set/mod.rs:166-180,
   // certificates/mod.rs:571-583, and the hub's name check).
   const taken = (key: string) => takenNameRules(e, key, props.existingNames)
-  if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...taken('rule_group'), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
-  if (dnsGroup.value) return dedupe([...dnsGroupRules(e, routing()), ...taken('dns_group'), ...validateEntry(e, 'dns_group'), ...ctx.locals.values()])
+  if (ruleGroup.value) return dedupe([...withSchema([...ruleGroupRules(e, routing()), ...taken('rule_group')], validateEntry(e, 'rule_group')), ...ctx.locals.values()])
+  if (dnsGroup.value) return dedupe([...withSchema([...dnsGroupRules(e, routing()), ...taken('dns_group')], validateEntry(e, 'dns_group')), ...ctx.locals.values()])
   if (certSource.value) {
     const certs = { sources: ctx.certificateSources ?? new Map(), servers: ctx.servers, pems: ctx.pems, configDir: ctx.dirs?.config }
-    return dedupe([...certSourceRules(e, certs), ...taken('certificate_source'), ...acmeRules(e, certs), ...validateEntry(e, 'certificate_source'), ...ctx.locals.values()])
+    return dedupe([...withSchema([...certSourceRules(e, certs), ...taken('certificate_source'), ...acmeRules(e, certs)], validateEntry(e, 'certificate_source')), ...ctx.locals.values()])
   }
-  if (pem.value) return dedupe([...pemRules(e), ...taken('pem'), ...validateEntry(e, 'pem'), ...ctx.locals.values()])
-  if (limits.value) return dedupe([...globalLimitsRules(e), ...validateEntry(e, 'global_limits'), ...ctx.locals.values()])
+  if (pem.value) return dedupe([...withSchema([...pemRules(e), ...taken('pem')], validateEntry(e, 'pem')), ...ctx.locals.values()])
+  if (limits.value) return dedupe([...withSchema(globalLimitsRules(e), validateEntry(e, 'global_limits')), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
@@ -154,12 +154,13 @@ const problems = computed<FieldProblem[]>(() => {
   // The rule groups it names, when the page passed them (every source's): unknown or a group of files.
   const named = group.value || !props.ruleGroups ? [] : listenerRuleGroupRules(e, ctx.ruleGroups)
   const route = group.value ? [] : [...routeProblems(e[rulesKey], ctx.clientGroups, rulesKey), ...named]
+  // On a path a field rule flags, the rule's message is the one shown (withSchema).
   const rules = group.value
-    ? [...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...validateEntry(e, 'client_group')]
+    ? withSchema([...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...names], validateEntry(e, 'client_group'))
     : tun.value
-      ? [...tunRules(e), ...route, ...validateEntry(e, 'tun')]
-      : [...fieldRules(e, { sources: ctx.certificateSources ?? undefined }), ...route, ...validateEntry(e)]
-  return dedupe([...rules, ...names, ...ctx.locals.values()])
+      ? withSchema([...tunRules(e), ...route, ...names], validateEntry(e, 'tun'))
+      : withSchema([...fieldRules(e, { sources: ctx.certificateSources ?? undefined }), ...route, ...names], validateEntry(e))
+  return dedupe([...rules, ...ctx.locals.values()])
 })
 function dedupe(list: FieldProblem[]): FieldProblem[] {
   const seen = new Set<string>()

@@ -7,11 +7,14 @@
 // ("omit it for unlimited", global.rs:63-67).
 //
 // The size's unit starts from the value (MiB for a whole number of MiB, else KiB) and the
-// operator can switch it: the size stays, the number is shown in the new unit.
+// operator can switch it: the size stays, the number is shown in the new unit. A size's
+// problems read in that unit too: its range is given in KiB or MiB, not in the bytes the rule
+// checks, and text that isn't a number asks for a number, since a size takes decimals.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { LimitField } from '../../forms/registry/types'
-import { inUnit, startUnit, UNIT_BYTES, type SizeUnit } from '../global/global-info'
+import type { FieldProblem } from '../../forms/rules'
+import { inUnit, startUnit, unitFor, UNIT_BYTES, type SizeUnit } from '../global/global-info'
 import { useProblems } from './context'
 import FieldShell from './FieldShell.vue'
 
@@ -59,6 +62,24 @@ function onUnit(next: SizeUnit) {
   if (typeof props.value === 'number') text.value = inUnit(props.value, next)
 }
 
+function inOwnUnit(p: FieldProblem): FieldProblem {
+  if (!bytes.value) return p
+  if (p.messageKey === 'forms.problem.global.range') {
+    const { min, max } = props.spec
+    const whole = (b: number) => b % UNIT_BYTES[unit.value] === 0
+    if (whole(min) && (max === undefined || whole(max))) {
+      return { ...p, messageKey: 'forms.problem.global.rangeIn', params: { min: inUnit(min, unit.value), max: max === undefined ? '∞' : inUnit(max, unit.value), unit: t(`units.${unit.value}`) } }
+    }
+    // A bound that isn't whole in the chosen unit reads in its own ("16 KiB to 64 MiB"),
+    // not as 0.015625 MiB.
+    const own = (b: number) => `${inUnit(b, unitFor(b))} ${t(`units.${unitFor(b)}`)}`
+    return { ...p, messageKey: 'forms.problem.global.rangeBoth', params: { min: own(min), max: max === undefined ? '∞' : own(max) } }
+  }
+  if (p.messageKey === 'forms.problem.schema.type.integer') return { ...p, messageKey: 'forms.problem.schema.type.number' }
+  return p
+}
+const shown = computed(() => problems.shown().map(inOwnUnit))
+
 const placeholder = computed(() => {
   const d = props.spec.default
   if (d === undefined) return t('forms.limits.unlimited')
@@ -71,7 +92,7 @@ const placeholder = computed(() => {
     :path="path"
     :label="label"
     :help="spec.helpKey ? t(spec.helpKey) : undefined"
-    :problems="problems.shown()"
+    :problems="shown"
     :submitted="problems.submitted.value"
     @touch="problems.touch()"
   >

@@ -159,6 +159,33 @@ describe('GlobalView', () => {
     expect(replaced()).toEqual([{ global_limits: { quic_send_window: 1024 * 1024 } }])
   })
 
+  it("limit problems read in the panel's words and the operator's unit (#70)", async () => {
+    const w = await mountView()
+    await $(w, 'limits-add').trigger('click')
+    await settle()
+    const problems = (key: string) => w.get(field(key)).findAll('.field-problem').map((p) => p.text())
+    // Not a number: the panel's message, not ajv's type list.
+    await type(w, `${field('max_connections')} input`, 'abc')
+    expect(problems('max_connections')).toEqual(['Enter a whole number.'])
+    // A size may have decimals: it asks for a number.
+    await type(w, `${field('quic_memory_bytes')} input`, 'abc')
+    expect(problems('quic_memory_bytes')).toEqual(['Enter a number.'])
+    // 0: the field rule alone, not the schema's minimum beside it.
+    await type(w, `${field('max_connections')} input`, '0')
+    expect(problems('max_connections')).toEqual(["0 isn't allowed: leave it empty for unlimited."])
+    // A size range in the unit being typed.
+    expect(valueOf(w, `${field('quic_stream_window')} select`)).toBe('kib')
+    await type(w, `${field('quic_stream_window')} input`, '8')
+    expect(problems('quic_stream_window')).toEqual(['Use 16 to 65536 KiB.'])
+    await w.get(`${field('quic_stream_window')} select`).setValue('mib')
+    expect(problems('quic_stream_window')).toEqual(['Use 16 KiB to 64 MiB.'])
+    await type(w, `${field('quic_stream_window')} input`, '100')
+    expect(problems('quic_stream_window')).toEqual(['Use 16 KiB to 64 MiB.'])
+    // A count's range stays a count.
+    await type(w, `${field('max_streams_per_connection')} input`, '70000')
+    expect(problems('max_streams_per_connection')).toEqual(['Use 1 to 65535.'])
+  })
+
   it('a custom global_limits is shown with Adopt and no second form', async () => {
     await setCustom('- global_limits:\n    max_streams: 4\n')
     const w = await mountView()
@@ -211,6 +238,9 @@ describe('GlobalView', () => {
     expect(sw().attributes('aria-checked')).toBe('true')
 
     // A path of its own, under More options: kept, and changing it is a restart too.
+    // The same disclosure as every form's More options, chevron and all.
+    expect(w.get('[data-test="cache-more"]').classes()).toContain('more')
+    expect(w.get('[data-test="cache-more"] summary').classes()).toContain('more-summary')
     await w.get('[data-test="cache-more"] summary').trigger('click')
     await type(w, '[data-test="cache-path"]', 'picks.lock')
     expect(w.get('[data-test="cache"]').text()).toContain('The .lock suffix is reserved.')
