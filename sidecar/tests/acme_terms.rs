@@ -184,6 +184,17 @@ async fn acme_terms_needs_a_session() {
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn acme_terms_is_behind_the_same_origin_guard() {
+    let (c, t, url) = hub(ok("{}"), Duration::from_secs(5)).await;
+    let r = post(TERMS, &json!({ "directory_url": url }).to_string())
+        .cookie(&t)
+        .origin("https://evil.example")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+}
+
 /// Against the real Let's Encrypt staging directory, with Mozilla's roots:
 /// `cargo test --test acme_terms -- --ignored`. Needs the network.
 #[tokio::test]

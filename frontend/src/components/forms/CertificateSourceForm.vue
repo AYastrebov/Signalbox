@@ -381,7 +381,8 @@ const stateProblems = useProblems(() => 'state_dir')
 .acme-note {
   margin: -8px 0 0;
   padding: 8px 10px;
-  border-left: 3px solid var(--warning);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
   font-size: 0.8rem;
   line-height: 1.5;
   color: var(--text-primary);

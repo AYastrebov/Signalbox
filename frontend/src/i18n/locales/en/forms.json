@@ -913,6 +913,7 @@
       "add": "Add rule",
       "matchYaml": "Match (YAML)",
       "matchYamlHelp": "This Match uses all, not or a nested any, which the conditions can't show. It's saved exactly as written.",
+      "matchYamlChosenHelp": "Saved exactly as written. Use conditions to edit it as conditions again.",
       "toYaml": "Edit Match as YAML",
       "toConditions": "Use conditions",
       "routeYaml": "Route (YAML)",

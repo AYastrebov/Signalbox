@@ -193,6 +193,12 @@ describe('parseDnsUrl', () => {
     expect(parseDnsUrl('udp://')).toBeNull()
     expect(parseDnsUrl('8.8.8.8')).toBeNull()
   })
+
+  it('a URL with no host is refused, though WHATWG reads the path as one', () => {
+    // The form's blank server: shoes' url crate would take `dns-query` for the host.
+    expect(parseDnsUrl('https:///dns-query')).toBeNull()
+    expect(parseDnsUrl('tls://?x')).toBeNull()
+  })
 })
 
 describe('dnsGroupRules', () => {
@@ -346,6 +352,11 @@ describe('dnsGroupWarnings', () => {
   it('a hostname server without a bootstrap only warns (dns.rs:39 asks for IPs; no check enforces it)', () => {
     expect(show(dnsGroupWarnings({ dns_group: 'g', dns_servers: ['tls://dns.example'] }))).toEqual([`dns_servers.0:${d('hostnameNoBootstrap')}`])
     expect(dnsGroupWarnings({ dns_group: 'g', dns_servers: [{ url: 'tls://dns.example', bootstrap_url: 'udp://9.9.9.9' }, 'udp://1.1.1.1', 'system'] })).toEqual([])
+  })
+
+  it('a blank server is a missing host, not a hostname to bootstrap', () => {
+    expect(dnsGroupWarnings({ dns_group: 'g', dns_servers: ['https:///dns-query'] })).toEqual([])
+    expect(show(dnsGroupRules({ dns_group: 'g', dns_servers: ['https:///dns-query'] }, ctx()))).toEqual([`dns_servers.0:${d('url')}`])
   })
 })
 
