@@ -285,6 +285,8 @@ async fn submit(
 struct CheckBody {
     entry: Value,
     id: Option<u32>,
+    /// With `id`, `false` checks the row turned off (the Disable review's impact).
+    enabled: Option<bool>,
 }
 
 async fn check(
@@ -300,8 +302,9 @@ async fn check(
         Some(id) => {
             let at = find(&rows, id)?;
             rows[at].entry = body.entry;
-            // Checked as it would run, even while the row is disabled.
-            rows[at].enabled = true;
+            // Checked as it would run, even while the row is disabled, unless the
+            // check is for turning it off.
+            rows[at].enabled = body.enabled.unwrap_or(true);
         }
         None => rows.push(ManagedEntry {
             id: next_id(&rows),

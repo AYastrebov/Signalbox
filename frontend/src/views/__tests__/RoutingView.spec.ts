@@ -317,3 +317,77 @@ describe('RoutingView: stale saves and focus after review', () => {
     await expectSaveFocusReturn(w, edit)
   })
 })
+
+describe('RoutingView: apply results and changes to a group in use', () => {
+  const plain = (name: string): Obj => ({ rule_group: name, rules: [{ masks: { domain_suffix: ['example.com'] }, action: 'allow' }] })
+  const status = (w: W) => w.get('[data-test="apply-status-text"]').text()
+
+  it('says on the page which revision applied, until the next edit', async () => {
+    await hubWrite('/entries', 'POST', { entry: plain('plain') })
+    const w = await mountView()
+    await rowNamed(w, 'plain').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="rule_group"] input').setValue('plain2')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(w.find('dialog.review-dialog[open]').exists()).toBe(false)
+    const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live
+    expect(status(w)).toBe(`Applied revision ${live}. shoes confirmed it.`)
+    // Opening another edit clears it.
+    await rowNamed(w, 'plain2').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(status(w)).toBe('')
+  })
+
+  it('asks for a second confirmation before deleting or turning off a group in use', async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    await hubWrite('/entries', 'POST', { entry: plain('spare') })
+    const w = await mountView()
+    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    const ack = w.get('.review-dialog [data-test="acknowledge"]')
+    expect(ack.text()).toBe('I understand 1 entry uses strict.')
+    expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeDefined()
+    await ack.get('input').setValue(true)
+    expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeUndefined()
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    await rowNamed(w, 'strict').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.get('.review-dialog [data-test="acknowledge"]').text()).toBe('I understand 1 entry uses strict.')
+    expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeDefined()
+    await w.get('.review-dialog [data-test="cancel"]').trigger('click')
+    await settle()
+    // A group nothing uses applies in one click.
+    await rowNamed(w, 'spare').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-dialog [data-test="acknowledge"]').exists()).toBe(false)
+    expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it("keeps the entries that use a group beside shoes' refusal, on the page too", async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    // shoes refuses the reload, naming the hub's temp file by its absolute path.
+    const msg = 'Reload rejected: unknown rule group strict in /var/lib/shoes-admin/tmp/check-7f3a9c1e2b4d/panel.shoes.yaml'
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) =>
+      i?.method === 'DELETE' && p === '/entries/1'
+        ? new Response(JSON.stringify({ outcome: 'rejected', revision: null, problems: [], shoes_message: msg }), { status: 409 })
+        : mockHubFetch(p, i),
+    )
+    const w = await mountView()
+    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    await w.get('.review-dialog [data-test="acknowledge"] input').setValue(true)
+    await confirmReview(w)
+    const dialog = w.get('dialog.review-dialog[open]')
+    expect(dialog.get('[data-test="outcome-rejected"]').text()).toContain(msg)
+    expect(dialog.get('[data-test="exit-warning"]').text()).toContain('listener edge (Panel)')
+    await dialog.get('[data-test="close"]').trigger('click')
+    await settle()
+    expect(status(w)).toContain(`shoes refused the reload: ${msg}.`)
+    expect(w.get('[data-test="apply-status"]').classes()).toContain('entry-apply-status--failed')
+  })
+})

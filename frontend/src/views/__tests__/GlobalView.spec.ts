@@ -266,3 +266,43 @@ describe('GlobalView: stale saves and focus after review', () => {
     await expectSaveFocusReturn(w, edit)
   })
 })
+
+describe('GlobalView: the impact of turning a row off or on', () => {
+  const checks = () => calls('POST', (p) => p === '/entries/check')
+
+  it('shows reload or restart in the Disable and Enable reviews, from the hub check', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    // The hub answers for the row turned off: a restart here, to tell it from the default.
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+      if (p === '/entries/check' && JSON.parse(String(i?.body)).enabled === false)
+        return new Response(JSON.stringify({ ok: true, problems: [], impact: { kind: 'restart', dropped: ['quic-in'] } }), { status: 200 })
+      return mockHubFetch(p, i)
+    })
+    const w = await mountView()
+    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
+    expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: false })
+    const impact = w.get('dialog[open] [data-test="impact"]').text()
+    expect(impact).toContain('This change needs a full restart of shoes; every connection drops.')
+    expect(impact).toContain('Sessions on these listeners drop: quic-in')
+    await confirmReview(w)
+    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('dialog[open] .review-title').text()).toBe('Enable global limits')
+    expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: true })
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toBe('Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.')
+  })
+
+  it('opens the review without an impact when the check fails', async () => {
+    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) =>
+      p === '/entries/check' ? new Response(JSON.stringify({ message: 'down' }), { status: 500 }) : mockHubFetch(p, i),
+    )
+    const w = await mountView()
+    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await settle()
+    expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
+    expect(w.find('dialog[open] [data-test="impact"]').exists()).toBe(false)
+  })
+})

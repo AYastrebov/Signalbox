@@ -186,6 +186,8 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     editing.value = next
     formValue.value = value
     formKey.value++
+    // A new edit: the last apply's status has said its piece.
+    actions.clearStatus()
     stale.value = null
     refused.value = []
     await nextTick()
@@ -376,6 +378,13 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     },
   })
 
+  /** The apply status's Dismiss: its button goes, so focus goes to the list's or page's heading. */
+  async function dismissStatus() {
+    actions.clearStatus()
+    await nextTick()
+    focusHeading()
+  }
+
   return {
     entries,
     config,
@@ -413,8 +422,10 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     useConflictDraft,
     dropConflictDraft,
     // Review and apply, row actions and Adopt: pending, impact, adoptInfo, starting, busy, ask,
-    // confirm, loadLive, save, rowAction, startAdopt.
+    // confirm, loadLive, save, rowAction, startAdopt; the last apply's `status` (EntryApplyStatus)
+    // and `dismissStatus`.
     review,
+    dismissStatus,
     ...actions,
   }
 }
