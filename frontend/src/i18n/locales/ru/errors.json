@@ -1,13 +1,13 @@
 {
   "errors": {
     "connection": {
-      "invalidUrl": "Это некорректный URL.",
+      "invalidUrl": "Некорректный URL.",
       "badScheme": "URL контроллера должен начинаться с http:// или https://.",
       "wrongSecret": "Неверный секрет.",
       "notShoes": "Что-то ответило, но это не контроллер shoes.",
       "mixedContent": "Смешанное содержимое: панель открыта по HTTPS и не может обращаться к контроллеру по http://. Поставьте контроллер за TLS.",
       "originRefused": "Контроллер не принимает запросы с этого адреса. Добавьте {origin} в cors_origins в записи clash_api_address и перезапустите shoes.",
-      "unreachable": "Контроллер недоступен. Проверьте URL и что в cors_origins есть {origin} (CORS).",
+      "unreachable": "Контроллер недоступен. Проверьте URL и есть ли {origin} в cors_origins (CORS).",
       "timeout": "Контроллер не ответил за {n} с. {unreachable}",
       "httpStatus": "Контроллер ответил HTTP {status}.",
       "httpStatusDetail": "Контроллер ответил HTTP {status}: {detail}.",
