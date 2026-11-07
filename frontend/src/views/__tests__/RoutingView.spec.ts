@@ -16,7 +16,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ListenersView from '../ListenersView.vue'
 import RoutingView from '../RoutingView.vue'
-import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -116,9 +116,10 @@ describe('RoutingView', () => {
     expect(rowNamed(w, 'sys').find('button').exists()).toBe(false)
     expect(rowNamed(w, 'cloudflare').find('[data-test="action-adopt"]').exists()).toBe(true)
     expect(rowNamed(w, 'strict').find('[data-test="action-edit"]').exists()).toBe(true)
-    // Only a rule-set files group offers a reload.
-    expect(rowNamed(w, 'ads').find('[data-test="action-reload"]').exists()).toBe(true)
-    expect(rowNamed(w, 'strict').find('[data-test="action-reload"]').exists()).toBe(false)
+    // Only a rule-set files group offers a reload, in a panel row's More menu.
+    expect(await rowMenu(rowNamed(w, 'ads'))).toEqual(['toggle', 'reload', 'to-yaml', 'delete'])
+    expect(await rowMenu(rowNamed(w, 'strict'))).toEqual(['toggle', 'to-yaml', 'delete'])
+    expect(rowNamed(w, 'ads').find('[data-test="row-menu-list"]').exists()).toBe(false)
   })
 
   it('adds a rule group and a DNS group from a preset through the review dialog', async () => {
@@ -198,7 +199,7 @@ describe('RoutingView', () => {
     await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
     await hubWrite('/entries', 'POST', { entry: { rule_group: 'spare', rules: [{ masks: { any_destination: true }, action: 'block' }] } })
     const w = await mountView()
-    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'strict'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete rule group strict')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')
@@ -208,14 +209,14 @@ describe('RoutingView', () => {
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
     // A rule-set group a mask names warns too, when turned off.
-    await rowNamed(w, 'ads').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'ads'), 'toggle')
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable rule group ads')
     expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('rule group strict (Panel)')
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
     // A group nothing uses deletes without one.
-    await rowNamed(w, 'spare').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'spare'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete rule group spare')
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
@@ -225,7 +226,7 @@ describe('RoutingView', () => {
     await hubWrite('/entries', 'POST', { entry: { dns_group: 'cloudflare', dns_servers: ['https://1.1.1.1/dns-query'] } })
     await hubWrite('/entries', 'POST', { entry: { ...edge, rules: undefined } })
     const w = await mountView()
-    await rowNamed(w, 'cloudflare').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'cloudflare'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete DNS group cloudflare')
     expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('listener edge (Panel)')
@@ -289,7 +290,7 @@ describe('RoutingView', () => {
     await hubWrite('/entries', 'POST', { entry: ads })
     const before = await history()
     const w = await mountView()
-    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'ads'), 'reload')
     await settle()
     expect(w.find('.review-title').text()).toBe('Reload shoes')
     // A confirm step with no diff and no message: nothing in the config changes.
@@ -305,14 +306,14 @@ describe('RoutingView', () => {
 
     // shoes stays silent: unconfirmed, with the way to Logs.
     await setCustom('# mock: silent\n')
-    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'ads'), 'reload')
     await settle()
     await confirmReview(w)
     // The editor's apply moved the live revision under the page: the hub answers 412.
     expect(w.find('.review-dialog [data-test="outcome-stale"]').exists()).toBe(true)
     await w.get('.review-dialog [data-test="load-live"]').trigger('click')
     await settle()
-    await rowNamed(w, 'ads').get('[data-test="action-reload"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'ads'), 'reload')
     await settle()
     await confirmReview(w)
     expect(w.find('.review-dialog [data-test="outcome-unconfirmed"]').exists()).toBe(true)
@@ -380,7 +381,7 @@ describe('RoutingView: apply results and changes to a group in use', () => {
     await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
     await hubWrite('/entries', 'POST', { entry: plain('spare') })
     const w = await mountView()
-    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'strict'), 'delete')
     await settle()
     const ack = w.get('.review-dialog [data-test="acknowledge"]')
     expect(ack.text()).toBe('I understand 1 entry uses strict.')
@@ -389,14 +390,14 @@ describe('RoutingView: apply results and changes to a group in use', () => {
     expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeUndefined()
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
-    await rowNamed(w, 'strict').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'strict'), 'toggle')
     await settle()
     expect(w.get('.review-dialog [data-test="acknowledge"]').text()).toBe('I understand 1 entry uses strict.')
     expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeDefined()
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
     // A group nothing uses applies in one click.
-    await rowNamed(w, 'spare').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'spare'), 'delete')
     await settle()
     expect(w.find('.review-dialog [data-test="acknowledge"]').exists()).toBe(false)
     expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeUndefined()
@@ -413,7 +414,7 @@ describe('RoutingView: apply results and changes to a group in use', () => {
         : mockHubFetch(p, i),
     )
     const w = await mountView()
-    await rowNamed(w, 'strict').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'strict'), 'delete')
     await settle()
     await w.get('.review-dialog [data-test="acknowledge"] input').setValue(true)
     await confirmReview(w)

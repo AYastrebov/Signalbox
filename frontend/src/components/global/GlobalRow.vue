@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // One singleton entry on the Global page (specs/27-protocol-forms.md, "Stage 4", Global): the
-// limits or the selection cache, with its source and a one-line summary. A panel row opens its
-// form; a YAML editor row offers Adopt, and the page then offers no form of its own, since shoes
-// allows one across every file (src/config/validate.rs:138, :147 at v0.3.6); a main.yaml row is
-// read-only. Unnamed, so it's labelled by kind; one of a kind, so no Up or Down.
+// limits or the selection cache, with its source and a one-line summary. A panel row shows Edit
+// and its More menu (row-menu.ts); a YAML editor row offers Adopt, and the page then offers no
+// form of its own, since shoes allows one across every file (src/config/validate.rs:138, :147
+// at v0.3.6); a main.yaml row is read-only. Unnamed, so it's labelled by kind; one of a kind, so no Up or Down.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
+import { rowMenuItems, type RowMenuAction } from '../config/row-menu'
 import type { EntryAction, EntryItem } from '../../composables/useEntriesPage'
 
 export interface GlobalItem extends EntryItem {
@@ -23,7 +25,8 @@ const { t } = useI18n()
 const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
-const hintId = computed(() => `global-hint-${props.item.key.replace(/[^a-z0-9]/gi, '-')}`)
+const menu = computed(() => rowMenuItems(t, { off: disabled.value }))
+const choose = (a: RowMenuAction) => emit('action', a as EntryAction)
 </script>
 
 <template>
@@ -38,21 +41,7 @@ const hintId = computed(() => `global-hint-${props.item.key.replace(/[^a-z0-9]/g
     <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel && item.editable" class="global-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">
-        {{ disabled ? t('listeners.actions.enable') : t('listeners.actions.disable') }}
-      </button>
-      <button
-        type="button"
-        class="ui-btn ui-btn--small"
-        :disabled="busy || disabled"
-        :aria-describedby="disabled ? hintId : undefined"
-        data-test="action-to-yaml"
-        @click="emit('action', 'toYaml')"
-      >
-        {{ t('listeners.actions.toYaml') }}
-      </button>
-      <button type="button" class="ui-btn ui-btn--small ui-btn--danger" :disabled="busy" data-test="action-delete" @click="emit('action', 'delete')">{{ t('listeners.actions.delete') }}</button>
-      <small v-if="disabled" :id="hintId" class="global-hint">{{ t('listeners.toYamlDisabled') }}</small>
+      <ActionMenu :name="item.label" :items="menu" :disabled="busy" @select="choose" />
     </div>
     <div v-else-if="row.source === 'custom' && adoptable && row.entry" class="global-actions">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">

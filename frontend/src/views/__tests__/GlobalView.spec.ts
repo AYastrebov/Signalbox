@@ -15,7 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import GlobalView from '../GlobalView.vue'
-import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -129,6 +129,8 @@ describe('GlobalView', () => {
     expect(row.get('[data-test="global-source"]').text()).toBe('Panel')
     expect(row.get('[data-test="global-summary"]').text()).toContain('Connections 1,000')
     expect(row.get('[data-test="global-summary"]').text()).toContain('QUIC receive window 4 MiB')
+    // Edit in sight, the rest in the More menu; one of a kind, so no moves.
+    expect(await rowMenu(row)).toEqual(['toggle', 'to-yaml', 'delete'])
     await row.get('[data-test="action-edit"]').trigger('click')
     await settle()
     expect(w.get('#global-form-title').text()).toBe('Edit global limits')
@@ -328,7 +330,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
       return mockHubFetch(p, i)
     })
     const w = await mountView()
-    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
     expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: false })
@@ -336,7 +338,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
     expect(impact).toContain('This change needs a full restart of shoes; every connection drops.')
     expect(impact).toContain('Sessions on these listeners drop: quic-in')
     await confirmReview(w)
-    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Enable global limits')
     expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: true })
@@ -349,7 +351,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
       p === '/entries/check' ? new Response(JSON.stringify({ message: 'down' }), { status: 500 }) : mockHubFetch(p, i),
     )
     const w = await mountView()
-    await w.get('[data-test="limits"] [data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
     expect(w.find('dialog[open] [data-test="impact"]').exists()).toBe(false)

@@ -20,7 +20,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import { useEntryDraft } from '../../composables/useEntryDraft'
 import ListenersView from '../ListenersView.vue'
-import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -195,29 +195,35 @@ describe('ListenersView', () => {
     await hubWrite('/entries', 'POST', { entry: socks('a', 1001) })
     await hubWrite('/entries', 'POST', { entry: socks('b', 1002) })
     const w = await mountView()
-    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'a'), 'toggle')
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable a')
     await confirmReview(w)
     expect(rowNamed(w, 'a').find('[data-test="listener-disabled"]').exists()).toBe(true)
-    // A disabled row can't go to YAML: the button says why.
+    // A disabled row can't go to YAML: the menu keeps the item, unavailable, and says why.
+    expect(await rowMenu(rowNamed(w, 'a'))).toEqual(['toggle', '(up)', 'down', '(to-yaml)', 'delete'])
+    await rowNamed(w, 'a').get('[data-test="row-menu"]').trigger('click')
     const toYaml = rowNamed(w, 'a').get('[data-test="action-to-yaml"]')
-    expect(toYaml.attributes('disabled')).toBeDefined()
-    expect(rowNamed(w, 'a').get('[data-test="to-yaml-hint"]').text()).toContain('Enable it first')
+    expect(toYaml.attributes('aria-disabled')).toBe('true')
+    expect(rowNamed(w, 'a').get(`#${toYaml.attributes('aria-describedby')}`).text()).toContain('Enable it first')
+    await toYaml.trigger('click')
+    await settle()
+    expect(w.find('dialog.review-dialog[open]').exists()).toBe(false)
+    await rowNamed(w, 'a').get('[role="menu"]').trigger('keydown', { key: 'Escape' })
 
-    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'a'), 'toggle')
     await settle()
     await confirmReview(w)
     expect(rowNamed(w, 'a').find('[data-test="listener-disabled"]').exists()).toBe(false)
 
-    await rowNamed(w, 'b').get('[data-test="action-up"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'b'), 'up')
     await settle()
     expect(w.find('.review-title').text()).toBe('Move b')
     await confirmReview(w)
     const panel = () => rowsOf(w).filter((r) => r.get('[data-test="listener-source"]').text() === 'Panel').map((r) => r.get('.listener-name').text())
     expect(panel()).toEqual(['b', 'a'])
 
-    await rowNamed(w, 'a').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'a'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete a')
     await confirmReview(w)
@@ -283,7 +289,7 @@ describe('ListenersView', () => {
     await $(w, 'form-close').trigger('click')
     await settle()
 
-    await rowsOf(w)[0].get('[data-test="action-to-yaml"]').trigger('click')
+    await chooseRowAction(rowsOf(w)[0], 'to-yaml')
     await settle()
     expect(w.find('.review-title').text()).toContain('to the YAML editor')
     await confirmReview(w)
@@ -303,7 +309,7 @@ describe('ListenersView', () => {
     await w.get('dialog.review-dialog[open] [data-test="cancel"]').trigger('click')
     await settle()
     expect(isOpen()).toEqual([])
-    await rowNamed(w, 'edge').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'edge'), 'toggle')
     await settle()
     expect(isOpen()).toEqual([expect.stringContaining('Disable edge')])
   })
@@ -493,7 +499,7 @@ describe('ListenersView', () => {
     ;(gone.element as HTMLElement).focus()
     await gone.trigger('click')
     await settle()
-    await rowNamed(w, 'gone').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'gone'), 'delete')
     await settle()
     await confirmReview(w)
     expect($(w, 'listener-form').exists()).toBe(false)
@@ -547,25 +553,55 @@ describe('ListenersView: stale saves and focus after review', () => {
     await expectSaveFocusReturn(w, edit)
   })
 
-  it('returns focus to a row action, or to the list heading once its row is gone', async () => {
+  it('returns focus to a row\'s menu button after an action from its menu, or to the list heading once its row is gone', async () => {
     await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
     await hubWrite('/entries', 'POST', { entry: socks('gone', 1002) })
     const w = await mountView()
-    const toggle = rowNamed(w, 'edge').get('[data-test="action-toggle"]')
-    ;(toggle.element as HTMLElement).focus()
-    await toggle.trigger('click')
+    const menuButton = (name: string) => rowNamed(w, name).get('[data-test="row-menu"]').element
+    await chooseRowAction(rowNamed(w, 'edge'), 'toggle')
     await settle()
     await w.get('dialog.review-dialog[open]').trigger('cancel')
     await settle()
-    expect(document.activeElement).toBe(rowNamed(w, 'edge').get('[data-test="action-toggle"]').element)
+    // The menu's items are gone; its button opened the review.
+    expect(document.activeElement).toBe(menuButton('edge'))
 
-    const del = rowNamed(w, 'gone').get('[data-test="action-delete"]')
-    ;(del.element as HTMLElement).focus()
-    await del.trigger('click')
+    await chooseRowAction(rowNamed(w, 'gone'), 'delete')
     await settle()
     await confirmReview(w)
     expect(rowNamed(w, 'gone')).toBeUndefined()
     expect(document.activeElement?.classList.contains('card-title')).toBe(true)
+  })
+
+  it('keyboard only: opens a row\'s menu, chooses Delete, and Escape puts focus back on the menu button', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    const button = rowNamed(w, 'edge').get('[data-test="row-menu"]')
+    ;(button.element as HTMLElement).focus()
+    // ArrowUp opens the menu on its last item, Delete.
+    await button.trigger('keydown', { key: 'ArrowUp' })
+    await settle()
+    expect(document.activeElement).toBe(rowNamed(w, 'edge').get('[data-test="action-delete"]').element)
+    await rowNamed(w, 'edge').get('[data-test="action-delete"]').trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete edge')
+    await w.get('dialog.review-dialog[open]').trigger('cancel')
+    await settle()
+    expect(document.activeElement).toBe(rowNamed(w, 'edge').get('[data-test="row-menu"]').element)
+  })
+
+  it('keeps focus on a moved row\'s menu button', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 1001) })
+    await hubWrite('/entries', 'POST', { entry: socks('b', 1002) })
+    const w = await mountView()
+    await chooseRowAction(rowNamed(w, 'b'), 'up')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Move b')
+    await confirmReview(w)
+    const panel = rowsOf(w).filter((r) => r.get('[data-test="listener-source"]').text() === 'Panel').map((r) => r.get('.listener-name').text())
+    expect(panel).toEqual(['b', 'a'])
+    // The same row, now first: its Move up is unavailable, and focus is on its menu button.
+    expect(document.activeElement).toBe(rowNamed(w, 'b').get('[data-test="row-menu"]').element)
+    expect(await rowMenu(rowNamed(w, 'b'))).toEqual(['toggle', '(up)', 'down', 'to-yaml', 'delete'])
   })
 })
 
@@ -596,12 +632,12 @@ describe('ListenersView: apply results', () => {
   it('shows it after a row action too, and clears it when the next review opens', async () => {
     await hubWrite('/entries', 'POST', { entry: socks('a', 1001) })
     const w = await mountView()
-    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'a'), 'toggle')
     await settle()
     await confirmReview(w)
     expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
     // A new review clears the old result.
-    await rowNamed(w, 'a').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'a'), 'delete')
     await settle()
     expect(status(w)).toBe('')
     await confirmReview(w)

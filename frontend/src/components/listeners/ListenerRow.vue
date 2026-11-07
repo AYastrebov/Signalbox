@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // One listener in the list: its controller name, source, protocol layers, address and live
-// connections, with the actions its source allows. Panel rows open their form; YAML editor rows
-// offer Adopt; main.yaml rows are read-only.
+// connections, with the actions its source allows. Panel rows show Edit and put the rest behind
+// their More menu (row-menu.ts); YAML editor rows offer Adopt; main.yaml rows are read-only.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
+import { rowMenuItems, type RowMenuAction } from '../config/row-menu'
 import type { EntryRow } from '../../types/hub'
 
 export interface ListenerItem {
@@ -32,7 +34,8 @@ const { t } = useI18n()
 const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
-const hintId = computed(() => `listener-hint-${props.item.key.replace(/[^a-z0-9]/gi, '-')}`)
+const menu = computed(() => rowMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown } }))
+const choose = (a: RowMenuAction) => emit('action', a as ListenerAction)
 </script>
 
 <template>
@@ -54,23 +57,7 @@ const hintId = computed(() => `listener-hint-${props.item.key.replace(/[^a-z0-9]
     <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="listener-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">
-        {{ disabled ? t('listeners.actions.enable') : t('listeners.actions.disable') }}
-      </button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy || !item.canUp" data-test="action-up" @click="emit('action', 'up')">{{ t('listeners.actions.up') }}</button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy || !item.canDown" data-test="action-down" @click="emit('action', 'down')">{{ t('listeners.actions.down') }}</button>
-      <button
-        type="button"
-        class="ui-btn ui-btn--small"
-        :disabled="busy || disabled"
-        :aria-describedby="disabled ? hintId : undefined"
-        data-test="action-to-yaml"
-        @click="emit('action', 'toYaml')"
-      >
-        {{ t('listeners.actions.toYaml') }}
-      </button>
-      <button type="button" class="ui-btn ui-btn--small ui-btn--danger" :disabled="busy" data-test="action-delete" @click="emit('action', 'delete')">{{ t('listeners.actions.delete') }}</button>
-      <small v-if="disabled" :id="hintId" class="listener-hint" data-test="to-yaml-hint">{{ t('listeners.toYamlDisabled') }}</small>
+      <ActionMenu :name="item.label" :items="menu" :disabled="busy" @select="choose" />
     </div>
     <div v-else-if="row.source === 'custom' && adoptable && (row.kind === 'server' || row.kind === 'tun') && row.entry" class="listener-actions">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">{{ t('listeners.actions.adopt') }}</button>
