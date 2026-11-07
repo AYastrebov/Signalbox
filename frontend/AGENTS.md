@@ -80,10 +80,12 @@ src/
 │   │                        RulesSection/RuleCard/ConditionList/MatchYaml and RuleSourcesSection/RuleSourceFields
 │   │                        (rule groups; card-list.ts reorders the cards), DnsServersSection/DnsServerCard and FakeIpSection
 │   │                        (DNS groups), CertificateSourceForm/AcmeTerms and PemForm (certificates),
-│   │                        LimitsForm/LimitField (global limits), SubgroupField (a field's nested group: `fields` from
+│   │                        LimitsForm/LimitField (global limits), MoreOptions (every "More options"), SubgroupField (a field's nested group: `fields` from
 │   │                        registry/nested.ts, a `presence` switch, or `item` cards), IdentityChoice
 │   │                        (TLS/QUIC identity), CertificateField, AddressField, GenerateButton, PublicKey,
 │   │                        OtherFields, ViewYaml
+│   ├── config/              YamlEditor, ReviewDialog, DiffView, HistoryPanel, ProblemsPanel, DriftBanner, MainYamlPanel,
+│   │                        ConfigStatusStrip; EntryStaleBanner, EntryApplyStatus, EntryRowDraft (every entries page)
 │   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27)
 │   ├── exits/               ExitList, ExitRow, ExitWarning, AddExitDialog, exit-info (spec 27, stage 3)
 │   ├── routing/             RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
@@ -101,7 +103,8 @@ src/
 ├── lib/                     app-mode, endpoint, hub-api, hub-apply (apply responses), apply-outcome (their wording), schema-walk
 │                            (JSON Schema walker for the editor and forms), session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations,
-│                            paths (the one resolver for entry paths: rule checks and resolved-path displays)
+│                            paths (the one resolver for entry paths: rule checks and resolved-path displays),
+│                            focus-return (focus back to a control that disabled itself while its dialog was open)
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
 ├── router/                  15 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings

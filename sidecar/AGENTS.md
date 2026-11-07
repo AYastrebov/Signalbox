@@ -33,7 +33,7 @@ src/
     ├── auth.rs      login/logout/me/password, session extractor, same-origin guard, login rate limiter
     ├── status.rs    GET /api/v1/status
     ├── config.rs    /api/v1/config*: the editor's routes over the pipeline, and reload (no revision, for files shoes reads that the hub does not write)
-    ├── entries.rs   /api/v1/entries*: form-managed rows (every kind but the controller), Adopt, Edit as YAML
+    ├── entries.rs   /api/v1/entries*: form-managed rows (every kind but the controller), check (an optional `enabled: false` with `id` checks the row turned off, for the Disable and Delete reviews' impact), Adopt, Edit as YAML
     ├── generate.rs  /api/v1/generate/{kind}: the generators and acme-terms, no-store, nothing logged or audited
     ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status
     ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)

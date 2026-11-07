@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Milestone 3, stages 1 to 4 (spec 27): listeners, exits, routing, certificates and global settings from forms instead of YAML.
+Milestone 3, stages 1 to 5 (spec 27): listeners, exits, routing, certificates and global settings from forms instead of YAML.
 
 ### Added
+- After an apply (a form's save, a row action or Adopt) every entries page says how it went under its header, in the Config page's words ("Applied revision 17. shoes confirmed it."), until you dismiss it or start the next change.
+- The review diff on the entries pages hides every secret (passwords, private and pre-shared keys, UUIDs, a PEM's text) on both sides as "[hidden N]" until you press Show secrets, and a changed secret still shows as changed. The diff opens folded to the change, three lines either side, with Show all lines, under the heading "Changes to panel.shoes.yaml".
+- An edited entry's unsaved draft shows on its row after a reload, with Resume and Discard, as a new entry's does.
+- The Config page links to every page that can adopt what the YAML editor holds: Listeners, Exits, Routing, Certificates and Global.
+- Settings that were a YAML block are fields now: TCP options, H2mux and Trojan's Shadowsocks layer (each a switch), XHTTP limits and the client's pool, resource limits on TUN and WireGuard, VLESS encryption limits, and AnyTLS and NaiveProxy users as cards.
+- The Routing page's DNS groups card has its own Add DNS group button.
 - Routing page (hub mode): every rule group and DNS group from the panel, the YAML editor and `main.yaml`, with its kind, a one-line summary and the entries that use it. Add a rule group, a group of rule-set files or a DNS group (blank, or the Cloudflare, Google, Quad9 and fake IP for TUN presets). Disable, delete, adopt and move back to YAML as on the other pages; deleting, disabling or renaming a group in use warns first and lists its users.
 - The rules form: each rule is a card of conditions (domain and its subdomains, exact domain, subdomains only, pattern, keyword, regex, IP range, port, port range, a rule-set group or file, everything, shoes' legacy address masks) and an action: direct, through an exit, through a chain of exits, or block. A Match the conditions can't show (`all`, `not`, a nested `any`) stays a YAML block on its card, saved exactly as written, and any Match can be switched to YAML and back. Switching a rule to Block keeps its route and rewritten destination and brings them back on an allow action. A rule written the short way (`mask`, one predicate, legacy strings) saves back unchanged.
 - Rule-set files: paths on the hub's machine (shown resolved against the config folder), with the format detected from the extension and a geosite code and attributes for `.dat` files. **Reload shoes** reads replaced files again, with no config change and no revision, for rule-set files and PEM files alike.
@@ -37,11 +43,27 @@ Milestone 3, stages 1 to 4 (spec 27): listeners, exits, routing, certificates an
 - Hub: entries routes under `/api/v1/entries` and key generators under `/api/v1/generate` (Reality and ML-DSA-65 key pairs, the Reality public key for a stored private key, Shadowsocks 2022 passwords, UUIDs, VLESS encryption strings, WireGuard key pairs, Reality short ids). The `/status` feature flags `forms-listeners` and `forms-adopt` gate the page. Mock: `VITE_MOCK_HUB=true` covers all of it.
 
 ### Changed
+- Deleting or disabling an entry that others use asks you to tick "I understand N entries use X" before Apply, and a refusal keeps the list of users beside shoes' message.
+- The Disable, Enable and Delete reviews say whether shoes reloads or restarts, as Add and Save do. Hub: `entries/check` takes `enabled`.
+- A new ACME source starts on Let's Encrypt staging. It can't be saved with terms of service it hasn't accepted, a pasted terms URL has to be accepted or cleared, and a directory change that clears the acceptance says so. A source with stored terms opens with them and fetches only on Check again or a directory change.
+- The hub's duplicate-name message calls a panel row by its kind and name ("the panel's DNS group `x`", "the panel's global limits"), not "panel entry 10".
+- "Used by" names an unnamed listener by its address and protocol ("0.0.0.0:443 · Trojan · TLS").
+- The Vision switch shows only where shoes takes it: VLESS directly inside, without native encryption.
+- Form problems read in the panel's words in both languages: "Enter a whole number." rather than ajv's type names, one message for a value two rules flag, and a size's range in the unit you're typing.
+- Every input, select and textarea shows the buttons' focus ring, in both themes.
+- The Russian copy was read against the English: one term per idea across the pages, natural phrasing, one register.
+- The review and Add dialogs pin their buttons to the bottom edge, so Apply is on the first screen on a phone.
 - A second `global_limits` or `cache_file_path` anywhere (panel, YAML editor or `main.yaml`) is refused by the hub before `shoes check`, as shoes allows one of each, and adding, changing or removing the selection cache's path is reviewed and applied as a restart.
 - On phones (768 px and narrower) the top bar no longer runs off the screen. The Configure pages (Listeners, Exits, Routing, Certificates, Global and Config, hub mode) fold into one Configure item that opens a menu, and Settings, the theme toggle and sign-out or lock move into a More menu, which also shows the connection status. Direct mode has no Configure item; its More menu holds the same controls.
 - Names must be unique within their kind, as shoes 0.3.6 requires: rule groups, PEMs, DNS groups and certificate sources each have their own namespace, and servers, TUNs and client groups share the controller's names. The hub refuses a duplicate across panel entries, the YAML editor and `main.yaml` with a message naming the other entry, before `shoes check` runs.
 
 ### Fixed
+- A save refused because someone else applied first now says on every entries page, not only Listeners, when the entry you were editing changed too.
+- Focus came back to `<body>` after a review dialog opened from a form's Save, the Config page's Apply, a History row's buttons or the cache switch. It now returns to the control that opened it.
+- A new Match switched to YAML opened flagged, and saving it empty listed problems about other rule shapes; it now opens clean and shows only "Add at least one condition.".
+- The Add dialogs scrolled sideways at 375 px.
+- The Connections, Proxies and Rules controls were 22–40 px tall at 768 px; they now meet the 44 px touch size, and the Settings selects have labels.
+- The Global page's cache card had no chevron on its More options.
 - shoes now runs in the config folder, as `shoes check` does, so a relative PEM path or cache path resolves to the same file at runtime as in the check.
 - On a phone, two choices side by side in a form (a rule's action and its exit, a DNS bootstrap and its URL, a listener's routing and its rule group) cut their text short under the select's arrow. A long choice now wraps to its own line.
 - On a phone the protocol picker cut long names short ("TLS, Reality и ShadowTLS"). It now keeps room for the name, and the docs link wraps below it.
