@@ -83,9 +83,4 @@ function onSubmit() {
   font-size: 0.9rem;
   transition: border-color 0.2s;
 }
-
-.field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
 </style>

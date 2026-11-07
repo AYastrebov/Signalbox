@@ -143,6 +143,17 @@ h1 { font-size: 2rem; }
 .page-title { font-size: 2rem; }
 ```
 
+### Focus rings
+
+Buttons (`.ui-btn`) and every `input`, `select` and `textarea` share one ring,
+`outline: 2px solid var(--accent); outline-offset: 2px` on `:focus-visible`; the
+fields' rule is global in `main.css`. Don't take it off a field with
+`outline: none` or swap it for an accent border: a field's border stays a
+hairline (`src/assets/__tests__/focus-ring.spec.ts` fails on a scoped
+`…input:focus { outline: none }`). A control drawn over a hidden input (a
+switch) puts the ring on what it draws, and CodeMirror takes it on
+`&.cm-focused`.
+
 ### No inline styles (except dynamic)
 
 Only use `:style` for truly dynamic values, like a bar width:

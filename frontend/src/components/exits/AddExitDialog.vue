@@ -195,11 +195,6 @@ function onCancel(e: Event) {
   font-size: 0.86rem;
 }
 
-.add-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .add-group {
   display: flex;
   flex-direction: column;

@@ -149,11 +149,6 @@ function saveProbeUrl() {
   font-size: 0.8rem;
 }
 
-.text-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .field-error {
   margin: 6px 0 0;
   font-size: 0.78rem;

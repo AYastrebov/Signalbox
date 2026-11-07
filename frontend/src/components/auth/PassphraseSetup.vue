@@ -100,11 +100,6 @@ function onSubmit() {
   transition: border-color 0.2s;
 }
 
-.field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .field input.error {
   border-color: var(--danger);
 }

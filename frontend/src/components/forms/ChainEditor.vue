@@ -239,11 +239,6 @@ const removeMember = (i: number, j: number) => set(i, { pool: poolOf(props.hops[
   transition: border-color 0.2s;
 }
 
-.hop .form-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .hop .form-input[aria-invalid='true'] {
   border-color: var(--danger-border);
 }

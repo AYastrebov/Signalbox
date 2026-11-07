@@ -37,6 +37,25 @@ describe('session store', () => {
     expect(s.username).toBeNull()
   })
 
+  it('the expected 401 before sign-in logs nothing; any other failure still rejects', async () => {
+    // Chrome still prints its own network line for the 401: the hub has no signed-out answer that isn't one.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const s = useSessionStore()
+      fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+      expect(await s.refresh()).toBe(false)
+      expect(error).not.toHaveBeenCalled()
+      expect(warn).not.toHaveBeenCalled()
+
+      fetchMock.mockResolvedValueOnce(json(500, { message: 'boom' }))
+      await expect(s.refresh()).rejects.toThrow('boom')
+    } finally {
+      error.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
   it('loads features from /status after refresh and login, and clears them on logout', async () => {
     const s = useSessionStore()
     const status = { admin_version: '1', mode: 'hub', shoes: {}, features: ['config-apply'] }

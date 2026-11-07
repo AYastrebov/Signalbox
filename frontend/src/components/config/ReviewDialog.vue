@@ -408,11 +408,6 @@ function confirm() {
   accent-color: var(--accent);
 }
 
-.review-ack input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .review-message {
   display: flex;
   flex-direction: column;
@@ -430,11 +425,6 @@ function confirm() {
   color: var(--text-primary);
   font-family: var(--font-display);
   font-size: 0.9rem;
-}
-
-.review-message input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .review-message small {
