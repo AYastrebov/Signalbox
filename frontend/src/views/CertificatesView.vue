@@ -21,6 +21,7 @@ import type { CertificateAction, CertificateItem } from '../components/certifica
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
+import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
 import type { UseRef } from '../components/exits/ExitRow.vue'
 import EntryForm from '../components/forms/EntryForm.vue'
@@ -68,6 +69,8 @@ const {
   useConflictDraft,
   dropConflictDraft,
   review,
+  status,
+  dismissStatus,
   pending,
   impact,
   adoptInfo,
@@ -164,9 +167,14 @@ function onRowAction(action: CertificateAction, item: CertificateItem) {
   }
   const off = action === 'toggle' && item.row.enabled !== false
   if ((action === 'delete' || off) && item.usedBy.length) {
-    rowWarning.value = { text: t(action === 'delete' ? 'certificates.warn.delete' : 'certificates.warn.disable', { name: item.label }), uses: item.usedBy, selector: false }
+    rowWarning.value = {
+      text: t(action === 'delete' ? 'certificates.warn.delete' : 'certificates.warn.disable', { name: item.label }),
+      uses: item.usedBy,
+      selector: false,
+      ack: t('config.review.inUseAck', { name: item.label, n: item.usedBy.length }, item.usedBy.length),
+    }
   }
-  rowAction(action, item)
+  void rowAction(action, item)
 }
 
 function onSave() {
@@ -221,6 +229,8 @@ const showList = computed(() => desk.value || !editing.value)
         <p class="page-subtitle">{{ t('certificates.subtitle') }}</p>
       </div>
     </header>
+
+    <EntryApplyStatus :outcome="status" @dismiss="dismissStatus" />
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('certificates.loadError', { message: entries.error.value.message }) }}</p>
 
@@ -339,6 +349,7 @@ const showList = computed(() => desk.value || !editing.value)
       :base="pending?.base ?? ''"
       :next="pending?.next ?? ''"
       :impact="impact"
+      :acknowledge="pending?.kind === 'form' ? null : (reviewWarning?.ack ?? null)"
       :mode="pending?.reload ? 'reload' : 'apply'"
       :phase="review.phase.value"
       :outcome="review.outcome.value"

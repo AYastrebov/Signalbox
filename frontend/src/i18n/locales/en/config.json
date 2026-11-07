@@ -102,7 +102,8 @@
         "reloading": "Reloading shoes…",
         "done": "Done"
       },
-      "problemLine": "Line {n}: {message}"
+      "problemLine": "Line {n}: {message}",
+      "inUseAck": "I understand {n} entry uses {name}. | I understand {n} entries use {name}."
     },
     "impact": {
       "none": "This change doesn't alter what shoes runs.",
@@ -179,6 +180,9 @@
         "removed": "Removed: {list}"
       },
       "entriesUnavailable": "Can't compare with the previous revision, so the panel entries it changed aren't listed."
+    },
+    "applyStatus": {
+      "dismiss": "Dismiss"
     }
   }
 }

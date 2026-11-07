@@ -295,3 +295,50 @@ describe('ReviewDialog on panel.shoes.yaml', () => {
     expect(custom.find('[data-test="show-secrets"]').exists()).toBe(false)
   })
 })
+
+describe('ReviewDialog: a change to an entry in use', () => {
+  const ACK = 'I understand 2 entries use strict.'
+  const mountInUse = (props: Partial<Props> = {}) =>
+    mount(ReviewDialog, {
+      props: { open: true, base: 'a: 1\n', next: 'a: 2\n', impact: null, mode: 'apply', acknowledge: ACK, ...props },
+      slots: { notes: '<div data-test="used-by">used by edge</div>' },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+
+  it('keeps Apply off until the operator ticks that they understand', async () => {
+    const w = mountInUse()
+    await flushPromises()
+    const box = w.get('[data-test="acknowledge"]')
+    expect(box.text()).toBe(ACK)
+    expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeDefined()
+    await box.get('input').setValue(true)
+    expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-test="confirm"]').trigger('click')
+    expect(w.emitted('confirm')).toHaveLength(1)
+    // Unticked again on the next open.
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    await flushPromises()
+    expect((w.get('[data-test="acknowledge"] input').element as HTMLInputElement).checked).toBe(false)
+    expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('asks nothing without one', async () => {
+    const w = mountInUse({ acknowledge: null })
+    await flushPromises()
+    expect(w.find('[data-test="acknowledge"]').exists()).toBe(false)
+    expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('keeps the notes beside a refusal, and wraps a long path in shoes’ message', async () => {
+    const path = '/tmp/shoes-admin-check-0123456789abcdef/panel.shoes.yaml'
+    const w = mountInUse({ phase: 'done', outcome: res(409, { outcome: 'rejected', shoes_message: `unknown rule group strict in ${path}` }) })
+    await flushPromises()
+    expect(w.get('[data-test="outcome-rejected"]').text()).toContain(path)
+    expect(w.find('[data-test="used-by"]').exists()).toBe(true)
+    expect(w.find('[data-test="acknowledge"]').exists()).toBe(false)
+    // An applied change has nothing left to warn about.
+    await w.setProps({ outcome: res(200, { outcome: 'applied' }) })
+    expect(w.find('[data-test="used-by"]').exists()).toBe(false)
+  })
+})

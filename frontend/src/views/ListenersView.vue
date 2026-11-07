@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
+import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
@@ -70,6 +71,8 @@ const {
   useConflictDraft,
   dropConflictDraft,
   review,
+  status,
+  dismissStatus,
   pending,
   impact,
   adoptInfo,
@@ -165,6 +168,8 @@ const showList = computed(() => desk.value || !editing.value)
         <p class="page-subtitle">{{ t('listeners.subtitle') }}</p>
       </div>
     </header>
+
+    <EntryApplyStatus :outcome="status" @dismiss="dismissStatus" />
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('listeners.loadError', { message: entries.error.value.message }) }}</p>
 

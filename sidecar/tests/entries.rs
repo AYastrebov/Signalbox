@@ -819,6 +819,12 @@ async fn check_reports_a_clash_and_passes_a_good_entry() {
     let v = check(json!({ "entry": server("edge", 1091), "id": 1 })).await;
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["impact"].is_object());
+    // The row as it is changes nothing; turned off, shoes reloads without it.
+    let v = check(json!({ "entry": server("edge", 1090), "id": 1 })).await;
+    assert_eq!(v["impact"]["kind"], "none", "{v}");
+    let v = check(json!({ "entry": server("edge", 1090), "id": 1, "enabled": false })).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["impact"]["kind"], "reload", "{v}");
 }
 
 #[tokio::test]

@@ -761,15 +761,15 @@ function entryToYaml({ b, rows, custom }: EntryCtx, id: number) {
 }
 
 function checkEntry(init: RequestInit): Response {
-  const b = body<{ entry?: unknown; id?: number }>(init)
+  const b = body<{ entry?: unknown; id?: number; enabled?: boolean }>(init)
   const refused = requireFormKind(b.entry)
   if (refused) return refused
   const rows = [...liveManaged()]
   if (b.id !== undefined) {
     const at = rows.findIndex((r) => r.id === b.id)
     if (at < 0) return json(404, { message: 'Not found' })
-    // Checked as it would run, even while the row is disabled.
-    rows[at] = { ...rows[at], entry: b.entry as Record<string, unknown>, enabled: true }
+    // Checked as it would run, even while the row is disabled, unless it's checked turned off.
+    rows[at] = { ...rows[at], entry: b.entry as Record<string, unknown>, enabled: b.enabled ?? true }
   } else {
     rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: b.entry as Record<string, unknown> })
   }

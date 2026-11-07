@@ -568,3 +568,43 @@ describe('ListenersView: stale saves and focus after review', () => {
     expect(document.activeElement?.classList.contains('card-title')).toBe(true)
   })
 })
+
+describe('ListenersView: apply results', () => {
+  const status = (w: W) => w.get('[data-test="apply-status-text"]').text()
+  const liveId = async () => ((await (await mockHubFetch('/entries')).json()) as EntriesView).live
+
+  it('shows the revision and the outcome after a form apply, without taking focus', async () => {
+    const w = await mountView()
+    expect(status(w)).toBe('')
+    const add = $(w, 'add-listener').element as HTMLElement
+    add.focus()
+    await addFromPreset(w, 'socks5')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+    expect(w.get('[data-test="apply-status-text"]').attributes('role')).toBe('status')
+    // Focus went where the review sends it, not to the status.
+    expect(document.activeElement).toBe($(w, 'add-listener').element)
+    // Dismissed, focus lands on the page heading rather than on nothing.
+    await $(w, 'apply-status-dismiss').trigger('click')
+    await settle()
+    expect(status(w)).toBe('')
+    expect(document.activeElement?.classList.contains('card-title') || document.activeElement?.classList.contains('page-title')).toBe(true)
+  })
+
+  it('shows it after a row action too, and clears it when the next review opens', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'a').get('[data-test="action-toggle"]').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+    // A new review clears the old result.
+    await rowNamed(w, 'a').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(status(w)).toBe('')
+    await confirmReview(w)
+    expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+  })
+})
