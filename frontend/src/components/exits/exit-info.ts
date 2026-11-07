@@ -3,6 +3,7 @@
 import { groupReferences } from '../../forms/exit-rules'
 import { clientProtocolSpec } from '../../forms/registry'
 import { t } from '../../i18n'
+import { entriesByName } from '../listeners/listener-info'
 import type { EntryRow } from '../../types/hub'
 
 type Obj = Record<string, unknown>
@@ -13,15 +14,7 @@ const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefine
  * Every client group shoes reads, by name, from every source. A disabled panel row isn't
  * rendered, so shoes doesn't know its name and neither does this map.
  */
-export function clientGroups(rows: EntryRow[]): Map<string, Obj> {
-  const out = new Map<string, Obj>()
-  for (const r of rows) {
-    if (r.kind !== 'client_group' || !r.entry || (r.source === 'panel' && r.enabled === false)) continue
-    const name = r.entry.client_group
-    if (typeof name === 'string' && name && !out.has(name)) out.set(name, r.entry)
-  }
-  return out
-}
+export const clientGroups = (rows: EntryRow[]): Map<string, Obj> => entriesByName(rows, 'client_group')
 
 /** The rows of every source whose entry names the group `name` (not the group itself). */
 export function usedBy(rows: EntryRow[], name: string): EntryRow[] {

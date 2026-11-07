@@ -7,6 +7,7 @@
 // `dns: {servers}` (alias `server`) and a DNS group's `dns_servers` (alias `dns_server`) hold
 // server specs, where a plain string may name a group, and `bootstrap_url` may too
 // (src/config/types/dns.rs:35-93, :189-211).
+import { isObj } from '../../forms/field-shape'
 import { entriesByName } from '../listeners/listener-info'
 import { isSourceItem, ruleGroupKind } from '../../forms/routing-rules'
 import { t } from '../../i18n'
@@ -15,7 +16,6 @@ import type { EntryRow } from '../../types/hub'
 export { ruleGroupKind }
 
 type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
 const pick = (o: Obj, ...keys: string[]) => keys.find((k) => Object.hasOwn(o, k))
 

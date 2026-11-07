@@ -160,6 +160,21 @@ export function namesInUse(rows: EntryRow[], except?: string): string[] {
   return [...out]
 }
 
+/**
+ * The names other entries of `kind` hold, from every source, a disabled panel row's included (the
+ * hub's name check counts it, so re-enabling it can't clash), for a rule group's, DNS group's,
+ * certificate source's or PEM's name check: each kind is its own namespace (names.rs `namespace`).
+ */
+export function kindNamesInUse(rows: EntryRow[], kind: 'rule_group' | 'dns_group' | 'certificate_source' | 'pem', except?: string): string[] {
+  const out = new Set<string>()
+  for (const r of rows) {
+    if (r.kind !== kind || (except && rowKey(r) === except)) continue
+    const name = r.entry?.[kind]
+    if (typeof name === 'string' && name) out.add(name)
+  }
+  return [...out]
+}
+
 /** Ports other listeners and the controller use, ranges expanded, for the form's port warning. */
 export function portsInUse(rows: EntryRow[], except?: string): number[] {
   const out = new Set<number>()
@@ -168,27 +183,11 @@ export function portsInUse(rows: EntryRow[], except?: string): number[] {
 }
 
 /**
- * Rule groups a listener's `rules` can name: policy groups only. A group of rule-set files is
- * referenced through a mask, never by name (shoes-config-model.md §5).
- */
-export function policyGroups(rows: EntryRow[]): string[] {
-  const out: string[] = []
-  for (const r of rows) {
-    const e = r.entry
-    if (r.kind !== 'rule_group' || !e || typeof e.rule_group !== 'string') continue
-    const raw = e.rules ?? e.rule
-    const items = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]
-    if (items.length && items.every((i) => isObj(i) && !('path' in i))) out.push(e.rule_group)
-  }
-  return out
-}
-
-/**
  * Every entry of `kind` by its name key, from every source, first one winning; a disabled panel
  * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
- * `dnsGroups`).
+ * `dnsGroups`, `clientGroups`, `certificateSources`).
  */
-export function entriesByName(rows: EntryRow[], kind: 'rule_group' | 'dns_group' | 'certificate_source' | 'pem'): Map<string, Record<string, unknown>> {
+export function entriesByName(rows: EntryRow[], kind: 'client_group' | 'rule_group' | 'dns_group' | 'certificate_source' | 'pem'): Map<string, Record<string, unknown>> {
   const out = new Map<string, Record<string, unknown>>()
   for (const r of rows) {
     const name = r.entry?.[kind]

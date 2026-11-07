@@ -12,6 +12,7 @@ import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { RULE_FORMAT_DETECT_KEY, RULE_SOURCE_FIELDS, RULE_SOURCE_FORMATS } from '../../forms/registry'
 import type { RuleSourceFormat } from '../../forms/registry/types'
 import { expand } from '../../lib/schema-walk'
+import { resolvedPath } from '../../lib/paths'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
@@ -60,18 +61,7 @@ const formatProblems = useProblems(() => (plain.value ? [] : at('format')))
 const behaviorProblems = useProblems(() => (plain.value || !showBehavior.value ? [] : at('behavior')))
 
 /** The path the file resolves to, when it is relative and the config dir is known. */
-const resolved = computed(() => {
-  const dir = form.dirs?.config
-  const p = file.value
-  if (!dir || p === '' || p.startsWith('/')) return null
-  const out: string[] = []
-  for (const s of [...dir.split('/'), ...p.split('/')]) {
-    if (s === '' || s === '.') continue
-    if (s === '..') out.pop()
-    else out.push(s)
-  }
-  return `/${out.join('/')}`
-})
+const resolved = computed(() => resolvedPath(file.value, form.dirs))
 const resolvedId = `${uid}-resolved`
 
 /** A source with nothing but its path is written as the plain string it came as. */

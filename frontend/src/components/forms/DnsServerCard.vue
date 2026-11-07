@@ -62,6 +62,7 @@ import { computed, shallowRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { DNS_SERVER_FIELDS } from '../../forms/registry'
+import { isUrlString } from '../../forms/routing-rules'
 import { expand } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
 import { pathOf, useForm, useProblems } from './context'
@@ -86,8 +87,6 @@ const { t } = useI18n()
 const form = useForm()
 
 const fp = (v: unknown) => JSON.stringify(v ?? null)
-/** DnsServerSpec::is_url_string (dns.rs:82-84): any other string names a DNS group. */
-const isUrlString = (s: string) => s === 'system' || s.includes('://')
 const kindOf = (v: unknown): Kind => (typeof v === 'string' && !isUrlString(v) ? 'group' : 'server')
 const kind = computed(() => kindOf(props.value))
 const base = computed(() => pathOf(props.segments))

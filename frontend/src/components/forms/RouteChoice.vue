@@ -1,10 +1,10 @@
 <script lang="ts">
+import { isObj } from '../../forms/field-shape'
 import { chainRules } from '../../forms/exit-rules'
 import { isPolicyGroup } from '../../forms/routing-rules'
 import type { FieldProblem } from '../../forms/rules'
 
 type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 export type RulesMode = 'direct' | 'block' | 'group' | 'exit' | 'chain' | 'custom'
 export type DnsMode = 'system' | 'group' | 'custom'

@@ -1018,6 +1018,8 @@
       "termsPaste": "Terms URL, from the CA's site",
       "termsStale": "The entry accepts {url}, which isn't the directory's current terms. Issuance fails until you accept these.",
       "termsAccept": "I accept these terms",
+      "termsUnsafe": "The directory's terms aren't an https URL, so they can't be accepted here:",
+      "termsPasteHttps": "The terms URL must start with https://.",
       "termsRetry": "Read the terms again"
     },
     "pem": {

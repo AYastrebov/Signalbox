@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { isPemFile, pemContents, resolvedPath, summary, usedBy } from '../certificate-info'
+import { resolvedPath } from '../../../lib/paths'
+import { isPemFile, pemContents, summary, usedBy } from '../certificate-info'
 
 const row = (kind: string, entry: Record<string, unknown>, source: EntryRow['source'] = 'panel', id = 1): EntryRow =>
   ({ source, id, index: id - 1, kind, entry, enabled: true }) as EntryRow
