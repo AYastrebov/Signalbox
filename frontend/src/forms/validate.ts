@@ -41,28 +41,66 @@ function pathOf(pointer: string): string {
     .join('.')
 }
 
+const schemaKey = (k: string) => `forms.problem.schema.${k}`
+
+/** The JSON types, in the order a message names them. */
+const TYPES = ['integer', 'number', 'string', 'boolean', 'array', 'object', 'null'] as const
+/** The sets of more than one type the pinned schema accepts somewhere (null aside), by message. */
+const TYPE_SETS = ['integerString', 'booleanObject', 'objectString', 'arrayString', 'arrayObject', 'arrayObjectString'] as const
+
+/** Every message key the validator can emit, for the English and Russian check. */
+export const SCHEMA_MESSAGE_KEYS: string[] = [
+  ...['unknownKey', 'enum', 'minItems', 'maxItems', 'minLength', 'minProperties', 'maxProperties', 'minimum', 'maximum', 'pattern', 'format', 'const', 'uniqueItems', 'anyOf'],
+  ...TYPES.map((t) => `type.${t}`),
+  ...TYPE_SETS.map((t) => `types.${t}`),
+].map(schemaKey)
+
+/**
+ * The panel's message for a value of the wrong type, from the types the schema accepts there:
+ * what to enter, never the JSON type names. `null` only means the key may be left out, so it
+ * isn't named beside another type; a whole number is also a number.
+ */
+function typeProblem(path: string, accepted: Iterable<string>): FieldProblem {
+  const set = new Set(accepted)
+  if (set.size > 1) set.delete('null')
+  if (set.has('integer') && set.has('number')) set.delete('integer')
+  const one = [...set]
+  if (one.length === 1 && (TYPES as readonly string[]).includes(one[0])) return { path, messageKey: schemaKey(`type.${one[0]}`) }
+  const combo = one.sort().map((t, i) => (i ? t[0].toUpperCase() + t.slice(1) : t)).join('')
+  if ((TYPE_SETS as readonly string[]).includes(combo)) return { path, messageKey: schemaKey(`types.${combo}`) }
+  return { path, messageKey: schemaKey('anyOf') }
+}
+
 function problem(e: ErrorObject): FieldProblem | null {
   const base = pathOf(e.instancePath)
   const at = (key: string) => (base ? `${base}.${key}` : key)
   switch (e.keyword) {
     case 'additionalProperties':
-      return { path: at(String(e.params.additionalProperty)), messageKey: 'forms.problem.schema.unknownKey', params: { key: String(e.params.additionalProperty) } }
+      return { path: at(String(e.params.additionalProperty)), messageKey: schemaKey('unknownKey'), params: { key: String(e.params.additionalProperty) } }
     case 'required':
       return { path: at(String(e.params.missingProperty)), messageKey: 'forms.problem.required' }
     case 'enum':
-      return { path: base, messageKey: 'forms.problem.schema.enum', params: { allowed: (e.params.allowedValues as unknown[]).join(', ') } }
+      return { path: base, messageKey: schemaKey('enum'), params: { allowed: (e.params.allowedValues as unknown[]).join(', ') } }
     case 'type':
-      return { path: base, messageKey: 'forms.problem.schema.type', params: { type: String(e.params.type) } }
-    case 'minItems':
+      // ajv's `params.type` is the schema's list joined with commas ("integer,null").
+      return typeProblem(base, String(e.params.type).split(','))
     case 'minimum':
     case 'maximum':
+    case 'maxItems':
+    case 'maxProperties':
+      return { path: base, messageKey: schemaKey(e.keyword), params: { limit: Number(e.params.limit) } }
+    // The pinned schema's minLength and minProperties are all 1: "can't be empty", "add a key".
+    case 'minLength':
+    case 'minProperties':
+    case 'minItems':
     case 'pattern':
     case 'format':
     case 'const':
     case 'uniqueItems':
-      return { path: base, messageKey: `forms.problem.schema.${e.keyword}` }
+      return { path: base, messageKey: schemaKey(e.keyword) }
     default:
-      // oneOf, if, allOf and not only wrap the specific failures reported next to them.
+      // oneOf, if, allOf and not only wrap the specific failures reported next to them (the
+      // schema's one `not` refuses another kind's key, which additionalProperties names too).
       // anyOf is handled in validateEntry, where its sibling errors are known.
       return null
   }
@@ -73,7 +111,8 @@ function problem(e: ErrorObject): FieldProblem | null {
  * - the sibling `type`/`enum` errors at exactly P are dropped;
  * - if some error sits deeper than P, only the deeper ones are kept (the branch that
  *   matched the value's shape failed inside it);
- * - otherwise one problem at P lists the accepted types.
+ * - otherwise one problem at P: the values to pick from when some branch is an enum, else
+ *   what to enter, from the accepted types.
  */
 function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: FieldProblem[] } {
   const drop = new Set<ErrorObject>()
@@ -85,15 +124,14 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
     const deeper = errors.some((e) => e.instancePath.startsWith(`${p}/`) && e.keyword !== 'anyOf')
     if (deeper) continue
     const types = new Set<string>()
+    const values: string[] = []
     for (const e of siblings) {
       if (e.keyword === 'type') String(e.params.type).split(',').forEach((t) => types.add(t))
-      else (e.params.allowedValues as unknown[]).forEach((v) => types.add(String(v)))
+      else (e.params.allowedValues as unknown[]).forEach((v) => values.push(String(v)))
     }
-    extra.push(
-      types.size
-        ? { path: pathOf(p), messageKey: 'forms.problem.schema.anyOfTypes', params: { types: [...types].join(', ') } }
-        : { path: pathOf(p), messageKey: 'forms.problem.schema.anyOf' },
-    )
+    if (values.length) extra.push({ path: pathOf(p), messageKey: schemaKey('enum'), params: { allowed: values.join(', ') } })
+    else if (types.size) extra.push(typeProblem(pathOf(p), types))
+    else extra.push({ path: pathOf(p), messageKey: schemaKey('anyOf') })
   }
   return { drop, extra }
 }

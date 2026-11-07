@@ -13,6 +13,7 @@ import { CACHE_FILE_NAME } from '../../forms/registry/global'
 import type { EntryRow, HubDirs } from '../../types/hub'
 import { resolvedPath } from '../../lib/paths'
 import FieldShell from '../forms/FieldShell.vue'
+import MoreOptions from '../forms/MoreOptions.vue'
 
 type Obj = Record<string, unknown>
 
@@ -77,8 +78,7 @@ function toggle() {
       </ul>
     </div>
 
-    <details class="cache-more" :open="moreOpen" data-test="cache-more" @toggle="moreOpen = ($event.target as HTMLDetailsElement).open">
-      <summary class="cache-more-summary">{{ t('forms.more') }}</summary>
+    <MoreOptions v-model:open="moreOpen" data-test="cache-more">
       <div class="cache-more-body">
         <FieldShell path="cache_file_path" :label="t('forms.field.cacheFilePath')" :help="t('forms.help.cacheFilePath')" :problems="problems" :submitted="false">
           <template #default="{ id, describedby, invalid }">
@@ -104,7 +104,7 @@ function toggle() {
           <button v-if="changed" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="cache-reset" @click="text = current">{{ t('global.cache.reset') }}</button>
         </div>
       </div>
-    </details>
+    </MoreOptions>
   </div>
 </template>
 
@@ -220,27 +220,10 @@ function toggle() {
   padding-left: 1.1rem;
 }
 
-.cache-more {
-  min-width: 0;
-  border-top: 1px solid var(--border);
-  padding-top: 4px;
-}
-
-.cache-more-summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
 .cache-more-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 8px;
 }
 
 .cache-resolved {

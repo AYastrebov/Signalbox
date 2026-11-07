@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import en from '../../i18n/locales/en/forms.json'
+import ru from '../../i18n/locales/ru/forms.json'
+import type { FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
+
+/** A problem's text, as the forms show it: the message with its named params filled in. */
+function say(p: FieldProblem, locale: 'en' | 'ru' = 'en'): string {
+  const text = p.messageKey.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], { en, ru }[locale])
+  if (typeof text !== 'string') return p.messageKey
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (p.params && k in p.params ? String(p.params[k]) : m))
+}
 
 const good = { name: 'edge', address: '0.0.0.0:443', protocol: { type: 'trojan', password: 'p' } }
 
@@ -44,16 +54,16 @@ describe('validateEntry', () => {
     it('a shape mismatch gives one problem listing the accepted types', () => {
       const rules = validateEntry({ ...good, rules: 7 }).filter((p) => p.path === 'rules')
       expect(rules).toHaveLength(1)
-      expect(rules[0].messageKey).toBe('forms.problem.schema.anyOfTypes')
+      expect(rules[0].messageKey).toBe('forms.problem.schema.types.arrayObjectString')
       const address = validateEntry({ ...good, address: 5 }).filter((p) => p.path === 'address')
       expect(address).toHaveLength(1)
-      expect(address[0].params?.types).toMatch(/string/)
-      expect(address[0].params?.types).toMatch(/array/)
+      expect(say(address[0])).toBe('Enter text or a list.')
+      expect(say(address[0], 'ru')).toBe('Введите текст или список.')
     })
     it('an error deeper than the anyOf wins over the wrapper', () => {
       const problems = validateEntry({ ...good, quic_settings: { num_endpoints: 'x' } })
       expect(problems.filter((p) => p.path === 'quic_settings')).toEqual([])
-      expect(problems.some((p) => p.path === 'quic_settings.num_endpoints' && p.messageKey === 'forms.problem.schema.type')).toBe(true)
+      expect(problems.some((p) => p.path === 'quic_settings.num_endpoints' && p.messageKey === 'forms.problem.schema.type.integer')).toBe(true)
     })
     it('a valid value of an anyOf field raises nothing', () => {
       expect(validateEntry({ ...good, address: ['0.0.0.0:1'], quic_settings: null })).toEqual([])
@@ -76,5 +86,58 @@ describe('validateEntry', () => {
     expect(validateEntry({ device_name: 'tun0', bogus: 1 }, 'tun').some((p) => p.path === 'bogus')).toBe(true)
     // A TUN isn't a server entry.
     expect(validateEntry({ device_name: 'tun0', address: '10.0.0.1' }).length).toBeGreaterThan(0)
+  })
+
+  describe("the panel's words, not ajv's", () => {
+    // JSON type names, as ajv lists them ("integer,null"), and unfilled placeholders.
+    const RAW = /\b(integer|string|boolean|array|object|null)\b|of type|\{|\}/
+
+    it('a limit that is not a number reads as the panel message, in both languages (#70)', () => {
+      const ps = validateEntry({ global_limits: { max_connections: 'abc' } }, 'global_limits').filter((p) => p.path === 'global_limits.max_connections')
+      expect(ps).toHaveLength(1)
+      expect(say(ps[0])).toBe('Enter a whole number.')
+      expect(say(ps[0], 'ru')).toBe('Введите целое число.')
+    })
+
+    it("another form's type error reads the same way", () => {
+      const ps = validateEntry({ ...good, quic_settings: { num_endpoints: 'x' } }).filter((p) => p.path === 'quic_settings.num_endpoints')
+      expect(ps.map((p) => say(p))).toEqual(['Enter a whole number.'])
+      const name = validateEntry({ ...good, name: 7 }).filter((p) => p.path === 'name')
+      expect(name.map((p) => say(p))).toEqual(['Enter text.'])
+    })
+
+    it('a range names its bound', () => {
+      const ps = validateEntry({ global_limits: { max_streams_per_connection: 70000 } }, 'global_limits').filter((p) => p.path === 'global_limits.max_streams_per_connection')
+      expect(ps.map((p) => say(p))).toEqual(['Use 65535 or less.'])
+    })
+
+    it('no message leaks a JSON type name or an unfilled placeholder', () => {
+      const bad: [unknown, Parameters<typeof validateEntry>[1]][] = [
+        [{ global_limits: { max_connections: 'abc', reload_grace_secs: true, quic_receive_window: 1.5 } }, 'global_limits'],
+        [{ global_limits: 'x' }, 'global_limits'],
+        [{ ...good, address: 5, rules: 7, transport: 3, quic_settings: { num_endpoints: 'x' }, name: [] }, 'server'],
+        [{ ...good, protocol: { type: 'trojan', password: 5 } }, 'server'],
+        [{ cache_file_path: '' }, 'cache_file'],
+        [{ cache_file_path: 5 }, 'cache_file'],
+        [{ dns_group: 'd', dns_servers: 5 }, 'dns_group'],
+        [{ client_group: 'a', client_proxies: 5 }, 'client_group'],
+        [{ rule_group: 'r', rules: [{ masks: 5, action: 'allow' }] }, 'rule_group'],
+        [{ certificate_source: 'c', type: 'files', cert: 5, key: [] }, 'certificate_source'],
+        [{ pem: 'p', path: 5 }, 'pem'],
+        [{ device_name: 5 }, 'tun'],
+      ]
+      let count = 0
+      for (const [entry, kind] of bad) {
+        for (const p of validateEntry(entry, kind)) {
+          for (const locale of ['en', 'ru'] as const) {
+            const text = say(p, locale)
+            count++
+            expect(text, `${kind} ${p.path} ${p.messageKey}`).not.toBe(p.messageKey)
+            expect(text, `${kind} ${p.path} ${p.messageKey}`).not.toMatch(RAW)
+          }
+        }
+      }
+      expect(count).toBeGreaterThan(20)
+    })
   })
 })
