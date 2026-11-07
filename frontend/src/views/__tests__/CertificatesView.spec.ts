@@ -15,6 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import CertificatesView from '../CertificatesView.vue'
+import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -335,5 +336,28 @@ describe('CertificatesView', () => {
     expect(route.path).toBe('/certificates')
     expect(route.meta.feature).toBe('forms-certificates')
     expect(typeof route.components?.default).toBe('function')
+  })
+})
+
+describe('CertificatesView: stale saves and focus after review', () => {
+  it('names the row in a stale save when the newer revision changed it', async () => {
+    await hubWrite('/entries', 'POST', { entry: edge })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="certificate_source"] input').setValue('edge2')
+    await hubWrite('/entries/1', 'PUT', { entry: { ...edge, certificate_source: 'theirs' } })
+    await expectStaleSave(w, true)
+  })
+
+  it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
+    await hubWrite('/entries', 'POST', { entry: edge })
+    const w = await mountView()
+    const edit = () => w.findAll('[data-test="certificate-row"]')[0].get('[data-test="action-edit"]').element
+    ;(edit() as HTMLElement).focus()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="certificate_source"] input').setValue('edge2')
+    await expectSaveFocusReturn(w, edit)
   })
 })

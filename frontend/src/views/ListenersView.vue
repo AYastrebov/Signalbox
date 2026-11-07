@@ -11,6 +11,7 @@ import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
+import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
@@ -188,14 +189,11 @@ const showList = computed(() => desk.value || !editing.value)
           <div class="form-actions">
             <button type="button" class="ui-btn" data-test="form-close" @click="closeForm">{{ t('listeners.form.close') }}</button>
             <button type="button" class="ui-btn ui-btn--danger" data-test="form-discard" @click="discard">{{ t('listeners.form.discard') }}</button>
-            <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save" @click="save">{{ t('listeners.form.save') }}</button>
+            <button ref="formSave" type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save" @click="save">{{ t('listeners.form.save') }}</button>
           </div>
         </div>
 
-        <p v-if="stale" class="form-banner form-banner--warn" role="alert" data-test="form-stale">
-          <span>{{ stale.rowChanged ? `${t('listeners.form.stale', { id: stale.live ?? '?' })} ${t('listeners.form.staleRow')}` : t('listeners.form.stale', { id: stale.live ?? '?' }) }}</span>
-          <button type="button" class="ui-btn ui-btn--small" data-test="form-reload" @click="reloadAll">{{ t('listeners.form.reload') }}</button>
-        </p>
+        <EntryStaleBanner v-if="stale" :live="stale.live" :row-changed="stale.rowChanged" @reload="reloadAll" />
         <div v-if="refused.length" class="form-banner form-banner--danger" role="alert" data-test="form-refused">
           <p>{{ t('listeners.form.refused') }}</p>
           <ul class="form-refused">

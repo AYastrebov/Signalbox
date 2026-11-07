@@ -15,6 +15,7 @@ import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
+import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
 import type { UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups } from '../components/exits/exit-info'
@@ -264,14 +265,11 @@ const showList = computed(() => desk.value || !editing.value)
           <div class="form-actions">
             <button type="button" class="ui-btn" data-test="form-close" @click="closeForm">{{ t('listeners.form.close') }}</button>
             <button type="button" class="ui-btn ui-btn--danger" data-test="form-discard" @click="discard">{{ t('listeners.form.discard') }}</button>
-            <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save" @click="onSave">{{ t('listeners.form.save') }}</button>
+            <button ref="formSave" type="button" class="ui-btn ui-btn--tinted" :disabled="busy || !!conflict" data-test="form-save" @click="onSave">{{ t('listeners.form.save') }}</button>
           </div>
         </div>
 
-        <p v-if="stale" class="form-banner form-banner--warn" role="alert" data-test="form-stale">
-          <span>{{ t('listeners.form.stale', { id: stale.live ?? '?' }) }}</span>
-          <button type="button" class="ui-btn ui-btn--small" data-test="form-reload" @click="reloadAll">{{ t('listeners.form.reload') }}</button>
-        </p>
+        <EntryStaleBanner v-if="stale" :live="stale.live" :row-changed="stale.rowChanged" @reload="reloadAll" />
         <div v-if="refused.length" class="form-banner form-banner--danger" role="alert" data-test="form-refused">
           <p>{{ t('listeners.form.refused') }}</p>
           <ul class="form-refused">

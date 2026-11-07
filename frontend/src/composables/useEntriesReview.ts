@@ -15,6 +15,12 @@ import type { Editing } from './useEntriesPage'
 
 type Obj = Record<string, unknown>
 
+/** The focused control, if any (`<body>` is none). */
+function focused(): HTMLElement | null {
+  const a = document.activeElement
+  return a instanceof HTMLElement && a !== document.body ? a : null
+}
+
 export type EntryAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt'
 
 /** What a row action needs of a list item. */
@@ -74,8 +80,15 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   const impact = shallowRef<Impact | null>(null)
   const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null }>({ first: false, rename: null })
   const starting = shallowRef(false)
+  /**
+   * The control that opened the review, for focus to return to when it closes. A form's Save
+   * disables itself while the hub checks the entry, which drops its focus, so `save` records it
+   * before that.
+   */
+  let opener: HTMLElement | null = null
 
-  function ask(p: Pending, withImpact: Impact | null = null) {
+  function ask(p: Pending, withImpact: Impact | null = null, from: HTMLElement | null = focused()) {
+    opener = from
     pending.value = p
     impact.value = withImpact
     review.show()
@@ -124,6 +137,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     if (form.value.submit().length) return
     const entry = sorted(formValue.value, e.kind)
     const name = editedName.value ?? (e.id === null ? '' : labelOf(e.key))
+    const from = focused()
     starting.value = true
     refused.value = []
     let found: Impact | null = null
@@ -158,6 +172,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         done: finish,
       },
       found,
+      from,
     )
   }
 
@@ -264,5 +279,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
 
   const busy = computed(() => review.phase.value === 'reloading' || starting.value)
 
-  return { pending, impact, adoptInfo, starting, busy, ask, askReload, confirm, loadLive, save, rowAction, startAdopt }
+  /** The review's opener, once: the page returns focus to it when the dialog closes. */
+  function takeOpener() {
+    const o = opener
+    opener = null
+    return o
+  }
+
+  return { pending, impact, adoptInfo, starting, busy, ask, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

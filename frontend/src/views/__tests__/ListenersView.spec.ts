@@ -20,6 +20,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import { useEntryDraft } from '../../composables/useEntryDraft'
 import ListenersView from '../ListenersView.vue'
+import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -368,7 +369,7 @@ describe('ListenersView', () => {
     await $(w, 'form-save').trigger('click')
     await settle()
     await confirmReview(w)
-    expect($(w, 'form-stale').text()).toContain('over it. This listener was changed too')
+    expect($(w, 'form-stale').text()).toContain('over it. This entry was changed in that revision too')
     w.unmount()
 
     // A reload finds the draft under the row id, and doesn't apply it over their change.
@@ -517,5 +518,53 @@ describe('ListenersView', () => {
     expect(route.path).toBe('/listeners')
     expect(route.meta.feature).toBe('forms-listeners')
     expect(typeof route.components?.default).toBe('function')
+  })
+})
+
+describe('ListenersView: stale saves and focus after review', () => {
+  it('names the row in a stale save when the newer revision changed it, and only then', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-test="listener-form"] [data-field="name"] input').setValue('edge-2')
+    await hubWrite('/entries', 'POST', { entry: socks('other', 1002) })
+    await expectStaleSave(w, false)
+    await $(w, 'form-reload').trigger('click')
+    await settle()
+    await hubWrite('/entries/1', 'PUT', { entry: socks('theirs', 1001) })
+    await expectStaleSave(w, true)
+  })
+
+  it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    const edit = () => rowsOf(w).find((r) => r.find('[data-test="action-edit"]').exists())!.get('[data-test="action-edit"]').element
+    ;(edit() as HTMLElement).focus()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-test="listener-form"] [data-field="name"] input').setValue('edge-2')
+    await expectSaveFocusReturn(w, edit)
+  })
+
+  it('returns focus to a row action, or to the list heading once its row is gone', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    await hubWrite('/entries', 'POST', { entry: socks('gone', 1002) })
+    const w = await mountView()
+    const toggle = rowNamed(w, 'edge').get('[data-test="action-toggle"]')
+    ;(toggle.element as HTMLElement).focus()
+    await toggle.trigger('click')
+    await settle()
+    await w.get('dialog.review-dialog[open]').trigger('cancel')
+    await settle()
+    expect(document.activeElement).toBe(rowNamed(w, 'edge').get('[data-test="action-toggle"]').element)
+
+    const del = rowNamed(w, 'gone').get('[data-test="action-delete"]')
+    ;(del.element as HTMLElement).focus()
+    await del.trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(rowNamed(w, 'gone')).toBeUndefined()
+    expect(document.activeElement?.classList.contains('card-title')).toBe(true)
   })
 })

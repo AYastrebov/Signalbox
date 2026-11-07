@@ -16,6 +16,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ListenersView from '../ListenersView.vue'
 import RoutingView from '../RoutingView.vue'
+import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -289,5 +290,30 @@ describe('RoutingView', () => {
     expect(route.path).toBe('/routing')
     expect(route.meta.feature).toBe('forms-routing')
     expect(typeof route.components?.default).toBe('function')
+  })
+})
+
+describe('RoutingView: stale saves and focus after review', () => {
+  const plain = (name: string): Obj => ({ rule_group: name, rules: [{ masks: { domain_suffix: ['example.com'] }, action: 'allow' }] })
+
+  it('names the row in a stale save when the newer revision changed it', async () => {
+    await hubWrite('/entries', 'POST', { entry: plain('plain') })
+    const w = await mountView()
+    await rowNamed(w, 'plain').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="rule_group"] input').setValue('plain2')
+    await hubWrite('/entries/1', 'PUT', { entry: plain('theirs') })
+    await expectStaleSave(w, true)
+  })
+
+  it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
+    await hubWrite('/entries', 'POST', { entry: plain('plain') })
+    const w = await mountView()
+    const edit = () => w.findAll('[data-test="routing-row"]')[0].get('[data-test="action-edit"]').element
+    ;(edit() as HTMLElement).focus()
+    await rowNamed(w, 'plain').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="rule_group"] input').setValue('plain2')
+    await expectSaveFocusReturn(w, edit)
   })
 })
