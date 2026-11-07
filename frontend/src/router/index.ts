@@ -8,11 +8,12 @@ import { getRuntimeApiUrl } from '../lib/runtime-config'
 import { loadAreas, t, type LazyArea } from '../i18n'
 
 // The Configure pages' strings (the forms, Listeners and Exits areas) load with
-// their view, in parallel, and the route renders once both are in. The Routing
-// and Certificates pages use the Listeners and Exits pages' row and dialog strings too.
+// their view, in parallel, and the route renders once both are in. The Routing,
+// Certificates and Global pages use the Listeners and Exits pages' row and dialog strings too.
 const FORMS_AREAS: readonly LazyArea[] = ['forms', 'listeners', 'exits']
 const ROUTING_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'routing']
 const CERTIFICATES_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'certificates']
+const GLOBAL_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'global']
 function withAreas<T>(names: readonly LazyArea[], view: () => Promise<T>): () => Promise<T> {
   return () => Promise.all([view(), loadAreas(names)]).then(([m]) => m)
 }
@@ -72,6 +73,13 @@ const router = createRouter({
       // Lazy, as the Listeners page: the forms load with this route.
       component: withAreas(CERTIFICATES_AREAS, () => import('../views/CertificatesView.vue')),
       meta: { feature: 'forms-certificates' },
+    },
+    {
+      path: '/global',
+      name: 'global',
+      // Lazy, as the Listeners page: the limits form loads with this route.
+      component: withAreas(GLOBAL_AREAS, () => import('../views/GlobalView.vue')),
+      meta: { feature: 'forms-global' },
     },
     {
       path: '/config',

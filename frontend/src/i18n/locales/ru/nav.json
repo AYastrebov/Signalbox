@@ -10,6 +10,7 @@
     "exits": "Выходы",
     "routing": "Маршрутизация",
     "certificates": "Сертификаты",
+    "global": "Общие",
     "configure": "Управление",
     "more": "Ещё",
     "current": "{label}: открыт раздел «{page}»",

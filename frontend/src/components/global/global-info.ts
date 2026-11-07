@@ -1,0 +1,54 @@
+// What the Global page shows of its two singletons (specs/27-protocol-forms.md, "Stage 4",
+// Global): a limits entry as the limits it sets, sizes in KiB or MiB, and the selection cache as
+// its file, with where a relative one resolves. shoes runs in the config dir (the hub starts it
+// there), so a relative `cache_file_path` is read from under it (src/control/store.rs:47-59 at
+// v0.3.6 makes it absolute against the working directory).
+import { t } from '../../i18n'
+import { GLOBAL_LIMIT_FIELDS } from '../../forms/registry/global'
+import type { LimitField } from '../../forms/registry/types'
+import type { HubDirs } from '../../types/hub'
+import { formatNumber } from '../../utils/format'
+import { resolvedPath } from '../certificates/certificate-info'
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+export type SizeUnit = 'kib' | 'mib'
+export const UNIT_BYTES: Record<SizeUnit, number> = { kib: 1024, mib: 1024 * 1024 }
+
+/** The unit a size reads best in: MiB for a whole number of MiB, else KiB. */
+export const unitFor = (bytes: number): SizeUnit => (bytes >= UNIT_BYTES.mib && bytes % UNIT_BYTES.mib === 0 ? 'mib' : 'kib')
+
+/** A size as an input's text in `unit`: a plain number, never locale-formatted, so it reads back. */
+export const inUnit = (bytes: number, unit: SizeUnit) => String(bytes / UNIT_BYTES[unit])
+
+/** A limit field's unit when it opens: its value's, else its default's, else MiB. */
+export function startUnit(field: LimitField, value: unknown): SizeUnit {
+  if (typeof value === 'number' && value > 0) return unitFor(value)
+  return field.default !== undefined ? unitFor(field.default) : 'mib'
+}
+
+/** One limit as a person reads it: `1,000`, `300s`, `4 MiB`. */
+export function limitText(field: LimitField, v: unknown): string {
+  if (typeof v !== 'number') return String(v)
+  if (field.unit === 'seconds') return t('units.seconds', { n: formatNumber(v) })
+  if (field.unit === 'count') return formatNumber(v)
+  const unit = unitFor(v)
+  const n = v / UNIT_BYTES[unit]
+  return t('units.size', { value: formatNumber(n, Number.isInteger(n) ? 0 : 2), unit: t(`units.${unit}`) })
+}
+
+/** A `global_limits` entry's one-line summary: the limits it sets, or that it keeps shoes' defaults. */
+export function limitsSummary(entry: Obj | null): string {
+  const limits = isObj(entry?.global_limits) ? entry.global_limits : {}
+  const set = GLOBAL_LIMIT_FIELDS.filter((f) => limits[f.key] !== undefined && limits[f.key] !== null)
+  if (!set.length) return t('global.limits.defaults')
+  return set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) })).join(' · ')
+}
+
+/** A cache entry's file, with where a relative one resolves. */
+export function cacheSummary(entry: Obj | null, dirs: HubDirs | null): string {
+  const path = typeof entry?.cache_file_path === 'string' ? entry.cache_file_path : ''
+  const resolved = resolvedPath(path, dirs)
+  return resolved ? t('global.summary.resolved', { path, resolved }) : path
+}
