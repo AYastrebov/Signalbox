@@ -10,6 +10,11 @@ export interface ExitWarningInfo {
   uses: UseRef[]
   /** The renamed group is a selector or a selector's member, so its saved pick goes. */
   selector: boolean
+  /**
+   * A delete or a Disable of an entry in use: the sentence the review dialog asks the operator
+   * to tick before Apply (`ReviewDialog` `acknowledge`). A rename has none: the hub's check refuses it.
+   */
+  ack?: string
 }
 
 defineProps<{ warning: ExitWarningInfo }>()

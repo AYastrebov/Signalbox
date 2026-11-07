@@ -4,7 +4,7 @@
 
 **Goal:** Finish M3. Stage 5 fixes everything the real-hub UI/UX test found, extends the coverage test to every kind, reviews the Russian copy, and runs the design pass and the UI/UX test again, so that no major item remains.
 
-**Architecture:** This stage is mostly panel work. The hub changes in one place: the name check's messages, which today call a managed row "panel entry N". It adds no routes, kinds or dependencies.
+**Architecture:** This stage is mostly panel work. The hub changes in two places: the name check's messages, which today call a managed row "panel entry N", and an optional `enabled` field on `entries/check`, so the Disable review can show its impact (Task 3). It adds no routes, kinds or dependencies.
 
 **Tech Stack:** Vue 3.5 + TypeScript, vue-i18n 11, Vitest 5; Rust 1.99.1 for the one hub message. No new npm or cargo dependencies.
 

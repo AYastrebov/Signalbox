@@ -27,7 +27,8 @@ export function useHubEntries(): {
   loading: Ref<boolean>
   error: Ref<ApiRequestError | null>
   load(): Promise<void>
-  check(entry: object, id?: number): Promise<CheckResult>
+  /** `enabled: false` checks row `id` turned off (the Disable review's impact). */
+  check(entry: object, id?: number, enabled?: boolean): Promise<CheckResult>
   add(entry: object, opts?: { note?: string; position?: number; message?: string }): Promise<ApplyResponse>
   replace(id: number, entry: object, opts?: { note?: string; enabled?: boolean; message?: string }): Promise<ApplyResponse>
   remove(id: number, message?: string): Promise<ApplyResponse>
@@ -86,8 +87,8 @@ export function useHubEntries(): {
     return run
   }
 
-  async function check(entry: object, id?: number): Promise<CheckResult> {
-    return expectJson(await hubFetch('/entries/check', jsonInit('POST', { entry, id })))
+  async function check(entry: object, id?: number, enabled?: boolean): Promise<CheckResult> {
+    return expectJson(await hubFetch('/entries/check', jsonInit('POST', { entry, id, enabled })))
   }
 
   const add: ReturnType<typeof useHubEntries>['add'] = (entry, opts = {}) => write('POST', '/entries', { entry, ...opts })

@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, shallowRef, watch } from 'vue
 import { useI18n } from 'vue-i18n'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { ReviewPhase } from '../../composables/useReviewDialog'
+import { FAILED_OUTCOMES, outcomeKey as keyOf, outcomeText as applyOutcomeText, shoesMessage } from '../../lib/apply-outcome'
 import { copyText } from '../../lib/clipboard'
 import type { Impact } from '../../types/hub'
 
@@ -32,8 +33,13 @@ const props = withDefaults(
      * the dialog shows the same text in full, so hiding it there would protect nothing.
      */
     file?: 'custom' | 'panel'
+    /**
+     * A change to an entry others use (its warning is in the `notes` slot): the checkbox's
+     * sentence, which the operator ticks before Apply enables. The notes stay beside a refusal.
+     */
+    acknowledge?: string | null
   }>(),
-  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom' },
+  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null },
 )
 
 const emit = defineEmits<{
@@ -86,6 +92,7 @@ watch(
 const dialog = shallowRef<HTMLDialogElement | null>(null)
 const heading = shallowRef<HTMLElement | null>(null)
 const message = shallowRef('')
+const acknowledged = shallowRef(false)
 const copyState = shallowRef<'idle' | 'copied' | 'failed'>('idle')
 
 const busy = computed(() => props.phase === 'checking' || props.phase === 'reloading')
@@ -108,69 +115,22 @@ const droppedText = computed(() =>
   props.impact?.dropped.length ? t('config.impact.dropped', { list: props.impact.dropped.join(', ') }) : '',
 )
 
-/** The sentence for a finished request, or '' when the dialog is still asking. */
-const outcomeKey = computed(() => {
-  const o = props.outcome
-  if (!o) return null
-  if (o.status === 412) return 'stale'
-  if (o.status === 202) return 'unconfirmed'
-  const kind = o.result?.outcome
-  switch (kind) {
-    case 'rejected':
-      return 'rejected'
-    case 'failed_restored':
-      return 'failedRestored'
-    case 'check_failed':
-      return 'checkFailed'
-    case 'unchanged':
-      return 'unchanged'
-    case 'applied':
-      return 'applied'
-    default:
-      return 'other'
-  }
-})
-
-/** shoes' own words, tidied so the fixed sentence after them reads on: trimmed, ended with a full stop, never empty. */
-const shoesMessage = computed(() => {
-  const raw = (result.value?.shoes_message ?? '').trim()
-  if (!raw) return t('config.outcome.noDetails')
-  return /[.!?]$/.test(raw) ? raw : `${raw}.`
-})
+/** Which sentence a finished request gets, or null while the dialog is still asking. */
+const outcomeKey = computed(() => (props.outcome ? keyOf(props.outcome) : null))
 
 /** A reload's own words for the outcomes that differ from an apply's: nothing was written. */
 const RELOAD_KEYS = new Set(['applied', 'unconfirmed', 'rejected', 'failedRestored', 'checkFailed'])
 
 const outcomeText = computed(() => {
-  if (props.mode === 'reload' && outcomeKey.value && RELOAD_KEYS.has(outcomeKey.value))
-    return t(`config.reloadOutcome.${outcomeKey.value}`, { message: shoesMessage.value })
-  switch (outcomeKey.value) {
-    case 'stale':
-      // With no live revision there's no id to name; the hub's message says what happened.
-      return props.outcome?.live != null
-        ? t('config.stale', { id: props.outcome.live })
-        : (props.outcome?.message ?? t('config.stale', { id: '?' }))
-    case 'unconfirmed':
-      return t('config.outcome.unconfirmed')
-    case 'rejected':
-      return t('config.outcome.rejected', { message: shoesMessage.value })
-    case 'failedRestored':
-      return t('config.outcome.failedRestored', { message: shoesMessage.value })
-    case 'checkFailed':
-      return t('config.outcome.checkFailed')
-    case 'unchanged':
-      return t('config.outcome.unchanged')
-    case 'applied':
-      return t('config.outcome.applied', { id: result.value?.revision?.id ?? '' })
-    case 'other':
-      return props.outcome?.message ?? ''
-    default:
-      return ''
-  }
+  const o = props.outcome
+  if (!o || !outcomeKey.value) return ''
+  if (props.mode === 'reload' && RELOAD_KEYS.has(outcomeKey.value))
+    return t(`config.reloadOutcome.${outcomeKey.value}`, { message: shoesMessage(o) })
+  return applyOutcomeText(o)
 })
 
 const outcomeProblems = computed(() => (outcomeKey.value === 'checkFailed' ? (result.value?.problems ?? []) : []))
-const failed = computed(() => ['rejected', 'failedRestored', 'checkFailed', 'stale'].includes(outcomeKey.value ?? ''))
+const failed = computed(() => !!outcomeKey.value && FAILED_OUTCOMES.has(outcomeKey.value))
 
 watch(
   () => props.open,
@@ -179,6 +139,7 @@ watch(
     if (!el) return
     if (isOpen) {
       message.value = ''
+      acknowledged.value = false
       copyState.value = 'idle'
       diffReady.value = false
       revealed.value = false
@@ -211,6 +172,7 @@ async function copyMine() {
 }
 
 function confirm() {
+  if (props.acknowledge && !acknowledged.value) return
   emit('confirm', message.value.trim())
 }
 </script>
@@ -237,6 +199,8 @@ function confirm() {
           <span class="outcome-shape" aria-hidden="true" />
           <span>{{ outcomeText }}</span>
         </p>
+        <!-- A refusal keeps what the review warned of: the entries that use what was changed. -->
+        <slot v-if="failed" name="notes" />
         <ul v-if="outcomeProblems.length" class="review-problems" data-test="outcome-problems">
           <li v-for="(p, i) in outcomeProblems" :key="i">
             {{ p.line ? t('config.review.problemLine', { n: p.line, message: p.message }) : p.message }}
@@ -301,6 +265,11 @@ function confirm() {
           <p v-if="droppedText">{{ droppedText }}</p>
         </div>
 
+        <label v-if="acknowledge && mode !== 'diff'" class="review-ack" data-test="acknowledge">
+          <input v-model="acknowledged" type="checkbox" :disabled="busy" />
+          <span>{{ acknowledge }}</span>
+        </label>
+
         <label v-if="mode === 'apply'" class="review-message">
           <span>{{ t('config.review.messageLabel') }}</span>
           <input v-model="message" type="text" maxlength="200" autocomplete="off" :disabled="busy" data-test="message" />
@@ -315,7 +284,7 @@ function confirm() {
           <button type="button" class="ui-btn" :disabled="busy" data-test="cancel" @click="emit('close')">
             {{ mode === 'diff' ? t('config.review.close') : t('config.review.cancel') }}
           </button>
-          <button v-if="mode !== 'diff'" type="button" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="confirm" @click="confirm">
+          <button v-if="mode !== 'diff'" type="button" class="ui-btn ui-btn--tinted" :disabled="busy || (!!acknowledge && !acknowledged)" data-test="confirm" @click="confirm">
             {{ busy ? phaseText : mode === 'restore' ? t('config.review.confirmRestore') : mode === 'reload' ? t('config.review.confirmReload') : t('config.review.confirmApply') }}
           </button>
         </div>
@@ -418,6 +387,32 @@ function confirm() {
   color: var(--text-primary);
 }
 
+.review-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.review-ack input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15em 0 0;
+  accent-color: var(--accent);
+}
+
+.review-ack input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .review-message {
   display: flex;
   flex-direction: column;
@@ -461,6 +456,11 @@ function confirm() {
   overflow-wrap: anywhere;
 }
 
+/* A long absolute path in shoes' message wraps inside the box, never past the dialog. */
+.review-outcome > span:last-child {
+  min-width: 0;
+}
+
 .review-outcome--failed {
   border-color: var(--danger-border);
   background: var(--danger-tint);
@@ -483,6 +483,7 @@ function confirm() {
 
 .review-problems {
   margin: 0;
+  overflow-wrap: anywhere;
   padding-left: 1.2em;
   color: var(--text-primary);
   font-family: var(--font-mono);

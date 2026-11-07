@@ -19,6 +19,7 @@ import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
+import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import EntryForm from '../components/forms/EntryForm.vue'
 import CacheSwitch from '../components/global/CacheSwitch.vue'
 import { cacheSummary, limitsSummary } from '../components/global/global-info'
@@ -65,6 +66,8 @@ const {
   useConflictDraft,
   dropConflictDraft,
   review,
+  status,
+  dismissStatus,
   pending,
   impact,
   adoptInfo,
@@ -97,7 +100,7 @@ const cacheOthers = computed(() => cacheRows.value.filter((r) => r.source !== 'p
 const dnsGroups = computed(() => entriesByName(allRows.value, 'dns_group'))
 
 function onRowAction(action: EntryAction, item: GlobalItem) {
-  rowAction(action, item)
+  void rowAction(action, item)
 }
 
 // ── The limits form ──
@@ -175,6 +178,8 @@ const showList = computed(() => desk.value || !editing.value)
         <p class="page-subtitle">{{ t('global.subtitle') }}</p>
       </div>
     </header>
+
+    <EntryApplyStatus :outcome="status" @dismiss="dismissStatus" />
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('global.loadError', { message: entries.error.value.message }) }}</p>
 

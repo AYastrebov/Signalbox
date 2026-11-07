@@ -190,6 +190,9 @@ describe('mock hub entries: mutations', () => {
     expect((await add({ cache_file_path: 'a.json' })).status).toBe(200)
     expect((await check({ cache_file_path: 'a.json' }, 1)).body.impact).toEqual({ kind: 'reload', dropped: [] })
     expect((await check({ cache_file_path: 'b.json' }, 1)).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    // Turning the row off removes the path: the Disable review's check.
+    const off = await send('POST', '/entries/check', { entry: { cache_file_path: 'a.json' }, id: 1, enabled: false }, null)
+    expect(off.body.impact).toEqual({ kind: 'restart', dropped: [] })
     expect((await check(server('edge'))).body.impact).toEqual({ kind: 'reload', dropped: [] })
     // The editor's check sees it too: adding one in the custom text is a restart.
     resetMockHub()

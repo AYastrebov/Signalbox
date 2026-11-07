@@ -81,6 +81,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null }>({ first: false, rename: null })
   const starting = shallowRef(false)
   /**
+   * The last apply's answer, for the page's EntryApplyStatus: set once the review settles, and
+   * cleared when the operator starts another change (a review or a form) or dismisses it.
+   */
+  const status = shallowRef<ApplyResponse | null>(null)
+  const clearStatus = () => (status.value = null)
+  /**
    * The control that opened the review, for focus to return to when it closes. A form's Save
    * disables itself while the hub checks the entry, which drops its focus, so `save` records it
    * before that.
@@ -89,6 +95,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
 
   function ask(p: Pending, withImpact: Impact | null = null, from: HTMLElement | null = focused()) {
     opener = from
+    status.value = null
     pending.value = p
     impact.value = withImpact
     review.show()
@@ -119,6 +126,9 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
       if (res.status === 200 && !p.reload) review.close()
       await p.done?.()
     }
+    // After `done`, which may open a form (an adopted unnamed entry): the page keeps saying how
+    // the apply went once the dialog is gone. A reload made no revision, so its dialog says it.
+    if (res.result && !p.reload) status.value = res
   }
 
   async function loadLive() {
@@ -176,7 +186,24 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     )
   }
 
-  function rowAction(action: EntryAction, item: EntryItem) {
+  /**
+   * What applying a toggle or a delete does to the running shoes: the hub's check of the row
+   * turned on (Enable) or off (Disable, and Delete, which renders the same file). Null when the
+   * check refuses or doesn't answer; the hub checks again when it applies.
+   */
+  async function rowImpact(id: number, entry: Obj, enabled: boolean): Promise<Impact | null> {
+    starting.value = true
+    try {
+      const result = await entries.check(entry, id, enabled)
+      return result.ok ? result.impact : null
+    } catch {
+      return null
+    } finally {
+      starting.value = false
+    }
+  }
+
+  async function rowAction(action: EntryAction, item: EntryItem) {
     const r = item.row
     if (action === 'edit') return openRow(r)
     if (action === 'adopt') return startAdopt(item)
@@ -189,14 +216,22 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     switch (action) {
       case 'toggle': {
         const enabled = r.enabled === false
+        const entry = r.entry
         const after = before.map((m) => (m.id === id ? { ...m, enabled } : m))
-        return ask({
-          kind: 'row',
-          title: title(enabled ? 'enable' : 'disable', name, kind),
-          base: preview(before),
-          next: preview(after),
-          run: (message) => entries.replace(id, r.entry!, { enabled, message: message || undefined }),
-        })
+        // Recorded first: the row's buttons disable themselves while the hub checks.
+        const from = focused()
+        const found = await rowImpact(id, entry, enabled)
+        return ask(
+          {
+            kind: 'row',
+            title: title(enabled ? 'enable' : 'disable', name, kind),
+            base: preview(before),
+            next: preview(after),
+            run: (message) => entries.replace(id, entry, { enabled, message: message || undefined }),
+          },
+          found,
+          from,
+        )
       }
       case 'up':
       case 'down': {
@@ -212,17 +247,24 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
           run: (message) => entries.move(id, position, message || undefined),
         })
       }
-      case 'delete':
-        return ask({
-          kind: 'row',
-          title: title('delete', name, kind),
-          base: preview(before),
-          next: preview(before.filter((m) => m.id !== id)),
-          run: (message) => entries.remove(id, message || undefined),
-          done: () => {
-            if (editing.value?.id === id) closeForm()
+      case 'delete': {
+        const from = focused()
+        const found = await rowImpact(id, r.entry, false)
+        return ask(
+          {
+            kind: 'row',
+            title: title('delete', name, kind),
+            base: preview(before),
+            next: preview(before.filter((m) => m.id !== id)),
+            run: (message) => entries.remove(id, message || undefined),
+            done: () => {
+              if (editing.value?.id === id) closeForm()
+            },
           },
-        })
+          found,
+          from,
+        )
+      }
       case 'toYaml':
         return ask({
           kind: 'row',
@@ -286,5 +328,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, adoptInfo, starting, busy, ask, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, adoptInfo, starting, busy, status, clearStatus, ask, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }
