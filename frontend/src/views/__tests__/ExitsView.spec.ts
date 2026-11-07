@@ -20,7 +20,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ExitsView from '../ExitsView.vue'
-import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -313,5 +313,12 @@ describe('ExitsView: stale saves and focus after review', () => {
     await settle()
     await w.get('[data-field="client_group"] input').setValue('nl2')
     await expectSaveFocusReturn(w, edit)
+  })
+})
+
+describe('ExitsView: an edited row\'s draft', () => {
+  it('shows in the list after a reload, with Resume and Discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await expectRowDraft({ page: 'exits', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'nl') })
   })
 })

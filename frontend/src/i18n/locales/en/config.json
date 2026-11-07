@@ -5,7 +5,13 @@
     "loading": "Loading the configuration…",
     "loadError": "Couldn't load the configuration: {message}",
     "phoneReadOnly": "Use a larger screen to edit. On a phone the config is read-only.",
-    "manageListeners": "Manage in Listeners",
+    "manage": {
+      "listeners": "Manage in Listeners",
+      "exits": "Manage in Exits",
+      "routing": "Manage in Routing",
+      "certificates": "Manage in Certificates",
+      "global": "Manage in Global"
+    },
     "editor": {
       "title": "Custom entries",
       "label": "Custom entries, YAML",
@@ -133,6 +139,13 @@
     "staleCopy": "Copy my text",
     "staleCopied": "Copied. Your text is on the clipboard.",
     "staleCopyFailed": "Couldn't copy. Select the text in the editor and copy it by hand.",
+    "entryDraft": {
+      "found": "Unsaved changes to this entry in this browser.",
+      "resume": "Resume",
+      "discard": "Discard",
+      "resumeLabel": "Resume the unsaved changes to {name}",
+      "discardLabel": "Discard the unsaved changes to {name}"
+    },
     "entryStale": {
       "text": "Someone applied revision {id} while you were editing. Your values are kept: save again to apply them over it.",
       "row": "This entry was changed in that revision too; saving replaces that change.",

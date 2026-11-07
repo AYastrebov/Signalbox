@@ -18,7 +18,7 @@ import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { masksKey, readMasks, writeMasks, type Condition } from '../../forms/masks'
-import { RULE_FIELDS } from '../../forms/registry'
+import { CONDITION_TYPES, RULE_FIELDS } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
 import ConditionList from './ConditionList.vue'
@@ -74,12 +74,35 @@ function onConditions(next: Condition[]) {
     emit('update', { [mk.value]: v, ...rule.value })
   } else setMask(v)
 }
-const readable = computed(() => 'conditions' in readMasks(rule.value[mk.value]))
+// A Match with nothing typed yet (a new rule's blank condition) goes to YAML as no Match, not as
+// `domain_suffix: [""]` flagged required before the operator types; the blank conditions are
+// kept here, so Use conditions brings them back while the YAML stays empty.
+const NO_VALUES = new Set(['none', 'source'])
+const typeOf = new Map(CONDITION_TYPES.map((c) => [c.key, c.value]))
+const blankConditions = (cs: Condition[]) =>
+  cs.length > 0 && cs.every((c) => !NO_VALUES.has(typeOf.get(c.type) ?? '') && c.values.every((v) => String(v).trim() === ''))
+const parked = shallowRef<Condition[] | null>(null)
+const readable = computed(() => {
+  const v = rule.value[mk.value]
+  return v === undefined ? parked.value !== null : 'conditions' in readMasks(v)
+})
 function toYaml() {
+  if (rule.value[mk.value] !== undefined && blankConditions(conditions.value)) {
+    parked.value = conditions.value
+    setMask(undefined)
+  } else parked.value = null
   yamlMatch.value = true
 }
 function toConditions() {
-  const view = readMasks(rule.value[mk.value])
+  const v = rule.value[mk.value]
+  if (v === undefined && parked.value) {
+    const back = parked.value
+    parked.value = null
+    yamlMatch.value = false
+    onConditions(back)
+    return
+  }
+  const view = readMasks(v)
   if (!('conditions' in view)) return
   conditions.value = view.conditions
   yamlMatch.value = false

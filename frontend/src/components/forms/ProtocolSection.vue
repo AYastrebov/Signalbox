@@ -12,7 +12,7 @@
 import { computed, shallowReactive, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { clientProtocolSpec, clientProtocolsFor, protocolSpec, protocolsFor, type Parent, type ProtocolSpec } from '../../forms/registry'
+import { clientProtocolSpec, clientProtocolsFor, protocolSpec, protocolsFor, showsVision, type Parent, type ProtocolSpec } from '../../forms/registry'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
@@ -48,6 +48,8 @@ const selected = computed(() => spec.value?.type ?? type.value)
 
 const parts = computed(() => expand({ $ref: `#/$defs/${client ? 'clientProtocol' : 'serverProtocol'}` }, siblingsOf(obj.value), form.root))
 const fields = computed(() => spec.value?.fields[form.side] ?? [])
+// A TLS or Reality client shows Vision only with VLESS inside (showsVision).
+const skip = computed(() => (client && (type.value === 'tls' || type.value === 'reality') && !showsVision(obj.value, 'client') ? ['type', 'vision'] : ['type']))
 
 const typePath = computed(() => pathOf([...props.segments, 'type']))
 const typeProblems = useProblems(() => [typePath.value, pathOf(props.segments)])
@@ -152,7 +154,7 @@ const rest = computed(() => {
       :parts="parts"
       :segments="segments"
       :name="pathOf(segments)"
-      :skip="['type']"
+      :skip="skip"
       :custom="custom"
       @update="emit('update', $event)"
       @generated="onGenerated"

@@ -56,9 +56,10 @@ let gone = false
 
 /** Names for the editor's completion. The YAML parser comes in lazily, like the editor. */
 async function refreshNames(current: string) {
-  const { collectNames } = await import('../lib/config-names')
+  const [{ collectNames }, { customKinds }] = await Promise.all([import('../lib/config-names'), import('../forms/custom-items')])
   if (gone) return
   names.value = collectNames(current, view.value?.main_yaml ?? '')
+  kinds.value = customKinds(current)
 }
 
 const checkError = shallowRef('')
@@ -175,8 +176,21 @@ function followLive() {
 
 // ── Review and apply ──
 const dialog = useReviewDialog()
-// Listeners written here can be adopted into forms on the Listeners page.
-const formsOn = computed(() => useSessionStore().features.includes('forms-listeners'))
+// Rows written here can be adopted into forms on their page: a link to each page the hub offers
+// whose kinds the editor's text holds.
+const MANAGE_PAGES = [
+  { page: 'listeners', kinds: ['server', 'tun'] },
+  { page: 'exits', kinds: ['client_group'] },
+  { page: 'routing', kinds: ['rule_group', 'dns_group'] },
+  { page: 'certificates', kinds: ['certificate_source', 'pem'] },
+  { page: 'global', kinds: ['global_limits', 'cache_file'] },
+] as const
+/** The kinds of the editor text's items, parsed with the names (lazily, as the editor). */
+const kinds = shallowRef<Set<string>>(new Set())
+const manageLinks = computed(() => {
+  const features = useSessionStore().features
+  return MANAGE_PAGES.filter(({ page, kinds: k }) => features.includes(`forms-${page}`) && k.some((x) => kinds.value.has(x))).map((p) => p.page)
+})
 const candidate = shallowRef('')
 const impact = shallowRef<Impact | null>(null)
 const starting = shallowRef(false)
@@ -431,7 +445,9 @@ onBeforeUnmount(() => {
     <div class="page-header">
       <h1 class="page-title">{{ t('config.title') }}</h1>
       <p class="page-subtitle">{{ t('config.subtitle') }}</p>
-      <RouterLink v-if="formsOn" class="manage-link touch-target" :to="{ name: 'listeners' }" data-test="manage-listeners">{{ t('config.manageListeners') }}</RouterLink>
+      <div v-if="manageLinks.length" class="manage-links">
+        <RouterLink v-for="page in manageLinks" :key="page" class="manage-link touch-target" :to="{ name: page }" :data-test="`manage-${page}`">{{ t(`config.manage.${page}`) }}</RouterLink>
+      </div>
     </div>
 
     <p v-if="error" class="error-banner" role="alert">{{ t('config.loadError', { message: error }) }}</p>
@@ -587,6 +603,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.manage-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
 .manage-link {
   font-size: 0.82rem;
   color: var(--accent);

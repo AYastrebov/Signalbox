@@ -76,6 +76,7 @@ const {
   confirm,
   save,
   rowAction,
+  hasDraft,
 } = useEntriesPage({ page: 'global', kinds: ['global_limits', 'cache_file'], noun: nounOf, label: (r) => nounOf(r.kind) })
 
 const adoptable = computed(() => session.features.includes('forms-adopt'))
@@ -86,6 +87,7 @@ const ordered = computed(() => renderOrder(rows.value))
 const itemOf = (r: EntryRow): GlobalItem => ({
   key: rowKey(r),
   row: r,
+  draft: hasDraft(r),
   label: nounOf(r.kind),
   // Singletons have nothing to name: Adopt never renames one, and no form opens after it.
   named: true,

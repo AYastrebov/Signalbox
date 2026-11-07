@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "address": "127.0.0.1:20443",
+      "protocol": {
+        "type": "tls",
+        "tls_targets": {
+          "localhost": {
+            "cert": "test.crt",
+            "key": "test.key",
+            "vision": true,
+            "protocol": {
+              "type": "trojan",
+              "password": "trojan-secret"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": "requires VLESS as the inner protocol"
+}

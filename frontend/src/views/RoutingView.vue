@@ -22,7 +22,7 @@ import type { UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { controlNames, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
+import { kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
 import { dnsGroups, isSourceRow, ruleGroupKind, ruleGroups, summary, usedBy } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
@@ -78,6 +78,7 @@ const {
   confirm,
   save,
   rowAction,
+  hasDraft,
   askReload,
 } = useEntriesPage({ page: 'routing', kinds: ['rule_group', 'dns_group'], noun: (kind) => t(NOUNS[groupKind(kind)]), label: labelFor })
 
@@ -94,17 +95,8 @@ function labelFor(r: EntryRow): string {
 
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
-const listenerNames = computed(() => controlNames(allRows.value))
 
 const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
-
-/** How the list names an entry that uses a group. */
-function useName(r: EntryRow): string {
-  const e = r.entry ?? {}
-  if (r.kind === 'server' || r.kind === 'tun') return listenerNames.value.get(rowKey(r)) ?? `#${r.index + 1}`
-  for (const k of ['client_group', 'rule_group', 'dns_group', 'name']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
-  return r.name ?? `#${r.index + 1}`
-}
 
 /** Where to change it: a listener on the Listeners page, a group here, a custom entry in the editor; main.yaml is read-only. */
 function useLink(r: EntryRow): RouteLocationRaw | null {
@@ -117,7 +109,7 @@ function useLink(r: EntryRow): RouteLocationRaw | null {
 const usesOf = (kind: GroupKind, name: string): UseRef[] =>
   usedBy(allRows.value, kind, name).map((r) => ({
     key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useName(r) }),
+    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
     source: r.source,
     to: useLink(r),
   }))
@@ -133,6 +125,7 @@ const itemOf = (r: EntryRow): RoutingItem => {
   return {
     key: rowKey(r),
     row: r,
+    draft: hasDraft(r),
     label: labelFor(r),
     named: name !== null,
     kindLabel: kindLabel(r),
@@ -207,12 +200,20 @@ const formTitle = computed(() => {
 // ── Add ──
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
+const addDnsButton = shallowRef<HTMLButtonElement | null>(null)
+/** The kind the Add dialog opens on: each section's Add starts its own. */
+const addStart = shallowRef<'rules' | 'dns'>('rules')
 const allRuleNames = computed(() => [...ruleGroups(allRows.value).keys()])
 const allDnsNames = computed(() => [...dnsGroups(allRows.value).keys()])
 
+function openAdd(start: 'rules' | 'dns') {
+  addStart.value = start
+  addOpen.value = true
+}
+
 function openNew(entry: Obj, kind: EntryKind) {
   addOpen.value = false
-  openEntry(entry, { certificate: false, kind }, addButton.value)
+  openEntry(entry, { certificate: false, kind }, addStart.value === 'dns' ? addDnsButton.value : addButton.value)
 }
 
 const showList = computed(() => desk.value || !editing.value)
@@ -237,7 +238,7 @@ const showList = computed(() => desk.value || !editing.value)
       <div v-show="showList" class="lists">
         <DataCard ref="listCard" class="list-card" :title="t('routing.ruleGroups')" data-test="rule-groups">
           <template #header-actions>
-            <button ref="addButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-routing" @click="addOpen = true">
+            <button ref="addButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-routing" @click="openAdd('rules')">
               {{ t('routing.add') }}
             </button>
           </template>
@@ -257,6 +258,11 @@ const showList = computed(() => desk.value || !editing.value)
           />
         </DataCard>
         <DataCard class="list-card" :title="t('routing.dnsGroups')" data-test="dns-groups">
+          <template #header-actions>
+            <button ref="addDnsButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-dns" @click="openAdd('dns')">
+              {{ t('routing.addDns') }}
+            </button>
+          </template>
           <RoutingList
             :items="dnsItems"
             :label="t('routing.dnsGroups')"
@@ -324,7 +330,7 @@ const showList = computed(() => desk.value || !editing.value)
       </section>
     </div>
 
-    <AddRoutingDialog :open="addOpen" :rule-groups="allRuleNames" :dns-groups="allDnsNames" @create="openNew" @close="addOpen = false" />
+    <AddRoutingDialog :open="addOpen" :rule-groups="allRuleNames" :dns-groups="allDnsNames" :start="addStart" @create="openNew" @close="addOpen = false" />
 
     <!-- Both stay mounted: a dialog mounted already open never runs showModal. -->
     <AdoptDialog

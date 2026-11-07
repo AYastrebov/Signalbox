@@ -4,11 +4,14 @@
 // offer Adopt; main.yaml rows are read-only.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EntryRowDraft from '../config/EntryRowDraft.vue'
 import type { EntryRow } from '../../types/hub'
 
 export interface ListenerItem {
   key: string
   row: EntryRow
+  /** A draft of the row in this browser: the row shows its marker. */
+  draft?: boolean
   /** The controller's name: `name`, or the default it gets by position. */
   label: string
   named: boolean
@@ -20,7 +23,7 @@ export interface ListenerItem {
   canDown: boolean
 }
 
-export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt'
+export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft'
 
 const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction] }>()
@@ -48,6 +51,7 @@ const hintId = computed(() => `listener-hint-${props.item.key.replace(/[^a-z0-9]
       <span v-if="!disabled && row.kind === 'server'" class="listener-conns">{{ t('listeners.connections', { n: item.connections }, item.connections) }}</span>
     </p>
 
+    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="listener-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">

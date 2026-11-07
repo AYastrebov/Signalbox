@@ -22,6 +22,7 @@ import {
   SHADOWTLS_TARGET_FIELDS,
   TLS_TARGET_FIELDS,
   clientTlsFields,
+  showsVision,
   tls,
 } from './server/tls'
 import { trojan } from './server/trojan'
@@ -76,6 +77,7 @@ export {
   TLS_TARGET_FIELDS,
   WG_PEER_FIELDS,
   WS_TARGET_FIELDS,
+  showsVision,
 }
 
 /**

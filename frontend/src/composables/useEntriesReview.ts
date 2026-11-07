@@ -21,11 +21,14 @@ function focused(): HTMLElement | null {
   return a instanceof HTMLElement && a !== document.body ? a : null
 }
 
-export type EntryAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt'
+/** A row's actions; `resumeDraft` and `discardDraft` are its draft marker's, handled by useEntriesPage. */
+export type EntryAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft'
 
 /** What a row action needs of a list item. */
 export interface EntryItem {
   row: EntryRow
+  /** A draft of the row in this browser: the row shows its marker (EntryRowDraft). */
+  draft?: boolean
   /** The row's label everywhere: in titles and the messages the hub writes. */
   label: string
   /** Whether the entry has a name of its own (an unnamed one is renamed by position on Adopt). */

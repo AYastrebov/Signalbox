@@ -57,3 +57,46 @@ export async function expectStaleSave(w: VueWrapper, rowChanged: boolean) {
   // The banner speaks of an entry on every page, never a listener.
   expect(banner.text()).not.toContain('listener')
 }
+
+/**
+ * An edited row's draft shows in the list after a reload (Stage 5, "An edited row's draft shows
+ * in the list"): `seed` stores a draft of the panel row `id` on `page` as the form would, then
+ * `mount` loads the page. The row carries a marker with Resume and Discard; Resume opens the
+ * form on the draft, Discard drops it and sends focus to the row's Edit.
+ */
+export async function expectRowDraft(opts: {
+  page: string
+  id: number
+  mount: () => Promise<VueWrapper>
+  row: (w: VueWrapper) => { find(s: string): { exists(): boolean } } & { get(s: string): { trigger(e: string): Promise<void>; element: Element } }
+}) {
+  const { useEntryDraft } = await import('../../composables/useEntryDraft')
+  const { mockHubFetch } = await import('../../mock/hub')
+  const view = (await (await mockHubFetch('/entries')).json()) as { live: number | null; rows: Array<{ source: string; id?: number; entry: Record<string, unknown> | null }> }
+  const entry = view.rows.find((r) => r.source === 'panel' && r.id === opts.id)!.entry!
+  useEntryDraft(`${opts.page}:${opts.id}`, 'admin').save({ base: { live: view.live, entry }, entry: { ...entry, note_from_draft: true } })
+
+  let w = await opts.mount()
+  expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(true)
+  // Resume opens the form on the draft, as opening the row does; the marker hides while it's open.
+  await opts.row(w).get('[data-test="row-draft-resume"]').trigger('click')
+  await settle()
+  expect(w.find('[data-test="form-draft"]').exists()).toBe(true)
+  expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(false)
+  await w.get('[data-test="form-close"]').trigger('click')
+  await settle()
+  expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(true)
+
+  // Discard drops it, here and after another reload.
+  w.unmount()
+  w = await opts.mount()
+  await opts.row(w).get('[data-test="row-draft-discard"]').trigger('click')
+  await settle()
+  expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(false)
+  expect(useEntryDraft(`${opts.page}:${opts.id}`, 'admin').load()).toBeNull()
+  expect(document.activeElement).toBe(opts.row(w).get('[data-test="action-edit"]').element)
+  w.unmount()
+  w = await opts.mount()
+  expect(opts.row(w).find('[data-test="row-draft"]').exists()).toBe(false)
+  return w
+}

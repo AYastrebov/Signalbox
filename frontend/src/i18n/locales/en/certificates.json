@@ -57,7 +57,7 @@
     "reload": {
       "action": "Reload shoes",
       "label": "Reload shoes to read the file of {name} again",
-      "note": "shoes reads its PEM files again, {name}'s among them. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
+      "note": "shoes reads every PEM file again, including {name}. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
     },
     "addDialog": {
       "title": "Add a certificate",

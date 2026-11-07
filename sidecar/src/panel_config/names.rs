@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use saphyr::{MarkedYamlOwned, YamlDataOwned, YamlOwned};
 use serde_json::Value;
 
-use super::managed::{ManagedEntry, load_unresolved, resolve_scalar, yaml_to_json};
+use super::managed::{ManagedEntry, kind_noun, load_unresolved, resolve_scalar, yaml_to_json};
 use super::render::validate_custom;
 use super::{Problem, ProblemSource};
 
@@ -312,26 +312,43 @@ fn namespace(key: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// Where a name is defined.
-#[derive(Clone, Copy, PartialEq)]
+/// Where a name is defined. A managed row is its id and how it is called.
+#[derive(Clone, PartialEq)]
 enum Place {
-    Managed(u32),
+    Managed(u32, String),
     Custom(u32),
     Main(u32),
 }
 
+/// How a message calls a managed row: by its kind's noun and name, as the
+/// panel's pages do ("the panel's DNS group `x`"), a singleton by its noun
+/// ("the panel's global limits"), an unnamed listener by its address ("the
+/// panel's listener at 0.0.0.0:443"), and otherwise by its id ("the panel's
+/// TUN #3"), never the hub's bare "entry N".
+fn managed_place(row: &ManagedEntry) -> String {
+    let (noun, key) = kind_noun(&row.entry);
+    match key.map(|k| row.entry.get(k).and_then(Value::as_str)) {
+        None => format!("the panel's {noun}"),
+        Some(Some(name)) if !name.is_empty() => format!("the panel's {noun} `{name}`"),
+        Some(_) => match row.entry.get("address").and_then(Value::as_str) {
+            Some(address) if !address.is_empty() => format!("the panel's {noun} at {address}"),
+            _ => format!("the panel's {noun} #{}", row.id),
+        },
+    }
+}
+
 impl Place {
-    fn describe(self) -> String {
+    fn describe(&self) -> String {
         match self {
-            Place::Managed(id) => format!("panel entry {id}"),
+            Place::Managed(_, label) => label.clone(),
             Place::Custom(line) => format!("the custom entry at line {line}"),
             Place::Main(line) => format!("main.yaml line {line}"),
         }
     }
 
-    fn line(self) -> Option<u32> {
+    fn line(&self) -> Option<u32> {
         match self {
-            Place::Custom(line) => Some(line),
+            Place::Custom(line) => Some(*line),
             _ => None,
         }
     }
@@ -401,7 +418,12 @@ fn yaml_names(text: &str) -> Vec<(u32, Vec<(&'static str, String)>)> {
 pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> Vec<Problem> {
     let mut defs: Vec<(Place, Vec<(&'static str, String)>)> = managed
         .iter()
-        .map(|row| (Place::Managed(row.id), entry_names(&row.entry)))
+        .map(|row| {
+            (
+                Place::Managed(row.id, managed_place(row)),
+                entry_names(&row.entry),
+            )
+        })
         .collect();
     // validate_custom's lines point at the item's `-`; fall back to the
     // node's own line when the text doesn't validate (it's refused earlier).
@@ -474,7 +496,7 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
                     },
                 }),
                 None => {
-                    first.insert(id, *place);
+                    first.insert(id, place.clone());
                 }
             }
         }
@@ -513,6 +535,42 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
     }
 
+    /// The place names a managed row as the panel's pages do, never "panel entry N".
+    #[test]
+    fn managed_place_says_the_kind_and_name() {
+        let place = |id, entry| managed_place(&row(id, true, entry));
+        assert_eq!(
+            place(4, json!({ "dns_group": "x", "dns_servers": ["system"] })),
+            "the panel's DNS group `x`"
+        );
+        assert_eq!(
+            place(5, json!({ "certificate_source": "edge", "type": "files" })),
+            "the panel's certificate `edge`"
+        );
+        assert_eq!(
+            place(6, json!({ "name": "t", "device_name": "tun0" })),
+            "the panel's TUN `t`"
+        );
+        assert_eq!(
+            place(7, json!({ "global_limits": {} })),
+            "the panel's global limits"
+        );
+        assert_eq!(
+            place(8, json!({ "cache_file_path": "/x" })),
+            "the panel's selection cache"
+        );
+        // An unnamed listener (an inline client's name can still clash) by
+        // its address, and without one by its id.
+        assert_eq!(
+            place(9, json!({ "address": "0.0.0.0:443" })),
+            "the panel's listener at 0.0.0.0:443"
+        );
+        assert_eq!(
+            place(10, json!({ "path": "/run/s.sock" })),
+            "the panel's listener #10"
+        );
+    }
+
     #[test]
     fn clash_between_managed_and_custom() {
         let managed = [row(3, true, json!({ "name": "edge", "address": "a:1" }))];
@@ -523,7 +581,7 @@ mod tests {
         assert_eq!(p[0].line, Some(2));
         assert_eq!(
             p[0].message,
-            "name `edge` is already defined by panel entry 3"
+            "name `edge` is already defined by the panel's listener `edge`"
         );
     }
 
@@ -534,7 +592,7 @@ mod tests {
         let p = name_clashes(&managed, "", main);
         assert_eq!(p.len(), 1);
         assert!(p[0].message.contains("`edge`"));
-        assert!(p[0].message.contains("panel entry 1"));
+        assert!(p[0].message.contains("the panel's listener `edge`"));
         let p = name_clashes(&[], "- name: edge\n", main);
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].line, Some(1));
@@ -553,7 +611,7 @@ mod tests {
         assert_eq!(p[0].line, Some(1));
         assert_eq!(
             p[0].message,
-            "global_limits is already defined by panel entry 1; shoes allows one"
+            "global_limits is already defined by the panel's global limits; shoes allows one"
         );
         // A null value is still the entry (all defaults).
         assert_eq!(name_clashes(&managed, "- global_limits:\n", "").len(), 1);
@@ -567,7 +625,7 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(
             p[0].message,
-            "cache_file_path is already defined by panel entry 2; shoes allows one"
+            "cache_file_path is already defined by the panel's selection cache; shoes allows one"
         );
     }
 
@@ -623,9 +681,9 @@ mod tests {
         assert_eq!(
             msgs,
             [
-                "rule group `x` is already defined by panel entry 1",
-                "pem `p` is already defined by panel entry 2",
-                "dns group `d` is already defined by panel entry 3",
+                "rule group `x` is already defined by the panel's rule group `x`",
+                "pem `p` is already defined by the panel's PEM `p`",
+                "dns group `d` is already defined by the panel's DNS group `d`",
                 "certificate source `c` is already defined by the custom entry at line 4",
             ]
         );
@@ -640,8 +698,14 @@ mod tests {
         let custom = "- name: x\n  address: b:2\n- name: y\n  address: c:3\n";
         let p = name_clashes(&managed, custom, "");
         assert_eq!(p.len(), 2);
-        assert_eq!(p[0].message, "name `x` is already defined by panel entry 1");
-        assert_eq!(p[1].message, "name `y` is already defined by panel entry 2");
+        assert_eq!(
+            p[0].message,
+            "name `x` is already defined by the panel's listener `x`"
+        );
+        assert_eq!(
+            p[1].message,
+            "name `y` is already defined by the panel's exit `y`"
+        );
         assert_eq!(p[1].line, Some(3));
     }
 
@@ -716,19 +780,19 @@ mod tests {
             got,
             [
                 (
-                    "name `GLOBAL` is reserved by shoes' controller, in panel entry 1".to_string(),
+                    "name `GLOBAL` is reserved by shoes' controller, in the panel's listener `GLOBAL`".to_string(),
                     None
                 ),
                 (
-                    "client group `direct` is shoes' built-in group, in panel entry 2".to_string(),
+                    "client group `direct` is shoes' built-in group, in the panel's exit `direct`".to_string(),
                     None
                 ),
                 (
-                    "name `REJECT` is reserved by shoes' controller, in panel entry 2".to_string(),
+                    "name `REJECT` is reserved by shoes' controller, in the panel's exit `direct`".to_string(),
                     None
                 ),
                 (
-                    "client group `DIRECT` is reserved by shoes' controller, in panel entry 3"
+                    "client group `DIRECT` is reserved by shoes' controller, in the panel's exit `DIRECT`"
                         .to_string(),
                     None
                 ),
@@ -769,7 +833,7 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(
             p[0].message,
-            "name `edge` is already defined by panel entry 1"
+            "name `edge` is already defined by the panel's exit `g`"
         );
     }
 
@@ -795,7 +859,7 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(
             p[0].message,
-            "client group `nl` is already defined by panel entry 1"
+            "client group `nl` is already defined by the panel's listener at a:1"
         );
     }
 
@@ -922,7 +986,7 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(
             p[0].message,
-            "name `a` is defined more than once in panel entry 4"
+            "name `a` is defined more than once in the panel's exit `g`"
         );
     }
 
@@ -951,7 +1015,7 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(
             p[0].message,
-            "name `g` is defined more than once in panel entry 1"
+            "name `g` is defined more than once in the panel's exit `g`"
         );
 
         let managed = [row(
@@ -964,7 +1028,7 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(
             p[0].message,
-            "name `edge` is defined more than once in panel entry 2"
+            "name `edge` is defined more than once in the panel's listener `edge`"
         );
     }
 

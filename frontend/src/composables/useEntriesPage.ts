@@ -6,7 +6,8 @@
 // which this reads.
 //
 // Drafts live in the page's namespace (`<page>:new`, `<page>:<id>`), so one page never shows,
-// overwrites or drops another's.
+// overwrites or drops another's. A row with a draft carries a marker in the list (`hasDraft`,
+// EntryRowDraft) whose Resume and Discard are the row actions `resumeDraft` and `discardDraft`.
 import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type EntryForm from '../components/forms/EntryForm.vue'
@@ -14,7 +15,7 @@ import { renderManaged, rowKey } from '../components/listeners/listener-info'
 import type { EntryKind } from '../forms/validate'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow, ManagedEntry } from '../types/hub'
-import { useEntriesReview } from './useEntriesReview'
+import { useEntriesReview, type EntryAction, type EntryItem } from './useEntriesReview'
 import { entryDraftKeys, useEntryDraft } from './useEntryDraft'
 import { useHubConfig } from './useHubConfig'
 import { useHubEntries } from './useHubEntries'
@@ -152,7 +153,27 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     return raw && raw.entry && typeof raw.entry === 'object' && !Array.isArray(raw.entry) ? (raw as unknown as StoredDraft) : null
   }
   const newDraft = shallowRef<Obj | null>(null)
-  watch(owner, () => (newDraft.value = readDraft('new')?.entry ?? null), { immediate: true })
+  /** The ids of this page's rows with a draft in this browser. */
+  const rowDrafts = shallowRef<ReadonlySet<string>>(new Set())
+  const refreshRowDrafts = () => (rowDrafts.value = new Set(entryDraftKeys(owner.value, opts.page).filter((k) => k !== 'new')))
+  function markRowDraft(id: number, on: boolean) {
+    const key = String(id)
+    if (rowDrafts.value.has(key) === on) return
+    const next = new Set(rowDrafts.value)
+    if (on) next.add(key)
+    else next.delete(key)
+    rowDrafts.value = next
+  }
+  /** Whether a panel row has a draft to show in the list: not while its form is open, which says so itself. */
+  const hasDraft = (r: EntryRow) => r.source === 'panel' && r.id !== undefined && rowDrafts.value.has(String(r.id)) && editing.value?.id !== r.id
+  watch(
+    owner,
+    () => {
+      newDraft.value = readDraft('new')?.entry ?? null
+      refreshRowDrafts()
+    },
+    { immediate: true },
+  )
 
   // Drafts of rows that are gone hold secrets for nothing: drop this page's whenever the list loads.
   watch(
@@ -165,6 +186,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
         // Reading drops a draft past its 24 hours.
         else draftFor(key).load()
       }
+      refreshRowDrafts()
     },
   )
 
@@ -175,9 +197,11 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     // While a conflicting draft waits for the operator's choice, the stored one stays as it is.
     if (!e || conflict.value) return
     const d = draftFor(draftKeyOf(e))
-    if (e.original && JSON.stringify(v) === JSON.stringify(e.original)) d.clear()
+    const same = !!e.original && JSON.stringify(v) === JSON.stringify(e.original)
+    if (same) d.clear()
     else d.save({ base: e.base, entry: v } satisfies StoredDraft)
     if (e.id === null) newDraft.value = v
+    else markRowDraft(e.id, !same)
   })
 
   async function openForm(next: Editing, value: Obj, from?: HTMLElement | null) {
@@ -258,6 +282,14 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     const e = editing.value
     conflict.value = null
     if (e) draftFor(draftKeyOf(e)).clear()
+    if (e?.id != null) markRowDraft(e.id, false)
+  }
+
+  /** A row marker's Discard: the draft goes (the marker sends focus to the row's Edit). */
+  function discardRowDraft(r: EntryRow) {
+    if (r.id === undefined) return
+    draftFor(String(r.id)).clear()
+    markRowDraft(r.id, false)
   }
 
   /** Set while a modal is still open over the page: focus goes back once it closes. */
@@ -319,6 +351,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     const e = editing.value
     if (e) draftFor(draftKeyOf(e)).clear()
     if (e?.id === null) newDraft.value = null
+    else if (e?.id != null) markRowDraft(e.id, false)
     closeForm()
   }
 
@@ -375,8 +408,16 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     saved: (e) => {
       draftFor(draftKeyOf(e)).clear()
       if (e.id === null) newDraft.value = null
+      else markRowDraft(e.id, false)
     },
   })
+
+  /** The shared row actions, and a row marker's Resume (the row's form, on its draft) and Discard. */
+  function rowAction(action: EntryAction, item: EntryItem) {
+    if (action === 'resumeDraft') return openRow(item.row)
+    if (action === 'discardDraft') return discardRowDraft(item.row)
+    return actions.rowAction(action, item)
+  }
 
   /** The apply status's Dismiss: its button goes, so focus goes to the list's or page's heading. */
   async function dismissStatus() {
@@ -421,11 +462,13 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     conflictNames,
     useConflictDraft,
     dropConflictDraft,
+    hasDraft,
     // Review and apply, row actions and Adopt: pending, impact, adoptInfo, starting, busy, ask,
     // confirm, loadLive, save, rowAction, startAdopt; the last apply's `status` (EntryApplyStatus)
     // and `dismissStatus`.
     review,
     dismissStatus,
     ...actions,
+    rowAction,
   }
 }

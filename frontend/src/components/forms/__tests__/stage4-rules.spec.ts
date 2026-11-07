@@ -108,6 +108,28 @@ describe('the rules form', () => {
     expect(chosen).not.toContain('all, not or a nested any')
   })
 
+  it('a new Match switched to YAML opens clean, and its blank conditions come back', async () => {
+    const blank = { masks: { domain_suffix: [''] }, action: 'allow' }
+    const w = mountGroup({ rule_group: 'fresh', rules: [blank] }, { fresh: true })
+    await w.get('[data-rule="0"] [data-match-to-yaml]').trigger('click')
+    const block = w.get('[data-rule="0"] [data-match-yaml]')
+    expect((block.get('textarea').element as HTMLTextAreaElement).value).toBe('')
+    expect(block.text()).not.toContain('required')
+    expect(block.find('[aria-invalid="true"]').exists()).toBe(false)
+    // Nothing typed yet: the rule has no Match, which a save flags as the rules do.
+    expect((last(w)!.rules as Entry[])[0]).toEqual({ action: 'allow' })
+    // Use conditions brings the blank condition back, first in the rule.
+    await w.get('[data-rule="0"] [data-match-conditions]').trigger('click')
+    expect(w.findAll('[data-rule="0"] [data-condition]')).toHaveLength(1)
+    const back = (last(w)!.rules as Entry[])[0]
+    expect(back).toEqual(blank)
+    expect(Object.keys(back)).toEqual(['masks', 'action'])
+    // A Match with a value typed goes to YAML as it is.
+    await w.get('[data-rule="0"] [data-condition-value]').setValue('a.example')
+    await w.get('[data-rule="0"] [data-match-to-yaml]').trigger('click')
+    expect((w.get('[data-rule="0"] [data-match-yaml] textarea').element as HTMLTextAreaElement).value).toContain('a.example')
+  })
+
   it('block drops the chain and override_address and restores them', async () => {
     const rule = { masks: 'example.com', action: 'allow', client_chain: 'nl', override_address: '192.0.2.1:443', no_resolve: true }
     const w = mountGroup({ rule_group: 'r', rules: [rule] })

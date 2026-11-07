@@ -7,6 +7,7 @@
 // there is no Up or Down: their order doesn't change what shoes does.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EntryRowDraft from '../config/EntryRowDraft.vue'
 import type { EntryAction } from '../../composables/useEntriesPage'
 import type { EntryRow } from '../../types/hub'
 import type { UseRef } from '../exits/ExitRow.vue'
@@ -16,6 +17,8 @@ export type RoutingAction = EntryAction | 'reload'
 export interface RoutingItem {
   key: string
   row: EntryRow
+  /** A draft of the row in this browser: the row shows its marker. */
+  draft?: boolean
   label: string
   named: boolean
   /** Rules, Rule-set files or DNS. */
@@ -57,6 +60,7 @@ const hintId = computed(() => `routing-hint-${props.item.key.replace(/[^a-z0-9]/
       >
     </p>
 
+    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="group-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">

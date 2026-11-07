@@ -26,7 +26,7 @@ import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarni
 import type { UseRef } from '../components/exits/ExitRow.vue'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { controlNames, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
+import { kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
@@ -78,6 +78,7 @@ const {
   confirm,
   save,
   rowAction,
+  hasDraft,
   askReload,
 } = useEntriesPage({ page: 'certificates', kinds: ['certificate_source', 'pem'], noun: (kind) => t(NOUNS[certKind(kind)]), label: labelFor })
 
@@ -94,17 +95,8 @@ function labelFor(r: EntryRow): string {
 
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
-const listenerNames = computed(() => controlNames(allRows.value))
 
 const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
-
-/** How the list names an entry that uses a certificate. */
-function useName(r: EntryRow): string {
-  const e = r.entry ?? {}
-  if (r.kind === 'server' || r.kind === 'tun') return listenerNames.value.get(rowKey(r)) ?? `#${r.index + 1}`
-  for (const k of ['client_group', 'rule_group', 'dns_group', 'name']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
-  return r.name ?? `#${r.index + 1}`
-}
 
 /** Where to change it: a listener on the Listeners page, an exit on Exits, a group on Routing, a custom entry in the editor. */
 function useLink(r: EntryRow): RouteLocationRaw | null {
@@ -118,7 +110,7 @@ function useLink(r: EntryRow): RouteLocationRaw | null {
 const usesOf = (kind: CertKind, name: string): UseRef[] =>
   usedBy(allRows.value, kind, name).map((r) => ({
     key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useName(r) }),
+    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
     source: r.source,
     to: useLink(r),
   }))
@@ -135,6 +127,7 @@ const itemOf = (r: EntryRow): CertificateItem => {
   return {
     key: rowKey(r),
     row: r,
+    draft: hasDraft(r),
     label: labelFor(r),
     named: name !== null,
     kindLabel: kindLabel(r),

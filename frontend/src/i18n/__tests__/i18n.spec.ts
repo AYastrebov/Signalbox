@@ -57,6 +57,39 @@ describe('locale files', () => {
   })
 })
 
+// Copy the stage 5 UI/UX test found wrong (spec 27, "## Stage 5" → "### Routing").
+describe('stage 5 routing copy', () => {
+  const at = (code: string, file: string, key: string) =>
+    String(key.split('.').reduce<unknown>((a, k) => (a as Record<string, unknown>)?.[k], load(code)[file]))
+
+  it("the Reload notes don't build a possessive from the name", () => {
+    for (const code of LOCALES.map((l) => l.code)) {
+      for (const [file, key] of [['routing.json', 'routing.reload.note'], ['certificates.json', 'certificates.reload.note']]) {
+        const note = at(code, file, key)
+        expect(note, `${code}: ${key}`).toContain('{name}')
+        expect(note, `${code}: ${key}`).not.toMatch(/\{name\}'s/)
+      }
+    }
+  })
+
+  it('the rule action help names the actions the form offers', () => {
+    for (const key of ['forms.help.ruleAction', 'forms.rule.blockHelp']) expect(at('en', 'forms.json', key).toLowerCase(), key).not.toContain('allow')
+    expect(at('en', 'forms.json', 'forms.help.ruleAction')).toMatch(/Direct.*exit.*Block/s)
+    for (const key of ['forms.help.ruleAction', 'forms.rule.blockHelp']) expect(at('ru', 'forms.json', key).toLowerCase(), key).not.toMatch(/разреш/)
+  })
+
+  it("the rule-set files help doesn't send the operator to the page they're on", () => {
+    expect(at('en', 'forms.json', 'forms.ruleSource.help')).not.toContain('Routing page')
+    expect(at('ru', 'forms.json', 'forms.ruleSource.help')).not.toContain('«Маршрутизация»')
+  })
+
+  it('the group pickers name the YAML editor, not config keys', () => {
+    for (const code of LOCALES.map((l) => l.code)) {
+      for (const key of ['forms.route.rules.noGroups', 'forms.route.dns.noGroups']) expect(at(code, 'forms.json', key), `${code}: ${key}`).not.toMatch(/rule_group|dns_group/)
+    }
+  })
+})
+
 describe('locale detection', () => {
   it('takes the first browser language the panel has, by primary subtag', () => {
     expect(detectLocale(['ru-RU', 'en-US'])).toBe('ru')

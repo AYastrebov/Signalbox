@@ -4,6 +4,7 @@
 // form; YAML editor rows offer Adopt; main.yaml rows are read-only.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EntryRowDraft from '../config/EntryRowDraft.vue'
 import type { RouteLocationRaw } from 'vue-router'
 import type { EntryAction } from '../../composables/useEntriesPage'
 import type { EntryRow } from '../../types/hub'
@@ -19,6 +20,8 @@ export interface UseRef {
 export interface ExitItem {
   key: string
   row: EntryRow
+  /** A draft of the row in this browser: the row shows its marker. */
+  draft?: boolean
   label: string
   named: boolean
   /** Round robin, Selector, URL test or Fallback (an unknown type as written). */
@@ -71,6 +74,7 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
       >
     </p>
 
+    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="exit-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">

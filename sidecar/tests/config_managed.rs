@@ -315,7 +315,7 @@ async fn apply_refuses_duplicate_name() {
         shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert!(
                 p[0].message
-                    .contains("name `edge` is already defined by panel entry 1")
+                    .contains("name `edge` is already defined by the panel's listener `edge`")
             );
             assert_eq!(p[0].line, Some(1));
         }
@@ -350,7 +350,7 @@ async fn apply_refuses_a_second_global_limits() {
         shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert_eq!(
                 p[0].message,
-                "global_limits is already defined by panel entry 1; shoes allows one"
+                "global_limits is already defined by the panel's global limits; shoes allows one"
             );
             assert_eq!(p[0].line, Some(1));
         }
@@ -381,7 +381,7 @@ async fn check_reports_a_name_clash_without_running_shoes_check() {
     assert!(
         res.problems[0]
             .message
-            .contains("name `edge` is already defined by panel entry 1")
+            .contains("name `edge` is already defined by the panel's listener `edge`")
     );
 }
 
@@ -402,7 +402,7 @@ async fn check_reports_a_nested_client_name_clash() {
     assert!(
         res.problems
             .iter()
-            .any(|p| p.message == "name `nl` is already defined by panel entry 1"),
+            .any(|p| p.message == "name `nl` is already defined by the panel's exit `g`"),
         "{res:?}"
     );
 }
@@ -423,7 +423,7 @@ async fn check_reports_an_inline_name_repeating_its_servers() {
     assert!(
         res.problems
             .iter()
-            .any(|p| p.message == "name `g` is defined more than once in panel entry 1"),
+            .any(|p| p.message == "name `g` is defined more than once in the panel's exit `g`"),
         "{res:?}"
     );
 }
