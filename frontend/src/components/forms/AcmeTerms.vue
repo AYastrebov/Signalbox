@@ -1,14 +1,21 @@
 <script setup lang="ts">
-// An ACME source's terms of service (specs/27-protocol-forms.md, "Stage 4", Terms of service).
-// shoes compares `terms_of_service` with the directory's `meta.termsOfService` when it orders,
-// and a mismatch, or none where the CA has terms, fails issuance rather than `shoes check`
-// (src/certificates/acme.rs:135-152 at v0.3.6). So this asks the hub for the directory's terms
+// An ACME source's terms of service (specs/27-protocol-forms.md, "Stage 4", Terms of service,
+// and "Stage 5", Certificates). shoes compares `terms_of_service` with the directory's
+// `meta.termsOfService`, as exact strings, when it orders: a mismatch, terms where the CA names
+// none, or none where the CA has terms, fails issuance rather than `shoes check`
+// (src/certificates/acme.rs:132-155 at v0.3.6). So this asks the hub for the directory's terms
 // (`POST generate/acme-terms`), shows them as a link, and writes the URL only once the operator
 // ticks "I accept these terms"; unticking takes it out. When the hub can't read the directory,
 // its message shows as it came, with a field to paste the terms URL instead. Only an absolute
 // https URL becomes a link or can be accepted (the hub refuses any other, this is defence in
 // depth): anything else from the directory shows as plain text, and a pasted one is flagged.
-import { computed, shallowRef, watch } from 'vue'
+//
+// The save gate: terms the directory names but the entry doesn't accept, a mismatch, or a pasted
+// URL not yet accepted are the form's problems, so Save refuses them. Terms that are unknown
+// (the fetch failed, nothing pasted) only warn: shoes accepts the source and fails issuance.
+// A source that opens with terms shows them as accepted without a fetch; the directory changing
+// or "Check again" fetches.
+import { computed, shallowRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import { useProblems } from './context'
@@ -19,13 +26,17 @@ const props = defineProps<{
   directory: string
   /** The entry's `terms_of_service`. */
   value: unknown
+  /** A directory change took the accepted terms out: say so, politely. */
+  cleared?: boolean
 }>()
 const emit = defineEmits<{ update: [string | undefined] }>()
 const { t } = useI18n()
 const { generate } = useHubEntries()
 
-type Phase = 'idle' | 'loading' | 'done' | 'error'
-const phase = shallowRef<Phase>('idle')
+type Phase = 'stored' | 'idle' | 'loading' | 'done' | 'error'
+/** The terms the entry opened with: shown as accepted until something asks the directory. */
+const stored = typeof props.value === 'string' ? props.value : ''
+const phase = shallowRef<Phase>(stored ? 'stored' : 'idle')
 /** The directory's terms URL; null when it names none. */
 const fetched = shallowRef<string | null>(null)
 const error = shallowRef('')
@@ -50,11 +61,11 @@ async function load() {
   } catch (e) {
     if (mine !== seq) return
     error.value = e instanceof Error && e.message ? e.message : t('forms.acme.termsFailed')
+    // Terms already accepted stay so: they're the paste, ticked.
+    if (!pasted.value && current.value) pasted.value = current.value
     phase.value = 'error'
   }
 }
-watch(() => props.directory, load, { immediate: true })
-
 /** An absolute https URL: the only terms shown as a link or accepted. */
 function isHttpsUrl(v: string): boolean {
   try {
@@ -63,13 +74,17 @@ function isHttpsUrl(v: string): boolean {
     return false
   }
 }
+const storedOk = isHttpsUrl(stored)
 const fetchedOk = computed(() => fetched.value !== null && isHttpsUrl(fetched.value))
 const pastedTrim = computed(() => pasted.value.trim())
 const pastedBad = computed(() => pastedTrim.value !== '' && !isHttpsUrl(pastedTrim.value))
 
 const current = computed(() => (typeof props.value === 'string' ? props.value : ''))
-/** The URL a tick accepts: the fetched one, or the pasted one when the fetch failed. */
+watch(() => props.directory, load)
+if (!stored) void load()
+/** The URL a tick accepts: the stored one, the fetched one, or the pasted one when the fetch failed. */
 const candidate = computed(() => {
+  if (phase.value === 'stored') return storedOk ? stored : ''
   if (phase.value === 'done') return fetchedOk.value ? fetched.value! : ''
   if (phase.value === 'error') return pastedBad.value ? '' : pastedTrim.value
   return ''
@@ -77,6 +92,24 @@ const candidate = computed(() => {
 const accepted = computed(() => candidate.value !== '' && current.value === candidate.value)
 /** The entry accepts terms other than the directory's current ones (an older version, or another CA's). */
 const stale = computed(() => current.value !== '' && phase.value === 'done' && current.value !== fetched.value)
+/** Fetched and failed, nothing pasted or accepted: the source saves, and shoes can't issue. */
+const unknown = computed(() => phase.value === 'error' && pastedTrim.value === '' && current.value === '')
+
+/** What keeps Save from going ahead, as a form problem on this field. */
+const blocking = computed<string | null>(() => {
+  switch (phase.value) {
+    case 'stored':
+      return storedOk && current.value === '' ? 'termsUnaccepted' : null
+    case 'done':
+      if (fetched.value === null) return current.value ? 'termsNoneSet' : null
+      if (!fetchedOk.value) return null
+      return current.value === '' ? 'termsUnaccepted' : current.value !== fetched.value ? 'termsMismatch' : null
+    case 'error':
+      return pastedTrim.value !== '' && current.value !== pastedTrim.value ? 'termsPasted' : null
+    default:
+      return null
+  }
+})
 
 function accept(on: boolean) {
   emit('update', on && candidate.value ? candidate.value : undefined)
@@ -88,6 +121,7 @@ function paste(v: string) {
 }
 
 const problems = useProblems(() => 'terms_of_service')
+watchEffect(() => problems.report(blocking.value ? { messageKey: `forms.problem.cert.${blocking.value}` } : null))
 </script>
 
 <template>
@@ -101,7 +135,17 @@ const problems = useProblems(() => 'terms_of_service')
     @touch="problems.touch()"
   >
     <template #default="{ id, describedby }">
-      <p v-if="phase === 'idle'" class="terms-note">{{ t('forms.acme.termsIdle') }}</p>
+      <template v-if="phase === 'stored'">
+        <p v-if="storedOk" class="terms-note">
+          <i18n-t keypath="forms.acme.termsStored" scope="global">
+            <template #link>
+              <a class="terms-link touch-target" data-acme-terms-link :href="stored" target="_blank" rel="noopener noreferrer">{{ stored }}</a>
+            </template>
+          </i18n-t>
+        </p>
+        <p v-else class="terms-note" data-acme-terms-stored>{{ t('forms.acme.termsStoredText') }} <span class="terms-message">{{ stored }}</span></p>
+      </template>
+      <p v-else-if="phase === 'idle'" class="terms-note">{{ t('forms.acme.termsIdle') }}</p>
       <p v-else-if="phase === 'loading'" class="terms-note" role="status">{{ t('forms.acme.termsLoading') }}</p>
       <template v-else-if="phase === 'done'">
         <p v-if="fetched && fetchedOk" class="terms-note">
@@ -135,15 +179,22 @@ const problems = useProblems(() => 'terms_of_service')
           @input="paste(($event.target as HTMLInputElement).value)"
         />
         <p v-if="pastedBad" :id="`${id}-paste-error`" class="terms-error" data-acme-terms-paste-error>{{ t('forms.acme.termsPasteHttps') }}</p>
+        <p v-if="unknown" class="terms-note terms-note--warn" data-acme-terms-unknown>{{ t('forms.acme.termsUnknown') }}</p>
       </template>
-      <p v-if="stale" class="terms-note terms-note--warn" data-acme-terms-stale>{{ t('forms.acme.termsStale', { url: current }) }}</p>
+      <template v-if="stale">
+        <p class="terms-note terms-note--warn" data-acme-terms-stale>{{ t(fetched ? 'forms.acme.termsStale' : 'forms.acme.termsStaleNone', { url: current }) }}</p>
+        <div v-if="!fetched" class="form-row">
+          <button type="button" class="ui-btn" data-acme-terms-remove @click="emit('update', undefined)">{{ t('forms.acme.termsRemove') }}</button>
+        </div>
+      </template>
       <label v-if="candidate" class="terms-accept">
         <input type="checkbox" class="terms-check" data-acme-accept :checked="accepted" :aria-describedby="describedby" @change="accept(($event.target as HTMLInputElement).checked)" />
         <span>{{ t('forms.acme.termsAccept') }}</span>
       </label>
-      <div v-if="phase === 'error' || phase === 'done'" class="form-row">
-        <button type="button" class="ui-btn ui-btn--small" data-acme-terms-retry @click="load">{{ t('forms.acme.termsRetry') }}</button>
+      <div v-if="phase === 'stored' || phase === 'error' || phase === 'done'" class="form-row">
+        <button type="button" class="ui-btn" data-acme-terms-retry @click="load">{{ t('forms.acme.termsRetry') }}</button>
       </div>
+      <p class="terms-note terms-live" role="status" data-acme-terms-cleared>{{ cleared ? t('forms.acme.termsCleared') : '' }}</p>
     </template>
   </FieldShell>
 </template>
@@ -160,6 +211,11 @@ const problems = useProblems(() => 'terms_of_service')
   color: var(--text-primary);
   border-left: 3px solid var(--warning);
   padding-left: 8px;
+}
+
+.terms-live:empty {
+  /* Always there, so screen readers hear the note when it comes; no gap while it's empty. */
+  margin-top: -8px;
 }
 
 .terms-link {
