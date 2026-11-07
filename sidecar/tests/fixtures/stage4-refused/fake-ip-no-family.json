@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "ipv4_range": null
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "at least one address family"
+}

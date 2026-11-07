@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "cache_file_path": "state/selections.json"
+    }
+  ],
+  "expect": "No such file or directory"
+}

@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "state_file": ""
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "fake DNS state_file must not be empty"
+}

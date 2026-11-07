@@ -18,7 +18,7 @@ import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalLimitsRules } from '../../forms/global-rules'
-import { dnsGroupRules, dnsGroupWarnings, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
+import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
   CLIENT_GROUP_FIELDS,
@@ -145,7 +145,9 @@ const problems = computed<FieldProblem[]>(() => {
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
   const rulesKey = 'rules' in e ? 'rules' : 'rule'
-  const route = group.value ? [] : routeProblems(e[rulesKey], ctx.clientGroups, rulesKey)
+  // The rule groups it names, when the page passed them (every source's): unknown or a group of files.
+  const named = group.value || !props.ruleGroups ? [] : listenerRuleGroupRules(e, ctx.ruleGroups)
+  const route = group.value ? [] : [...routeProblems(e[rulesKey], ctx.clientGroups, rulesKey), ...named]
   const rules = group.value
     ? [...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...validateEntry(e, 'client_group')]
     : tun.value

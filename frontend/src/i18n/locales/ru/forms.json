@@ -589,6 +589,7 @@
         "anyDestination": "«Всё» должно быть true.",
         "unknownGroup": "Группы правил {name} нет.",
         "groupNotSource": "В {name} правила, а не файлы. Укажите её в маршруте входа.",
+        "groupIsSource": "В {name} файлы наборов правил. Используйте её как условие в группе правил.",
         "overrideAddress": "Пишите host или host:port.",
         "proxiesAndChains": "Укажите client_chains или старое client_proxies, но не оба.",
         "blockNoResolve": "Без разрешения имён IP-условия могут не сработать и пропустить трафик.",

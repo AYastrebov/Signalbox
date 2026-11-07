@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "rule_group": "twice",
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow"
+        }
+      ]
+    },
+    {
+      "rule_group": "twice",
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "duplicate or empty rule group name: twice",
+  "hub": "rule group `twice` is already defined"
+}

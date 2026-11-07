@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "state_file": "state.json"
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    },
+    {
+      "cache_file_path": "state.json"
+    }
+  ],
+  "expect": "controller/cache/fake-IP paths or ownership locks overlap"
+}

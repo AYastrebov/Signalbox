@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": true,
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    },
+    {
+      "device_name": "tun0",
+      "address": "198.18.0.10",
+      "netmask": "255.255.255.0",
+      "dns": {
+        "servers": "fake"
+      }
+    }
+  ],
+  "expect": "TUN interface/gateway overlaps an active or retained fake IP pool: 198.18.0.10"
+}

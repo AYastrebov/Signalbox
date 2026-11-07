@@ -1,0 +1,41 @@
+{
+  "entries": [
+    {
+      "certificate_source": "a",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/a",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "0.0.0.0:18080"
+        ]
+      }
+    },
+    {
+      "certificate_source": "b",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/b",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "127.0.0.1:18080"
+        ]
+      }
+    }
+  ],
+  "expect": "HTTP-01 listen addresses overlap"
+}

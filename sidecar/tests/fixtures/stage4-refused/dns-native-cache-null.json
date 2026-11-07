@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "sys",
+      "dns_servers": [
+        {
+          "url": "system",
+          "native_cache_secs": null
+        }
+      ]
+    }
+  ],
+  "expect": "invalid DNS config group"
+}

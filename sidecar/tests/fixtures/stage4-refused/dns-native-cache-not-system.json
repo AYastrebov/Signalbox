@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "doh",
+      "dns_servers": [
+        {
+          "url": "https://1.1.1.1/dns-query",
+          "native_cache_secs": 30
+        }
+      ]
+    }
+  ],
+  "expect": "native_cache_secs is only supported for system DNS resolver"
+}

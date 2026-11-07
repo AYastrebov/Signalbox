@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "certificate_source": "alpn",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/alpn",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "tls_alpn01"
+      }
+    }
+  ],
+  "expect": "TLS-ALPN-01 requires an outer TCP TLS target covering every ACME domain"
+}

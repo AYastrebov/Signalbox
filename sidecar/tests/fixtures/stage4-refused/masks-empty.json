@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": [],
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "masks cannot be empty"
+}

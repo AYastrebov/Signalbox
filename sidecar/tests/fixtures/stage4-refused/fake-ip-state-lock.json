@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": {
+        "state_file": "fake-ip.lock"
+      },
+      "dns_servers": [
+        "https://1.1.1.1/dns-query"
+      ]
+    }
+  ],
+  "expect": "fake DNS state_file suffix .lock is reserved for ownership locks"
+}

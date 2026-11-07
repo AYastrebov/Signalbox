@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "client_group": "wg",
+      "client_proxies": [
+        {
+          "name": "wg-1",
+          "address": "203.0.113.19:51820",
+          "protocol": {
+            "type": "wireguard",
+            "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+            "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+            "addresses": [
+              "10.8.0.2/32"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "dns_group": "tunnel",
+      "dns_servers": [
+        {
+          "url": "tcp://10.8.0.1",
+          "client_chain": "wg"
+        }
+      ]
+    },
+    {
+      "dns_group": "named",
+      "dns_servers": [
+        {
+          "url": "https://dns.google/dns-query",
+          "bootstrap_url": "tunnel"
+        }
+      ]
+    }
+  ],
+  "expect": "DNS bootstrap cannot depend on a WireGuard-routed group"
+}

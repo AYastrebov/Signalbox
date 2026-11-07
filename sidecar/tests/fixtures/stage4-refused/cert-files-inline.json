@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "certificate_source": "local",
+      "type": "files",
+      "cert": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+      "key": "test.key"
+    }
+  ],
+  "expect": "requires a file path, not inline material"
+}

@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "certificate_source": "local",
+      "type": "files",
+      "cert": "test.crt",
+      "key": "test.key"
+    },
+    {
+      "certificate_source": "local",
+      "type": "files",
+      "cert": "test.crt",
+      "key": "test.key"
+    }
+  ],
+  "expect": "invalid or duplicate certificate_source name",
+  "hub": "certificate source `local` is already defined"
+}

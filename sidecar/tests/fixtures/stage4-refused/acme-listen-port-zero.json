@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "certificate_source": "le",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/le",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "0.0.0.0:0"
+        ]
+      }
+    }
+  ],
+  "expect": "HTTP-01 requires explicit listen addresses with nonzero ports"
+}

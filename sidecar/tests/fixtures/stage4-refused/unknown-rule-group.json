@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "address": "127.0.0.1:20000",
+      "protocol": {
+        "type": "socks"
+      },
+      "rules": "nope"
+    }
+  ],
+  "expect": "unknown rule group: nope"
+}

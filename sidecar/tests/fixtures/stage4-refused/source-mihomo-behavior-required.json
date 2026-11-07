@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/ads.srs",
+          "format": "mihomo_text"
+        }
+      ]
+    }
+  ],
+  "expect": "Mihomo YAML/text requires behavior"
+}

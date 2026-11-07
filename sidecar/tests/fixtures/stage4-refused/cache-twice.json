@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "cache_file_path": "a.json"
+    },
+    {
+      "cache_file_path": "b.json"
+    }
+  ],
+  "expect": "may only be specified once across all config files",
+  "hub": "cache_file_path is already defined"
+}

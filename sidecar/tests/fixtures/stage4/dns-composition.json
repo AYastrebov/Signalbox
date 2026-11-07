@@ -1,0 +1,21 @@
+[
+  {
+    "dns_group": "cf",
+    "dns_servers": [
+      "https://1.1.1.1/dns-query"
+    ]
+  },
+  {
+    "dns_group": "quad9",
+    "dns_servers": [
+      "https://9.9.9.9/dns-query"
+    ]
+  },
+  {
+    "dns_group": "both",
+    "dns_servers": [
+      "cf",
+      "quad9"
+    ]
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": true,
+      "dns_servers": [
+        "udp://198.18.0.53"
+      ]
+    },
+    {
+      "address": "127.0.0.1:20000",
+      "protocol": {
+        "type": "socks"
+      },
+      "dns": {
+        "servers": "fake"
+      }
+    }
+  ],
+  "expect": "DNS/bootstrap endpoint overlaps an active fake IP range or TUN endpoint: 198.18.0.53"
+}

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "pem": "both",
+      "path": "test.crt",
+      "data": "TEST_CERT_PEM"
+    }
+  ],
+  "expect": "NamedPem cannot have both 'path' and 'data' fields"
+}

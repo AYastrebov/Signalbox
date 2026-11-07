@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/ads.srs",
+          "code": "ads"
+        }
+      ]
+    }
+  ],
+  "expect": "code and attributes are only valid for DAT formats"
+}
