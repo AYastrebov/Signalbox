@@ -685,7 +685,9 @@ async fn check_failure_has_no_impact() {
 }
 
 #[tokio::test]
-async fn newer_check_cancels_older() {
+async fn checks_from_two_callers_wait_their_turn() {
+    // Two tabs or sessions: the second check waits for the first instead of
+    // cancelling it, and both get their own answer.
     let h = Harness::new().await;
     let older = {
         let pipeline = h.pipeline.clone();
@@ -695,11 +697,36 @@ async fn newer_check_cancels_older() {
     h.wait_for("the hanging check", |_| pids.exists()).await;
     let newer = h.pipeline.check(&socks(1081), None).await.unwrap();
     assert!(newer.ok, "{newer:?}");
-    assert!(
-        older.await.unwrap().is_err(),
-        "the older check was cancelled"
-    );
+    let older = older
+        .await
+        .unwrap()
+        .expect("the older check answered, not cancelled");
+    assert!(!older.ok);
+    assert!(older.problems[0].message.contains("timed out"), "{older:?}");
     assert_gone(&pids).await;
+    assert!(h.candidates().is_empty());
+}
+
+#[tokio::test]
+async fn a_dropped_check_stops_and_frees_the_turn() {
+    // A caller that stops waiting (the browser aborted its request) takes its
+    // `shoes check` with it, and the next check doesn't wait out its timeout.
+    let h = Harness::new().await;
+    let older = {
+        let pipeline = h.pipeline.clone();
+        tokio::spawn(async move { pipeline.check(&with_marker(1080, "check-hang"), None).await })
+    };
+    let pids = h.path("main.yaml.check-pids");
+    h.wait_for("the hanging check", |_| pids.exists()).await;
+    older.abort();
+    assert_gone(&pids).await;
+    let started = Instant::now();
+    let newer = h.pipeline.check(&socks(1081), None).await.unwrap();
+    assert!(newer.ok, "{newer:?}");
+    assert!(
+        started.elapsed() < Duration::from_millis(1500),
+        "the next check didn't wait for the dropped one's timeout"
+    );
     assert!(h.candidates().is_empty());
 }
 

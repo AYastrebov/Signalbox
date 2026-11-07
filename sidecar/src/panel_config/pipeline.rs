@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
-use tokio::task::AbortHandle;
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::check::{Candidate, Checker, human, remove_stale_candidates};
@@ -200,7 +200,6 @@ struct Inner {
     /// The live revision and its outcome, for `status()`.
     live: Mutex<Option<(i64, Outcome)>>,
     check_permit: Semaphore,
-    check_current: Mutex<Option<AbortHandle>>,
 }
 
 #[derive(Clone)]
@@ -220,7 +219,6 @@ impl Pipeline {
             live: Mutex::new(None),
             outstanding: Mutex::new(None),
             check_permit: Semaphore::new(1),
-            check_current: Mutex::new(None),
         });
         inner.reconcile().await?;
         let (tx, rx) = mpsc::unbounded_channel();
@@ -230,7 +228,10 @@ impl Pipeline {
     }
 
     /// Validates and `shoes check`s a candidate without applying it. One check
-    /// runs at a time: a newer call cancels the older, which then errs.
+    /// runs at a time; others wait their turn. A check is cancelled only when
+    /// its own caller drops this future (as when the server notices the client
+    /// hung up), which kills its `shoes check` and frees the turn.
+    /// Checks from other tabs or sessions never cancel each other.
     /// `managed: None` checks with the live revision's rows.
     pub async fn check(
         &self,
@@ -239,22 +240,12 @@ impl Pipeline {
     ) -> anyhow::Result<CheckResult> {
         let inner = self.inner.clone();
         let custom = custom_yaml.to_owned();
-        // Spawned and registered under one lock, so two calls can't both
-        // register and leave the older of them running uncancelled.
-        let task = {
-            let mut current = lock(&self.inner.check_current);
-            let task = tokio::spawn(async move {
-                let _permit = inner.check_permit.acquire().await?;
-                inner.check_only(&custom, managed).await
-            });
-            if let Some(older) = current.replace(task.abort_handle()) {
-                older.abort();
-            }
-            task
-        };
-        match task.await {
+        let mut task = AbortOnDrop(tokio::spawn(async move {
+            let _permit = inner.check_permit.acquire().await?;
+            inner.check_only(&custom, managed).await
+        }));
+        match (&mut task.0).await {
             Ok(res) => res,
-            Err(e) if e.is_cancelled() => Err(anyhow!("cancelled by a newer check")),
             Err(e) => Err(anyhow!("check task failed: {e}")),
         }
     }
@@ -1206,6 +1197,15 @@ impl Inner {
         };
         write.await.context("writing panel.shoes.yaml")?;
         expected
+    }
+}
+
+/// Aborts the spawned check when the caller stops waiting for it.
+struct AbortOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

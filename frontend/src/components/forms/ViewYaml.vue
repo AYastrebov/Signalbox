@@ -1,24 +1,38 @@
 <script setup lang="ts">
 // "View YAML": the entry as it will be rendered, read-only. The panel sends entries with
 // their keys in schema order (sortKeys) and the hub renders that order, so this shows it.
-// A PEM's text stays folded here as in its field: it may hold a private key.
-import { computed } from 'vue'
+// Secrets are hidden as in the review diff (forms/secrets.ts, one rule for both): passwords,
+// keys, UUIDs and a PEM's text show as "[hidden N]" until Show secrets, which resets each time
+// the block is closed.
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
 import { entryToYaml } from '../../forms/entry-yaml'
-import { withKey } from '../../forms/field-shape'
+import { maskSecrets } from '../../forms/secrets'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
 
 const props = defineProps<{ entry: Record<string, unknown>; root: Schema; kind?: EntryKind }>()
 const { t } = useI18n()
-const shown = computed(() => (props.kind === 'pem' && typeof props.entry.data === 'string' && props.entry.data ? withKey(props.entry, 'data', t('forms.pem.yamlHidden')) : props.entry))
-const yaml = computed(() => entryToYaml(sortKeys(shown.value, { $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, props.root)).trimEnd())
+const revealed = shallowRef(false)
+const yaml = computed(() => entryToYaml(sortKeys(props.entry, { $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, props.root)).trimEnd())
+// The text as one entry: maskSecrets walks a list of entries, as the rendered file is.
+const masked = computed(() => maskSecrets(yaml.value, yaml.value, (n) => t('config.review.secretToken', { n })))
+const shown = computed(() => (revealed.value ? yaml.value : masked.value.base))
+
+function onToggle(e: Event) {
+  if (!(e.target as HTMLDetailsElement).open) revealed.value = false
+}
 </script>
 
 <template>
-  <details class="view-yaml" data-view-yaml>
+  <details class="view-yaml" data-view-yaml @toggle="onToggle">
     <summary class="view-yaml-summary">{{ t('forms.viewYaml') }}</summary>
-    <pre class="view-yaml-body" tabindex="0" :aria-label="t('forms.viewYaml')">{{ yaml }}</pre>
+    <div v-if="masked.hidden" class="view-yaml-tools">
+      <button type="button" class="ui-btn ui-btn--small" data-test="view-yaml-show-secrets" :aria-pressed="revealed" @click="revealed = !revealed">
+        {{ t('config.review.showSecrets') }}
+      </button>
+    </div>
+    <pre class="view-yaml-body" tabindex="0" :aria-label="t('forms.viewYaml')">{{ shown }}</pre>
   </details>
 </template>
 
@@ -69,6 +83,12 @@ const yaml = computed(() => entryToYaml(sortKeys(shown.value, { $ref: `#/$defs/$
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+.view-yaml-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 
 /* Long values wrap rather than widen the page; indentation stays readable. */
