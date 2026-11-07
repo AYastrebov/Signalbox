@@ -185,6 +185,16 @@ describe('RoutingView', () => {
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
   })
 
+  it('warns before deleting a DNS group a listener uses', async () => {
+    await hubWrite('/entries', 'POST', { entry: { dns_group: 'cloudflare', dns_servers: ['https://1.1.1.1/dns-query'] } })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, rules: undefined } })
+    const w = await mountView()
+    await rowNamed(w, 'cloudflare').get('[data-test="action-delete"]').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Delete DNS group cloudflare')
+    expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('listener edge (Panel)')
+  })
+
   it('warns on renaming a group in use, in the form pane', async () => {
     await hubWrite('/entries', 'POST', { entry: strict })
     await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })

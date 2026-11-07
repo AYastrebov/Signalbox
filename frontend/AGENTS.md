@@ -79,7 +79,8 @@ src/
 │   │                        WireguardPeers, MembersSection, ClientCard (exits), RouteChoice (rules, dns) and ChainEditor,
 │   │                        RulesSection/RuleCard/ConditionList/MatchYaml and RuleSourcesSection/RuleSourceFields
 │   │                        (rule groups; card-list.ts reorders the cards), DnsServersSection/DnsServerCard and FakeIpSection
-│                        (DNS groups), CertificateSourceForm/AcmeTerms and PemForm (certificates), LimitsForm/LimitField (global limits), IdentityChoice
+│   │                        (DNS groups), CertificateSourceForm/AcmeTerms and PemForm (certificates),
+│   │                        LimitsForm/LimitField (global limits), IdentityChoice
 │   │                        (TLS/QUIC identity), CertificateField, AddressField, GenerateButton, PublicKey,
 │   │                        OtherFields, ViewYaml
 │   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27)

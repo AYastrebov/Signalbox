@@ -629,7 +629,6 @@ onBeforeUnmount(() => {
   margin: 0 0 16px;
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--text-muted);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-secondary);
