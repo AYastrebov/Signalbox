@@ -1,5 +1,6 @@
 import { alias, main, more } from './fields'
 import type { FieldSpec } from './types'
+import { RESOURCE_LIMITS_FIELDS } from './nested'
 
 /** The TUN page on the docs site. */
 export const TUN_DOCS = 'https://shoes-rs.github.io/config/tun/'
@@ -24,7 +25,7 @@ export const TUN_FIELDS: FieldSpec[] = [
   more('sniff', { help: true }),
   more('dns', { help: true }),
   more('segmentation_offload', { help: true }),
-  more('resource_limits', { help: true }),
+  more('resource_limits', { help: true, fields: RESOURCE_LIMITS_FIELDS }),
   more('packet_information', { help: true }),
   more('device_fd', { help: true }),
 ]

@@ -80,7 +80,8 @@ src/
 │   │                        RulesSection/RuleCard/ConditionList/MatchYaml and RuleSourcesSection/RuleSourceFields
 │   │                        (rule groups; card-list.ts reorders the cards), DnsServersSection/DnsServerCard and FakeIpSection
 │   │                        (DNS groups), CertificateSourceForm/AcmeTerms and PemForm (certificates),
-│   │                        LimitsForm/LimitField (global limits), IdentityChoice
+│   │                        LimitsForm/LimitField (global limits), SubgroupField (a field's nested group: `fields` from
+│   │                        registry/nested.ts, a `presence` switch, or `item` cards), IdentityChoice
 │   │                        (TLS/QUIC identity), CertificateField, AddressField, GenerateButton, PublicKey,
 │   │                        OtherFields, ViewYaml
 │   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27)

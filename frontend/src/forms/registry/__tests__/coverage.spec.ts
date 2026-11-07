@@ -405,3 +405,260 @@ function nestedProps(ref: string, key: string): Record<string, { minimum?: numbe
   const parts = (outer.get(key) ?? []).flatMap((sub) => expand(sub, undefined, root))
   return Object.fromEntries([...propertiesOf(parts)].map(([k, subs]) => [k, subs[0] as { minimum?: number; maximum?: number; default?: number }]))
 }
+
+// ---------------------------------------------------------------------------------------------
+// Every kind: a walk of every $def reachable from `$defs/entry` (specs/27-protocol-forms.md,
+// "Stages" item 5). The blocks above check the lists each stage claims; this one starts at the
+// entry and follows the schema everywhere (`$ref`, `allOf`/`oneOf`/`anyOf`, `if`/`then`/`else`,
+// `items`, `properties`, `additionalProperties`), so a def no list claims can't slip through.
+//
+// Each object it meets is placed by one of, in this order:
+// - the `fields` of the field it sits under (registry/nested.ts: `tcp_settings`, `h2mux`, …);
+// - PLACED_BY, keyed by def (or `<def>.<key>` for a mapping written inline in a def): the
+//   registry list a form component renders it with wherever it appears, one per protocol `type`
+//   or other branch for a tagged union, or keys a component owns (`owned`, naming it);
+// - nothing, and then every key in it must be in COVERAGE_EXCEPTIONS.
+// A key is placed when its list has it (an alias counts), a component owns it, or an exception
+// names it. Every placed field has its label and help in English and Russian.
+
+/** What the forms deliberately leave to YAML, each with the reason. A stale entry fails the walk. */
+const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: string }> = [
+  {
+    def: 'clashApiEntry',
+    reason: "The controller entry stays in main.yaml, which the panel never writes: spec 27, Non-goals (\"`clash_api_*` entries (the controller is the installer's)\") and \"Not in stage 4\".",
+  },
+  {
+    def: 'dnsConfig',
+    property: 'fake_ip',
+    reason: "A listener's DNS is the system resolver, one DNS group or custom YAML (RouteChoice); fake IP is a DNS group's, on the Routing page, and \"an inline `dns: {fake_ip, servers}` on a listener still opens as custom\" (spec 27, Stage 4, DNS presets).",
+  },
+  {
+    def: 'clientChain',
+    property: 'chain',
+    reason: '`{chain: [hops]}` is another spelling of a list of hops. The chain editor writes the list; a chain spelled this way opens as YAML in the rule card and as custom rules on a listener, unchanged (spec 27, Stage 3: "an unrecognised `rules` value still opens as custom").',
+  },
+  ...(['all', 'any', 'not'] as const).map((property) => ({
+    def: 'maskPredicate',
+    property,
+    reason: 'A Match with `all`, `not` or a nested `any` is a YAML block per card (Match as YAML, MATCH_YAML_PREDICATES): spec 27, "Not in stage 4", "Structured editors for `all`/`not` masks".',
+  })),
+]
+
+interface Variant {
+  label: string
+  fields?: FieldSpec[]
+  /** Keys a component renders itself: key → the component. */
+  owned?: Record<string, string>
+  /** The keys that pick a branch (a protocol's `type`). */
+  data?: Map<string, string>
+}
+
+const one = (label: string, fields: FieldSpec[]): Variant[] => [{ label, fields }]
+const own = (label: string, owner: string, keys: readonly string[]): Variant[] => [{ label, owned: Object.fromEntries(keys.map((k) => [k, owner])) }]
+
+const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
+  serverEntry: () => one('serverEntry', LISTENER_FIELDS),
+  serverProtocol: () =>
+    SERVER_PROTOCOLS.map((p) => ({ label: `serverProtocol (${p.type})`, fields: p.fields.server, owned: { type: 'ProtocolSection' }, data: new Map([['type', p.type]]) })),
+  clientProtocol: () =>
+    CLIENT_PROTOCOLS.map((p) => ({ label: `clientProtocol (${p.type})`, fields: p.fields.client, owned: { type: 'ProtocolSection' }, data: new Map([['type', p.type]]) })),
+  tlsServerTarget: () => one('tlsServerTarget', TLS_TARGET_FIELDS),
+  realityServerTarget: () => one('realityServerTarget', REALITY_TARGET_FIELDS),
+  serverQuicSettings: () => one('serverQuicSettings', QUIC_SETTINGS_FIELDS),
+  shadowTlsServerTarget: () => one('shadowTlsServerTarget', SHADOWTLS_TARGET_FIELDS),
+  shadowTlsHandshake: () => [
+    { label: 'shadowTlsHandshake (remote)', fields: SHADOWTLS_REMOTE_FIELDS, data: new Map([['address', 'a:443']]) },
+    { label: 'shadowTlsHandshake (local)', fields: SHADOWTLS_LOCAL_FIELDS, data: new Map([['cert', 'c']]) },
+  ],
+  websocketServerTarget: () => one('websocketServerTarget', WS_TARGET_FIELDS),
+  wireguardPeer: () => one('wireguardPeer', WG_PEER_FIELDS),
+  tunEntry: () => one('tunEntry', TUN_FIELDS),
+  client: () => one('client', CLIENT_FIELDS),
+  clientQuicSettings: () => one('clientQuicSettings', CLIENT_QUIC_SETTINGS_FIELDS),
+  clientGroupEntry: () => one('clientGroupEntry', CLIENT_GROUP_FIELDS),
+  'clientGroupEntry.health_check': () => one('clientGroupEntry.health_check', HEALTH_CHECK_FIELDS),
+  ruleGroupEntry: () => one('ruleGroupEntry', RULE_GROUP_FIELDS),
+  rule: () => one('rule', RULE_FIELDS),
+  ruleSource: () => one('ruleSource', RULE_SOURCE_FIELDS),
+  maskPredicate: () => own('maskPredicate', 'ConditionList', CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)),
+  clientChainHop: () => own('clientChainHop', 'ChainEditor', ['pool']),
+  dnsConfig: () => own('dnsConfig', 'RouteChoice', ['servers', 'server']),
+  dnsGroupEntry: () => one('dnsGroupEntry', DNS_GROUP_FIELDS),
+  dnsServerSpec: () => one('dnsServerSpec', DNS_SERVER_FIELDS),
+  fakeIp: () => one('fakeIp', FAKE_IP_FIELDS),
+  certificateSourceEntry: () => [
+    { label: 'certificateSourceEntry (files)', fields: CERT_SOURCE_FIELDS.files, data: new Map([['type', 'files']]) },
+    { label: 'certificateSourceEntry (acme)', fields: CERT_SOURCE_FIELDS.acme, data: new Map([['type', 'acme']]) },
+  ],
+  'certificateSourceEntry.challenge': () => one('certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS),
+  pemEntry: () => one('pemEntry', PEM_FIELDS),
+  globalLimitsEntry: () => own('globalLimitsEntry', 'LimitsForm', ['global_limits']),
+  'globalLimitsEntry.global_limits': () => one('globalLimitsEntry.global_limits', GLOBAL_LIMIT_FIELDS),
+  cacheFileEntry: () => one('cacheFileEntry', CACHE_FIELDS),
+}
+
+type Node = Record<string, unknown>
+const isNode = (v: unknown): v is Node => !!v && typeof v === 'object' && !Array.isArray(v)
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+/** Whether an `if` holds for a branch's keys; undefined when they can't tell (then both sides are walked). */
+function holds(cond: unknown, data?: Map<string, string>): boolean | undefined {
+  if (!data || !isNode(cond)) return undefined
+  if (Array.isArray(cond.anyOf)) {
+    const each = cond.anyOf.map((c) => holds(c, data))
+    if (each.includes(true)) return true
+    return each.every((r) => r === false) ? false : undefined
+  }
+  for (const k of arr(cond.required)) if (!data.has(String(k))) return false
+  for (const [k, s] of Object.entries(isNode(cond.properties) ? cond.properties : {})) {
+    if (!data.has(k) || !isNode(s)) continue
+    if (s.const !== undefined && String(s.const) !== data.get(k)) return false
+    if (Array.isArray(s.enum) && !s.enum.map(String).includes(data.get(k)!)) return false
+  }
+  return true
+}
+
+/** An inline `oneOf`/`anyOf` branch that pins a branch key to another value doesn't apply. */
+const applies = (alt: unknown, data?: Map<string, string>) => holds(isNode(alt) && !alt.$ref ? { properties: alt.properties } : {}, data) !== false
+
+interface Ctx {
+  /** The def, or `<def>.<key>` for a mapping written inline in it: what exceptions name. */
+  def: string
+  label: string
+  fields?: FieldSpec[]
+  owned?: Record<string, string>
+  data?: Map<string, string>
+}
+
+function walkEverything() {
+  const defs = root.$defs as Record<string, Node>
+  const reached = new Set<string>()
+  const placedByUsed = new Set<string>()
+  const exceptionsUsed = new Set<number>()
+  const seen = new Set<string>()
+  const unplaced: string[] = []
+  const placed: FieldSpec[] = []
+  const owners: string[] = []
+  /** Each list the walk checked against, with every key the schema has where it was used. */
+  const listKeys = new Map<FieldSpec[], { label: string; keys: Set<string> }>()
+  const ids = new Map<FieldSpec[], number>()
+  const idOf = (list?: FieldSpec[]) => (list ? (ids.get(list) ?? ids.set(list, ids.size + 1).get(list)!) : 0)
+  const exception = (def: string, property?: string) => COVERAGE_EXCEPTIONS.findIndex((e) => e.def === def && e.property === property)
+
+  function visitDef(name: string, inherited?: FieldSpec[]) {
+    reached.add(name)
+    const whole = exception(name)
+    if (whole >= 0) {
+      exceptionsUsed.add(whole)
+      return
+    }
+    const by = PLACED_BY[name]
+    if (by && !inherited) placedByUsed.add(name)
+    const variants = inherited || !by ? [{ label: name, fields: inherited }] : by()
+    for (const v of variants) {
+      const key = `${name}|${v.label}|${idOf(v.fields)}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      walk(defs[name], { def: name, label: v.label, fields: v.fields, owned: v.owned, data: v.data })
+    }
+  }
+
+  function walk(node: unknown, ctx: Ctx) {
+    if (!isNode(node)) return
+    if (typeof node.$ref === 'string') return visitDef(node.$ref.replace('#/$defs/', ''), ctx.fields)
+    for (const alt of arr(node.allOf)) walk(alt, ctx)
+    for (const alt of [...arr(node.oneOf), ...arr(node.anyOf)]) if (applies(alt, ctx.data)) walk(alt, ctx)
+    if (node.if !== undefined) {
+      const ok = holds(node.if, ctx.data)
+      if (ok !== false) walk(node.then, ctx)
+      if (ok !== true) walk(node.else, ctx)
+    }
+    walk(node.items, ctx)
+    walk(node.additionalProperties, ctx)
+    for (const [prop, sub] of Object.entries(isNode(node.properties) ? node.properties : {})) visitProp(prop, sub, ctx)
+  }
+
+  function visitProp(prop: string, sub: unknown, ctx: Ctx) {
+    const at = `${ctx.label}.${prop}`
+    if (ctx.fields) {
+      const entry = listKeys.get(ctx.fields) ?? listKeys.set(ctx.fields, { label: ctx.label, keys: new Set() }).get(ctx.fields)!
+      entry.keys.add(prop)
+    }
+    const ex = exception(ctx.def, prop)
+    if (ex >= 0) {
+      exceptionsUsed.add(ex)
+      return
+    }
+    const spec = ctx.fields?.find((f) => f.key === prop)
+    const canonical = spec?.aliasOf ? ctx.fields!.find((f) => f.key === spec.aliasOf) : spec
+    const owner = ctx.owned?.[prop]
+    if (!spec && !owner) return void unplaced.push(at)
+    if (spec) placed.push(spec, ...(canonical ? [canonical] : []))
+    if (owner) owners.push(owner)
+    const inline = `${ctx.def}.${prop}`
+    const by = canonical?.fields ? undefined : PLACED_BY[inline]?.()[0]
+    if (by) placedByUsed.add(inline)
+    walk(sub, { def: inline, label: at, fields: canonical?.fields ?? by?.fields, owned: by?.owned })
+  }
+
+  visitDef('entry')
+  return { defs, reached, placedByUsed, exceptionsUsed, unplaced, placed, owners, listKeys }
+}
+
+describe('every kind against the shoes 0.3.6 schema', () => {
+  const walked = walkEverything()
+
+  it('places every property of every def reachable from entry, in the context it appears in', () => {
+    expect(walked.unplaced, 'schema properties the registry neither places nor excepts').toEqual([])
+  })
+
+  it('reaches every def from entry', () => {
+    expect(Object.keys(walked.defs).filter((d) => !walked.reached.has(d)), 'defs no entry reaches').toEqual([])
+  })
+
+  it('has no stale exception or placement', () => {
+    expect(COVERAGE_EXCEPTIONS.filter((_, i) => !walked.exceptionsUsed.has(i)), 'exceptions that match nothing').toEqual([])
+    expect(Object.keys(PLACED_BY).filter((k) => !walked.placedByUsed.has(k)), 'placements the walk never used').toEqual([])
+    for (const e of COVERAGE_EXCEPTIONS) expect(e.reason.length, `${e.def}.${e.property ?? '*'}`).toBeGreaterThan(40)
+  })
+
+  it('keeps Match as YAML for exactly the excepted predicates', () => {
+    const excepted = COVERAGE_EXCEPTIONS.filter((e) => e.def === 'maskPredicate').map((e) => e.property)
+    expect(excepted).toEqual([...MATCH_YAML_PREDICATES])
+  })
+
+  it('names no key a schema lacks, in any list the walk used', () => {
+    for (const [list, { label, keys }] of walked.listKeys) {
+      expect(list.map((f) => f.key).filter((k) => !keys.has(k)), `${label}: overlay keys missing from the schema`).toEqual([])
+      expect(new Set(list.map((f) => f.key)).size, `${label}: duplicate keys`).toBe(list.length)
+    }
+  })
+
+  it('gives every nested group a frame of its own fields, shown by default', () => {
+    const nested = walked.placed.filter((f) => f.fields)
+    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users']))
+    for (const f of nested) {
+      expect(f.fields!.every((x) => x.section === 'main'), f.key).toBe(true)
+      expect(f.fields!.some((x) => x.fields), `${f.key} nests no deeper`).toBe(false)
+    }
+    // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192).
+    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks']))
+    expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
+  })
+
+  it('has every placed label and help text in English and Russian', () => {
+    const keys = new Set<string>()
+    for (const f of walked.placed) {
+      keys.add(f.labelKey)
+      if (f.helpKey) keys.add(f.helpKey)
+      if (f.item) for (const k of ['legend', 'legendNamed', 'add', 'removeLabelled']) keys.add(`forms.${f.item}.${k}`)
+    }
+    expect(keys.size).toBeGreaterThan(300)
+    for (const key of keys) {
+      for (const [code, messages] of [['en', en], ['ru', ru]] as const) {
+        const value = get(messages, key)
+        expect(typeof value === 'string' && value.length > 0, `${code}: ${key}`).toBe(true)
+      }
+    }
+  })
+})

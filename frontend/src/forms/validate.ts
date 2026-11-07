@@ -109,8 +109,8 @@ function problem(e: ErrorObject): FieldProblem | null {
 /**
  * An `anyOf` reports one error per branch plus its own. For `anyOf` at P:
  * - the sibling `type`/`enum` errors at exactly P are dropped;
- * - if some error sits deeper than P, only the deeper ones are kept (the branch that
- *   matched the value's shape failed inside it);
+ * - if some error sits deeper than P (a missing or unknown key under P counts), only the deeper
+ *   ones are kept (the branch that matched the value's shape failed inside it);
  * - otherwise one problem at P: the values to pick from when some branch is an enum, else
  *   what to enter, from the accepted types.
  */
@@ -121,7 +121,12 @@ function anyOfProblems(errors: ErrorObject[]): { drop: Set<ErrorObject>; extra: 
   for (const p of anyOfs) {
     const siblings = errors.filter((e) => e.instancePath === p && (e.keyword === 'type' || e.keyword === 'enum'))
     siblings.forEach((e) => drop.add(e))
-    const deeper = errors.some((e) => e.instancePath.startsWith(`${p}/`) && e.keyword !== 'anyOf')
+    // A missing or unknown key is reported at P but belongs to the key's own path (a nullable
+    // mapping such as Trojan's `shadowsocks: {}` without its cipher), so it counts as deeper.
+    const inside = (e: ErrorObject) =>
+      (e.instancePath.startsWith(`${p}/`) && e.keyword !== 'anyOf') ||
+      (e.instancePath === p && (e.keyword === 'required' || e.keyword === 'additionalProperties'))
+    const deeper = errors.some(inside)
     if (deeper) continue
     const types = new Set<string>()
     const values: string[] = []

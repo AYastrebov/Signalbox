@@ -103,9 +103,9 @@ Branch: `feat/27-protocol-forms-stage5`. Tracking issue: #70, which this stage c
 
 ### Task 8: The coverage test covers every kind
 
-- [ ] **Schema walk:** walk every `$def` reachable from `entry` in `schema/shoes-config.v0.3.6.json`. Every property must be placed by the registry, in both languages, or be listed in one explicit exception list with the reason for each. `clashApiEntry` stays in `main.yaml` (non-goals). Today three describe blocks cover the stages separately, and the defs in none of them get checked, for example `dnsConfig`, `resourceLimits`, `h2mux`, `xhttpLimits` and `tcpSettings`.
-- [ ] **Fill the gaps:** place whatever the walk finds unplaced, or add it to the exception list with a reason.
-- [ ] Commit `test(panel): the coverage test walks every kind in the schema`.
+- [x] **Schema walk:** walk every `$def` reachable from `entry` in `schema/shoes-config.v0.3.6.json`. Every property must be placed by the registry, in both languages, or be listed in one explicit exception list with the reason for each. `clashApiEntry` stays in `main.yaml` (non-goals). Today three describe blocks cover the stages separately, and the defs in none of them get checked, for example `dnsConfig`, `resourceLimits`, `h2mux`, `xhttpLimits` and `tcpSettings`.
+- [x] **Fill the gaps:** place whatever the walk finds unplaced, or add it to the exception list with a reason.
+- [x] Commit `test(panel): the coverage test walks every kind in the schema`.
 
 ### Task 9: Russian copy review
 

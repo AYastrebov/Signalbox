@@ -1,5 +1,6 @@
 import { docs, main, more } from '../fields'
 import type { FieldSpec, ProtocolSpec } from '../types'
+import { RESOURCE_LIMITS_FIELDS } from '../nested'
 
 // Top level only, over UDP (the default transport for WireGuard), with a literal ip:port, or no
 // address with peer_client_chain, and explicit rules (server.rs:237-283, validate.rs:1002-1035
@@ -22,7 +23,7 @@ export const wireguard: ProtocolSpec = {
       more('mtu', { label: 'wgMtu', help: true }),
       more('bind_interface', { help: true }),
       more('peer_client_chain', { help: true }),
-      more('resource_limits', { help: true }),
+      more('resource_limits', { help: true, fields: RESOURCE_LIMITS_FIELDS }),
     ],
     // The client's own key pair: the public half goes in the server's peer list (PublicKey.vue).
     client: [
@@ -33,7 +34,7 @@ export const wireguard: ProtocolSpec = {
       more('pre_shared_key', { widget: 'secret', help: true }),
       more('persistent_keepalive', { help: true }),
       more('mtu', { label: 'wgMtu', help: true }),
-      more('resource_limits', { help: true }),
+      more('resource_limits', { help: true, fields: RESOURCE_LIMITS_FIELDS }),
       more('peer_client_chain', { label: 'wgClientChain', help: true }),
     ],
   },
