@@ -271,6 +271,7 @@ const showList = computed(() => desk.value || !editing.value)
     />
     <ReviewDialog
       :open="review.open.value && pending?.kind !== 'adopt'"
+      file="panel"
       :title="pending?.title ?? null"
       :base="pending?.base ?? ''"
       :next="pending?.next ?? ''"

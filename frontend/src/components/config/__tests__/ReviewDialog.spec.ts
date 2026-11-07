@@ -211,3 +211,87 @@ describe('ReviewDialog', () => {
     expect(w.find('[data-test="request-error"]').text()).toBe('The request failed: The check was interrupted. Try again.')
   })
 })
+
+// Review Focus 1: the entries pages' diff of panel.shoes.yaml hides every secret on both sides
+// until the operator shows them.
+describe('ReviewDialog on panel.shoes.yaml', () => {
+  const PEM = ['-----BEGIN PRIVATE KEY-----', 'MIIEpemSECRET', '-----END PRIVATE KEY-----']
+  const panel = (pw: string) =>
+    [
+      '# managed: 1',
+      '- name: ss',
+      '  address: 0.0.0.0:8388',
+      '  protocol:',
+      '    type: shadowsocks',
+      `    password: ${pw}`,
+      '# managed: 2',
+      '- name: wg',
+      '  address: 0.0.0.0:51820',
+      '  protocol:',
+      '    type: wireguard',
+      '    private_key: WGprivSECRET=',
+      '# managed: 3',
+      '- pem: site',
+      '  data: |',
+      ...PEM.map((l) => `    ${l}`),
+      '',
+    ].join('\n')
+  const SECRETS = ['pwOLD', 'pwNEW', 'WGprivSECRET=', 'MIIEpemSECRET', 'BEGIN PRIVATE KEY']
+
+  async function mountPanel(props: Partial<Props> = {}) {
+    const w = await mountDialog({ file: 'panel', base: panel('pwOLD'), next: panel('pwNEW'), ...props })
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    return w
+  }
+  const dialogText = (w: Awaited<ReturnType<typeof mountPanel>>) => w.element.textContent ?? ''
+
+  it('never shows a PEM data, a password or a WireGuard private key until Show', async () => {
+    const w = await mountPanel()
+    expect(w.find('.diff-stub').exists()).toBe(true)
+    for (const s of SECRETS) expect(dialogText(w), s).not.toContain(s)
+    const show = w.find('[data-test="show-secrets"]')
+    expect(show.text()).toBe('Show secrets')
+    expect(show.attributes('aria-pressed')).toBe('false')
+    await show.trigger('click')
+    expect(show.attributes('aria-pressed')).toBe('true')
+    for (const s of SECRETS) expect(dialogText(w), s).toContain(s)
+  })
+
+  it('keeps a changed secret changed and an unchanged one the same', async () => {
+    const w = await mountPanel()
+    const [base, next] = w.find('.diff-stub').text().split('=>')
+    const line = (t: string, key: string) => t.split('\n').find((l) => l.includes(`${key}:`))
+    expect(line(base, 'password')).not.toBe(line(next, 'password'))
+    expect(line(next, 'password')).toMatch(/password: \[hidden \d+\]/)
+    expect(line(base, 'private_key')).toBe(line(next, 'private_key'))
+    expect(line(base, 'data')).toBe(line(next, 'data'))
+  })
+
+  it('hides them again each time it opens', async () => {
+    const w = await mountPanel()
+    await w.find('[data-test="show-secrets"]').trigger('click')
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    await flushPromises()
+    expect(w.find('[data-test="show-secrets"]').attributes('aria-pressed')).toBe('false')
+    for (const s of SECRETS) expect(dialogText(w), s).not.toContain(s)
+  })
+
+  it('names the file it shows', async () => {
+    const w = await mountPanel()
+    expect(w.find('[data-test="diff-title"]').text()).toBe('Changes to panel.shoes.yaml')
+    expect(w.text()).not.toContain('Custom entries')
+    const same = await mountPanel({ next: panel('pwOLD') })
+    expect(same.find('[data-test="diff-none"]').text()).toBe('No changes to panel.shoes.yaml.')
+  })
+
+  it('offers no Show without secrets, and the Config page’s diff stays as typed', async () => {
+    const plain = await mountPanel({ base: '- name: a\n', next: '- name: b\n' })
+    expect(plain.find('[data-test="show-secrets"]').exists()).toBe(false)
+    const custom = await mountDialog({ base: 'password: typed1\n', next: 'password: typed2\n' })
+    expect(custom.find('[data-test="diff-title"]').text()).toBe('Custom entries')
+    expect(custom.find('.diff-stub').text()).toContain('typed2')
+    expect(custom.find('[data-test="show-secrets"]').exists()).toBe(false)
+  })
+})

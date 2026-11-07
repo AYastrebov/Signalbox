@@ -25,8 +25,15 @@ const props = withDefaults(
     revisionId?: number | null
     /** Overrides the mode's title (the Listeners page names the change: "Delete listener edge"). */
     title?: string | null
+    /**
+     * What the diff shows: the custom text (the Config page, History) or the rendered
+     * `panel.shoes.yaml`, managed rows and custom text (the entries pages). The panel file's
+     * secrets are hidden until the operator shows them; on the Config page the editor beside
+     * the dialog shows the same text in full, so hiding it there would protect nothing.
+     */
+    file?: 'custom' | 'panel'
   }>(),
-  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null },
+  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom' },
 )
 
 const emit = defineEmits<{
@@ -47,6 +54,34 @@ const DiffView = defineAsyncComponent({
     fail()
   },
 })
+
+// The secret rule reads the forms' registry, which the entries pages already load; the
+// Config page never fetches it.
+type MaskSecrets = typeof import('../../forms/secrets').maskSecrets
+const maskSecrets = shallowRef<MaskSecrets | null>(null)
+const revealed = shallowRef(false)
+const masking = computed(() => props.file === 'panel')
+const masked = computed(() =>
+  masking.value && maskSecrets.value ? maskSecrets.value(props.base, props.next, (n) => t('config.review.secretToken', { n })) : null,
+)
+/** The diff's two sides: masked unless the operator shows the secrets. */
+const shown = computed(() =>
+  !masking.value || (revealed.value && maskSecrets.value) ? { base: props.base, next: props.next } : masked.value,
+)
+const hasSecrets = computed(() => (masked.value?.hidden ?? 0) > 0)
+const diffTitle = computed(() => t(masking.value ? 'config.review.diffPanel' : 'config.review.diffLabel'))
+
+watch(
+  () => props.open && masking.value,
+  (need) => {
+    if (!need || maskSecrets.value) return
+    import('../../forms/secrets').then(
+      (m) => (maskSecrets.value = m.maskSecrets),
+      () => (diffFailed.value = true),
+    )
+  },
+  { immediate: true },
+)
 
 const dialog = shallowRef<HTMLDialogElement | null>(null)
 const heading = shallowRef<HTMLElement | null>(null)
@@ -146,6 +181,7 @@ watch(
       message.value = ''
       copyState.value = 'idle'
       diffReady.value = false
+      revealed.value = false
       if (!el.open) {
         if (typeof el.showModal === 'function') el.showModal()
         else el.setAttribute('open', '')
@@ -229,12 +265,33 @@ function confirm() {
         <p v-if="mode === 'restore'" class="review-note">{{ t('config.review.restoreNote', { id: revisionId ?? '' }) }}</p>
         <slot name="notes" />
 
-        <section v-if="mode !== 'reload'" class="review-diff" :aria-label="t('config.review.diffLabel')">
-          <h3 class="review-sub">{{ t('config.review.diffLabel') }}</h3>
-          <p v-if="same" class="review-note" data-test="diff-none">{{ t('config.review.diffNone') }}</p>
+        <section v-if="mode !== 'reload'" class="review-diff" :aria-label="diffTitle">
+          <div class="review-diff-head">
+            <h3 class="review-sub" data-test="diff-title">{{ diffTitle }}</h3>
+            <button
+              v-if="!same && hasSecrets"
+              type="button"
+              class="ui-btn ui-btn--small"
+              data-test="show-secrets"
+              :aria-pressed="revealed"
+              @click="revealed = !revealed"
+            >
+              {{ t('config.review.showSecrets') }}
+            </button>
+          </div>
+          <p v-if="same" class="review-note" data-test="diff-none">{{ t(masking ? 'config.review.diffPanelNone' : 'config.review.diffNone') }}</p>
           <p v-else-if="diffFailed" class="review-note review-note--error" role="alert">{{ t('config.review.diffError') }}</p>
           <template v-else>
-            <DiffView :base="base" :next="next" :label="t('config.review.diffLabel')" @ready="diffReady = true" />
+            <DiffView
+              v-if="shown"
+              :base="shown.base"
+              :next="shown.next"
+              :label="diffTitle"
+              :unchanged-label="t('config.review.unchangedLines', { n: '$' })"
+              :show-all="t('config.review.showAllLines')"
+              :fold-all="t('config.review.foldLines')"
+              @ready="diffReady = true"
+            />
             <p v-if="!diffReady" class="review-note" role="status">{{ t('config.review.diffLoading') }}</p>
           </template>
         </section>
@@ -314,6 +371,25 @@ function confirm() {
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.review-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.review-diff-head .review-sub {
+  margin: 0;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .review-diff-head .ui-btn {
+    min-height: 44px;
+  }
 }
 
 .review-note,
