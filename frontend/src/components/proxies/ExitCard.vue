@@ -104,7 +104,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 }
 
 .udp {
-  font-size: 0.64rem;
+  font-size: 0.65rem;
   color: var(--text-muted);
 }
 

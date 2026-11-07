@@ -268,7 +268,7 @@ function onKey(e: KeyboardEvent, id: string) {
   border: 1px solid var(--border-accent);
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
+  font-size: 0.65rem;
 }
 
 .tag.muted {
@@ -333,7 +333,7 @@ function onKey(e: KeyboardEvent, id: string) {
   }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .sort-btn {
     min-height: 44px;
     min-width: 44px;

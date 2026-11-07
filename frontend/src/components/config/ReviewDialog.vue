@@ -206,7 +206,10 @@ function confirm() {
             {{ p.line ? t('config.review.problemLine', { n: p.line, message: p.message }) : p.message }}
           </li>
         </ul>
-        <div class="review-actions">
+        <p v-if="copyState !== 'idle'" class="review-note" role="status" data-test="copy-state">
+          {{ copyState === 'copied' ? t('config.staleCopied') : t('config.staleCopyFailed') }}
+        </p>
+        <div class="review-actions review-actions--sticky">
           <router-link v-if="outcomeKey === 'unconfirmed'" class="ui-btn ui-btn--tinted" :to="{ name: 'logs' }" data-test="open-logs">
             {{ t('config.outcome.openLogs') }}
           </router-link>
@@ -220,9 +223,6 @@ function confirm() {
           </template>
           <button type="button" class="ui-btn" data-test="close" @click="emit('close')">{{ t('config.review.close') }}</button>
         </div>
-        <p v-if="copyState !== 'idle'" class="review-note" role="status" data-test="copy-state">
-          {{ copyState === 'copied' ? t('config.staleCopied') : t('config.staleCopyFailed') }}
-        </p>
       </template>
 
       <template v-else>
@@ -265,11 +265,6 @@ function confirm() {
           <p v-if="droppedText">{{ droppedText }}</p>
         </div>
 
-        <label v-if="acknowledge && mode !== 'diff'" class="review-ack" data-test="acknowledge">
-          <input v-model="acknowledged" type="checkbox" :disabled="busy" />
-          <span>{{ acknowledge }}</span>
-        </label>
-
         <label v-if="mode === 'apply'" class="review-message">
           <span>{{ t('config.review.messageLabel') }}</span>
           <input v-model="message" type="text" maxlength="200" autocomplete="off" :disabled="busy" data-test="message" />
@@ -280,7 +275,13 @@ function confirm() {
           {{ errorKind === 'interrupted' ? t('config.review.checkInterrupted') : t('config.review.requestError', { message: error }) }}
         </p>
 
-        <div class="review-actions">
+        <!-- The footer stays in view while the diff scrolls (as the outcome's does), so Apply and what
+             gates it are never a hunt on a phone. -->
+        <div class="review-actions review-actions--sticky">
+          <label v-if="acknowledge && mode !== 'diff'" class="review-ack" data-test="acknowledge">
+            <input v-model="acknowledged" type="checkbox" :disabled="busy" />
+            <span>{{ acknowledge }}</span>
+          </label>
           <button type="button" class="ui-btn" :disabled="busy" data-test="cancel" @click="emit('close')">
             {{ mode === 'diff' ? t('config.review.close') : t('config.review.cancel') }}
           </button>
@@ -488,6 +489,22 @@ function confirm() {
   gap: 10px;
 }
 
+/* Pinned to the dialog's bottom edge while the content above it scrolls. */
+.review-actions--sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -24px -24px;
+  padding: 14px 24px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.review-actions--sticky .review-ack {
+  flex: 1 1 100%;
+  padding: 0;
+}
+
 .live-region {
   position: absolute;
   width: 1px;
@@ -503,8 +520,14 @@ function confirm() {
     padding: 18px;
   }
 
+  .review-actions--sticky {
+    margin: 0 -18px -18px;
+    padding: 12px 18px max(18px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Side by side while they fit, so the pinned footer stays short. */
   .review-actions .ui-btn {
-    flex: 1 1 100%;
+    flex: 1 1 8rem;
   }
 }
 </style>

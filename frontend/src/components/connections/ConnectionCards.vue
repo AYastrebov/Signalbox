@@ -131,7 +131,7 @@ function rate(c: Connection, dir: 'up' | 'down') {
   border: 1px solid var(--border-accent);
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.65rem;
 }
 
 .tag.muted {

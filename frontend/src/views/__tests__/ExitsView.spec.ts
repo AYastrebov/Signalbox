@@ -131,6 +131,9 @@ describe('ExitsView', () => {
     expect(pick.text()).toContain('Picked nl')
     expect(pick.get('.link-stub').attributes('data-to')).toBe('/proxies#proxy-pick')
     expect(rowNamed(w, 'fast').get('[data-test="exit-pick"]').text()).toContain('Fastest nl, 120 ms')
+    // The sentence is the panel's words; the pick itself is what the controller reports (mono).
+    expect(pick.get('.pick-name').text()).toBe('nl')
+    expect(rowNamed(w, 'fast').get('[data-test="exit-pick"] .pick-name').text()).toBe('nl, 120 ms')
     // A round robin has no pick, and a group the controller doesn't list shows none.
     expect(rowNamed(w, 'nl').find('[data-test="exit-pick"]').exists()).toBe(false)
     proxies.value = {}

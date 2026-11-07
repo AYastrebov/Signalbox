@@ -20,6 +20,12 @@ describe('focus ring on fields', () => {
     )
   })
 
+  it('main.css gives links, buttons, summaries and tab stops the same ring by default', () => {
+    // At zero specificity, so a component's own ring (the nav's inset one) still wins.
+    const css = readFileSync(join(src, 'assets/main.css'), 'utf8')
+    expect(css).toMatch(/:where\(a, button, summary, \[tabindex\]\):focus-visible\s*\{\s*outline: 2px solid var\(--accent\);\s*outline-offset: 2px;/)
+  })
+
   it('no component takes the ring off a field on focus', () => {
     // A scoped `…input:focus { outline: none }` outranks the global rule and leaves only a 1 px border.
     const rule = /([^{}]*:focus[^{}]*)\{([^{}]*)\}/g

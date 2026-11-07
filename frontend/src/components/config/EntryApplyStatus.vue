@@ -45,6 +45,16 @@ const unconfirmed = computed(() => !!props.outcome && outcomeKey(props.outcome) 
   gap: 10px;
 }
 
+/* Out of the page's flow while empty, so the page's gaps don't stack around nothing; still in
+   the tree, so the live region is there before its first message. */
+.entry-apply-status:not(.entry-apply-status--shown) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .entry-apply-status--shown {
   margin-bottom: 16px;
   padding: 8px 8px 8px 14px;

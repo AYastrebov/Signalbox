@@ -97,8 +97,10 @@ watch(showPassphraseForm, (isOpen) => {
         :label="t('settings.auth.mode.label')"
         :helper="t('settings.auth.mode.helper')"
         :saved-at="saved.mode"
+        for="settings-auth-mode"
       >
         <select
+          id="settings-auth-mode"
           :value="mode"
           @change="saveMode(($event.target as HTMLSelectElement).value as 'none' | 'passphrase')"
         >
@@ -113,8 +115,10 @@ watch(showPassphraseForm, (isOpen) => {
           :label="t('settings.auth.timeout.label')"
           :helper="t('settings.auth.timeout.helper')"
           :saved-at="saved.timeout"
+          for="settings-auth-timeout"
         >
           <select
+            id="settings-auth-timeout"
             :value="currentTimeout.value"
             @change="saveTimeout(Number(($event.target as HTMLSelectElement).value))"
           >
