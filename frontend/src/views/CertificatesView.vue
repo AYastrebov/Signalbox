@@ -24,7 +24,7 @@ import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarni
 import type { UseRef } from '../components/exits/ExitRow.vue'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { controlNames, renderOrder, rowKey } from '../components/listeners/listener-info'
+import { controlNames, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
@@ -185,6 +185,8 @@ function onSave() {
 const otherRows = computed(() => allRows.value.filter((r) => rowKey(r) !== editing.value?.key))
 const formSources = computed(() => certificateSources(otherRows.value))
 const formPems = computed(() => pemNames(otherRows.value))
+/** The other entries' names of the edited kind: certificate sources and PEMs are separate namespaces. */
+const existingNames = computed(() => (editing.value ? kindNamesInUse(otherRows.value, editing.value.kind === 'pem' ? 'pem' : 'certificate_source') : []))
 /** Every server entry from every source: HTTP-01 addresses and TLS targets are checked against them. */
 const formServers = computed(() => allRows.value.flatMap((r) => (r.kind === 'server' && r.entry && !(r.source === 'panel' && r.enabled === false) ? [r.entry] : [])))
 const formTitle = computed(() => {
@@ -298,7 +300,7 @@ const showList = computed(() => desk.value || !editing.value)
             :schema="schema"
             side="server"
             :kind="editing.kind"
-            :existing-names="[]"
+            :existing-names="existingNames"
             :used-ports="[]"
             :certificate-sources="formSources"
             :pems="formPems"

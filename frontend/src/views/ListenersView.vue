@@ -24,7 +24,6 @@ import {
   entriesByName,
   layers,
   namesInUse,
-  policyGroups,
   portsInUse,
   rangesInUse,
   renderOrder,
@@ -34,6 +33,7 @@ import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
+import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow } from '../types/hub'
 
@@ -126,9 +126,10 @@ const existingNames = computed(() => namesInUse(rows.value, editing.value?.key))
 const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 /** For a new listener: every port and range in use, the controller's included. */
 const allRanges = computed(() => rangesInUse(rows.value))
-const ruleGroups = computed(() => policyGroups(rows.value))
 /** Every rule group and DNS group from every source: what the routing and DNS choices can name. */
 const ruleGroupEntries = computed(() => entriesByName(rows.value, 'rule_group'))
+/** The policy groups among them, for the Add dialog: the same set the form's routing choice offers. */
+const ruleGroups = computed(() => [...ruleGroupEntries.value].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])))
 const dnsGroupEntries = computed(() => entriesByName(rows.value, 'dns_group'))
 /** Every client group from every source: what a listener's exit or chain can name. */
 const exitGroups = computed(() => clientGroups(rows.value))

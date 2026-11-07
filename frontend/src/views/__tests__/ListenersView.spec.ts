@@ -166,6 +166,19 @@ describe('ListenersView', () => {
     expect(JSON.parse(sent[0][1].body).entry.rules).toEqual(['streaming'])
   })
 
+  it("doesn't offer a disabled policy group", async () => {
+    const group = (name: string) => ({ rule_group: name, rules: [{ masks: 'example.com', action: 'allow' }] })
+    await hubWrite('/entries', 'POST', { entry: group('on') })
+    await hubWrite('/entries', 'POST', { entry: group('off') })
+    await hubWrite('/entries/2', 'PUT', { entry: group('off'), enabled: false })
+    const w = await mountView()
+    await $(w, 'add-listener').trigger('click')
+    await settle()
+    expect($(w, 'route-on').exists()).toBe(true)
+    // shoes never sees a disabled row, so a listener naming it would be refused.
+    expect($(w, 'route-off').exists()).toBe(false)
+  })
+
   it('opens a certificate preset with the identity flagged and refuses to save it', async () => {
     const w = await mountView()
     await addFromPreset(w, 'trojan-tls')

@@ -209,6 +209,27 @@ describe('RoutingView', () => {
     expect(warning.text()).toContain('listener edge (Panel)')
   })
 
+  it('flags a rename to another group of the same kind, not its own name or the other kind', async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: ads })
+    // A DNS group named like a rule group: separate namespaces.
+    await hubWrite('/entries', 'POST', { entry: { dns_group: 'other', dns_servers: ['https://9.9.9.9/dns-query'] } })
+    const w = await mountView()
+    await rowNamed(w, 'strict').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const name = () => w.get('[data-field="rule_group"]')
+    const input = name().get('input')
+    await input.trigger('blur')
+    expect(name().find('.field-problem').exists()).toBe(false)
+    await input.setValue('ads')
+    expect(name().get('.field-problem').text()).toBe('Another entry is already named ads.')
+    await input.setValue('other')
+    expect(name().find('.field-problem').exists()).toBe(false)
+    // Back to its own old name: the edited row isn't another entry.
+    await input.setValue('strict')
+    expect(name().find('.field-problem').exists()).toBe(false)
+  })
+
   it("the listener's rule-group picker lists policy groups only", async () => {
     await hubWrite('/entries', 'POST', { entry: ads })
     await hubWrite('/entries', 'POST', { entry: strict })

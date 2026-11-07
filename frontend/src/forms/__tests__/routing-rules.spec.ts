@@ -333,6 +333,18 @@ describe('dnsGroupRules', () => {
       expect(keys(fake({ state_file: 'fake.json' }), c)).toEqual([`fake_ip.state_file:${d('stateFileShared')}`])
     })
 
+    it('compares state files resolved: ./x and x, a trailing slash, against the config dir', () => {
+      const shared = [`fake_ip.state_file:${d('stateFileShared')}`]
+      const other = (state_file: string) => ({ dns_group: 'other', fake_ip: { state_file }, dns_servers: 'udp://1.1.1.1' })
+      const at = (file: string, configDir?: string) => ({ ...withGroups(other(file)), configDir })
+      expect(keys(fake({ state_file: './fake.json' }), at('fake.json'))).toEqual(shared)
+      expect(keys(fake({ state_file: 'state/fake.json' }), at('state//./fake.json/'))).toEqual(shared)
+      expect(keys(fake({ state_file: 'fake.json' }), at('/etc/shoes/fake.json', '/etc/shoes/'))).toEqual(shared)
+      expect(keys(fake({ state_file: '../shoes/fake.json' }), at('fake.json', '/etc/shoes'))).toEqual(shared)
+      expect(keys(fake({ state_file: 'fake.json' }), at('/var/lib/fake.json', '/etc/shoes'))).toEqual([])
+      expect(keys(fake({ state_file: 'a/fake.json' }), at('fake.json'))).toEqual([])
+    })
+
     it('"TUN interface/gateway overlaps an active or retained fake IP pool" (config/fake_dns.rs:13-45), TUNs from every source', () => {
       const c = ctx({ tuns: new Map<string, E>([['tun0', { name: 'tun0', device_name: 'tun0', address: '198.18.0.5', destination: '198.18.0.1' }]]) })
       expect(keys(fake(true), c)).toEqual([`fake_ip:${d('tunOverlap')}`])

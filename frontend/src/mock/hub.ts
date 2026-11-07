@@ -913,6 +913,10 @@ function generateRoute(kind: string, init: RequestInit): Response {
       if (/^https:\/\/unreachable\.example(?:[:/]|$)/i.test(url)) {
         return reply(502, { message: "couldn't connect to unreachable.example: failed to lookup address information" })
       }
+      // The hub passes on only an absolute https terms URL; this directory names a `javascript:` one.
+      if (/^https:\/\/bad-terms\.example(?:[:/]|$)/i.test(url)) {
+        return reply(502, { message: "the ACME directory's termsOfService isn't an https URL" })
+      }
       return reply(200, { terms_of_service: 'https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf' })
     }
     default:

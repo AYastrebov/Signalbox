@@ -439,6 +439,9 @@ describe('mock hub generators', () => {
     const down = await gen('acme-terms', { directory_url: 'https://unreachable.example' })
     expect(down.status).toBe(502)
     expect(down.body.message).toMatch(/^couldn't connect to unreachable\.example/)
+    const bad = await gen('acme-terms', { directory_url: 'https://bad-terms.example/directory' })
+    expect(bad.status).toBe(502)
+    expect(bad.body.message).toBe("the ACME directory's termsOfService isn't an https URL")
   })
 
   it('answers 404 for an unknown kind and sets no-store', async () => {

@@ -120,6 +120,22 @@ describe('acmeRules', () => {
     expect(show(acmeRules(b, ctx([a, b], [tlsServer({ 'example.com': 'b', 'www.example.com': 'b' })])))).toEqual([`state_dir:${c('stateDirShared')}`])
   })
 
+  it('compares state_dir resolved (runtime.rs:165-170 canonicalizes): ./x and x, a trailing slash, the config dir', () => {
+    const servers = [tlsServer({ 'example.com': 'b', 'www.example.com': 'b' })]
+    const shared = [`state_dir:${c('stateDirShared')}`]
+    const pair = (mine: string, theirs: string, configDir?: string) => {
+      const a = acme({ state_dir: theirs })
+      const b = acme({ state_dir: mine, challenge: { type: 'tls_alpn01' } }, 'b')
+      return show(acmeRules(b, { ...ctx([a, b], servers), configDir }))
+    }
+    expect(pair('./acme/le', 'acme/le')).toEqual(shared)
+    expect(pair('/var/lib/acme/le/', '/var/lib/acme/le')).toEqual(shared)
+    expect(pair('/var/lib//acme/./le', '/var/lib/acme/le')).toEqual(shared)
+    expect(pair('acme/le', '/etc/shoes/acme/le', '/etc/shoes')).toEqual(shared)
+    expect(pair('acme/le-2', 'acme/le')).toEqual([])
+    expect(pair('acme/le', '/var/lib/acme/le', '/etc/shoes')).toEqual([])
+  })
+
   it('"HTTP-01 listen addresses overlap": the same port with the same or an unspecified IP (mod.rs:617-624, :755-757)', () => {
     const a = acme({ challenge: { type: 'http01', listen: ['192.0.2.1:80'] } })
     const b = acme({ challenge: { type: 'http01', listen: ['0.0.0.0:80'] } }, 'b')

@@ -11,7 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { cacheFileRules } from '../../forms/global-rules'
 import { CACHE_FILE_NAME } from '../../forms/registry/global'
 import type { EntryRow, HubDirs } from '../../types/hub'
-import { resolvedPath } from '../certificates/certificate-info'
+import { resolvedPath } from '../../lib/paths'
 import FieldShell from '../forms/FieldShell.vue'
 
 type Obj = Record<string, unknown>

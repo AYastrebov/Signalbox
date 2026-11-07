@@ -160,11 +160,22 @@ fn terms_of(body: &[u8]) -> Result<Option<String>, AcmeTermsError> {
     }
     match json.pointer("/meta/termsOfService") {
         None | Some(serde_json::Value::Null) => Ok(None),
-        Some(serde_json::Value::String(terms)) => Ok(Some(terms.clone())),
+        Some(serde_json::Value::String(terms)) if is_https_url(terms) => Ok(Some(terms.clone())),
+        Some(serde_json::Value::String(_)) => Err(AcmeTermsError::Upstream(
+            "the ACME directory's termsOfService isn't an https URL".to_string(),
+        )),
         Some(_) => Err(AcmeTermsError::Upstream(
             "the ACME directory's termsOfService isn't a string".to_string(),
         )),
     }
+}
+
+/// An absolute `https://host/...` URL: the panel shows the terms as a link, so nothing else
+/// (`javascript:`, `data:`, a relative path) gets through.
+fn is_https_url(s: &str) -> bool {
+    s.parse::<Uri>().is_ok_and(|u| {
+        u.scheme_str() == Some("https") && u.authority().is_some_and(|a| !a.host().is_empty())
+    })
 }
 
 /// Where to send the request, from an `https://host[:port]/path` URL.
@@ -251,6 +262,26 @@ mod tests {
         assert_eq!(terms_of(br#"{"newOrder":"x"}"#), Ok(None));
         assert_eq!(terms_of(br#"{"meta":{}}"#), Ok(None));
         assert!(terms_of(br#"{"meta":{"termsOfService":5}}"#).is_err());
+        for bad in [
+            "javascript:alert(1)",
+            "http://ca.example/tos.pdf",
+            "data:text/html,x",
+            "/tos.pdf",
+            "ca.example/tos.pdf",
+            "",
+        ] {
+            let body = format!(
+                r#"{{"meta":{{"termsOfService":{}}}}}"#,
+                serde_json::json!(bad)
+            );
+            assert_eq!(
+                terms_of(body.as_bytes()),
+                Err(AcmeTermsError::Upstream(
+                    "the ACME directory's termsOfService isn't an https URL".to_string()
+                )),
+                "{bad}"
+            );
+        }
         assert!(terms_of(b"<html>").is_err());
         assert!(terms_of(b"[]").is_err());
     }

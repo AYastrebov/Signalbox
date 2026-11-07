@@ -3,15 +3,15 @@
 // its file, with where a relative one resolves. shoes runs in the config dir (the hub starts it
 // there), so a relative `cache_file_path` is read from under it (src/control/store.rs:47-59 at
 // v0.3.6 makes it absolute against the working directory).
+import { isObj } from '../../forms/field-shape'
 import { t } from '../../i18n'
 import { GLOBAL_LIMIT_FIELDS } from '../../forms/registry/global'
 import type { LimitField } from '../../forms/registry/types'
 import type { HubDirs } from '../../types/hub'
 import { formatNumber } from '../../utils/format'
-import { resolvedPath } from '../certificates/certificate-info'
+import { resolvedPath } from '../../lib/paths'
 
 type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 export type SizeUnit = 'kib' | 'mib'
 export const UNIT_BYTES: Record<SizeUnit, number> = { kib: 1024, mib: 1024 * 1024 }

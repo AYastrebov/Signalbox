@@ -15,7 +15,7 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { clientGroupRules, nameRules } from '../../forms/exit-rules'
+import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalLimitsRules } from '../../forms/global-rules'
 import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
@@ -59,7 +59,11 @@ const props = defineProps<{
   modelValue: Record<string, unknown>
   schema: object
   side: Side
-  /** Controller names other entries claim, inline clients' included (not this entry's own). */
+  /**
+   * Names other entries hold in this entry's namespace (not this entry's own): controller names,
+   * inline clients' included, for a server, TUN or client group; for a rule group, DNS group,
+   * certificate source or PEM, the other entries' names of that kind (names.rs `namespace`).
+   */
   existingNames: string[]
   /** Ports other listeners use, in any source (not this entry's own). */
   usedPorts: number[]
@@ -128,18 +132,20 @@ const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
 const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, siblingsOf(quicValue.value), root))
 
-const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns })
+const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns, configDir: ctx.dirs?.config })
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
-  // A rule group's name isn't a controller name: only rule groups must differ (rule_set/mod.rs:166-180).
-  if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
-  // A DNS group's name is only unique among DNS groups, which the hub's name check covers.
-  if (dnsGroup.value) return dedupe([...dnsGroupRules(e, routing()), ...validateEntry(e, 'dns_group'), ...ctx.locals.values()])
+  // A rule group's, DNS group's, certificate source's or PEM's name isn't a controller name: it
+  // only has to differ from the other entries of its kind (rule_set/mod.rs:166-180,
+  // certificates/mod.rs:571-583, and the hub's name check).
+  const taken = (key: string) => takenNameRules(e, key, props.existingNames)
+  if (ruleGroup.value) return dedupe([...ruleGroupRules(e, routing()), ...taken('rule_group'), ...validateEntry(e, 'rule_group'), ...ctx.locals.values()])
+  if (dnsGroup.value) return dedupe([...dnsGroupRules(e, routing()), ...taken('dns_group'), ...validateEntry(e, 'dns_group'), ...ctx.locals.values()])
   if (certSource.value) {
-    const certs = { sources: ctx.certificateSources ?? new Map(), servers: ctx.servers, pems: ctx.pems }
-    return dedupe([...certSourceRules(e, certs), ...acmeRules(e, certs), ...validateEntry(e, 'certificate_source'), ...ctx.locals.values()])
+    const certs = { sources: ctx.certificateSources ?? new Map(), servers: ctx.servers, pems: ctx.pems, configDir: ctx.dirs?.config }
+    return dedupe([...certSourceRules(e, certs), ...taken('certificate_source'), ...acmeRules(e, certs), ...validateEntry(e, 'certificate_source'), ...ctx.locals.values()])
   }
-  if (pem.value) return dedupe([...pemRules(e), ...validateEntry(e, 'pem'), ...ctx.locals.values()])
+  if (pem.value) return dedupe([...pemRules(e), ...taken('pem'), ...validateEntry(e, 'pem'), ...ctx.locals.values()])
   if (limits.value) return dedupe([...globalLimitsRules(e), ...validateEntry(e, 'global_limits'), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.

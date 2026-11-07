@@ -8,6 +8,7 @@
 // `{any: [...]}` of plain items opens as conditions too: an unchanged save hands back the value
 // read, and a changed one writes the plain list shoes reads the same way. `all`, `not`, an `any`
 // nested inside a list or inside `any`, and every shape shoes refuses open as Match as YAML.
+import { isObj } from './field-shape'
 import { CONDITION_TYPES, MATCH_YAML_PREDICATES } from './registry'
 
 type Obj = Record<string, unknown>
@@ -24,7 +25,6 @@ export interface Condition {
 
 export type MasksView = { conditions: Condition[] } | { yaml: true }
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const YAML: MasksView = { yaml: true }
 const COMPOSITE: readonly string[] = MATCH_YAML_PREDICATES
 const PREDICATES = new Map(CONDITION_TYPES.filter((c) => c.key !== 'path' && c.key !== 'legacy').map((c) => [c.key, c.value]))

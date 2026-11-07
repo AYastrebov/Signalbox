@@ -2,6 +2,8 @@
 // (specs/27-protocol-forms.md, "Stage 4", Global). Each rule cites where shoes v0.3.6 refuses the
 // case, by path under src/. The ranges come from GLOBAL_LIMIT_FIELDS, the registry's copy of the
 // schema's.
+import { isObj } from './field-shape'
+import { resolvePath } from '../lib/paths'
 import { GLOBAL_LIMIT_FIELDS } from './registry'
 import type { FieldProblem } from './rules'
 
@@ -15,7 +17,6 @@ export interface GlobalContext {
   configDir?: string
 }
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const msg = (key: string) => `forms.problem.${key}`
 
 /**
@@ -37,18 +38,6 @@ export function globalLimitsRules(entry: Obj): FieldProblem[] {
   return out
 }
 
-/** A path with `.` and `..` folded, relative ones against `dir` (store.rs absolute_path, :47-59). */
-function absolute(path: string, dir = ''): string {
-  const full = path.startsWith('/') ? path : `${dir.replace(/\/+$/, '')}/${path}`
-  const parts: string[] = []
-  for (const p of full.split('/')) {
-    if (p === '' || p === '.') continue
-    if (p === '..') parts.pop()
-    else parts.push(p)
-  }
-  return `/${parts.join('/')}`
-}
-
 /**
  * The checks for a `{cache_file_path: <path>}` entry: a file name that doesn't end in `.lock`
  * (config/types/clash_api.rs:150-160), and no file a fake IP `state_file` owns, or its lock
@@ -60,10 +49,11 @@ export function cacheFileRules(entry: Obj, ctx: GlobalContext): FieldProblem[] {
   const path = 'cache_file_path'
   if (typeof v !== 'string' || v === '' || v.endsWith('/')) return [{ path, messageKey: msg('global.cacheName') }]
   if (v.endsWith('.lock')) return [{ path, messageKey: msg('lockSuffix') }]
-  const own = absolute(v, ctx.configDir)
+  // store.rs absolute_path (:47-59): the files compare resolved.
+  const own = resolvePath(v, ctx.configDir)
   for (const [name, g] of ctx.dnsGroups) {
     const file = isObj(g.fake_ip) ? g.fake_ip.state_file : undefined
-    if (typeof file === 'string' && file !== '' && absolute(file, ctx.configDir) === own) {
+    if (typeof file === 'string' && file !== '' && resolvePath(file, ctx.configDir) === own) {
       return [{ path, messageKey: msg('global.cacheOverlap'), params: { name } }]
     }
   }

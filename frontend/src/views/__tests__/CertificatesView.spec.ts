@@ -244,6 +244,24 @@ describe('CertificatesView', () => {
     expect(w.get('[data-test="certificates-form"]').text()).not.toContain(SECRET)
   })
 
+  it('flags a duplicate name in its own kind only, not the edited row', async () => {
+    await hubWrite('/entries', 'POST', { entry: edge })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, certificate_source: 'spare' } })
+    await hubWrite('/entries', 'POST', { entry: ca })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const name = () => w.get('[data-field="certificate_source"]')
+    const input = name().get('input')
+    await input.setValue('spare')
+    expect(name().get('.field-problem').text()).toBe('Another entry is already named spare.')
+    // A PEM's name is another namespace.
+    await input.setValue('ca')
+    expect(name().find('.field-problem').exists()).toBe(false)
+    await input.setValue('edge')
+    expect(name().find('.field-problem').exists()).toBe(false)
+  })
+
   it('terms are written only after accepting, and a failed fetch offers paste', async () => {
     const w = await mountView()
     await addStart(w, 'acme', 'le')

@@ -8,28 +8,18 @@
 //   handshakes and clients' TLS (src/config/pem.rs:191-500, resolved at mod.rs:638-643). A
 //   certificate source's own paths are never looked up as PEM names (mod.rs:587-597).
 // A PEM's `data` is never shown, only what it holds.
+import { isObj } from '../../forms/field-shape'
 import { entriesByName } from '../listeners/listener-info'
 import { t } from '../../i18n'
+import { resolvedPath } from '../../lib/paths'
 import type { EntryRow, HubDirs } from '../../types/hub'
 
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
 
 /** Every certificate source shoes reads, by name, from every source (a disabled panel row isn't rendered). */
 export const certificateSources = (rows: EntryRow[]) => entriesByName(rows, 'certificate_source')
 /** Every PEM entry's name, from every source. */
 export const pemNames = (rows: EntryRow[]) => [...entriesByName(rows, 'pem').keys()]
-
-/** Whether a path is absolute (POSIX, as on the hub's machine). */
-const absolute = (p: string) => p.startsWith('/')
-
-/** Where shoes reads a path from: shoes runs in the config dir, so a relative path starts there (pem.rs:514-519). */
-export function resolvedPath(path: string, dirs: HubDirs | null): string | null {
-  if (!path || absolute(path) || !dirs) return null
-  const rel = path.replace(/^(\.\/)+/, '')
-  return `${dirs.config.replace(/\/+$/, '')}/${rel}`
-}
 
 /** What a PEM's text holds, without showing it: `1 certificate`, `a private key`. */
 export function pemContents(data: string): string {
