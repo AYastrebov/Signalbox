@@ -63,6 +63,9 @@ frontend/src/
 │   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
 │   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
+│   ├── apply-outcome.ts             An apply's wording ("Applied revision N. shoes confirmed it."), for ReviewDialog and EntryApplyStatus
+│   ├── focus-return.ts              Records a control that disables itself while it works, and puts focus back after its dialog
+│   ├── paths.ts                     The one resolver for entry paths (resolvePath, samePath, resolvedPath)
 │   ├── schema-walk.ts               JSON Schema walker: deref, expand (allOf/oneOf/if), propertiesOf, sortKeys
 │   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub)
 │   ├── api-error.ts                 ApiRequestError
@@ -145,7 +148,7 @@ frontend/src/
 │   │   ├── TopDestinationsCard.vue  Top 8 hosts by bytes/s with their exit
 │   │   └── flowLinks.ts             flowLink(node) → /connections filter
 │   ├── forms/                       Lazy only. EntryForm (v-model entry, problems, submit(), fresh) and its parts:
-│   │                                FieldGroup, SchemaField, SubgroupField (a field's nested group, a presence
+│   │                                FieldGroup, MoreOptions (the "More options" disclosure), SchemaField, SubgroupField (a field's nested group, a presence
 │   │                                switch or a list of cards), FieldShell, ProtocolSection (TLS → targets → inner),
 │   │                                TargetsSection/TargetCard, AddressField, GenerateButton, PublicKey,
 │   │                                CertificateField, OtherFields, ViewYaml, context.ts (problems, touched)

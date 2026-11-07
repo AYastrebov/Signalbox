@@ -13,7 +13,7 @@
 - "## Stage 5", the source of every fix below;
 - the Stage 5 lines of "Acceptance criteria".
 
-Branch: `feat/27-protocol-forms-stage5`. Tracking issue: #70, which this stage closes.
+Branch: `feat/27-protocol-forms-stage5`. Tracking issue: #70. The PR refers to it rather than closing it: stage 1's real-client check on the test VPS needs the owner.
 
 ## Global Constraints
 
@@ -42,64 +42,64 @@ Branch: `feat/27-protocol-forms-stage5`. Tracking issue: #70, which this stage c
 - Modify: `frontend/src/views/{Routing,Certificates,Global,Exits,Listeners}View.vue`, `frontend/src/composables/useEntriesReview.ts`, `frontend/src/components/config/ReviewDialog.vue` (or wherever it lives), and the locale files, which get a shared stale-row key outside `listeners.*`.
 - Test: each view's spec, and `ReviewDialog`'s spec.
 
-- [ ] Every entries page shows the changed-row text when `stale.rowChanged` is set. The text moves to a shared key that doesn't say "listener".
-- [ ] Focus returns to Save, or to the opener the dialog recorded, when a review opened from a form's Save closes by Escape, Cancel or Apply. Record the opener before Save disables itself.
-- [ ] Write the tests first, one per page for the stale row plus one for the focus return, then implement.
-- [ ] Commit `fix(panel): stale saves name the row and review dialogs return focus on every page`.
+- [x] Every entries page shows the changed-row text when `stale.rowChanged` is set. The text moves to a shared key that doesn't say "listener".
+- [x] Focus returns to Save, or to the opener the dialog recorded, when a review opened from a form's Save closes by Escape, Cancel or Apply. Record the opener before Save disables itself.
+- [x] Write the tests first, one per page for the stale row plus one for the focus return, then implement.
+- [x] Commit `fix(panel): stale saves name the row and review dialogs return focus on every page`.
 
 ### Task 2: The review diff
 
 **Files:** `ReviewDialog.vue`, the diff component, `useEntriesReview.ts` (`preview`), and a new `frontend/src/forms/secrets.ts` (it says which paths in an entry are secret).
 
-- [ ] **Masking:** mask every secret on both sides of the diff, with one Show control for the dialog. The rule reads the registry's secret widgets (`grep -rn widget frontend/src/forms/registry`), PEM `data`, generated private keys and pre-shared keys. Masked lines keep their position, so a changed secret still shows as changed.
-- [ ] **First change in view:** the diff opens scrolled to the first changed hunk, or with unchanged context folded to a few lines around each hunk (pick one and say why). The change and Apply should be in view at 375 px.
-- [ ] **Heading:** it names what the diff shows. Fix the "Custom entries" heading that appears for panel rows.
-- [ ] **Keyboard focus:** the diff box either isn't a tab stop or shows focus when it is one.
-- [ ] **Tests:** a PEM `data`, a password and a WireGuard private key never appear in the dialog's text until Show is pressed. A changed secret still marks its line as changed. The scroll or fold puts the first hunk in view.
-- [ ] Commit `feat(panel): the review diff hides secrets and opens on the change`.
+- [x] **Masking:** mask every secret on both sides of the diff, with one Show control for the dialog. The rule reads the registry's secret widgets (`grep -rn widget frontend/src/forms/registry`), PEM `data`, generated private keys and pre-shared keys. Masked lines keep their position, so a changed secret still shows as changed.
+- [x] **First change in view:** the diff opens scrolled to the first changed hunk, or with unchanged context folded to a few lines around each hunk (pick one and say why). The change and Apply should be in view at 375 px.
+- [x] **Heading:** it names what the diff shows. Fix the "Custom entries" heading that appears for panel rows.
+- [x] **Keyboard focus:** the diff box either isn't a tab stop or shows focus when it is one.
+- [x] **Tests:** a PEM `data`, a password and a WireGuard private key never appear in the dialog's text until Show is pressed. A changed secret still marks its line as changed. The scroll or fold puts the first hunk in view.
+- [x] Commit `feat(panel): the review diff hides secrets and opens on the change`.
 
 ### Task 3: Apply feedback, delete in use, the Disable impact
 
-- [ ] **Apply result:** after a form apply, the page shows a visible, dismissable status with the revision number and the confirm outcome, as the Config page's wording does. Make it one shared piece used by every entries page.
-- [ ] **Delete in use:** deleting something in use asks for an explicit second confirmation, such as a checkbox stating it's in use, before Apply is enabled. A refusal keeps the "used by" list, and long absolute paths in shoes' message wrap without overflowing.
-- [ ] **Disable impact:** the Disable review shows reload or restart, as Add and Save do.
-- [ ] Write the tests first, then commit `feat(panel): apply results, confirmed deletes of entries in use, impact on disable`.
+- [x] **Apply result:** after a form apply, the page shows a visible, dismissable status with the revision number and the confirm outcome, as the Config page's wording does. Make it one shared piece used by every entries page.
+- [x] **Delete in use:** deleting something in use asks for an explicit second confirmation, such as a checkbox stating it's in use, before Apply is enabled. A refusal keeps the "used by" list, and long absolute paths in shoes' message wrap without overflowing.
+- [x] **Disable impact:** the Disable review shows reload or restart, as Add and Save do.
+- [x] Write the tests first, then commit `feat(panel): apply results, confirmed deletes of entries in use, impact on disable`.
 
 ### Task 4: Certificates
 
-- [ ] **The ACME save gate** (Review Focus 3). A paste that hasn't been accepted is never dropped silently. When a directory change clears the acceptance, the form says so.
-- [ ] **Fetch once:** an existing source with `terms_of_service` opens showing the stored terms. It fetches only on a directory change or a "Check again" button.
-- [ ] **Staging first:** a new source defaults to Let's Encrypt staging.
-- [ ] **Help copy:** the help text doesn't use config keys like "certificate_source entry".
-- [ ] Write the tests first (`CertificatesView.spec.ts`, `AcmeTerms.spec.ts`), then commit `fix(panel): ACME terms must be accepted, are fetched once, and staging is the default`.
+- [x] **The ACME save gate** (Review Focus 3). A paste that hasn't been accepted is never dropped silently. When a directory change clears the acceptance, the form says so.
+- [x] **Fetch once:** an existing source with `terms_of_service` opens showing the stored terms. It fetches only on a directory change or a "Check again" button.
+- [x] **Staging first:** a new source defaults to Let's Encrypt staging.
+- [x] **Help copy:** the help text doesn't use config keys like "certificate_source entry".
+- [x] Write the tests first (`CertificatesView.spec.ts`, `AcmeTerms.spec.ts`), then commit `fix(panel): ACME terms must be accepted, are fetched once, and staging is the default`.
 
 ### Task 5: Global
 
-- [ ] **Number errors:** a value that isn't a number gets the panel's message, in both languages, not ajv's text. Find where ajv's type errors become messages in `frontend/src/forms/validate.ts` and give `integer,null` and the like a proper message for every form, not just the limits.
-- [ ] **One message for 0:** 0 shows a single message. When a field rule and a schema minimum flag the same value, the field rule wins.
-- [ ] **Units:** a size range is shown in the unit being typed.
-- [ ] **Chevron:** the cache card's More options gets its chevron.
-- [ ] Write the tests first, then commit `fix(panel): limits read in the panel's words and the operator's unit`.
+- [x] **Number errors:** a value that isn't a number gets the panel's message, in both languages, not ajv's text. Find where ajv's type errors become messages in `frontend/src/forms/validate.ts` and give `integer,null` and the like a proper message for every form, not just the limits.
+- [x] **One message for 0:** 0 shows a single message. When a field rule and a schema minimum flag the same value, the field rule wins.
+- [x] **Units:** a size range is shown in the unit being typed.
+- [x] **Chevron:** the cache card's More options gets its chevron.
+- [x] Write the tests first, then commit `fix(panel): limits read in the panel's words and the operator's unit`.
 
 ### Task 6: Routing, Listeners, Config
 
 **Files:** the locale files, `RoutingView.vue` and its list, `RuleCard.vue`, the TLS target registry (`frontend/src/forms/registry/server/tls.ts`) and `TargetCard.vue`, `routing-info.ts`, `certificate-info.ts` and `exit-info.ts` (the user labels), `ConfigView.vue`, `useEntriesPage.ts` (drafts), and `sidecar/src/panel_config/names.rs` (the place label).
 
-- [ ] **Copy:** rephrase the Reload note without "{name}'s", in both `routing.json` and `certificates.json`. The rule action help names the actions the form offers. The rule-set files help doesn't send the operator to the page they're on. The Russian DNS summary translates "fake IP" by the glossary.
-- [ ] **DNS Add:** the DNS groups card gets its own Add, which opens the dialog on the DNS type.
-- [ ] **Match as YAML:** a new or empty Match switched to YAML opens without a flagged `domain_suffix: [""]`.
-- [ ] **Vision:** it shows only where shoes takes it. Check `vision` at v0.3.6 (`src/config/types/server.rs` ~389, 449, 899) and what it requires of the inner protocol; refused fixtures may already cover it.
-- [ ] **Unnamed listeners:** in "used by" they're labelled by bind address and protocol, not `inbound-N`.
-- [ ] **Hub place label:** the name check calls a managed row by its kind's noun and name, for example "the panel's DNS group `x`", using the noun table in `sidecar/src/http/entries.rs`, instead of "panel entry N". Update the sidecar tests and the mock hub.
-- [ ] **Config links:** the page's manage links cover Listeners, Exits, Routing, Certificates and Global, each shown when its feature is offered and the YAML editor holds rows of that page's kinds.
-- [ ] **Edited-row drafts:** a draft of an edited row shows in the list after a reload (a marker on the row with Resume and Discard), as a new entry's draft does.
-- [ ] Write the tests first, then commit `fix: routing, listener and config polish from the UI/UX test`.
+- [x] **Copy:** rephrase the Reload note without "{name}'s", in both `routing.json` and `certificates.json`. The rule action help names the actions the form offers. The rule-set files help doesn't send the operator to the page they're on. The Russian DNS summary translates "fake IP" by the glossary.
+- [x] **DNS Add:** the DNS groups card gets its own Add, which opens the dialog on the DNS type.
+- [x] **Match as YAML:** a new or empty Match switched to YAML opens without a flagged `domain_suffix: [""]`.
+- [x] **Vision:** it shows only where shoes takes it. Check `vision` at v0.3.6 (`src/config/types/server.rs` ~389, 449, 899) and what it requires of the inner protocol; refused fixtures may already cover it.
+- [x] **Unnamed listeners:** in "used by" they're labelled by bind address and protocol, not `inbound-N`.
+- [x] **Hub place label:** the name check calls a managed row by its kind's noun and name, for example "the panel's DNS group `x`", using the noun table in `sidecar/src/http/entries.rs`, instead of "panel entry N". Update the sidecar tests and the mock hub.
+- [x] **Config links:** the page's manage links cover Listeners, Exits, Routing, Certificates and Global, each shown when its feature is offered and the YAML editor holds rows of that page's kinds.
+- [x] **Edited-row drafts:** a draft of an edited row shows in the list after a reload (a marker on the row with Resume and Discard), as a new entry's draft does.
+- [x] Write the tests first, then commit `fix: routing, listener and config polish from the UI/UX test`.
 
 ### Task 7: Focus rings and the console
 
-- [ ] **Focus rings:** text inputs, selects and textareas get the focus ring buttons have (`:focus-visible`), not only a 1 px border, in both themes. Use DESIGN.md's tokens, and re-run `/impeccable document` if the tokens change.
-- [ ] **Sign-in 401:** the expected 401 from `/auth/me` before sign-in isn't logged as an error. Find who logs it.
-- [ ] Commit `fix(panel): visible focus on fields; no error for the expected 401 before sign-in`.
+- [x] **Focus rings:** text inputs, selects and textareas get the focus ring buttons have (`:focus-visible`), not only a 1 px border, in both themes. Use DESIGN.md's tokens, and re-run `/impeccable document` if the tokens change.
+- [x] **Sign-in 401:** the expected 401 from `/auth/me` before sign-in isn't logged as an error. Find who logs it.
+- [x] Commit `fix(panel): visible focus on fields; no error for the expected 401 before sign-in`.
 
 ### Task 8: The coverage test covers every kind
 
@@ -109,27 +109,27 @@ Branch: `feat/27-protocol-forms-stage5`. Tracking issue: #70, which this stage c
 
 ### Task 9: Russian copy review
 
-- [ ] **Read it all:** go through every `ru/*.json` beside its `en` file. Check the glossary, consistent terms across pages, natural Russian rather than calques, the plural forms, a consistent register (no mixing «ты» and «вы»), and that every placeholder is kept.
-- [ ] **Fix it:** change what reads badly. List the changes in the commit body.
-- [ ] Commit `fix(panel): Russian copy review`.
+- [x] **Read it all:** go through every `ru/*.json` beside its `en` file. Check the glossary, consistent terms across pages, natural Russian rather than calques, the plural forms, a consistent register (no mixing «ты» and «вы»), and that every placeholder is kept.
+- [x] **Fix it:** change what reads badly. List the changes in the commit body.
+- [x] Commit `fix(panel): Russian copy review`.
 
 ### Task 10: Design pass
 
-- [ ] **Run impeccable:** `/impeccable critique` and then `polish` across every page and form: Listeners, Exits, Routing, Certificates, Global, Config, the dialogs, and the dashboard pages too. Use the mock hub at 375, 768 and 1280 px, in en and ru, in both themes.
-- [ ] **Fix and check:** fix what the pass finds. `impeccable detect` must come back clean over `frontend/src/components` and `frontend/src/views`. Record the pass in the spec's 375 px criterion, as stages 1–4 did.
-- [ ] Commit `style(panel): stage 5 design pass`.
+- [x] **Run impeccable:** `/impeccable critique` and then `polish` across every page and form: Listeners, Exits, Routing, Certificates, Global, Config, the dialogs, and the dashboard pages too. Use the mock hub at 375, 768 and 1280 px, in en and ru, in both themes.
+- [x] **Fix and check:** fix what the pass finds. `impeccable detect` must come back clean over `frontend/src/components` and `frontend/src/views`. Record the pass in the spec's 375 px criterion, as stages 1–4 did.
+- [x] Commit `style(panel): stage 5 design pass`.
 
 ### Task 11: The UI/UX test again, on the real hub
 
-- [ ] **Run it:** use the real hub with the pinned shoes, at 375, 768 and 1280 px, in en and ru and both themes. Cover every page, the Exits page included, and the flows from the 2026-11-07 run. Add TLS-ALPN-01 (check only), and the Reality and QUIC identity pickers.
-- [ ] **Fix what it finds:** fix every major item and record the minors, either fixed or written into the spec. Tick the Stage 5 criterion for this run.
-- [ ] Commit any fixes as `fix(panel): …`, one per area.
+- [x] **Run it:** use the real hub with the pinned shoes, at 375, 768 and 1280 px, in en and ru and both themes. Cover every page, the Exits page included, and the flows from the 2026-11-07 run. Add TLS-ALPN-01 (check only), and the Reality and QUIC identity pickers.
+- [x] **Fix what it finds:** fix every major item and record the minors, either fixed or written into the spec. Tick the Stage 5 criterion for this run.
+- [x] Commit any fixes as `fix(panel): …`, one per area.
 
 ### Task 12: Docs and the PR
 
-- [ ] **Spec:** spec 27 shows stage 5 done and in review. Every Stage 5 criterion is ticked with how it was checked, and anything dropped says why.
-- [ ] **ROADMAP and AGENTS:** `ROADMAP.md` and `AGENTS.md` say M3 is complete pending this PR.
-- [ ] **Changelog:** `CHANGELOG.md` gets `[Unreleased]` entries.
-- [ ] **Other docs:** `frontend/AGENTS.md` and the skill references cover any new shared pieces: the apply status, `secrets.ts`, the stale-row key.
-- [ ] **Every check:** panel, sidecar with `SHOES_BIN`, shellcheck if it's available, and `cargo tree -i aws-lc-rs`.
-- [ ] **PR:** commit `docs: stage 5 of the protocol forms`, push, and open the PR with `Closes #70`, the acceptance table and the checks run.
+- [x] **Spec:** spec 27 shows stage 5 done and in review. Every Stage 5 criterion is ticked with how it was checked, and anything dropped says why.
+- [x] **ROADMAP and AGENTS:** `ROADMAP.md` and `AGENTS.md` say M3 is complete pending this PR.
+- [x] **Changelog:** `CHANGELOG.md` gets `[Unreleased]` entries.
+- [x] **Other docs:** `frontend/AGENTS.md` and the skill references cover any new shared pieces: the apply status, `secrets.ts`, the stale-row key.
+- [x] **Every check:** panel, sidecar with `SHOES_BIN`, shellcheck if it's available, and `cargo tree -i aws-lc-rs`.
+- [ ] **PR:** commit `docs: stage 5 of the protocol forms`, push, and open the PR with `Refs #70`, the acceptance table and the checks run.
