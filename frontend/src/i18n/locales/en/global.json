@@ -1,0 +1,54 @@
+{
+  "global": {
+    "title": "Global",
+    "subtitle": "Process-wide limits and the selection cache. shoes takes one of each across every config file: from the panel, the YAML editor or main.yaml.",
+    "loadError": "Couldn't load the global settings: {message}",
+    "noun": {
+      "limits": "global limits",
+      "cache": "selection cache"
+    },
+    "customHint": "It lives in the YAML editor. Adopt it to edit it here.",
+    "limits": {
+      "title": "Limits",
+      "none": "No limits set: shoes caps nothing and keeps its default QUIC sizes.",
+      "add": "Set limits",
+      "defaults": "shoes defaults, no caps"
+    },
+    "cache": {
+      "title": "Selection cache",
+      "switch": "Remember selector picks across restarts",
+      "isOn": "Picks are saved in {path}.",
+      "isOff": "Off: picks reset when shoes restarts. On saves them in {path}.",
+      "restart": "Turning it on or off, or changing the file, restarts shoes, and every connection drops.",
+      "resolved": "shoes reads it as {path}",
+      "save": "Use this file",
+      "reset": "Undo"
+    },
+    "summary": {
+      "limit": "{label} {value}",
+      "resolved": "{path} → {resolved}"
+    },
+    "draft": {
+      "found": "Unsaved limits are waiting.",
+      "resume": "Resume",
+      "discard": "Discard"
+    },
+    "form": {
+      "new": "New global limits",
+      "edit": "Edit global limits"
+    },
+    "review": {
+      "add": "Add {noun}",
+      "save": "Save {noun}",
+      "enable": "Enable {noun}",
+      "disable": "Disable {noun}",
+      "move": "Move {noun}",
+      "delete": "Delete {noun}",
+      "toYaml": "Move {noun} to the YAML editor",
+      "adopt": "Adopt {noun}",
+      "cacheOn": "Turn on the selection cache",
+      "cacheOff": "Turn off the selection cache",
+      "cachePath": "Change the selection cache file"
+    }
+  }
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server, TUN, client group, rule group, DNS group, certificate source or PEM entry (specs/27-protocol-forms.md,
+// The form for one server, TUN, client group, rule group, DNS group, certificate source, PEM or global limits entry (specs/27-protocol-forms.md,
 // "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
+import { globalLimitsRules } from '../../forms/global-rules'
 import { dnsGroupRules, dnsGroupWarnings, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
@@ -44,6 +45,7 @@ import FakeIpSection from './FakeIpSection.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
+import LimitsForm from './LimitsForm.vue'
 import MembersSection from './MembersSection.vue'
 import PemForm from './PemForm.vue'
 import ProtocolSection from './ProtocolSection.vue'
@@ -67,7 +69,7 @@ const props = defineProps<{
   ruleGroups?: Map<string, Obj>
   /** Every DNS group by name, from every source, this one's previous version excluded. */
   dnsGroups?: Map<string, Obj>
-  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source or a PEM. */
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source, a PEM or the global limits. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
@@ -110,6 +112,7 @@ const ruleGroup = computed(() => props.kind === 'rule_group')
 const dnsGroup = computed(() => props.kind === 'dns_group')
 const certSource = computed(() => props.kind === 'certificate_source')
 const pem = computed(() => props.kind === 'pem')
+const limits = computed(() => props.kind === 'global_limits')
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -137,6 +140,7 @@ const problems = computed<FieldProblem[]>(() => {
     return dedupe([...certSourceRules(e, certs), ...acmeRules(e, certs), ...validateEntry(e, 'certificate_source'), ...ctx.locals.values()])
   }
   if (pem.value) return dedupe([...pemRules(e), ...validateEntry(e, 'pem'), ...ctx.locals.values()])
+  if (limits.value) return dedupe([...globalLimitsRules(e), ...validateEntry(e, 'global_limits'), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
@@ -334,6 +338,7 @@ defineExpose({ submit })
     </p>
     <CertificateSourceForm v-if="certSource" :value="entry" :parts="parts" :fresh="!!fresh" @update="update" />
     <PemForm v-else-if="pem" :value="entry" :parts="parts" @update="update" />
+    <LimitsForm v-else-if="limits" :value="entry" :parts="parts" @update="update" />
     <FieldGroup v-else-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['dns_servers', 'fake_ip']" @update="update">
       <template #field-dns_servers="{ fieldKey }">
         <DnsServersSection :value="entry[fieldKey]" :segments="[fieldKey]" :own="dnsGroupName" @update="update(withKey(entry, fieldKey, $event))" />

@@ -10,7 +10,7 @@ description: >
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
   outbounds, rules, logs, traffic charts, the config editor, the Listeners page,
-  the Exits page, the Routing page (rule groups, DNS groups, Reload shoes), the Certificates page (certificate sources, ACME, PEMs, the identity picker), protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
+  the Exits page, the Routing page (rule groups, DNS groups, Reload shoes), the Certificates page (certificate sources, ACME, PEMs, the identity picker), the Global page (limits, the selection cache), protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
   groups, chains of exits), the form registry
   and schema walker, or the hub's /entries and /generate routes. Even casual mentions
   like "add a page", "new card component", or "change the sidebar" should trigger
@@ -36,8 +36,9 @@ YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
 listener through an exit or a chain of exits) and the Routing page (`/routing`,
 stage 4: rule groups, rule-set files, DNS groups, Reload shoes) and the Certificates
-page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker);
-global settings, users and share links come with later stages and milestones. Project rules live
+page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker)
+and the Global page (`/global`, stage 4: the limits and the selection cache);
+users and share links come with later milestones. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
@@ -61,6 +62,7 @@ frontend/src/
 │   ├── exits/               Exits page parts: list, rows, add dialog, exit-info
 │   ├── routing/             Routing page parts: list, rows, add dialog, routing-info
 │   ├── certificates/        Certificates page parts: list, rows, add dialog, certificate-info
+│   ├── global/              Global page parts: GlobalRow, CacheSwitch, global-info
 │   ├── settings/            Settings sections
 │   └── sidebar/             SidebarNav
 ├── forms/                   Protocol forms' logic (spec 27): registry overlay, rules, exit-rules, stage 4's routing/certificate/global rules and masks, presets, entry-yaml
@@ -76,7 +78,7 @@ frontend/src/
 
 For a file-by-file reference, read [references/architecture.md](references/architecture.md).
 For the protocol forms (schema walker, registry overlay, `EntryForm`, the Listeners,
-Exits, Routing and Certificates pages, the hub's `/entries` and `/generate` routes and the mock hub), read its
+Exits, Routing, Certificates and Global pages, the hub's `/entries` and `/generate` routes and the mock hub), read its
 "Protocol forms" section and [references/component-patterns.md](references/component-patterns.md)
 ("Forms and Listeners Components").
 
