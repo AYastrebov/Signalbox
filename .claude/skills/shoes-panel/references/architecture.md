@@ -82,6 +82,8 @@ frontend/src/
 │   ├── exit-rules.ts                Client, client group and chain checks (clientRules, clientGroupRules, chainRules),
 │   │                                groupReferences (what uses a group, from every source)
 │   ├── masks.ts                     readMasks/writeMasks: a rule's Match as conditions or Match as YAML; no-op saves byte-equal
+│   ├── secrets.ts                   isSecret (the one secret rule: registry secret widgets and generators, PEM data, inline keys),
+│   │                                maskSecrets (the review diff's "[hidden N]" mask, both sides); loaded lazily by ReviewDialog
 │   ├── routing-rules.ts             ruleGroupRules, ruleSourceRules, dnsGroupRules (+ warnings), parseDnsUrl
 │   ├── certificate-rules.ts         certSourceRules, acmeRules (cross-entry), pemRules, identityRules
 │   ├── global-rules.ts              globalLimitsRules, cacheFileRules

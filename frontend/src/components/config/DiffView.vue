@@ -2,24 +2,60 @@
 // A read-only unified diff. Like YamlEditor this pulls CodeMirror in, so it is
 // only ever imported through defineAsyncComponent from ReviewDialog and lands
 // in the lazy `codemirror` chunk.
-import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+//
+// It opens on the change: unchanged context folds to three lines around each hunk
+// (`collapseUnchanged`), so the first change sits at the top of the box whatever the file's
+// length, and the box is only as tall as the hunks. A fold needs no layout to work, unlike a
+// scroll, and it keeps every hunk in view at once. A fold opens on a click; "Show all lines"
+// opens them all, for the keyboard too.
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { EditorView } from 'codemirror'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Text } from '@codemirror/state'
 import { lineNumbers } from '@codemirror/view'
 import { yaml } from '@codemirror/lang-yaml'
-import { unifiedMergeView } from '@codemirror/merge'
+import { Chunk, unifiedMergeView } from '@codemirror/merge'
 
-const props = defineProps<{ base: string; next: string; label: string }>()
+const props = defineProps<{
+  base: string
+  next: string
+  label: string
+  /** CodeMirror's "$ unchanged lines" phrase, `$` standing for the count. */
+  unchangedLabel: string
+  showAll: string
+  foldAll: string
+}>()
 const emit = defineEmits<{ ready: [] }>()
 
+const MARGIN = 3
+const MIN_SIZE = 4
+
 const host = shallowRef<HTMLElement | null>(null)
+const expanded = shallowRef(false)
 let view: EditorView | null = null
+
+/** Whether folding hides anything, by collapseUnchanged's own arithmetic (@codemirror/merge). */
+const folds = computed(() => {
+  const a = Text.of(props.base.split('\n'))
+  const b = Text.of(props.next.split('\n'))
+  const chunks = Chunk.build(a, b)
+  let prev = 1
+  for (let i = 0; ; i++) {
+    const chunk = i < chunks.length ? chunks[i] : null
+    const from = i ? prev + MARGIN : 1
+    const to = chunk ? b.lineAt(chunk.fromB).number - 1 - MARGIN : b.lines
+    if (to - from + 1 >= MIN_SIZE) return true
+    if (!chunk) break
+    prev = b.lineAt(Math.min(b.length, chunk.toB)).number
+  }
+  return false
+})
 
 // Added and removed lines carry a sign in the gutter as well as a tint, so the
 // diff never depends on colour alone.
 const theme = EditorView.theme({
   '&': {
-    maxHeight: '22rem',
+    // Short enough on a phone that the impact and Apply stay near.
+    maxHeight: 'min(22rem, 45vh)',
     color: 'var(--text-primary)',
     backgroundColor: 'var(--bg-elevated)',
     border: '1px solid var(--border)',
@@ -41,6 +77,12 @@ const theme = EditorView.theme({
   '.cm-deletedChunk .cm-deletedLine': { backgroundColor: 'transparent', paddingLeft: '0' },
   '.cm-deletedChunk .cm-deletedLine::before': { content: '"− "', color: 'var(--danger)', fontWeight: '700' },
   '.cm-changedText': { backgroundColor: 'var(--accent-glow-strong)' },
+  '.cm-collapsedLines': {
+    color: 'var(--text-secondary)',
+    background: 'var(--bg-surface)',
+    borderBlock: '1px dashed var(--border)',
+    fontFamily: 'var(--font-display)',
+  },
 })
 
 function build() {
@@ -55,8 +97,15 @@ function build() {
         lineNumbers(),
         EditorView.editable.of(false),
         EditorState.readOnly.of(true),
+        EditorState.phrases.of({ '$ unchanged lines': props.unchangedLabel }),
         EditorView.contentAttributes.of({ 'aria-label': props.label, tabindex: '0' }),
-        unifiedMergeView({ original: props.base, mergeControls: false, highlightChanges: true, gutter: false }),
+        unifiedMergeView({
+          original: props.base,
+          mergeControls: false,
+          highlightChanges: true,
+          gutter: false,
+          collapseUnchanged: expanded.value ? undefined : { margin: MARGIN, minSize: MIN_SIZE },
+        }),
       ],
     }),
   })
@@ -64,7 +113,7 @@ function build() {
 }
 
 onMounted(build)
-watch(() => [props.base, props.next], build)
+watch(() => [props.base, props.next, expanded.value], build)
 onBeforeUnmount(() => {
   view?.destroy()
   view = null
@@ -72,11 +121,44 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="host" class="diff-view" />
+  <div class="diff-view">
+    <div ref="host" class="diff-host" />
+    <button
+      v-if="folds"
+      type="button"
+      class="ui-btn ui-btn--small diff-fold"
+      data-test="diff-fold"
+      :aria-pressed="expanded"
+      @click="expanded = !expanded"
+    >
+      {{ expanded ? foldAll : showAll }}
+    </button>
+  </div>
 </template>
 
 <style scoped>
 .diff-view {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
+}
+
+.diff-host {
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* The diff is a tab stop (its box scrolls), so its focus shows, over CodeMirror's dotted default. */
+.diff-host :deep(.cm-editor.cm-focused) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .diff-fold {
+    min-height: 44px;
+  }
 }
 </style>
