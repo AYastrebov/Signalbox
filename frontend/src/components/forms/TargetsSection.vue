@@ -167,11 +167,6 @@ function remove(name: string) {
   font-size: 0.82rem;
 }
 
-.targets-add-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .targets-add-error {
   font-size: 0.78rem;
   color: var(--danger);

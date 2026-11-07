@@ -154,11 +154,6 @@ async function onSubmit() {
   transition: border-color 0.2s;
 }
 
-.field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 @media (max-width: 480px) {
   .login-card {
     padding: 24px 20px;

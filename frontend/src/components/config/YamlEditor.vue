@@ -140,7 +140,8 @@ const theme = EditorView.theme({
     borderRadius: 'var(--radius-sm)',
     fontSize: '0.8rem',
   },
-  '&.cm-focused': { outline: 'none', borderColor: 'var(--accent)' },
+  // The fields' focus ring (main.css), over CodeMirror's dotted default.
+  '&.cm-focused': { outline: '2px solid var(--accent)', outlineOffset: '2px' },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6', overflow: 'auto' },
   '.cm-content': { caretColor: 'var(--accent)', padding: '8px 0' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },

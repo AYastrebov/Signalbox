@@ -183,6 +183,16 @@ select {
   caret-color: var(--accent);
 }
 
+/* Fields, checkboxes and radios take the buttons' focus ring; the field's border stays a hairline.
+   Browsers match :focus-visible on any focus of a text field, so a click shows the ring too.
+   Accent is at least 4.7:1 against every surface in both themes. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::placeholder {
   color: var(--text-muted);
   opacity: 1;

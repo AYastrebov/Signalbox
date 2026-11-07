@@ -97,11 +97,6 @@ const total = computed(() => rules.value?.length ?? 0)
   font-size: 0.82rem;
 }
 
-.search input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .empty {
   color: var(--text-muted);
   font-size: 0.85rem;

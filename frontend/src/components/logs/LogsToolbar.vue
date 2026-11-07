@@ -148,11 +148,6 @@ function onSearchKey(e: KeyboardEvent) {
   transition: border-color 0.2s;
 }
 
-.search input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .actions {
   display: flex;
   gap: 8px;

@@ -160,11 +160,6 @@ async function signOut() {
   transition: border-color 0.2s;
 }
 
-.password-form input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .error-text {
   color: var(--danger);
   font-size: 0.78rem;
