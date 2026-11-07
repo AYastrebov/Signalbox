@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "certificate_source": "local",
+      "type": "files",
+      "cert": "missing.crt",
+      "key": "test.key"
+    }
+  ],
+  "expect": "certificate file 'missing.crt': No such file or directory"
+}

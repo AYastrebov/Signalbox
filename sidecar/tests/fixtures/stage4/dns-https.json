@@ -1,0 +1,12 @@
+[
+  {
+    "dns_group": "doh",
+    "dns_servers": [
+      {
+        "url": "https://1.1.1.1/dns-query",
+        "ip_strategy": "ipv4_only",
+        "connect_timeout_secs": 3
+      }
+    ]
+  }
+]

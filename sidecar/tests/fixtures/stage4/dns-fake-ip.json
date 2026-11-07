@@ -1,0 +1,19 @@
+[
+  {
+    "dns_group": "fake",
+    "fake_ip": {
+      "ipv4_range": "198.18.0.0/16",
+      "ipv6_range": "fd00:198:18::/112",
+      "max_entries": 4096,
+      "bypass_domains": [
+        "ntp.example.org"
+      ],
+      "missing_family": "nodata",
+      "https_records": "suppress",
+      "state_file": "fake-ip.json"
+    },
+    "dns_servers": [
+      "https://1.1.1.1/dns-query"
+    ]
+  }
+]

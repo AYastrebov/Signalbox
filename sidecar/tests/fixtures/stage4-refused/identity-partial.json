@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "address": "127.0.0.1:20443",
+      "protocol": {
+        "type": "tls",
+        "tls_targets": {
+          "localhost": {
+            "cert": "test.crt",
+            "protocol": {
+              "type": "vless",
+              "user_id": "00000000-0000-4000-8000-000000000001"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": "TLS/QUIC requires both cert and key, or certificate_source"
+}

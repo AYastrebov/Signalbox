@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/geosite.dat",
+          "code": "ads"
+        }
+      ]
+    }
+  ],
+  "expect": "cannot detect rule source format"
+}

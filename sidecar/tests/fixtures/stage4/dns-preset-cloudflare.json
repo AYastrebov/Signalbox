@@ -1,0 +1,8 @@
+[
+  {
+    "dns_group": "cloudflare",
+    "dns_servers": [
+      "https://1.1.1.1/dns-query"
+    ]
+  }
+]

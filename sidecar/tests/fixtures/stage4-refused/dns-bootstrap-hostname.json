@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "named",
+      "dns_servers": [
+        {
+          "url": "https://dns.google/dns-query",
+          "bootstrap_url": "udp://dns.quad9.net"
+        }
+      ]
+    }
+  ],
+  "expect": "must use IP address or dns_group name"
+}

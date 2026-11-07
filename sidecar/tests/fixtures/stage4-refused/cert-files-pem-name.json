@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "pem": "local-cert",
+      "path": "test.crt"
+    },
+    {
+      "certificate_source": "local",
+      "type": "files",
+      "cert": "local-cert",
+      "key": "test.key"
+    }
+  ],
+  "expect": "certificate file 'local-cert': No such file or directory"
+}

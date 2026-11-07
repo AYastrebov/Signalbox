@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": {
+            "domain_suffix": [
+              "пример.рф"
+            ]
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "rule strings must be ASCII"
+}

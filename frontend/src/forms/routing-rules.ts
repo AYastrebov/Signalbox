@@ -307,6 +307,28 @@ export function ruleGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] 
 }
 
 /**
+ * The rule groups a server's or TUN's `rules` (alias `rule`) name: each string item is a group
+ * name (config/rule_visit.rs `rules`). shoes refuses an unknown one, "unknown rule group: <name>",
+ * and a group of rule-set files, "rule group '<name>' contains file sources; reference it with
+ * masks: {rule_group: <name>} and an action" (rule_set/mod.rs:184-195). `ruleGroups` holds every
+ * rule group from all sources; the built-ins are always there.
+ */
+export function listenerRuleGroupRules(entry: Obj, ruleGroups: Map<string, Obj>): FieldProblem[] {
+  const key = pick(entry, 'rules', 'rule')
+  if (!key) return []
+  const value = entry[key]
+  const out: FieldProblem[] = []
+  asList(value).forEach((item, i) => {
+    if (typeof item !== 'string' || BUILT_IN_GROUPS.includes(item)) return
+    const path = Array.isArray(value) ? join(key, String(i)) : key
+    const group = ruleGroups.get(item)
+    if (!group) out.push({ path, messageKey: msg('rule.unknownGroup'), params: { name: item } })
+    else if (isSourceGroup(group)) out.push({ path, messageKey: msg('rule.groupIsSource'), params: { name: item } })
+  })
+  return out
+}
+
+/**
  * What shoes only warns about in a rule group: a block rule whose IP conditions don't resolve
  * can let traffic fall through (types/rules.rs:50-56).
  */

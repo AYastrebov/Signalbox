@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use shoes_admin::db::Db;
 use shoes_admin::panel_config::managed::{ManagedEntry, render_managed};
+use shoes_admin::panel_config::names::name_clashes;
 use shoes_admin::panel_config::pipeline::{
     ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
@@ -390,6 +391,131 @@ fn exit_refusals_match_shoes() {
         let fixture = read_json(file);
         let entries = fixture["entries"].as_array().unwrap().clone();
         let expect = fixture["expect"].as_str().unwrap();
+        let check = shoes_check(&bin, dir.path(), &main, entries);
+        if check.ok {
+            failures.push(format!("{}: accepted\n{}", file.display(), check.rendered));
+        } else if !check.output.contains(expect) {
+            failures.push(format!(
+                "{}: refused without {expect:?}: {}\n{}",
+                file.display(),
+                check.output,
+                check.rendered
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// A directory to run the stage 4 fixtures in: the controller entry, the rule-set files under
+/// `files/` (as `tests/fixtures/stage4/files/` holds them) and a throwaway certificate and key
+/// as `test.crt` and `test.key`, so every relative path a fixture names resolves in it. Returns
+/// the certificate's PEM text, which replaces a PEM `data` of `TEST_CERT_PEM`.
+fn stage4_dir(dir: &std::path::Path) -> (PathBuf, String) {
+    let main = write_main(dir);
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stage4/files");
+    let files = dir.join("files");
+    std::fs::create_dir(&files).unwrap();
+    for name in ["ads.srs", "geosite.dat"] {
+        std::fs::copy(src.join(name), files.join(name)).unwrap();
+    }
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    std::fs::write(dir.join("test.crt"), cert.pem()).unwrap();
+    std::fs::write(dir.join("test.key"), signing_key.serialize_pem()).unwrap();
+    (main, cert.pem())
+}
+
+/// Replaces every `"data": "TEST_CERT_PEM"` with the test certificate's text.
+fn fill_pem_data(v: &mut serde_json::Value, pem: &str) {
+    match v {
+        serde_json::Value::Object(map) => {
+            if map.get("data").and_then(|d| d.as_str()) == Some("TEST_CERT_PEM") {
+                map.insert("data".into(), pem.into());
+            }
+            map.values_mut().for_each(|x| fill_pem_data(x, pem));
+        }
+        serde_json::Value::Array(list) => list.iter_mut().for_each(|x| fill_pem_data(x, pem)),
+        _ => {}
+    }
+}
+
+/// Stage 4's entries as the panel's forms write them (`stage4-fixtures.spec.ts`): rule groups
+/// through an exit and a chain, rule-set files, a DNS group per protocol (composition, a
+/// bootstrap, fake IP, the presets), files and ACME certificate sources, PEMs, limits and the
+/// cache. The paths are relative, so they resolve against the config dir shoes runs in.
+#[test]
+fn stage4_passes_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let files = fixture_files("stage4");
+    assert_eq!(files.len(), 23, "expected the 23 stage 4 fixtures");
+    let dir = tempfile::tempdir().unwrap();
+    let (main, pem) = stage4_dir(dir.path());
+    let mut failures = vec![];
+    for file in &files {
+        let mut value = read_json(file);
+        fill_pem_data(&mut value, &pem);
+        let serde_json::Value::Array(entries) = value else {
+            panic!("{}: not a list of entries", file.display());
+        };
+        let check = shoes_check(&bin, dir.path(), &main, entries);
+        if !check.ok {
+            failures.push(format!(
+                "{}: {}\n{}",
+                file.display(),
+                check.output,
+                check.rendered
+            ));
+        }
+    }
+    // `shoes check` contacts no ACME CA and creates no state_dir (certificates/acme.rs:479-485).
+    assert!(
+        !dir.path().join("acme").exists(),
+        "shoes check made a state_dir"
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Each case stage 4's field rules refuse is refused by shoes too, for the same reason:
+/// `{ "entries": [...], "expect": "<substring of shoes' error>" }`. A fixture with `hub` is
+/// one the hub's name check refuses before shoes (its message holds that substring).
+#[test]
+fn stage4_refusals_match_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let files = fixture_files("stage4-refused");
+    assert_eq!(files.len(), 67, "expected the 67 refused cases of stage 4");
+    let dir = tempfile::tempdir().unwrap();
+    let (main, pem) = stage4_dir(dir.path());
+    let mut failures = vec![];
+    for file in &files {
+        let mut fixture = read_json(file);
+        fill_pem_data(&mut fixture, &pem);
+        let entries = fixture["entries"].as_array().unwrap().clone();
+        let expect = fixture["expect"].as_str().unwrap();
+        if let Some(hub) = fixture["hub"].as_str() {
+            let rows: Vec<ManagedEntry> = entries
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| ManagedEntry {
+                    id: u32::try_from(i).unwrap() + 1,
+                    enabled: true,
+                    note: String::new(),
+                    entry: entry.clone(),
+                })
+                .collect();
+            let clashes = name_clashes(&rows, "", "");
+            if !clashes.iter().any(|p| p.message.contains(hub)) {
+                failures.push(format!(
+                    "{}: the hub's name check gave {clashes:?}, not {hub:?}",
+                    file.display()
+                ));
+            }
+        }
         let check = shoes_check(&bin, dir.path(), &main, entries);
         if check.ok {
             failures.push(format!("{}: accepted\n{}", file.display(), check.rendered));

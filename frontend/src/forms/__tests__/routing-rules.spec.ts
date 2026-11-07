@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { dnsGroupRules, dnsGroupWarnings, parseDnsUrl, ruleGroupRules, ruleGroupWarnings, ruleSourceRules, type RoutingContext } from '../routing-rules'
+import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, parseDnsUrl, ruleGroupRules, ruleGroupWarnings, ruleSourceRules, type RoutingContext } from '../routing-rules'
 import type { FieldProblem } from '../rules'
 
 type E = Record<string, unknown>
@@ -362,5 +362,21 @@ describe('routing problem messages', () => {
         expect(value, `${code}: forms.problem.${id}`).toBeTruthy()
       }
     }
+  })
+})
+
+describe('listenerRuleGroupRules (rule_set/mod.rs:184-195)', () => {
+  const groups = ctx().ruleGroups
+  it('takes a policy group and the built-ins, one name or in a list', () => {
+    expect(listenerRuleGroupRules({ rules: 'policy' }, groups)).toEqual([])
+    expect(listenerRuleGroupRules({ rules: ['block-all', 'allow-all-direct', { masks: '0.0.0.0/0' }] }, groups)).toEqual([])
+    expect(listenerRuleGroupRules({}, groups)).toEqual([])
+  })
+  it('flags an unknown group: "unknown rule group: <name>"', () => {
+    expect(show(listenerRuleGroupRules({ rules: 'nope' }, groups))).toEqual([`rules:${r('unknownGroup')}`])
+    expect(show(listenerRuleGroupRules({ rule: ['policy', 'nope'] }, groups))).toEqual([`rule.1:${r('unknownGroup')}`])
+  })
+  it('flags a group of files: "contains file sources; reference it with masks"', () => {
+    expect(show(listenerRuleGroupRules({ rules: ['geo'] }, groups))).toEqual([`rules.0:${r('groupIsSource')}`])
   })
 })

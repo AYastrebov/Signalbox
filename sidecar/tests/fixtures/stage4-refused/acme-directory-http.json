@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "certificate_source": "le",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "http://acme.example.com/directory",
+      "state_dir": "acme/le",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "0.0.0.0:18080"
+        ]
+      }
+    }
+  ],
+  "expect": "ACME requires HTTPS (HTTP is allowed only for a numeric loopback test CA)"
+}

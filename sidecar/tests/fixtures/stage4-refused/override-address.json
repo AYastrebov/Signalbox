@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow",
+          "override_address": "a:b:c"
+        }
+      ]
+    }
+  ],
+  "expect": "invalid override_address"
+}

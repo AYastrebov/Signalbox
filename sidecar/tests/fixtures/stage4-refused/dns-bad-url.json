@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "dns_group": "q",
+      "dns_servers": [
+        "quic://1.1.1.1"
+      ]
+    }
+  ],
+  "expect": "unsupported DNS scheme: quic"
+}

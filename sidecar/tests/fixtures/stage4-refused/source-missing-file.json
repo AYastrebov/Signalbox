@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "path": "files/missing.srs"
+        }
+      ]
+    }
+  ],
+  "expect": "No such file or directory"
+}

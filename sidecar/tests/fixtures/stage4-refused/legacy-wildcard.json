@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "rule_group": "g",
+      "rules": [
+        {
+          "masks": "*.example.com",
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "use subdomains or domain_pattern"
+}

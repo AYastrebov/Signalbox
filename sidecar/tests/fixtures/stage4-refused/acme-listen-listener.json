@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "certificate_source": "le",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/le",
+      "contacts": [
+        "mailto:admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "0.0.0.0:18080"
+        ]
+      }
+    },
+    {
+      "address": "127.0.0.1:18080",
+      "protocol": {
+        "type": "socks"
+      }
+    }
+  ],
+  "expect": "conflicts with a TCP listener"
+}

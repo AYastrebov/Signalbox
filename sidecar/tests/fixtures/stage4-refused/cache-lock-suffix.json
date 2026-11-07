@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "cache_file_path": "selections.lock"
+    }
+  ],
+  "expect": "cache_file_path must name a nonempty file; the .lock suffix is reserved"
+}

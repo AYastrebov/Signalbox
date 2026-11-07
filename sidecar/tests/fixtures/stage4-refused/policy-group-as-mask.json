@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "rule_group": "policy",
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow"
+        }
+      ]
+    },
+    {
+      "rule_group": "outer",
+      "rules": [
+        {
+          "masks": {
+            "rule_group": "policy"
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "rule group 'policy' contains policies with actions; use it in rules, not masks"
+}

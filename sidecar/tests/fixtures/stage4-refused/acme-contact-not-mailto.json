@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "certificate_source": "le",
+      "type": "acme",
+      "domains": [
+        "example.com"
+      ],
+      "directory_url": "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "state_dir": "acme/le",
+      "contacts": [
+        "admin@example.com"
+      ],
+      "challenge": {
+        "type": "http01",
+        "listen": [
+          "0.0.0.0:18080"
+        ]
+      }
+    }
+  ],
+  "expect": "ACME contacts must be mailto: URLs"
+}

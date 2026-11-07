@@ -1,0 +1,8 @@
+[
+  {
+    "dns_group": "google",
+    "dns_servers": [
+      "https://8.8.8.8/dns-query"
+    ]
+  }
+]

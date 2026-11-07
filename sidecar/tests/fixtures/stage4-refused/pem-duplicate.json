@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "pem": "ca",
+      "path": "test.crt"
+    },
+    {
+      "pem": "ca",
+      "data": "TEST_CERT_PEM"
+    }
+  ],
+  "expect": "named pem already exists",
+  "hub": "pem `ca` is already defined"
+}
