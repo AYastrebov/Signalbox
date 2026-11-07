@@ -3,11 +3,12 @@
 // Files (two paths) or ACME. Facts from shoes v0.3.6, under src/certificates/:
 // - the type picks the keys (`SourceConfig`, mod.rs:32-37, `deny_unknown_fields`), so a switch
 //   takes the other type's keys out and holds them in memory, as a group type switch does;
-// - ACME's directory is Let's Encrypt, its staging, or Other (acme.rs:30-55); contacts are
+// - ACME's directory is Let's Encrypt, its staging (a new source's), or Other (acme.rs:30-55); contacts are
 //   `mailto:` URLs (mod.rs:462-468), so the form takes emails and writes the URL;
 // - HTTP-01 listens on addresses with nonzero ports, prefilled 0.0.0.0:80 (mod.rs:469-475);
 // - `terms_of_service` must equal the directory's when shoes orders (acme.rs:135-152): AcmeTerms
-//   fetches it and writes it only once accepted, and a new directory drops the accepted one;
+//   fetches it and writes it only once accepted, and a new directory drops the accepted one
+//   and says so (`termsCleared`, until terms are accepted again);
 // - `state_dir` holds the account and certificate, and `shoes check` refuses a source whose
 //   directory or domains differ from its state.json (acme.rs:466-468). A new source's follows its
 //   name (`<data dir>/acme/<name>`); an existing one's is swapped for a new directory, one no
@@ -17,7 +18,7 @@ import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { freeName } from '../../forms/presets'
-import { ACME_CHALLENGE_FIELDS, ACME_CHALLENGE_TYPES, ACME_DIRECTORIES, CERT_SOURCE_FIELDS, CERT_SOURCE_TYPES, type CertSourceType } from '../../forms/registry'
+import { ACME_CHALLENGE_FIELDS, ACME_CHALLENGE_TYPES, ACME_DEFAULT_DIRECTORY, ACME_DIRECTORIES, CERT_SOURCE_FIELDS, CERT_SOURCE_TYPES, type CertSourceType } from '../../forms/registry'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AcmeTerms from './AcmeTerms.vue'
 import { useForm, useProblems } from './context'
@@ -30,7 +31,6 @@ const emit = defineEmits<{ update: [Obj] }>()
 const { t } = useI18n()
 const form = useForm()
 
-const LE = ACME_DIRECTORIES[0].url
 const FILES_KEYS = ['cert', 'key']
 const ACME_KEYS = ['domains', 'directory_url', 'contacts', 'challenge', 'terms_of_service', 'state_dir', 'ca_cert']
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
@@ -76,10 +76,17 @@ const stateNote = computed(() => {
   return str(props.value.state_dir) === openedAcme.dir ? t('forms.acme.stateKeep', { dir: openedAcme.dir }) : t('forms.acme.stateNew', { dir: str(props.value.state_dir), old: openedAcme.dir })
 })
 
+/** A directory change took accepted terms out: AcmeTerms says so until terms are accepted again. */
+const termsCleared = shallowRef(false)
 /** Every write goes through here: the terms belong to one directory, the state to its identity. */
 function update(next: Obj) {
   let out = next
-  if (out.directory_url !== props.value.directory_url && Object.hasOwn(out, 'terms_of_service')) out = withKey(out, 'terms_of_service', undefined)
+  if (out.directory_url !== props.value.directory_url && Object.hasOwn(out, 'terms_of_service')) {
+    if (typeof out.terms_of_service === 'string' && out.terms_of_service !== '') termsCleared.value = true
+    out = withKey(out, 'terms_of_service', undefined)
+  } else if (typeof out.terms_of_service === 'string' && out.terms_of_service !== '' && out.terms_of_service !== props.value.terms_of_service) {
+    termsCleared.value = false
+  }
   emit('update', withState(out))
 }
 
@@ -95,7 +102,7 @@ function pickType(next: CertSourceType) {
   }
   const prefill: Obj =
     next === 'acme'
-      ? { domains: [''], directory_url: LE, challenge: { type: 'http01', ...ACME_CHALLENGE_TYPES[0].prefill }, state_dir: autoDir(props.value.certificate_source) }
+      ? { domains: [''], directory_url: ACME_DEFAULT_DIRECTORY, challenge: { type: 'http01', ...ACME_CHALLENGE_TYPES[0].prefill }, state_dir: autoDir(props.value.certificate_source) }
       : { cert: '', key: '' }
   for (const k of next === 'acme' ? ACME_KEYS : FILES_KEYS) {
     if (typeMemory.has(k)) out = withKey(out, k, typeMemory.get(k))
@@ -321,7 +328,7 @@ const stateProblems = useProblems(() => 'state_dir')
     </template>
 
     <template #field-terms_of_service>
-      <AcmeTerms :directory="termsUrl" :value="value.terms_of_service" @update="update(withKey(value, 'terms_of_service', $event))" />
+      <AcmeTerms :directory="termsUrl" :value="value.terms_of_service" :cleared="termsCleared" @update="update(withKey(value, 'terms_of_service', $event))" />
     </template>
 
     <template #field-state_dir>

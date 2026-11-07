@@ -49,6 +49,7 @@ async function settle() {
 const FEATURES = ['forms-listeners', 'forms-certificates', 'forms-adopt']
 const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
 const LE = 'https://acme-v02.api.letsencrypt.org/directory'
+const STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory'
 const TERMS = 'https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf'
 
 async function mountView(features = FEATURES) {
@@ -214,7 +215,10 @@ describe('CertificatesView', () => {
     expect(rowNamed(w, 'edge').get('[data-test="certificate-source"]').text()).toBe('Panel')
 
     await addStart(w, 'acme', 'le')
-    expect(valueOf(w, '[data-acme-directory]')).toBe('letsencrypt')
+    // Staging first, as the help advises: production is one choice away.
+    expect(valueOf(w, '[data-acme-directory]')).toBe('staging')
+    await w.get('[data-acme-directory]').setValue('letsencrypt')
+    await settle()
     await w.get('[data-field="domains"] input').setValue('vpn.example.com')
     await w.get('[data-acme-contact="0"]').setValue('ops@example.com')
     expect(w.get('[data-acme-terms-link]').attributes('href')).toBe(TERMS)
@@ -279,7 +283,8 @@ describe('CertificatesView', () => {
     const w = await mountView()
     await addStart(w, 'acme', 'le')
     const value = () => (w.findComponent({ name: 'EntryForm' }).props('modelValue') as Obj)
-    expect(generated()).toEqual([{ directory_url: LE }])
+    expect(value().directory_url).toBe(STAGING)
+    expect(generated()).toEqual([{ directory_url: STAGING }])
     expect(w.get('[data-acme-terms-link]').attributes('href')).toBe(TERMS)
     expect('terms_of_service' in value()).toBe(false)
     await w.get('[data-acme-accept]').setValue(true)
@@ -294,17 +299,95 @@ describe('CertificatesView', () => {
     const url = w.get('[data-acme-directory-url]')
     ;(url.element as HTMLInputElement).value = 'https://unreachable.example/directory'
     await url.trigger('input')
-    expect(generated()).toEqual([{ directory_url: LE }])
+    expect(generated()).toEqual([{ directory_url: STAGING }])
     await w.get('[data-acme-directory-url]').trigger('change')
     await settle()
     expect(generated().at(-1)).toEqual({ directory_url: 'https://unreachable.example/directory' })
     expect(value().directory_url).toBe('https://unreachable.example/directory')
     expect('terms_of_service' in value()).toBe(false)
+    // ... and the form says so, politely.
+    expect(w.get('[data-acme-terms-cleared]').attributes('role')).toBe('status')
+    expect(w.get('[data-acme-terms-cleared]').text()).toBe('The directory changed, so the terms you accepted were removed.')
     expect(w.get('[data-acme-terms-error]').text()).toContain("couldn't connect to unreachable.example: failed to lookup address information")
     await w.get('[data-acme-terms-paste]').setValue('https://ca.example/terms')
     expect('terms_of_service' in value()).toBe(false)
     await w.get('[data-acme-accept]').setValue(true)
     expect(value().terms_of_service).toBe('https://ca.example/terms')
+  })
+
+  it("refuses a save while the CA's known terms aren't accepted", async () => {
+    const w = await mountView()
+    await addStart(w, 'acme', 'le')
+    await w.get('[data-field="domains"] input').setValue('vpn.example.com')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').exists()).toBe(false)
+    expect(posted()).toEqual([])
+    expect(w.get('[data-field="terms_of_service"] .field-problem').text()).toBe("Accept the CA's terms to save.")
+    await w.get('[data-acme-accept]').setValue(true)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add certificate source le')
+  })
+
+  it('saves unknown terms with a warning, and refuses a pasted URL left unaccepted', async () => {
+    const w = await mountView()
+    await addStart(w, 'acme', 'le')
+    await w.get('[data-field="domains"] input').setValue('vpn.example.com')
+    await w.get('[data-acme-directory]').setValue('other')
+    await w.get('[data-acme-directory-url]').setValue('https://unreachable.example/directory')
+    await w.get('[data-acme-directory-url]').trigger('change')
+    await settle()
+    expect(w.get('[data-acme-terms-unknown]').text()).toContain("shoes can't get a certificate until the CA's terms are accepted here")
+
+    // A pasted URL isn't dropped silently: accept it or clear it.
+    await w.get('[data-acme-terms-paste]').setValue('https://ca.example/terms')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').exists()).toBe(false)
+    expect(w.get('[data-field="terms_of_service"] .field-problem').text()).toBe('Accept the pasted terms, or clear the field, to save.')
+
+    await w.get('[data-acme-terms-paste]').setValue('')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add certificate source le')
+    await confirmReview(w)
+    expect(posted().at(-1)!.directory_url).toBe('https://unreachable.example/directory')
+    expect('terms_of_service' in posted().at(-1)!).toBe(false)
+  })
+
+  it('opens stored terms without a fetch; Check again flags terms that changed', async () => {
+    const OLD = 'https://letsencrypt.org/documents/LE-SA-v1.4-April-3-2024.pdf'
+    const le: Obj = {
+      certificate_source: 'le',
+      type: 'acme',
+      domains: ['vpn.example.com'],
+      directory_url: LE,
+      terms_of_service: OLD,
+      challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
+      state_dir: '/var/lib/shoes-admin/acme/le',
+    }
+    await hubWrite('/entries', 'POST', { entry: le })
+    const w = await mountView()
+    await rowNamed(w, 'le').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(generated()).toEqual([])
+    expect(w.get('[data-acme-terms-link]').attributes('href')).toBe(OLD)
+    expect((w.get('[data-acme-accept]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-acme-terms-error]').exists()).toBe(false)
+
+    await w.get('[data-acme-terms-retry]').trigger('click')
+    await settle()
+    expect(generated()).toEqual([{ directory_url: LE }])
+    expect(w.get('[data-acme-terms-stale]').text()).toContain(OLD)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').exists()).toBe(false)
+    expect(w.get('[data-field="terms_of_service"] .field-problem').text()).toBe("The CA's terms changed. shoes won't get a certificate until you accept the new ones.")
+    await w.get('[data-acme-accept]').setValue(true)
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Save certificate source le')
   })
 
   it('changing ACME domains proposes a new state_dir', async () => {

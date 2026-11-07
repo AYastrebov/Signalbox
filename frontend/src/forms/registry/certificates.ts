@@ -65,6 +65,13 @@ export const ACME_DIRECTORIES: Array<{ id: 'letsencrypt' | 'staging'; url: strin
 ]
 
 /**
+ * A new ACME source's directory: Let's Encrypt staging, whose rate limits forgive a setup that
+ * doesn't work yet (specs/27-protocol-forms.md, "Stage 5", Certificates). Production is one
+ * choice in the directory picker; its certificates are the ones browsers trust.
+ */
+export const ACME_DEFAULT_DIRECTORY = ACME_DIRECTORIES[1].url
+
+/**
  * A `pem` entry: a name and exactly one of `path` and `data` (src/config/types/groups.rs:501-577).
  * `path` is read as is, against shoes' working directory (src/config/pem.rs:514-519). `data`
  * may hold a private key, so it is a secret: never logged, as with generated keys.
