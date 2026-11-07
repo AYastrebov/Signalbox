@@ -223,6 +223,25 @@ describe('GlobalView', () => {
     expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/shoes/state/picks.json')
   })
 
+  it('focus goes back to the cache switch after its review, though it disabled itself while the hub checked', async () => {
+    const w = await mountView()
+    const sw = () => w.get('[data-test="cache-switch"]').element as HTMLElement
+    for (const close of ['cancel', 'confirm'] as const) {
+      sw().focus()
+      // A browser blurs the switch once it disables itself during the hub's check: before the
+      // check answers, so in the same task as the click.
+      sw().click()
+      sw().blur()
+      await settle()
+      expect(w.find('dialog[open]').exists()).toBe(true)
+      await w.get(`dialog[open] [data-test="${close}"]`).trigger('click')
+      await settle()
+      expect(w.find('dialog[open]').exists()).toBe(false)
+      expect(document.activeElement).toBe(sw())
+    }
+    expect(w.get('[data-test="cache-switch"]').attributes('aria-checked')).toBe('true')
+  })
+
   it('turning on the cache is reviewed as a restart', async () => {
     const w = await mountView()
     const sw = () => w.get('[data-test="cache-switch"]')

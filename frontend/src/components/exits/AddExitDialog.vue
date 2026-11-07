@@ -164,7 +164,8 @@ function onCancel(e: Event) {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 24px;
+  --add-pad: 24px;
+  padding: var(--add-pad);
 }
 
 .add-title {
@@ -245,8 +246,9 @@ function onCancel(e: Event) {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin: 0 -24px -24px;
-  padding: 14px 24px max(24px, env(safe-area-inset-bottom, 0px));
+  /* Bleeds to the dialog's edges by its padding, which narrows on phones. */
+  margin: 0 calc(-1 * var(--add-pad)) calc(-1 * var(--add-pad));
+  padding: 14px var(--add-pad) max(var(--add-pad), env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border);
   background: var(--bg-surface);
 }
@@ -260,7 +262,7 @@ function onCancel(e: Event) {
 
 @media (max-width: 480px) {
   .add-exit {
-    padding: 16px;
+    --add-pad: 16px;
   }
 }
 </style>

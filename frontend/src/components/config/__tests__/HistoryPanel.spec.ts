@@ -162,6 +162,38 @@ describe('HistoryPanel', () => {
     expect(first.find('[data-test="history-entries"]').exists()).toBe(false)
   })
 
+  it('puts focus back on the button pressed: View once loaded, Diff and Restore when their dialog closes', async () => {
+    // Found in the 2026-11-07 retest: the row's buttons disable themselves while the revision
+    // loads, so focus fell to <body>.
+    const w = mount(HistoryPanel, {
+      props: { liveId: 30, liveCustom: 'live: 1\n', blocked: false },
+      attachTo: document.body,
+      global: { stubs: { RouterLink: true }, provide: { [hubConfigKey as symbol]: api } },
+    })
+    await flushPromises()
+    const row = () => w.findAll('[data-test="history-row"]')[2]
+    const press = async (test: string) => {
+      const el = row().get(`[data-test="${test}"]`).element as HTMLButtonElement
+      el.focus()
+      el.click()
+      // A browser blurs it as it disables itself while the revision loads.
+      el.blur()
+      await flushPromises()
+      return el
+    }
+    const view = await press('history-view')
+    expect(w.find('[data-test="history-text"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(view)
+    for (const test of ['history-diff', 'history-restore']) {
+      const el = await press(test)
+      expect(w.find('dialog[open]').exists()).toBe(true)
+      await w.get('dialog[open]').trigger('cancel')
+      await flushPromises()
+      expect(w.find('dialog[open]').exists()).toBe(false)
+      expect(document.activeElement).toBe(el)
+    }
+  })
+
   it('diffs a revision against live in the dialog', async () => {
     const w = await mountPanel()
     await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')

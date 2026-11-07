@@ -246,7 +246,9 @@ function chainProblems(value: unknown, groups: Map<string, Obj>, path: string): 
 function policyRules(rule: Obj, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
   const mk = pick(rule, 'masks', 'mask')
   // The schema requires a mask; the form drops it when no condition is left (rules/config.rs:20-22).
-  if (!mk || !present(rule[mk])) out.push({ path: join(path, mk ?? 'masks'), messageKey: msg('rule.matchEmpty') })
+  // Without one the rule matches no shape of a group item, so the schema's problems on it (a
+  // rule-set file's `path`, `action` unknown there, the `mask` alias) are left to this one.
+  if (!mk || !present(rule[mk])) out.push({ path: join(path, mk ?? 'masks'), messageKey: msg('rule.matchEmpty'), covers: path })
   else maskRules(rule[mk], join(path, mk), ctx, own, out)
   // rules.rs:259-263: a block rule's chain and override_address are never parsed.
   if (rule.action === 'block') return

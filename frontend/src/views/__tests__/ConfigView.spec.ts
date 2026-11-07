@@ -427,6 +427,54 @@ describe('ConfigView review and apply', () => {
     expect(hub.apply).not.toHaveBeenCalled()
   })
 
+  it('returns focus to Apply when the review closes, and to the heading once nothing is left to apply', async () => {
+    // Found in the 2026-11-07 retest: Apply disables itself while it checks, so the dialog had
+    // no opener and focus fell to <body> on Escape and after an apply.
+    const w = mount(ConfigView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await flushPromises()
+    await edit(w)
+    const apply = () => w.get('[data-test="apply"]').element as HTMLButtonElement
+    const open = async () => {
+      apply().focus()
+      apply().click()
+      // A browser blurs it as it disables itself for the check.
+      apply().blur()
+      await flushPromises()
+      expect(w.find('dialog[open]').exists()).toBe(true)
+    }
+    await open()
+    await w.get('dialog[open]').trigger('cancel')
+    await flushPromises()
+    expect(document.activeElement).toBe(apply())
+    await open()
+    hub.apply.mockImplementation(async () => {
+      advanceLive(LIVE_ID + 1, EDITED)
+      await hub.load()
+      return applied(LIVE_ID + 1)
+    })
+    await confirm(w)
+    await flushPromises()
+    expect(w.find('dialog[open]').exists()).toBe(false)
+    expect(apply().disabled).toBe(true)
+    expect(document.activeElement).toBe(w.get('.page-title').element)
+  })
+
+  it('moves focus to the heading when the dialog stays on an outcome', async () => {
+    const w = mount(ConfigView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await flushPromises()
+    await edit(w)
+    await openDialog(w)
+    hub.apply.mockResolvedValue(result(409, 'rejected', 'port in use.'))
+    const confirmButton = w.get('[data-test="confirm"]').element as HTMLButtonElement
+    confirmButton.focus()
+    await confirm(w)
+    await flushPromises()
+    expect(w.find('[data-test="outcome-rejected"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(w.get('dialog[open] .review-title').element)
+  })
+
   it('opens the dialog with the live and edited custom text and the impact', async () => {
     const w = await mountView()
     await edit(w)
