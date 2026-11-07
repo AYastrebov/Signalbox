@@ -28,7 +28,8 @@ export interface ExitItem {
   typeLabel: string
   members: string[]
   /** The controller's current choice, where shoes has one. */
-  pick: { text: string; link: string; linkLabel: string } | null
+  /** `keypath` is the sentence (`exits.pick.*`), `name` what the controller reports, set in mono. */
+  pick: { keypath: string; name: string; link: string; linkLabel: string } | null
   usedBy: UseRef[]
   canUp: boolean
   canDown: boolean
@@ -61,8 +62,10 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
 
     <p v-if="item.pick && !disabled" class="exit-pick" data-test="exit-pick">
       <span class="pick-dot" aria-hidden="true" />
-      <span>{{ item.pick.text }}</span>
-      <RouterLink :to="item.pick.link" class="exit-link touch-target" :aria-label="item.pick.linkLabel">{{ t('nav.proxies') }}</RouterLink>
+      <i18n-t :keypath="item.pick.keypath" tag="span" scope="global">
+        <template #name><span class="pick-name">{{ item.pick.name }}</span></template>
+      </i18n-t>
+      <RouterLink :to="item.pick.link" class="exit-link exit-link--page touch-target" :aria-label="item.pick.linkLabel">{{ t('nav.proxies') }}</RouterLink>
     </p>
 
     <p v-if="item.usedBy.length" class="exit-used" data-test="exit-used-by">
@@ -220,9 +223,13 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
 }
 
 .exit-pick {
+  color: var(--text-primary);
+}
+
+/* What the controller reports is the machine voice; the sentence around it is the panel's. */
+.pick-name {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 .pick-dot {
@@ -244,6 +251,11 @@ const hintId = computed(() => `exit-hint-${props.item.key.replace(/[^a-z0-9]/gi,
   color: var(--accent);
   font-family: var(--font-mono);
   text-decoration: none;
+}
+
+/* The page's name is a label, not a value. */
+.exit-link--page {
+  font-family: var(--font-display);
 }
 
 .exit-link:hover {

@@ -118,7 +118,7 @@ const total = computed(() => rules.value?.length ?? 0)
   }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .search input {
     min-height: 44px;
   }

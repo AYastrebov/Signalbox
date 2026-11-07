@@ -118,14 +118,16 @@ function pickOf(name: string): ExitItem['pick'] {
   const p = proxies.value?.[name] as (Obj & { type?: string; now?: unknown; history?: { delay: number }[] }) | undefined
   if (!p || typeof p.now !== 'string' || !p.now) return null
   const now = p.now
-  let text: string
-  if (p.type === 'Selector') text = t('exits.pick.selector', { name: now })
-  else if (p.type === 'Fallback') text = t('exits.pick.fallback', { name: now })
+  let keypath: string
+  let shown = now
+  if (p.type === 'Selector') keypath = 'exits.pick.selector'
+  else if (p.type === 'Fallback') keypath = 'exits.pick.fallback'
   else if (p.type === 'URLTest') {
+    keypath = 'exits.pick.urlTest'
     const delay = proxies.value?.[now]?.history.at(-1)?.delay ?? p.history?.at(-1)?.delay
-    text = t('exits.pick.urlTest', { name: delay ? t('exits.pick.delay', { name: now, delay: formatMs(delay) }) : now })
+    if (delay) shown = t('exits.pick.delay', { name: now, delay: formatMs(delay) })
   } else return null
-  return { text, link: `/proxies#proxy-${encodeURIComponent(name)}`, linkLabel: t('exits.pick.link', { name }) }
+  return { keypath, name: shown, link: `/proxies#proxy-${encodeURIComponent(name)}`, linkLabel: t('exits.pick.link', { name }) }
 }
 
 const items = computed<ExitItem[]>(() =>

@@ -416,8 +416,8 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
   }
 }
 
-/* Touch screens at any width: sizes only (the layout stays desktop). */
-@media (pointer: coarse) {
+/* Touch sizes on phones and tablets, and on touch screens at any width (the layout stays desktop). */
+@media (max-width: 768px), (pointer: coarse) {
   .search input,
   .facet select,
   .net-btn,

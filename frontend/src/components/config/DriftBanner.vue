@@ -84,8 +84,8 @@ function overwrite() {
   gap: 10px 16px;
   margin-bottom: 16px;
   padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--warning);
+  /* A full warning border, as the review's restart note has, not a one-sided stripe. */
+  border: 1px solid var(--warning);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
 }

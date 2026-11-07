@@ -152,7 +152,16 @@ fields' rule is global in `main.css`. Don't take it off a field with
 hairline (`src/assets/__tests__/focus-ring.spec.ts` fails on a scoped
 `…input:focus { outline: none }`). A control drawn over a hidden input (a
 switch) puts the ring on what it draws, and CodeMirror takes it on
-`&.cm-focused`.
+`&.cm-focused`. Every other focusable (links, name buttons, summaries, tab stops)
+gets the same ring by default from a zero-specificity `:where(a, button, summary,
+[tabindex]):focus-visible` rule in `main.css`, so a component's own ring still wins;
+the nav items draw it inset (`outline-offset: -2px`) because the phone bar's items
+sit edge to edge, and so does a scrolling `<dialog>`, which Chromium makes a tab stop.
+
+### Native controls
+
+Each theme sets `color-scheme` (`dark` / `light`) beside its tokens, so the parts
+the browser draws (unchecked radios and checkboxes, select popups) follow the theme.
 
 ### No inline styles (except dynamic)
 
