@@ -1128,8 +1128,7 @@
       "resolved": "shoes читает {path}",
       "hide": "Скрыть",
       "hideLabelled": "Скрыть текст PEM",
-      "showLabelled": "Показать текст PEM",
-      "yamlHidden": "(текст PEM скрыт)"
+      "showLabelled": "Показать текст PEM"
     },
     "limits": {
       "intro": "Пустое поле оставляет значение shoes по умолчанию, оно показано серым. Лимиты действуют на весь процесс shoes.",

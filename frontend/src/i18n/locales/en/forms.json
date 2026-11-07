@@ -1128,8 +1128,7 @@
       "resolved": "shoes reads {path}",
       "hide": "Hide",
       "hideLabelled": "Hide the PEM text",
-      "showLabelled": "Show the PEM text",
-      "yamlHidden": "(PEM text, hidden)"
+      "showLabelled": "Show the PEM text"
     },
     "limits": {
       "intro": "An empty field keeps shoes' default, shown in grey. They apply to the whole shoes process.",
