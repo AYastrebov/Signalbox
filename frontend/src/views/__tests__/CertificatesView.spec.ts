@@ -15,7 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import CertificatesView from '../CertificatesView.vue'
-import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -166,12 +166,12 @@ describe('CertificatesView', () => {
     expect(rowNamed(w, 'root').find('button').exists()).toBe(false)
     expect(rowNamed(w, 'le').find('[data-test="action-adopt"]').exists()).toBe(true)
     expect(rowNamed(w, 'edge').find('[data-test="action-edit"]').exists()).toBe(true)
-    // A PEM file shoes reads offers a reload; a files source rotates on its own.
-    expect(rowNamed(w, 'ca').find('[data-test="action-reload"]').exists()).toBe(true)
-    expect(rowNamed(w, 'edge').find('[data-test="action-reload"]').exists()).toBe(false)
+    // A PEM file shoes reads offers a reload, in a panel row's More menu; a files source rotates on its own.
+    expect(await rowMenu(rowNamed(w, 'ca'))).toEqual(['toggle', 'reload', 'to-yaml', 'delete'])
+    expect(await rowMenu(rowNamed(w, 'edge'))).toEqual(['toggle', 'to-yaml', 'delete'])
 
     // Deleting one in use warns with its users.
-    await rowNamed(w, 'edge').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'edge'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete certificate source edge')
     expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('listener tls-in (Panel)')
@@ -182,7 +182,7 @@ describe('CertificatesView', () => {
     await hubWrite('/entries', 'POST', { entry: ca })
     await hubWrite('/entries', 'POST', { entry: tlsIn })
     const w = await mountView()
-    await rowNamed(w, 'ca').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'ca'), 'toggle')
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable PEM ca')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')

@@ -223,7 +223,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
         ├── assets/main.css               Theme tokens, global page chrome, animations
         ├── components/
         │   ├── auth/                     Welcome and unlock flows
-        │   ├── common/                   DataCard, BrandMark
+        │   ├── common/                   DataCard, BrandMark, ActionMenu
         │   ├── proxies/                  GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
         │   ├── rules/                    RulesSection, RuleTargetChip
         │   ├── dashboard/                TrafficCard, TrafficChart, InstanceCard, RouteFlow, TopDestinationsCard

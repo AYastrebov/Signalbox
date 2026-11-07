@@ -7,6 +7,10 @@
       "auto": "Auto",
       "dark": "Dark",
       "light": "Light"
+    },
+    "actionMenu": {
+      "more": "More",
+      "label": "More actions for {name}"
     }
   }
 }

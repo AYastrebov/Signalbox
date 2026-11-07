@@ -20,7 +20,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ExitsView from '../ExitsView.vue'
-import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -115,6 +115,12 @@ describe('ExitsView', () => {
     expect(rows[0].text()).toContain('Read-only')
     expect(rows[0].find('button').exists()).toBe(false)
     expect(rows[2].find('[data-test="action-adopt"]').exists()).toBe(true)
+    expect(rows[2].find('[data-test="row-menu"]').exists()).toBe(false)
+    // The panel's shows Edit, the rest in its More menu; the only panel row moves neither way.
+    expect(rowNamed(w, 'nl').find('[data-test="action-edit"]').exists()).toBe(true)
+    // The row actions wait for the schema, as the buttons did.
+    await settle()
+    expect(await rowMenu(rowNamed(w, 'nl'))).toEqual(['toggle', '(up)', '(down)', 'to-yaml', 'delete'])
   })
 
   it('shows the selector pick from /proxies with a link to the Proxies page', async () => {
@@ -193,7 +199,7 @@ describe('ExitsView', () => {
     expect(rowNamed(w, 'de').get('[data-test="exit-source"]').text()).toBe('Panel')
     // Named, so no form opens after Adopt.
     expect($(w, 'exit-form').exists()).toBe(false)
-    await rowNamed(w, 'de').get('[data-test="action-to-yaml"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'de'), 'to-yaml')
     await settle()
     expect(w.find('.review-title').text()).toBe('Move exit de to the YAML editor')
     await confirmReview(w)
@@ -208,7 +214,7 @@ describe('ExitsView', () => {
     await hubWrite('/entries', 'POST', { entry: exit('de') })
     const w = await mountView()
     expect(rowNamed(w, 'nl').get('[data-test="exit-used-by"]').text()).toContain('listener edge')
-    await rowNamed(w, 'nl').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'nl'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete exit nl')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')
@@ -219,7 +225,7 @@ describe('ExitsView', () => {
     // A group nothing uses deletes without one.
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
-    await rowNamed(w, 'de').get('[data-test="action-delete"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'de'), 'delete')
     await settle()
     expect(w.find('.review-title').text()).toBe('Delete exit de')
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
@@ -229,7 +235,7 @@ describe('ExitsView', () => {
     await hubWrite('/entries', 'POST', { entry: exit('nl') })
     await hubWrite('/entries', 'POST', { entry: { client_group: 'auto', type: 'url-test', client_proxies: ['nl'], url: 'https://www.gstatic.com/generate_204' } })
     const w = await mountView()
-    await rowNamed(w, 'nl').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'nl'), 'toggle')
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable exit nl')
     const warning = w.get('.review-dialog [data-test="exit-warning"]')
@@ -238,7 +244,7 @@ describe('ExitsView', () => {
     // auto itself is used by nothing: disabling it needs no warning.
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
-    await rowNamed(w, 'auto').get('[data-test="action-toggle"]').trigger('click')
+    await chooseRowAction(rowNamed(w, 'auto'), 'toggle')
     await settle()
     expect(w.find('.review-title').text()).toBe('Disable exit auto')
     expect(w.find('.review-dialog [data-test="exit-warning"]').exists()).toBe(false)
