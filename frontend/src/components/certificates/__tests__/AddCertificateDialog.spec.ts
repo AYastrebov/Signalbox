@@ -27,7 +27,7 @@ describe('AddCertificateDialog', () => {
     expect(created(w)).toEqual([{ certificate_source: 'edge', type: 'files', cert: '', key: '' }, 'certificate_source'])
   })
 
-  it("starts an ACME source on Let's Encrypt with HTTP-01 and its own state directory", async () => {
+  it("starts an ACME source on Let's Encrypt staging with HTTP-01 and its own state directory", async () => {
     const w = await open(['acme'])
     await w.get('[data-test="start-acme"]').setValue(true)
     expect(name(w)).toBe('acme-2')
@@ -38,7 +38,7 @@ describe('AddCertificateDialog', () => {
         certificate_source: 'le',
         type: 'acme',
         domains: [''],
-        directory_url: 'https://acme-v02.api.letsencrypt.org/directory',
+        directory_url: 'https://acme-staging-v02.api.letsencrypt.org/directory',
         challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
         state_dir: '/var/lib/shoes-admin/acme/le',
       },

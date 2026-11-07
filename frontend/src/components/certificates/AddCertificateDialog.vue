@@ -9,7 +9,7 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName } from '../../forms/presets'
-import { ACME_CHALLENGE_TYPES, ACME_DIRECTORIES } from '../../forms/registry'
+import { ACME_CHALLENGE_TYPES, ACME_DEFAULT_DIRECTORY } from '../../forms/registry'
 import type { HubDirs } from '../../types/hub'
 
 type Obj = Record<string, unknown>
@@ -87,7 +87,7 @@ function next() {
       certificate_source: n,
       type: 'acme',
       domains: [''],
-      directory_url: ACME_DIRECTORIES[0].url,
+      directory_url: ACME_DEFAULT_DIRECTORY,
       challenge: { type: http01.type, ...http01.prefill },
       state_dir: props.dirs ? `${props.dirs.data}/acme/${n}` : '',
     },
