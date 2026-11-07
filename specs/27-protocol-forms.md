@@ -176,7 +176,7 @@ One tracking issue for M3 and one PR per stage, each leaving master shippable. A
 2. **Every server protocol and wrapper.** Snell, VMess, NaiveProxy, Port forward, WireGuard (with peers), ShadowTLS, WebSocket, XHTTP; per-listener rules and `dns`; TUN on the Listeners page. The Sudoku mask moves out: it is on shoes master only, not in the pinned 0.3.6 (its schema has no `sudoku_mask`), so it comes when the pin moves. See "Stage 2" below.
 3. **Exits.** Client sides of every protocol, `client_group` (round-robin, selector, url-test, fallback), and chains of exits (with the hop rules) in a listener's routing. See "Stage 3" below.
 4. **Routing, certificates, global.** `rule_group` (rules or files), `dns_group` (including fake DNS), `certificate_source` (files and ACME), `pem`, `global_limits`, `cache_file_path`; the certificate picker uses them. See "Stage 4" below.
-5. **Polish.** The design pass (`/impeccable critique` and `polish`) across all forms at 375 px and desk, Russian copy review, and the coverage test extended to every kind, so the schema has no unplaced field.
+5. **Polish.** The design pass (`/impeccable critique` and `polish`) across all forms at 375 px and desk, Russian copy review, and the coverage test extended to every kind, so the schema has no unplaced field; and the fixes from the UI/UX test on the real hub. See "Stage 5" below.
 
 ## Stage 2
 
@@ -410,6 +410,70 @@ shoes allows one `global_limits` and one `cache_file_path` across all files ("ma
 - Live certificate status (expiry, last issuance): the controller has none, and reading shoes' `state.json` would tie the hub to shoes' private format.
 - The `clash_api` entry, which stays in `main.yaml` (non-goals).
 
+## Stage 5
+
+Polish across every page and form, from stages 1 to 4. Besides the design pass, the Russian copy review and the full coverage test (Stages, above), it fixes what a UI/UX test found on 2026-11-07. That test drove master f28d3b9 through Playwright and Chromium against the real hub running the pinned shoes 0.3.6. It ran at 375 and 1280 px, one full pass in each language, with spot checks in dark mode. It found no blocker. Every stage 4 flow applied and shoes confirmed it, and the pages had no horizontal overflow, unlabelled input or target under 44 × 44 px. Its screenshots and logs stayed on the test machine; each item below says how to reproduce it.
+
+### Review and apply
+
+- **A stale save names the row.** When a 412 comes back and the row being edited changed in the newer revision, every page says so before the operator saves over it. Today only the Listeners page does (`ListenersView.vue`, `listeners.form.staleRow`). Routing, Certificates, Global and Exits show only the generic "Someone applied revision N", although `useEntriesReview` already computes `rowChanged`. The text moves to a shared key that doesn't say "listener". To reproduce: open one DNS group in two tabs, apply a change in one, then save the other.
+- **Focus comes back after the review dialog.** When the review dialog opened from a form's Save closes with Escape or Cancel, focus returns to Save. Today it falls to `<body>`, likely because Save is disabled while the review opens, so the dialog records no opener. The Add, Delete, Disable and Reload dialogs already return focus.
+- **The diff opens on the change.** The review dialog scrolls its diff to the first changed hunk, or folds unchanged context, so the change and Apply are in view on a phone. Today it shows the rendered file from line 1 in a box about 350 px tall, and with six or more entries the change sits below it. The diff's heading names what it shows: it reads "Custom entries" («Свои записи») even for panel rows.
+- **Secrets are hidden in the diff.** The review diff masks every value the forms treat as secret: a PEM's `data`, passwords, private keys and pre-shared keys. One rule covers them all, so the diff matches the forms, View YAML and the list summaries. A reveal control is allowed, but the default is hidden. Today the diff prints them in full, even on a phone, which exposes them to anyone looking at the screen.
+- **An apply says it worked.** After a form apply the page shows the revision and that shoes confirmed it, as the Config page does ("Applied revision 17. shoes confirmed it."). Today the dialog closes after about half a second, and only a screen-reader live region changes.
+- **Apply waits for a delete in use.** Deleting a group that's in use keeps the warning, and Apply asks for a second, explicit confirmation. Today Apply stays a single click, and shoes then refuses the delete. The refusal view keeps the "used by" list, and long absolute temp paths in shoes' message are shortened or wrapped.
+- **The Disable review shows the impact** (reload or restart), as Add and Save do.
+
+### Certificates
+
+- **ACME asks for the terms before saving.** An ACME source whose directory names terms of service can't be saved until they're accepted. If the terms are unknown because the fetch failed and nothing is pasted, the source saves with a warning that issuance will fail until the terms are set. A terms URL that is pasted but not accepted is never dropped silently. Changing the directory still clears the acceptance, and the form now says it did.
+- **Terms are fetched once.** Opening an existing ACME source shows its stored `terms_of_service` and fetches only when the directory changes or the operator asks. Today it fetches on every open, and with an unreachable directory the form opens on a red error over an empty field.
+- **Staging first.** A new ACME source defaults to the Let's Encrypt staging directory, as its help text advises, and switching to production is one choice.
+- **The help speaks the panel's language**, not config keys ("certificate_source entry").
+
+### Global
+
+- **Limit errors read as the panel's.**
+  - A value that isn't a number gets the panel's message, not ajv's "Expected a value of type integer,null." It is in both languages, with the space after the comma fixed.
+  - 0 shows one message, not two ("0 isn't allowed…" and "The value is too small.").
+  - A size range is given in the unit the operator is typing, KiB or MiB, not in bytes.
+- **The cache card's More options** has the same chevron as every other disclosure.
+
+### Routing
+
+- **Copy:**
+  - The Reload note doesn't build a possessive from the name: "lists's among them". Rephrase it in `routing.json` and `certificates.json`, en and ru.
+  - The rule action help names the actions the form offers (Direct, Through an exit, Block), not "allow".
+  - The rule-set files help doesn't send the operator to the Routing page while they're on it.
+  - The Russian DNS summary translates "fake IP" by the glossary.
+- **Each section adds its own kind.** The DNS groups card gets its own Add button. Today the one "Add group" sits in the rule groups header.
+- **Edit Match as YAML starts clean.** Switching an empty or new Match to YAML doesn't show `domain_suffix: [""]` flagged "This field is required." as soon as it opens.
+
+### Listeners and the rest
+
+- **Trojan + TLS** doesn't offer the Vision switch, whose help says the inner protocol must be VLESS. Show the switch only where shoes takes it (check `vision` at v0.3.6).
+- **Unnamed listeners in "used by"** show a name the operator can recognise, such as the bind address and protocol, not the internal `inbound-19`.
+- **The Config page's duplicate check names entries** the way the pages do ("global limits", the entry's name), not "panel entry 10".
+- **The Config page's manage links** cover every page that can adopt its rows (Exits, Routing, Certificates, Global), not only Listeners.
+- **An edited row's draft shows in the list** after a reload, as a new entry's draft does with its Resume / Discard banner. Today it appears only when the operator opens the row.
+
+### Focus and the console
+
+- **Text inputs get a visible focus ring**, matching the buttons, not only a 1 px accent border. The review diff is either not a tab stop or shows focus when it is one.
+- **The sign-in page** doesn't log the expected 401 from `/auth/me` as a console error.
+
+### Not checked in the UI/UX test
+
+These carry into stage 5's checks:
+- a real ACME issuance;
+- TLS-ALPN-01;
+- the Reality and QUIC identity pickers on the real hub;
+- the hub over HTTPS;
+- the Exits page;
+- a 768 px viewport;
+- a screen reader;
+- real traffic through the rules.
+
 ## Acceptance criteria
 
 Ticked boxes are met by stages 1 to 4 and say how they are checked.
@@ -438,6 +502,10 @@ Ticked boxes are met by stages 1 to 4 and say how they are checked.
 - [x] Stage 4: shoes runs in the config dir, so a relative PEM path resolves the same in `shoes check` and at runtime (sidecar test). *`child_runs_in_the_given_dir` (`sidecar/tests/supervisor.rs`, the fake shoes' `pwd` mode); `stage4_passes_shoes_check` runs the relative `pem-path`, rule-set and cache fixtures through the pinned shoes in that directory.*
 - [x] Stage 4: `POST config/reload` reloads an unchanged config and records no revision. `generate/acme-terms` refuses a non-HTTPS URL and a redirect, and times out (sidecar tests against a local server). *`reload_confirms_and_records_no_revision`, `reload_with_stale_if_match_is_412`, `reload_without_if_match_is_428`, `reload_over_drift_is_423` and `reload_rejected_keeps_servers` (`sidecar/tests/http_config.rs`); `acme_terms_refuses_http_url`, `acme_terms_does_not_follow_redirects`, `acme_terms_caps_body`, `acme_terms_times_out`, `acme_terms_refuses_an_untrusted_certificate` and `acme_terms_needs_a_session` (`sidecar/tests/acme_terms.rs`, against a local TLS server); on the panel, `reload shoes confirms and shows the outcome` (`RoutingView.spec.ts`) and `terms are written only after accepting, and a failed fetch offers paste` (`CertificatesView.spec.ts`).*
 - [x] Stage 4: deleting, disabling or renaming a rule group, DNS group, certificate source or PEM in use warns with the entries that use it, from every source. *`warns before deleting a rule group a listener uses` (delete, and disabling a rule-set group a mask names), `warns before deleting a DNS group a listener uses` and `warns on renaming a group in use, in the form pane` (`RoutingView.spec.ts`); `lists sources and PEMs from every source with their users` (deleting a source in use) and `warns before turning off a PEM in use, and on renaming a source in use` (`CertificatesView.spec.ts`); the references by shape, from every source, in `routing-info.spec.ts` and `certificate-info.spec.ts`.*
+- [ ] Stage 5: every item in "Stage 5" is fixed, or the spec records why it was dropped, each with a test where one fits.
+- [ ] Stage 5: a stale save on every entries page names a changed row, and focus returns to the opener after every review dialog (component tests on each page).
+- [ ] Stage 5: the review diff hides every secret the forms hide, and opens on the first change (tests with a PEM `data`, a password and a private key).
+- [ ] Stage 5: the UI/UX test runs again against the real hub with the pinned shoes, at 375, 768 and 1280 px, in both languages and themes, and includes the Exits page. It finds no major item.
 
 ## Implementation steps (stage 4)
 
