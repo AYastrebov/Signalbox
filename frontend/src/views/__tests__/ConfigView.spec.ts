@@ -85,6 +85,15 @@ function stubWidth(width: number) {
   })
 }
 
+/** Waits for `ok`: the editor text's kinds come in with a lazy import. */
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 100 && !ok(); i++) {
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  expect(ok()).toBe(true)
+}
+
 async function mountView() {
   const w = mount(ConfigView, { global: { stubs: { RouterLink: true } } })
   await flushPromises()
@@ -126,7 +135,40 @@ describe('ConfigView', () => {
   it('links to the Listeners page when the hub offers forms', async () => {
     expect((await mountView()).find('[data-test="manage-listeners"]').exists()).toBe(false)
     useSessionStore().features = ['config-apply', 'forms-listeners']
-    expect((await mountView()).find('[data-test="manage-listeners"]').exists()).toBe(true)
+    const w = await mountView()
+    await until(() => w.find('[data-test="manage-listeners"]').exists())
+  })
+
+  it('links to each page whose feature is offered and whose kinds the editor holds', async () => {
+    const PAGES = ['listeners', 'exits', 'routing', 'certificates', 'global']
+    const links = (w: Awaited<ReturnType<typeof mountView>>) => PAGES.filter((p) => w.find(`[data-test="manage-${p}"]`).exists())
+    useSessionStore().features = ['config-apply', ...PAGES.map((p) => `forms-${p}`)]
+    // Only a listener in the text: only Listeners.
+    let w = await mountView()
+    await until(() => links(w).length > 0)
+    expect(links(w)).toEqual(['listeners'])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // A row of every page's kinds, as the operator types them.
+    const every = [
+      '- client_group: nl\n  client_proxies: [direct]',
+      '- dns_group: d\n  dns_servers: [system]',
+      '- pem: ca\n  path: ca.crt',
+      '- cache_file_path: picks.json',
+    ].join('\n')
+    await w.get('.editor-stub').setValue(`${LIVE_TEXT}${every}\n`)
+    vi.advanceTimersByTime(800)
+    vi.useRealTimers()
+    await until(() => links(w).length === PAGES.length)
+    expect(links(w)).toEqual(PAGES)
+    // A page the hub doesn't offer gets no link, whatever the text holds.
+    useSessionStore().features = ['config-apply', 'forms-listeners', 'forms-routing']
+    view.value = null
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), custom_yaml: `${LIVE_TEXT}${every}\n` }
+    })
+    w = await mountView()
+    await until(() => links(w).length > 0)
+    expect(links(w)).toEqual(['listeners', 'routing'])
   })
 
   it('loads the live custom text into an editable editor', async () => {

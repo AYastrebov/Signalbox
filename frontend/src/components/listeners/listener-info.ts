@@ -119,6 +119,26 @@ export function addressText(entry: Obj | null): string {
   return typeof entry.path === 'string' ? entry.path : ''
 }
 
+/**
+ * How a "used by" list names an entry that uses another: its own name (`name`, `client_group`,
+ * `rule_group`, `dns_group`); an unnamed server by where it listens and its protocol layers
+ * (`0.0.0.0:443 · Trojan · TLS`) and an unnamed TUN by its device or address, so the operator
+ * recognises it, not by the controller's internal `inbound-N`; else its position.
+ */
+export function useLabel(r: EntryRow): string {
+  const e = r.entry ?? {}
+  for (const k of ['name', 'client_group', 'rule_group', 'dns_group']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
+  if (r.kind === 'server') {
+    const label = [addressText(e), layers(e)].filter(Boolean).join(' · ')
+    if (label) return label
+  }
+  if (r.kind === 'tun') {
+    const label = typeof e.device_name === 'string' && e.device_name ? e.device_name : addressText(e)
+    if (label) return label
+  }
+  return r.name ?? `#${r.index + 1}`
+}
+
 /** The port ranges an address list covers: `host:443`, `[::]:443`, `host:20000-20010`. */
 function addressRanges(value: unknown): Array<[number, number]> {
   const list = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]

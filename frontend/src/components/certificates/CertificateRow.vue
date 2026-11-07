@@ -9,6 +9,7 @@
 // (certificates/runtime.rs:335-395). Named, never placed: no Up or Down.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import EntryRowDraft from '../config/EntryRowDraft.vue'
 import type { EntryAction } from '../../composables/useEntriesPage'
 import type { EntryRow } from '../../types/hub'
 import type { UseRef } from '../exits/ExitRow.vue'
@@ -18,6 +19,8 @@ export type CertificateAction = EntryAction | 'reload'
 export interface CertificateItem {
   key: string
   row: EntryRow
+  /** A draft of the row in this browser: the row shows its marker. */
+  draft?: boolean
   label: string
   named: boolean
   /** Files, ACME or PEM. */
@@ -64,6 +67,7 @@ const hintId = computed(() => `certificate-hint-${props.item.key.replace(/[^a-z0
       >
     </p>
 
+    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="group-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-toggle" @click="emit('action', 'toggle')">

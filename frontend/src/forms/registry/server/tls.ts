@@ -54,6 +54,22 @@ export function clientTlsFields(): FieldSpec[] {
   ]
 }
 
+const nativeCrypto = (v: unknown) => typeof v === 'string' && v !== '' && v !== 'none'
+
+/**
+ * Whether a TLS or Reality layer shows its `vision` switch: only where shoes takes it, VLESS
+ * directly inside without native decryption (server: validate.rs:1648-1667, pem.rs:286-306) or
+ * encryption (client: validate.rs:1274-1300) at v0.3.6. A `vision: true` already there stays
+ * shown wherever it is, so the rules' problem on it has a field to sit on.
+ */
+export function showsVision(layer: Record<string, unknown>, side: 'server' | 'client'): boolean {
+  if (layer.vision === true) return true
+  const inner = layer.protocol
+  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) return false
+  const p = inner as Record<string, unknown>
+  return p.type === 'vless' && !nativeCrypto(p[side === 'server' ? 'decryption' : 'encryption'])
+}
+
 /** The Reality page on the docs site. */
 export const REALITY_DOCS = docs('reality')
 

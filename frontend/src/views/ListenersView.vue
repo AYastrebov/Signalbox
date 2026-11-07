@@ -80,6 +80,7 @@ const {
   confirm,
   save,
   rowAction,
+  hasDraft,
 } = useEntriesPage({ page: 'listeners', kinds: ['server', 'tun'], noun: (kind) => kind, label: labelFor })
 
 const generators: Generators = { generate: (kind, body) => entries.generate(kind, body) }
@@ -114,6 +115,7 @@ const items = computed<ListenerItem[]>(() =>
       return {
         key,
         row: r,
+        draft: hasDraft(r),
         label,
         named: typeof r.entry?.name === 'string' && r.entry.name !== '',
         layers: layers(r.entry),

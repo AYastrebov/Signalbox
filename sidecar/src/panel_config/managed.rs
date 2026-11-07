@@ -69,6 +69,24 @@ pub fn entry_kind(entry: &Value) -> &'static str {
     }
 }
 
+/// The noun the hub uses for an entry's kind, as the panel's pages do, and
+/// the key that holds its name: revision messages ("Add DNS group x") and the
+/// name check's places ("the panel's DNS group `x`"). `global_limits` and
+/// `cache_file_path` are singletons, so they have no name.
+pub fn kind_noun(entry: &Value) -> (&'static str, Option<&'static str>) {
+    match entry_kind(entry) {
+        "tun" => ("TUN", Some("name")),
+        "client_group" => ("exit", Some("client_group")),
+        "rule_group" => ("rule group", Some("rule_group")),
+        "dns_group" => ("DNS group", Some("dns_group")),
+        "certificate_source" => ("certificate", Some("certificate_source")),
+        "pem" => ("PEM", Some("pem")),
+        "global_limits" => ("global limits", None),
+        "cache_file" => ("selection cache", None),
+        _ => ("listener", Some("name")),
+    }
+}
+
 /// Loads YAML with scalars left unresolved ([`YamlOwned::Representation`]),
 /// for [`yaml_to_json`] to read the way shoes does. Aliases are resolved,
 /// within saphyr's default budget.

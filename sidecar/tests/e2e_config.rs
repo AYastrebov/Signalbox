@@ -488,7 +488,11 @@ fn stage4_refusals_match_shoes() {
         return;
     };
     let files = fixture_files("stage4-refused");
-    assert_eq!(files.len(), 67, "expected the 67 refused cases of stage 4");
+    assert_eq!(
+        files.len(),
+        68,
+        "expected the 67 refused cases of stage 4 and stage 5's Vision one"
+    );
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());
     let mut failures = vec![];

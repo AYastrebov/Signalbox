@@ -1,5 +1,5 @@
 import { stringify } from 'yaml'
-import { customItems } from '../forms/custom-items'
+import { customItems, entryKind } from '../forms/custom-items'
 import { groupReferences } from '../forms/exit-rules'
 import type {
   ApplyResult,
@@ -435,21 +435,6 @@ const NAME_KEYS = ['name', 'client_group', 'rule_group', 'pem', 'dns_group', 'ce
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** The kind shoes gives an entry, by key presence in shoes' order. */
-function entryKind(entry: Record<string, unknown>): string {
-  const has = (...keys: string[]) => keys.some((k) => k in entry)
-  if (has('clash_api_address', 'clash_api_path')) return 'clash_api'
-  if (has('cache_file_path')) return 'cache_file'
-  if (has('global_limits')) return 'global_limits'
-  if (has('certificate_source')) return 'certificate_source'
-  if (has('pem')) return 'pem'
-  if (has('client_group')) return 'client_group'
-  if (has('rule_group')) return 'rule_group'
-  if (has('dns_group')) return 'dns_group'
-  if (has('device_name', 'device_fd')) return 'tun'
-  return 'server'
-}
-
 const definedNames = (entry: unknown): string[] =>
   isObject(entry) ? NAME_KEYS.flatMap((k) => (typeof entry[k] === 'string' ? [entry[k] as string] : [])) : []
 
@@ -506,11 +491,21 @@ const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: st
       ]
     : []
 
+/** How the name check calls a managed row (names.rs `managed_place`): by its noun and name, a singleton by its noun, an unnamed listener by its address, else by id. */
+function managedPlace(r: ManagedEntry): string {
+  const [noun, key] = nounOf(r.entry)
+  if (key === null) return `the panel's ${noun}`
+  const name = r.entry[key]
+  if (typeof name === 'string' && name) return `the panel's ${noun} \`${name}\``
+  const address = r.entry.address
+  return typeof address === 'string' && address ? `the panel's ${noun} at ${address}` : `the panel's ${noun} #${r.id}`
+}
+
 /** Every name two entries both define in one namespace, worded as the hub's (names.rs `name_clashes`); main-against-main is skipped. */
 function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
   type Place = { text: string; kind: 'managed' | 'custom' | 'main'; line: number | null }
   const defs: Array<{ place: Place; names: ReturnType<typeof namespaced> }> = [
-    ...managed.map((r) => ({ place: { text: `panel entry ${r.id}`, kind: 'managed' as const, line: null }, names: namespaced(r.entry) })),
+    ...managed.map((r) => ({ place: { text: managedPlace(r), kind: 'managed' as const, line: null }, names: namespaced(r.entry) })),
     ...customItems(custom).map((i) => ({ place: { text: `the custom entry at line ${i.line}`, kind: 'custom' as const, line: i.line }, names: namespaced(i.entry) })),
     ...customItems(MAIN_YAML).map((i) => ({ place: { text: `main.yaml line ${i.line}`, kind: 'main' as const, line: null }, names: namespaced(i.entry) })),
   ]

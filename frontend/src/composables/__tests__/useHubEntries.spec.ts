@@ -74,7 +74,7 @@ describe('useHubEntries', () => {
     const before = callsTo('/entries', 'GET').length
     const dup = await e.add(server('edge', 6))
     expect(dup.status).toBe(422)
-    expect(dup.problems?.[0].message).toContain('panel entry 1')
+    expect(dup.problems?.[0].message).toContain("the panel's listener `edge`")
     expect(callsTo('/entries', 'GET').length).toBe(before + 1)
     await expect(e.replace(99, server('q'))).rejects.toMatchObject({ status: 404 })
     expect(callsTo('/entries', 'GET').length).toBe(before + 2)

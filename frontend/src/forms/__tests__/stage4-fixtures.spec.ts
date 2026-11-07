@@ -475,6 +475,13 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'TLS/QUIC requires both cert and key, or certificate_source',
     panel: p('identityPartial'),
   },
+  // Stage 5: Vision only with VLESS inside (validate.rs:1648-1667, pem.rs:286-306 at v0.3.6); the
+  // form shows the switch only there, and an adopted one elsewhere stays, flagged.
+  'vision-trojan': {
+    entries: [{ address: '127.0.0.1:20443', protocol: { type: 'tls', tls_targets: { localhost: { cert: CERT, key: KEY, vision: true, protocol: { type: 'trojan', password: 'trojan-secret' } } } } }],
+    expect: 'requires VLESS as the inner protocol',
+    panel: p('visionNeedsVless'),
+  },
   'identity-unknown-source': {
     entries: [tlsListener('nope', 'localhost')],
     expect: 'unknown certificate_source reference: nope',

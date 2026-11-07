@@ -15,7 +15,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import CertificatesView from '../CertificatesView.vue'
-import { expectSaveFocusReturn, expectStaleSave } from './review-focus'
+import { expectRowDraft, expectSaveFocusReturn, expectStaleSave } from './review-focus'
 
 enableAutoUnmount(afterEach)
 
@@ -454,5 +454,12 @@ describe('CertificatesView: stale saves and focus after review', () => {
     await settle()
     await w.get('[data-field="certificate_source"] input').setValue('edge2')
     await expectSaveFocusReturn(w, edit)
+  })
+})
+
+describe('CertificatesView: an edited row\'s draft', () => {
+  it('shows in the list after a reload, with Resume and Discard', async () => {
+    await hubWrite('/entries', 'POST', { entry: edge })
+    await expectRowDraft({ page: 'certificates', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'edge') })
   })
 })

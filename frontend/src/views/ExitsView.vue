@@ -24,7 +24,7 @@ import { clientGroups, inSelector, memberLine, membersOf, usedBy } from '../comp
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { pemNames } from '../components/certificates/certificate-info'
-import { controlNames, namesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
+import { namesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import type { EntryAction } from '../composables/useEntriesPage'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
@@ -75,6 +75,7 @@ const {
   confirm,
   save,
   rowAction,
+  hasDraft,
 } = useEntriesPage({ page: 'exits', kinds: ['client_group'], noun: () => t('exits.noun'), label: labelFor })
 
 /** A group's label everywhere: its name, else `#<id>` or its position. */
@@ -88,7 +89,6 @@ function labelFor(r: EntryRow): string {
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 const panelRows = computed(() => rows.value.filter((r) => r.source === 'panel'))
 const groups = computed(() => clientGroups(allRows.value))
-const listenerNames = computed(() => controlNames(allRows.value))
 
 const TYPE_KEYS: Record<string, string> = { 'round-robin': 'exits.type.roundRobin', selector: 'exits.type.selector', 'url-test': 'exits.type.urlTest', fallback: 'exits.type.fallback' }
 const typeLabel = (entry: Obj | null) => {
@@ -97,14 +97,6 @@ const typeLabel = (entry: Obj | null) => {
 }
 
 const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
-
-/** How the list names an entry that uses a group. */
-function useName(r: EntryRow): string {
-  const e = r.entry ?? {}
-  if (r.kind === 'server' || r.kind === 'tun') return listenerNames.value.get(rowKey(r)) ?? `#${r.index + 1}`
-  for (const k of ['client_group', 'rule_group', 'dns_group', 'name']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
-  return r.name ?? `#${r.index + 1}`
-}
 
 /** Where to change it: a listener on the Listeners page, a custom entry in the editor; main.yaml is read-only. */
 function useLink(r: EntryRow): RouteLocationRaw | null {
@@ -116,7 +108,7 @@ function useLink(r: EntryRow): RouteLocationRaw | null {
 const usesOf = (name: string): UseRef[] =>
   usedBy(allRows.value, name).map((r) => ({
     key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useName(r) }),
+    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
     source: r.source,
     to: useLink(r),
   }))
@@ -144,6 +136,7 @@ const items = computed<ExitItem[]>(() =>
     return {
       key: rowKey(r),
       row: r,
+      draft: hasDraft(r),
       label,
       named,
       typeLabel: typeLabel(r.entry),

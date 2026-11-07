@@ -6,7 +6,8 @@
       "ruleGroup": "rule group",
       "dnsGroup": "DNS group"
     },
-    "add": "Add group",
+    "add": "Add rule group",
+    "addDns": "Add DNS group",
     "loadError": "Couldn't load the groups: {message}",
     "ruleGroups": "Rule groups",
     "dnsGroups": "DNS groups",
@@ -60,7 +61,7 @@
     "reload": {
       "action": "Reload shoes",
       "label": "Reload shoes to read the files of {name} again",
-      "note": "shoes reads its rule-set files again, {name}'s among them. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
+      "note": "shoes reads every rule-set file again, including the ones in {name}. The config doesn't change and no revision is made. The hub runs shoes check first; a file that no longer parses fails the reload, and shoes keeps the servers it has."
     },
     "addDialog": {
       "title": "Add a group",
