@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3] — 2026-11-07
+
+0.3.2 was tagged but never published, so this release also carries its fixes: the Config editor's schema autocomplete for first keys and values, and Enter indenting under a bare `key:` (see 0.3.2 below).
+
 Milestone 3, stages 1 to 5 (spec 27): listeners, exits, routing, certificates and global settings from forms instead of YAML.
 
 ### Added
@@ -177,7 +181,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.2.0...v0.3.0
