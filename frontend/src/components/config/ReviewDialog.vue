@@ -157,6 +157,20 @@ watch(
   { flush: 'post' },
 )
 
+// When the dialog stays open on an outcome (a refusal, an unconfirmed reload, a reload's own
+// result), Apply is gone and focus would sit on <body> inside the modal: move it to the heading,
+// as on opening, so the outcome is read from the top and Tab reaches Close.
+watch(
+  () => props.open && !!outcomeKey.value,
+  async (shown) => {
+    if (!shown) return
+    await nextTick()
+    const el = dialog.value
+    if (el?.open && !el.contains(document.activeElement)) heading.value?.focus()
+  },
+  { flush: 'post' },
+)
+
 function onCancel(e: Event) {
   // Escape: never in the middle of a request.
   e.preventDefault()

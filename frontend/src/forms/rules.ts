@@ -14,6 +14,11 @@ export interface FieldProblem {
   path: string
   messageKey: string
   params?: Record<string, string | number>
+  /**
+   * A field rule's problem can stand for the schema's at a whole object: its own path and every
+   * path under `covers` (see withSchema).
+   */
+  covers?: string
 }
 
 /** A problem's identity, for dropping duplicates and comparing problems across renders. */
@@ -27,7 +32,11 @@ export const problemId = (p: FieldProblem) => `${p.path}|${p.messageKey}|${JSON.
  */
 export function withSchema(rules: FieldProblem[], schema: FieldProblem[]): FieldProblem[] {
   const flagged = new Set(rules.map((p) => p.path))
-  return [...rules, ...schema.filter((p) => !flagged.has(p.path))]
+  // An object a rule `covers` failed every branch of a union: the schema's leftovers there (the
+  // other branches' required and unknown keys) would only contradict the rule's message.
+  const covered = rules.flatMap((p) => (p.covers === undefined ? [] : [p.covers]))
+  const under = (path: string) => covered.some((c) => path === c || path.startsWith(`${c}.`))
+  return [...rules, ...schema.filter((p) => !flagged.has(p.path) && !under(p.path))]
 }
 
 type Obj = Record<string, unknown>

@@ -124,6 +124,10 @@ const cacheStarting = shallowRef(false)
 const cacheBusy = computed(() => busy.value || cacheStarting.value || !loaded.value)
 
 async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
+  // Recorded first: the switch and the path's Save disable themselves while the hub checks, which
+  // drops their focus, so the review couldn't find its opener after (the 2026-11-07 retest).
+  const active = document.activeElement
+  const from = active instanceof HTMLElement && active !== document.body ? active : null
   cacheRefused.value = []
   const r = cachePanel.value
   const before = managed.value
@@ -131,7 +135,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
   if (change === 'off') {
     if (r?.id === undefined) return
     const id = r.id
-    ask({ kind: 'row', title: t('global.review.cacheOff'), base: preview(before), next: preview(before.filter((m) => m.id !== id)), run: (m) => entries.remove(id, msg(m)) }, RESTART)
+    ask({ kind: 'row', title: t('global.review.cacheOff'), base: preview(before), next: preview(before.filter((m) => m.id !== id)), run: (m) => entries.remove(id, msg(m)) }, RESTART, from)
     return
   }
   const entry: Obj = { cache_file_path: path }
@@ -164,6 +168,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
       run: (m) => (id === undefined ? entries.add(entry, { message: msg(m) }) : entries.replace(id, entry, { enabled: true, message: msg(m) })),
     },
     found,
+    from,
   )
 }
 

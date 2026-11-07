@@ -292,4 +292,15 @@ describe('withSchema', () => {
     expect(withSchema([rule], schema)).toEqual([rule, schema[1]])
     expect(withSchema([], schema)).toEqual(schema)
   })
+  it("a rule that covers an object leaves out the schema's problems under it, and only there", () => {
+    const rule: FieldProblem = { path: 'rules.1.masks', messageKey: 'forms.problem.rule.matchEmpty', covers: 'rules.1' }
+    const schema: FieldProblem[] = [
+      { path: 'rules.1.path', messageKey: 'forms.problem.required' },
+      { path: 'rules.1.action', messageKey: 'forms.problem.schema.unknownKey', params: { key: 'action' } },
+      { path: 'rules.1.mask', messageKey: 'forms.problem.required' },
+      { path: 'rules.10.mask', messageKey: 'forms.problem.required' },
+      { path: 'rules.0.action', messageKey: 'forms.problem.schema.enum', params: { allowed: 'allow, block' } },
+    ]
+    expect(withSchema([rule], schema)).toEqual([rule, schema[3], schema[4]])
+  })
 })
