@@ -445,7 +445,7 @@
       "ruleMatch": "The destinations this rule matches. It matches when any condition does.",
       "ruleAction": "Direct sends matching traffic straight out, Through an exit or a chain of exits sends it through them, and Block drops it.",
       "ruleChains": "How matching traffic leaves: direct, through an exit, or through a chain of exits. Several chains are used in turn.",
-      "overrideAddress": "Send matching traffic to this host or host:port instead. Allow rules only.",
+      "overrideAddress": "Send matching traffic to this host or host:port instead. Not for rules that block.",
       "noResolve": "IP conditions don't resolve a hostname destination: the rule doesn't match it, and the next rule is tried.",
       "ruleProxies": "The old way to give a rule's exits. shoes still reads it; the route above replaces it.",
       "sourcePath": "A rule-set file on the hub's machine. A relative path starts from the config directory.",
