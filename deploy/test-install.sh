@@ -31,6 +31,29 @@ cp "$SHOES_ADMIN_TARBALL" "$tmp/admin.tar.gz"
 SHOES_ADMIN_TARBALL="$tmp/admin.tar.gz"
 (cd "$tmp" && sha256sum admin.tar.gz >admin.tar.gz.sha256)
 
+# shoes' licence files as the tarball has them, next to its binary.
+mkdir "$tmp/shoes-src"
+tar -xzf "$SHOES_TARBALL" -C "$tmp/shoes-src"
+lic_src=$(dirname "$(find "$tmp/shoes-src" -type f -name shoes | head -n1)")
+[ -d "$lic_src/licenses" ] || fail "no licenses/ in $SHOES_TARBALL"
+
+# check_licenses <prefix>: LICENSE, THIRD_PARTY_NOTICES.md and licenses/ are
+# installed as the tarball has them, root-owned and not writable by others,
+# and the marker records the directory.
+check_licenses() {
+  lic="$1/usr/local/share/licenses/shoes"
+  [ -d "$lic" ] && [ ! -L "$lic" ] || fail "$lic missing"
+  for f in LICENSE THIRD_PARTY_NOTICES.md; do
+    cmp -s "$lic_src/$f" "$lic/$f" || fail "$lic/$f missing or differs from the tarball"
+    [ "$(stat -c '%U %a' "$lic/$f")" = "root 644" ] || fail "$lic/$f is $(stat -c '%U %a' "$lic/$f")"
+  done
+  diff -r "$lic_src/licenses" "$lic/licenses" >/dev/null || fail "$lic/licenses differs from the tarball"
+  [ -z "$(find "$lic" ! -user root)" ] || fail "licence files not root-owned: $(find "$lic" ! -user root)"
+  [ -z "$(find "$lic" -perm /022)" ] || fail "licence files group/world-writable: $(find "$lic" -perm /022)"
+  grep -qxF "licenses /usr/local/share/licenses/shoes" "$1/var/lib/shoes-admin-installer/installed" ||
+    fail "marker lacks the licence directory"
+}
+
 # run_install_at <prefix> [args...]
 run_install_at() {
   prefix=$1
@@ -73,6 +96,8 @@ for line in "user shoes" "dir /etc/shoes" "bin /usr/local/bin/shoes" \
   grep -qxF "$line" "$marker" || fail "marker lacks '$line'"
 done
 ok "install marker lists what was created"
+check_licenses "$P"
+ok "licence files installed and recorded"
 
 # 2. upgrade keeps data, and never writes through a symlink the shoes user
 # planted at the old (data-dir) marker path
@@ -90,6 +115,31 @@ ok "upgrade keeps toml"
 [ "$(stat -c '%a' "$victim")" = 600 ] || fail "upgrade chmodded the symlink target to $(stat -c '%a' "$victim")"
 [ ! -e "$old_marker" ] && [ ! -L "$old_marker" ] || fail "old marker path not cleaned up"
 ok "planted marker symlink not followed"
+check_licenses "$P"
+ok "upgrade keeps the licence files"
+
+# 2b. upgrading an install from before the licence files adds them, and an
+# upgrade replaces the directory whole; a plain --uninstall removes them
+O="$tmp/oldinstall"
+mkdir -p "$O"
+run_install_at "$O" --listen 127.0.0.1:8443 >/dev/null 2>&1 || fail "install for the licence upgrade failed"
+o_marker="$O/var/lib/shoes-admin-installer/installed"
+rm -rf "$O/usr/local/share/licenses"
+grep -vxF "licenses /usr/local/share/licenses/shoes" "$o_marker" >"$tmp/o_marker" || true
+cat "$tmp/o_marker" >"$o_marker"
+up=$(run_install_at "$O" --upgrade 2>&1) || { echo "$up"; fail "upgrade from an install without licences failed"; }
+check_licenses "$O"
+printf 'stale\n' >"$O/usr/local/share/licenses/shoes/licenses/stale.txt"
+run_install_at "$O" --upgrade >/dev/null 2>&1 || fail "second upgrade failed"
+[ ! -e "$O/usr/local/share/licenses/shoes/licenses/stale.txt" ] || fail "upgrade kept a stale licence file"
+check_licenses "$O"
+ok "upgrade adds missing licence files and replaces old ones"
+run_install_at "$O" --uninstall >/dev/null 2>&1 || fail "uninstall exited non-zero"
+[ ! -e "$O/usr/local/share/licenses/shoes" ] || fail "uninstall kept the licence files"
+[ -f "$O/var/lib/shoes-admin/shoes-admin.toml" ] || fail "uninstall without --purge removed the data"
+run_install_at "$O" --uninstall --purge >/dev/null 2>&1 || fail "purge after uninstall failed"
+[ -z "$(find "$O" ! -type d)" ] || fail "files left after purge: $(find "$O" ! -type d)"
+ok "uninstall removes the licence files"
 
 # 3. checksum mismatch
 bad="$tmp/bad.tar.gz"
@@ -103,6 +153,7 @@ set -e
 [ "$rc" -ne 0 ] || fail "corrupted tarball was accepted"
 case "$bad_out" in *"checksum mismatch"*) ok "corrupted tarball rejected" ;; *) echo "$bad_out"; fail "no 'checksum mismatch'" ;; esac
 [ ! -e "$tmp/bad/usr/local/bin/shoes" ] || fail "binary installed despite mismatch"
+[ ! -e "$tmp/bad/usr/local/share/licenses/shoes" ] || fail "licences installed despite mismatch"
 
 # 3b. a shoes-admin tarball whose .sha256 does not match is refused
 cp "$SHOES_ADMIN_TARBALL" "$tmp/badsum.tar.gz"
@@ -123,6 +174,7 @@ left=$(find "$P" ! -type d)
 [ -z "$left" ] || fail "files left after purge: $left"
 [ -z "$(find "$P" -type d -empty -path "$P/var/lib/shoes-admin")" ] || fail "data dir left"
 [ ! -e "$P/etc/shoes" ] || fail "config dir left"
+[ ! -e "$P/usr/local/share/licenses/shoes" ] || fail "licence dir left"
 ! id shoes >/dev/null 2>&1 || fail "purge kept the shoes user it created"
 ok "uninstall --purge leaves nothing"
 
@@ -185,6 +237,20 @@ for what in bin unit; do
   [ -z "$(find "$F" ! -type d ! -path "$path")" ] || fail "wrote files despite refusal: $(find "$F" ! -type d)"
   ok "existing $name refused and kept"
 done
+
+# 4i. an existing licence directory that is not ours is refused and kept
+F="$tmp/foreign-lic"
+mkdir -p "$F/usr/local/share/licenses/shoes"
+printf 'operator licence\n' >"$F/usr/local/share/licenses/shoes/LICENSE"
+set +e
+f_out=$(run_install_at "$F" 2>&1)
+rc=$?
+set -e
+[ "$rc" -ne 0 ] || fail "existing licence directory was taken over"
+case "$f_out" in *"/usr/local/share/licenses/shoes already exists and was not installed by shoes-admin"*) ;; *) echo "$f_out"; fail "wrong licence refusal message" ;; esac
+[ "$(cat "$F/usr/local/share/licenses/shoes/LICENSE")" = "operator licence" ] || fail "operator LICENSE changed"
+[ -z "$(find "$F" ! -type d ! -path "$F/usr/local/share/licenses/shoes/LICENSE")" ] || fail "wrote files despite refusal: $(find "$F" ! -type d)"
+ok "existing licence directory refused and kept"
 
 # 4g. a marker left in the data dir by an older installer is migrated once
 M="$tmp/migrate"

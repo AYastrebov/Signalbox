@@ -92,4 +92,12 @@ uid=$("$CONTAINER" exec "$NAME" id -u)
 pid1=$("$CONTAINER" exec "$NAME" stat -c %u /proc/1)
 [ "$pid1" = 65532 ] || fail "pid 1 uid is $pid1, want 65532"
 
-echo "PASS: ${IMAGE} serves ${path}/ (index, ${js}) and config.json as uid ${uid}"
+# 7. shoes' licence files ship with it, readable by the service user
+lic=/usr/share/licenses/shoes
+for f in LICENSE THIRD_PARTY_NOTICES.md; do
+  "$CONTAINER" exec "$NAME" sh -c "test -s $lic/$f && cat $lic/$f >/dev/null" || fail "$lic/$f missing or unreadable"
+done
+"$CONTAINER" exec "$NAME" sh -c "test -d $lic/licenses && [ -n \"\$(ls -A $lic/licenses)\" ] && cat $lic/licenses/* >/dev/null" ||
+  fail "$lic/licenses missing, empty or unreadable"
+
+echo "PASS: ${IMAGE} serves ${path}/ (index, ${js}) and config.json as uid ${uid}, with shoes' licences"
