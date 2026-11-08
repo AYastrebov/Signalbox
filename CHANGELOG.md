@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] — 2026-11-08
+
 The panel and the hub target shoes 0.3.7 (spec 28, stage A). There's no migration from 0.3.6: an entry in a 0.3.6 shape that 0.3.7 refuses is refused by `shoes check` like any other.
 
 ### Changed
@@ -206,7 +208,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.0...v0.3.1

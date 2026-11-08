@@ -86,7 +86,7 @@ TLS SHA-256 fingerprint: <fingerprint>
 The compose file uses host networking, so shoes can bind whatever listener ports you configure. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`, signed with cosign). Compose uses `:latest`, the newest stable release; to pin a version, set `SHOES_ADMIN_IMAGE`:
 
 ```bash
-SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.3.3 docker compose -f deploy/docker-compose.yml up -d
+SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.3.4 docker compose -f deploy/docker-compose.yml up -d
 ```
 
 ### Bare install (systemd)
