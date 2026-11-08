@@ -301,8 +301,8 @@ B11 also changes the pipeline (stub check, the longer confirm) and gets a hub te
 - `/status` reads the version with `shoes -V`.
 - The schema covers every 0.3.7 key from stage A, and the forms catch up through `COVERAGE_EXCEPTIONS`.
 
-**Open questions for the owner:**
+**Owner answers (2026-11-08):**
 
-1. **Remote sources at startup.** If shoes can't fetch an uncached source at startup, does it start without it or exit? The answer decides whether B11 needs the "first apply fills the cache" rule. To verify with the binary before B11.
-2. **Self-reloads during an apply.** Can a remote-source refresh that lands in an apply's confirm window count as that apply's answer? The argument above says the answer would be truthful, but it hasn't been seen live.
-3. **Release pairing.** Stage A changes what the forms write. Should it ship as a minor release (0.4.0) or as a patch?
+1. **Remote sources at startup.** No preference. B11 starts by running the pinned binary with an uncached source it can't fetch, and builds on what it does: if shoes starts without the source, B11 needs no extra rule; if it exits, B11 adds the "first apply fills the cache" rule.
+2. **Self-reloads during an apply.** Unsure, so B11 checks it live before relying on it. Until then, a remote-source refresh that lands in an apply's confirm window counts as that apply's answer (the argument above), and B11's acceptance includes a test that triggers one on purpose and confirms the outcome is still truthful. If it isn't, the confirm step waits for a reload line that follows the apply's own SIGHUP.
+3. **Release pairing.** Stage A ships as a patch release, 0.3.4.
