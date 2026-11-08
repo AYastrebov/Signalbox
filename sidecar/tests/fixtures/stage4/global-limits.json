@@ -1,6 +1,6 @@
 [
   {
-    "global_limits": {
+    "global_settings": {
       "max_connections": 4096,
       "max_connections_per_ip": 64,
       "max_streams": 8192,

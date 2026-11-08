@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "global_limits": {
+      "global_settings": {
         "max_connections": 0
       }
     }

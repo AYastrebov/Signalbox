@@ -57,15 +57,21 @@ export function cutItem(text: string, index: number): string | null {
   return item ? text.slice(0, item.from) + text.slice(item.to) : null
 }
 
-/** The kind shoes gives an entry, by key presence in shoes' order (managed.rs `entry_kind`). */
+/**
+ * The kind shoes gives an entry, by key presence in shoes' order (managed.rs `entry_kind`;
+ * src/config/types/groups.rs:707-830 at v0.3.7). `global_limits` is the old name of
+ * `global_settings`, so both are the kind `global_settings`, read first; a rule-set group
+ * comes before a rule group.
+ */
 export function entryKind(entry: Record<string, unknown>): string {
   const has = (...keys: string[]) => keys.some((k) => k in entry)
+  if (has('global_settings', 'global_limits')) return 'global_settings'
   if (has('clash_api_address', 'clash_api_path')) return 'clash_api'
   if (has('cache_file_path')) return 'cache_file'
-  if (has('global_limits')) return 'global_limits'
   if (has('certificate_source')) return 'certificate_source'
   if (has('pem')) return 'pem'
   if (has('client_group')) return 'client_group'
+  if (has('rule_source_group')) return 'rule_source_group'
   if (has('rule_group')) return 'rule_group'
   if (has('dns_group')) return 'dns_group'
   if (has('device_name', 'device_fd')) return 'tun'

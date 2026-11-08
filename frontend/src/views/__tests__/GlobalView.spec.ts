@@ -22,7 +22,7 @@ enableAutoUnmount(afterEach)
 type W = VueWrapper
 type Obj = Record<string, unknown>
 const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
-const field = (key: string) => `[data-field="global_limits.${key}"]`
+const field = (key: string) => `[data-field="global_settings.${key}"]`
 const valueOf = (w: W, sel: string) => (w.get(sel).element as HTMLInputElement | HTMLSelectElement).value
 
 const RouterLink = {
@@ -120,8 +120,8 @@ describe('GlobalView', () => {
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Add global limits')
     await confirmReview(w)
-    expect(posted()).toEqual([{ global_limits: { max_connections: 1000, quic_receive_window: 4 * 1024 * 1024, quic_stream_window: 512 * 1024 } }])
-    expect(await history()).toContain('Add global limits')
+    expect(posted()).toEqual([{ global_settings: { max_connections: 1000, quic_receive_window: 4 * 1024 * 1024, quic_stream_window: 512 * 1024 } }])
+    expect(await history()).toContain('Add global settings')
 
     // The panel row now, with what it sets; no second form on offer.
     expect($(w, 'limits-add').exists()).toBe(false)
@@ -141,7 +141,7 @@ describe('GlobalView', () => {
   })
 
   it('an empty limit removes the key', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100, quic_send_window: 1024 * 1024 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100, quic_send_window: 1024 * 1024 } } })
     const w = await mountView()
     await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
     await settle()
@@ -158,7 +158,7 @@ describe('GlobalView', () => {
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Save global limits')
     await confirmReview(w)
-    expect(replaced()).toEqual([{ global_limits: { quic_send_window: 1024 * 1024 } }])
+    expect(replaced()).toEqual([{ global_settings: { quic_send_window: 1024 * 1024 } }])
   })
 
   it("limit problems read in the panel's words and the operator's unit (#70)", async () => {
@@ -199,8 +199,15 @@ describe('GlobalView', () => {
     await row.get('[data-test="action-adopt"]').trigger('click')
     await settle()
     expect(w.get('dialog[open] .review-title').text()).toBe('Adopt global limits')
+    // The hub writes it under the current name, and the review says so; the diff shows it too.
+    expect(w.get('dialog[open] [data-test="adopt-renamed-key"]').text()).toBe('Its key global_limits is written global_settings, the name shoes 0.3.7 reads; its values stay.')
+    expect(w.get('dialog[open] .diff-stub').text()).toContain('- global_settings:')
     await confirmReview(w)
     expect(w.get('[data-test="limits"] [data-test="global-source"]').text()).toBe('Panel')
+    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toContain('Multiplexed streams 4')
+    const adopted = JSON.parse(await (await mockHubFetch('/config')).text()).managed.map((m: { entry: Obj }) => m.entry)
+    expect(adopted).toEqual([{ global_settings: { max_streams: 4 } }])
+    expect(await history()).toContain('renaming global_limits to global_settings')
     // A singleton has nothing to name, so no form opens after Adopt.
     expect($(w, 'global-form').exists()).toBe(false)
     expect(await history()).toContain('Adopt')
@@ -210,8 +217,9 @@ describe('GlobalView', () => {
       const res = await mockHubFetch(p, i)
       if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
       const view = (await res.json()) as EntriesView
-      view.rows = view.rows.filter((r) => r.kind !== 'global_limits')
-      view.rows.push({ source: 'main', index: 1, kind: 'global_limits', entry: { global_limits: { max_connections: 50 } } })
+      view.rows = view.rows.filter((r) => r.kind !== 'global_settings')
+      // An old main.yaml still written `global_limits`: the hub's kind is global_settings.
+      view.rows.push({ source: 'main', index: 1, kind: 'global_settings', entry: { global_limits: { max_connections: 50 } } })
       view.rows.push({ source: 'main', index: 2, kind: 'cache_file', entry: { cache_file_path: 'state/picks.json' } })
       return new Response(JSON.stringify(view), { status: 200 })
     })
@@ -223,6 +231,53 @@ describe('GlobalView', () => {
     expect($(m, 'limits-add').exists()).toBe(false)
     expect($(m, 'cache-switch').exists()).toBe(false)
     expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/shoes/state/picks.json')
+    expect(main.get('[data-test="global-summary"]').text()).toContain('Connections 50')
+  })
+
+  // A panel row saved before shoes 0.3.7 is still written `global_limits`, which the hub now
+  // refuses to write: the page reads it, and every write sends it as `global_settings`.
+  describe('a panel row still written global_limits', () => {
+    beforeEach(async () => {
+      await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100 } } })
+      hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
+        const res = await mockHubFetch(p, i)
+        if (p !== '/entries' || (i?.method ?? 'GET') !== 'GET') return res
+        const view = (await res.json()) as EntriesView
+        for (const r of view.rows) {
+          if (r.source === 'panel' && r.entry && 'global_settings' in r.entry) r.entry = { global_limits: r.entry.global_settings }
+        }
+        return new Response(JSON.stringify(view), { status: 200 })
+      })
+    })
+
+    it('opens in the form, unchanged, and saving writes global_settings', async () => {
+      const w = await mountView()
+      expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toContain('Connections 100')
+      await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
+      await settle()
+      expect(valueOf(w, `${field('max_connections')} input`)).toBe('100')
+      // Opening it under the current name isn't an edit: no draft.
+      expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some((k) => k?.includes('global:1'))).toBe(false)
+      await type(w, `${field('max_connections')} input`, '200')
+      await $(w, 'form-save').trigger('click')
+      await settle()
+      await confirmReview(w)
+      expect(replaced()).toEqual([{ global_settings: { max_connections: 200 } }])
+      expect(await history()).toContain('Change global settings')
+    })
+
+    it('toggling it checks and writes global_settings, never a 422', async () => {
+      const w = await mountView()
+      await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
+      await settle()
+      expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
+      expect(calls('POST', (p) => p === '/entries/check').at(-1)).toEqual({ entry: { global_settings: { max_connections: 100 } }, id: 1, enabled: false })
+      expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('reloads shoes')
+      await confirmReview(w)
+      expect(replaced()).toEqual([{ global_settings: { max_connections: 100 } }])
+      expect(await history()).toContain('Disable global settings')
+      expect(w.find('[role="alert"]').exists()).toBe(false)
+    })
   })
 
   it('focus goes back to the cache switch after its review, though it disabled itself while the hub checked', async () => {
@@ -297,17 +352,17 @@ describe('GlobalView', () => {
 
 describe('GlobalView: stale saves and focus after review', () => {
   it('names the row in a stale save when the newer revision changed it', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100 } } })
     const w = await mountView()
     await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
     await settle()
     await type(w, `${field('max_connections')} input`, '200')
-    await hubWrite('/entries/1', 'PUT', { entry: { global_limits: { max_connections: 300 } } })
+    await hubWrite('/entries/1', 'PUT', { entry: { global_settings: { max_connections: 300 } } })
     await expectStaleSave(w, true)
   })
 
   it('returns focus to Save after Escape or Cancel, and to the row after Apply', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100 } } })
     const w = await mountView()
     const edit = () => w.get('[data-test="limits"] [data-test="action-edit"]').element
     ;(edit() as HTMLElement).focus()
@@ -322,7 +377,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
   const checks = () => calls('POST', (p) => p === '/entries/check')
 
   it('shows reload or restart in the Disable and Enable reviews, from the hub check', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100 } } })
     // The hub answers for the row turned off: a restart here, to tell it from the default.
     hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => {
       if (p === '/entries/check' && JSON.parse(String(i?.body)).enabled === false)
@@ -333,7 +388,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
     await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Disable global limits')
-    expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: false })
+    expect(checks().at(-1)).toEqual({ entry: { global_settings: { max_connections: 100 } }, id: 1, enabled: false })
     const impact = w.get('dialog[open] [data-test="impact"]').text()
     expect(impact).toContain('This change needs a full restart of shoes; every connection drops.')
     expect(impact).toContain('Sessions on these listeners drop: quic-in')
@@ -341,12 +396,12 @@ describe('GlobalView: the impact of turning a row off or on', () => {
     await chooseRowAction(w.get('[data-test="limits"]'), 'toggle')
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Enable global limits')
-    expect(checks().at(-1)).toEqual({ entry: { global_limits: { max_connections: 100 } }, id: 1, enabled: true })
+    expect(checks().at(-1)).toEqual({ entry: { global_settings: { max_connections: 100 } }, id: 1, enabled: true })
     expect(w.get('dialog[open] [data-test="impact"]').text()).toBe('Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.')
   })
 
   it('opens the review without an impact when the check fails', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 100 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100 } } })
     hub.fetch.mockImplementation(async (p: string, i?: RequestInit) =>
       p === '/entries/check' ? new Response(JSON.stringify({ message: 'down' }), { status: 500 }) : mockHubFetch(p, i),
     )
@@ -360,7 +415,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
 
 describe('GlobalView: an edited row\'s draft', () => {
   it('shows in the list after a reload, with Resume and Discard', async () => {
-    await hubWrite('/entries', 'POST', { entry: { global_limits: { max_connections: 1000 } } })
+    await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 1000 } } })
     await expectRowDraft({ page: 'global', id: 1, mount: () => mountView(), row: (w) => w.get('[data-test="limits"] [data-test="global-row"]') })
   })
 })

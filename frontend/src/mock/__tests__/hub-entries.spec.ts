@@ -130,10 +130,11 @@ describe('mock hub entries: mutations', () => {
     const history = async () => (await call('/config/revisions')).body.map((r: { message: string }) => r.message)
     const entries: Array<[object, string]> = [
       [{ rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, 'rule group web'],
+      [{ rule_source_group: 'lists', rules: ['ads.srs'] }, 'rule-set group lists'],
       [{ dns_group: 'resolvers', dns_servers: ['1.1.1.1'] }, 'DNS group resolvers'],
       [{ certificate_source: 'main', type: 'files', cert: 'a.pem', key: 'b.pem' }, 'certificate main'],
       [{ pem: 'ca', path: 'ca.pem' }, 'PEM ca'],
-      [{ global_limits: { max_connections: 100 } }, 'global limits'],
+      [{ global_settings: { max_connections: 100 } }, 'global settings'],
       [{ cache_file_path: 'cache.json' }, 'selection cache'],
     ]
     for (const [entry, label] of entries) {
@@ -142,38 +143,65 @@ describe('mock hub entries: mutations', () => {
       expect(res.body.revision.message).toBe(`Add ${label}`)
     }
     const list = (await rows()).filter((r) => r.source === 'panel')
-    expect(list.map((r) => r.kind)).toEqual(['rule_group', 'dns_group', 'certificate_source', 'pem', 'global_limits', 'cache_file'])
-    expect(list.map((r) => r.name)).toEqual(['web', 'resolvers', 'main', 'ca', undefined, undefined])
-    const limits = list[4]
-    await send('PUT', `/entries/${limits.id}`, { entry: { global_limits: { max_connections: 5 } } }, await live())
-    await send('PUT', `/entries/${limits.id}`, { entry: { global_limits: { max_connections: 5 } }, enabled: false }, await live())
+    expect(list.map((r) => r.kind)).toEqual(['rule_group', 'rule_source_group', 'dns_group', 'certificate_source', 'pem', 'global_settings', 'cache_file'])
+    expect(list.map((r) => r.name)).toEqual(['web', 'lists', 'resolvers', 'main', 'ca', undefined, undefined])
+    const limits = list[5]
+    await send('PUT', `/entries/${limits.id}`, { entry: { global_settings: { max_connections: 5 } } }, await live())
+    await send('PUT', `/entries/${limits.id}`, { entry: { global_settings: { max_connections: 5 } }, enabled: false }, await live())
     await send('POST', `/entries/${list[0].id}/move`, { position: 3 }, await live())
-    await send('POST', `/entries/${list[3].id}/to-yaml`, {}, await live())
-    await send('DELETE', `/entries/${list[5].id}`, undefined, await live())
+    await send('POST', `/entries/${list[4].id}/to-yaml`, {}, await live())
+    await send('DELETE', `/entries/${list[6].id}`, undefined, await live())
     expect((await history()).slice(0, 5)).toEqual([
       'Delete selection cache',
       'Move PEM ca to YAML',
       'Move rule group web',
-      'Disable global limits',
-      'Edit global limits',
+      'Disable global settings',
+      'Change global settings',
     ])
     expect((await send('POST', '/entries/check', { entry: { pem: 'x', data: 'd' } }, null)).status).toBe(200)
   })
 
-  it('refuses a second global_limits', async () => {
-    expect((await add({ global_limits: { max_connections: 1 } })).status).toBe(200)
-    const again = await add({ global_limits: { max_connections: 2 } })
+  it('refuses a second global_settings, counting global_limits', async () => {
+    const twice = "global_settings is already defined by the panel's global settings; shoes allows one"
+    expect((await add({ global_settings: { max_connections: 1 } })).status).toBe(200)
+    const again = await add({ global_settings: { max_connections: 2 } })
     expect(again.status).toBe(422)
-    expect(again.body.problems[0].message).toBe("global_limits is already defined by the panel's global limits; shoes allows one")
-    // In the YAML editor's text, too.
+    expect(again.body.problems[0].message).toBe(twice)
+    // In the YAML editor's text, too, under the old name.
     const cfg = await call('/config')
     const custom = await send('PUT', '/config', { custom_yaml: '- global_limits:\n    max_streams: 3\n' }, cfg.headers.get('ETag'))
     expect(custom.status).toBe(422)
-    expect(custom.body.problems[0]).toMatchObject({ line: 1, message: "global_limits is already defined by the panel's global limits; shoes allows one" })
-    const check = await send('POST', '/entries/check', { entry: { global_limits: null } }, null)
-    expect(check.body.problems[0].message).toBe("global_limits is already defined by the panel's global limits; shoes allows one")
+    expect(custom.body.problems[0]).toMatchObject({ line: 1, message: twice })
+    const check = await send('POST', '/entries/check', { entry: { global_settings: null } }, null)
+    expect(check.body.problems[0].message).toBe(twice)
     // Editing the one there is is fine.
-    expect((await send('POST', '/entries/check', { entry: { global_limits: null }, id: 1 }, null)).body.ok).toBe(true)
+    expect((await send('POST', '/entries/check', { entry: { global_settings: null }, id: 1 }, null)).body.ok).toBe(true)
+  })
+
+  it('refuses an entry written with global_limits, the old name', async () => {
+    const old = { global_limits: { max_connections: 1 } }
+    const res = await add(old)
+    expect(res.status).toBe(422)
+    expect(res.body.message).toBe('Write `global_settings`: `global_limits` is its old name')
+    expect((await send('POST', '/entries/check', { entry: old }, null)).status).toBe(422)
+  })
+
+  it('puts rule groups and rule-set groups in one namespace', async () => {
+    expect((await add({ rule_group: 'lists', rules: [{ masks: 'a.example', action: 'block' }] })).status).toBe(200)
+    const res = await add({ rule_source_group: 'lists', rules: ['ads.srs'] })
+    expect(res.status).toBe(422)
+    expect(res.body.problems[0].message).toBe("rule-set group `lists` is already defined by the panel's rule group `lists`")
+    // Still apart from the other namespaces.
+    expect((await add({ rule_source_group: 'edge', rules: ['ads.srs'] })).status).toBe(200)
+  })
+
+  it("claims a control name for a client group's named chain member", async () => {
+    expect((await add(server('edge'))).status).toBe(200)
+    const res = await add({ client_group: 'g', type: 'selector', client_chains: [{ name: 'edge', chain: ['direct'] }, { chain: ['direct'] }] })
+    expect(res.status).toBe(422)
+    expect(res.body.problems[0].message).toBe("name `edge` is already defined by the panel's listener `edge`")
+    // An unnamed member or a rule chain's `name` claims nothing.
+    expect((await add({ client_group: 'h', client_chain: { chain: ['direct'] } })).status).toBe(200)
   })
 
   it('refuses a cache_file_path the custom YAML already has (the panel row renders first)', async () => {
@@ -346,6 +374,18 @@ describe('mock hub entries: adopt and to-yaml', () => {
     expect(cfg.custom_yaml).not.toContain('name: one')
     expect(cfg.custom_yaml).toContain('# second\n- address: 0.0.0.0:2')
     expect(cfg.managed).toEqual([expect.objectContaining({ id: 1, enabled: true, entry: expect.objectContaining({ name: 'one' }) })])
+  })
+
+  it('adopt renames global_limits to global_settings, keeping its values', async () => {
+    const cfg = await call('/config')
+    await send('PUT', '/config', { custom_yaml: '# limits\n- global_limits:\n    max_connections: 7\n' }, cfg.headers.get('ETag'))
+    expect((await rows()).find((r) => r.source === 'custom')?.kind).toBe('global_settings')
+    const res = await send('POST', '/entries/adopt', { index: 0 }, await live())
+    expect(res.status).toBe(200)
+    expect(res.body.revision.message).toBe('Adopt global settings, renaming global_limits to global_settings')
+    const after = (await call('/config')).body
+    expect(after.custom_yaml).not.toContain('global_limits')
+    expect(after.managed).toEqual([expect.objectContaining({ entry: { global_settings: { max_connections: 7 } } })])
   })
 
   it('adopt refuses an unknown index with 422', async () => {

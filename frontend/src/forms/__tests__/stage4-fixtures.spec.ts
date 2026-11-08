@@ -150,7 +150,7 @@ const ACCEPTED: Record<string, Obj[]> = {
   'pem-data': [{ pem: 'ca', data: TEST_CERT_PEM }],
   'global-limits': [
     {
-      global_limits: {
+      global_settings: {
         max_connections: 4096,
         max_connections_per_ip: 64,
         max_streams: 8192,
@@ -501,26 +501,26 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'named pem already exists',
     panel: { hub: 'pem `ca` is already defined' },
   },
-  // Global (types/global.rs, validate.rs:138-147, control/).
+  // Global (types/global.rs, validate.rs:157-167 at v0.3.7, control/).
   'limits-zero': {
-    entries: [{ global_limits: { max_connections: 0 } }],
+    entries: [{ global_settings: { max_connections: 0 } }],
     expect: 'omit it for unlimited',
     panel: p('global.unlimited'),
   },
   'limits-window-small': {
-    entries: [{ global_limits: { quic_receive_window: 1024 } }],
-    expect: 'global_limits.quic_receive_window must be in 65536..=67108864',
+    entries: [{ global_settings: { quic_receive_window: 1024 } }],
+    expect: 'global_settings.quic_receive_window must be in 65536..=67108864',
     panel: p('global.range'),
   },
   'limits-grace-long': {
-    entries: [{ global_limits: { reload_grace_secs: 86401 } }],
-    expect: 'global_limits.reload_grace_secs must be at most 86400',
+    entries: [{ global_settings: { reload_grace_secs: 86401 } }],
+    expect: 'global_settings.reload_grace_secs must be at most 86400',
     panel: p('global.range'),
   },
   'limits-twice': {
-    entries: [{ global_limits: { max_connections: 10 } }, { global_limits: { max_connections: 20 } }],
+    entries: [{ global_settings: { max_connections: 10 } }, { global_settings: { max_connections: 20 } }],
     expect: 'may only be specified once across all config files',
-    panel: { hub: 'global_limits is already defined' },
+    panel: { hub: 'global_settings is already defined' },
   },
   'cache-twice': {
     entries: [{ cache_file_path: 'a.json' }, { cache_file_path: 'b.json' }],
@@ -547,8 +547,9 @@ const REFUSED: Record<string, Refusal> = {
 
 /** An entry's kind, in shoes' order (managed.rs `entry_kind`). */
 function kindOf(e: Obj): EntryKind {
+  if ('global_settings' in e) return 'global_settings'
   if ('cache_file_path' in e) return 'cache_file'
-  for (const k of ['global_limits', 'certificate_source', 'pem', 'client_group', 'rule_group', 'dns_group'] as const) if (k in e) return k
+  for (const k of ['certificate_source', 'pem', 'client_group', 'rule_group', 'dns_group'] as const) if (k in e) return k
   return 'device_name' in e ? 'tun' : 'server'
 }
 
@@ -583,7 +584,7 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
         return [...certSourceRules(e, certs), ...acmeRules(e, certs), ...schemaProblems]
       case 'pem':
         return [...pemRules(e), ...schemaProblems]
-      case 'global_limits':
+      case 'global_settings':
         return [...globalLimitsRules(e), ...schemaProblems]
       case 'cache_file':
         return [...cacheFileRules(e, { dnsGroups: routing.dnsGroups }), ...schemaProblems]

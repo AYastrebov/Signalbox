@@ -12,6 +12,7 @@ import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from
 import { useI18n } from 'vue-i18n'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { renderManaged, rowKey } from '../components/listeners/listener-info'
+import { withCurrentKeys } from '../forms/entry-kinds'
 import type { EntryKind } from '../forms/validate'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow, ManagedEntry } from '../types/hub'
@@ -65,7 +66,7 @@ export interface EntriesPageOptions {
 /**
  * The key an entry of `kind` is named by: the kind's own key for a group, a certificate source
  * and a PEM (`pem`, the schema's required name key), `name` for the rest. The singletons,
- * `global_limits` and `cache_file`, have no name: the hub names them by kind (entries.rs `noun`),
+ * `global_settings` and `cache_file`, have no name: the hub names them by kind (entries.rs `noun`),
  * and their `name` lookup finds nothing.
  */
 const NAME_KEYS: Partial<Record<EntryKind, string>> = {
@@ -197,7 +198,8 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     // While a conflicting draft waits for the operator's choice, the stored one stays as it is.
     if (!e || conflict.value) return
     const d = draftFor(draftKeyOf(e))
-    const same = !!e.original && JSON.stringify(v) === JSON.stringify(e.original)
+    // Opened under its current keys, an old row's form is still unchanged until the operator edits it.
+    const same = !!e.original && JSON.stringify(v) === JSON.stringify(withCurrentKeys(e.original))
     if (same) d.clear()
     else d.save({ base: e.base, entry: v } satisfies StoredDraft)
     if (e.id === null) newDraft.value = v
@@ -235,7 +237,8 @@ export function useEntriesPage(opts: EntriesPageOptions) {
 
   /** A new entry's draft holds only the entry: its kind is read off its keys, as the hub does (managed.rs entry_kind). */
   function draftKind(entry: Obj): EntryKind {
-    for (const kind of ['client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem', 'global_limits'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
+    if (opts.kinds.includes('global_settings') && ('global_settings' in entry || 'global_limits' in entry)) return 'global_settings'
+    for (const kind of ['client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
     if (opts.kinds.includes('cache_file') && 'cache_file_path' in entry) return 'cache_file'
     if (opts.kinds.includes('tun') && ('device_name' in entry || 'device_fd' in entry) && !('protocol' in entry)) return 'tun'
     return opts.kinds.includes('server') ? 'server' : opts.kinds[0]
@@ -261,9 +264,11 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     draftRestored.value = same
     // Someone changed the row since the draft was made: offer it, don't apply it.
     conflict.value = saved && !same ? saved : null
+    // An entry with a key under its old name opens under the current one (withCurrentKeys), so a
+    // save writes it; `original` and `base` stay the row as the hub holds it.
     void openForm(
       { key: rowKey(r), id: r.id, fresh: false, original: r.entry, base: { live: live.value, entry: r.entry }, certificate: false, kind: kindOfRow(r) },
-      same ? saved.entry : r.entry,
+      same ? withCurrentKeys(saved.entry) : withCurrentKeys(r.entry),
     )
   }
 

@@ -39,25 +39,33 @@ pub fn render_item(entry: &Value) -> String {
     out
 }
 
-/// The kind shoes gives an entry, picked by key presence in shoes' order.
+/// The kind shoes gives an entry, picked by key presence in shoes' order
+/// (`Config::deserialize`, src/config/types/groups.rs:707-830 at v0.3.7).
+/// `global_limits` is the old name of `global_settings` (its serde alias,
+/// :712-730), so both keys are the kind `global_settings`. A top-level
+/// `rule_cache_dir`, which shoes refuses before anything else (:707-711),
+/// gets no kind of its own: it falls through to whatever its other keys make
+/// it, and `shoes check` refuses it.
 pub fn entry_kind(entry: &Value) -> &'static str {
     let has = |keys: &[&str]| {
         entry
             .as_object()
             .is_some_and(|m| keys.iter().any(|k| m.contains_key(*k)))
     };
-    if has(&["clash_api_address", "clash_api_path"]) {
+    if has(&["global_settings", "global_limits"]) {
+        "global_settings"
+    } else if has(&["clash_api_address", "clash_api_path"]) {
         "clash_api"
     } else if has(&["cache_file_path"]) {
         "cache_file"
-    } else if has(&["global_limits"]) {
-        "global_limits"
     } else if has(&["certificate_source"]) {
         "certificate_source"
     } else if has(&["pem"]) {
         "pem"
     } else if has(&["client_group"]) {
         "client_group"
+    } else if has(&["rule_source_group"]) {
+        "rule_source_group"
     } else if has(&["rule_group"]) {
         "rule_group"
     } else if has(&["dns_group"]) {
@@ -71,17 +79,18 @@ pub fn entry_kind(entry: &Value) -> &'static str {
 
 /// The noun the hub uses for an entry's kind, as the panel's pages do, and
 /// the key that holds its name: revision messages ("Add DNS group x") and the
-/// name check's places ("the panel's DNS group `x`"). `global_limits` and
+/// name check's places ("the panel's DNS group `x`"). `global_settings` and
 /// `cache_file_path` are singletons, so they have no name.
 pub fn kind_noun(entry: &Value) -> (&'static str, Option<&'static str>) {
     match entry_kind(entry) {
         "tun" => ("TUN", Some("name")),
         "client_group" => ("exit", Some("client_group")),
+        "rule_source_group" => ("rule-set group", Some("rule_source_group")),
         "rule_group" => ("rule group", Some("rule_group")),
         "dns_group" => ("DNS group", Some("dns_group")),
         "certificate_source" => ("certificate", Some("certificate_source")),
         "pem" => ("PEM", Some("pem")),
-        "global_limits" => ("global limits", None),
+        "global_settings" => ("global settings", None),
         "cache_file" => ("selection cache", None),
         _ => ("listener", Some("name")),
     }
@@ -863,11 +872,36 @@ mod tests {
         assert_eq!(entry_kind(&json!({"clash_api_path": "p"})), "clash_api");
         assert_eq!(entry_kind(&json!({"client_group": "c"})), "client_group");
         assert_eq!(entry_kind(&json!({"cache_file_path": "p"})), "cache_file");
-        assert_eq!(entry_kind(&json!({"global_limits": {}})), "global_limits");
+        // shoes 0.3.7: `global_limits` is the alias of `global_settings`,
+        // read before every other kind; a rule-set group before a rule group.
+        assert_eq!(entry_kind(&json!({"global_limits": {}})), "global_settings");
+        assert_eq!(
+            entry_kind(&json!({"global_settings": null, "clash_api_path": "p"})),
+            "global_settings"
+        );
+        assert_eq!(
+            entry_kind(&json!({"rule_source_group": "s", "rules": ["a.srs"]})),
+            "rule_source_group"
+        );
+        assert_eq!(
+            entry_kind(&json!({"rule_source_group": "s", "rule_group": "g"})),
+            "rule_source_group"
+        );
         assert_eq!(
             entry_kind(&json!({"certificate_source": "s"})),
             "certificate_source"
         );
         assert_eq!(entry_kind(&json!({"dns_group": "d"})), "dns_group");
+    }
+
+    #[test]
+    fn kind_nouns_for_the_0_3_7_kinds() {
+        assert_eq!(
+            kind_noun(&json!({"rule_source_group": "lists", "rules": ["a.srs"]})),
+            ("rule-set group", Some("rule_source_group"))
+        );
+        for key in ["global_settings", "global_limits"] {
+            assert_eq!(kind_noun(&json!({ key: {} })), ("global settings", None));
+        }
     }
 }
