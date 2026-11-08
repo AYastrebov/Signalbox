@@ -10,5 +10,5 @@
       ]
     }
   ],
-  "expect": "masks cannot be empty"
+  "expect": "rule expression list cannot be empty"
 }

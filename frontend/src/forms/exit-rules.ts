@@ -272,6 +272,9 @@ const serverProtocolRefs: Walk = (value, path, out) => {
 function refsOf(entry: Obj): Ref[] {
   const out: Ref[] = []
   if ('client_group' in entry) walkKeys(entry, ['client_proxies', 'client_proxy'], '', out, chainRefs)
+  // A rule-set group's items are expressions, never chains (groups.rs:507-542 at v0.3.7); a
+  // remote source's download.client_chain comes with stage B (spec 28 B11).
+  else if ('rule_source_group' in entry) return out
   else if ('rule_group' in entry) walkKeys(entry, ['rules', 'rule'], '', out, ruleRefs)
   else if ('dns_group' in entry) walkKeys(entry, ['dns_servers', 'dns_server'], '', out, dnsRefs)
   else {

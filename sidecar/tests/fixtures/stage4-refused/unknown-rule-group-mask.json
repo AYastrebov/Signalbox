@@ -5,12 +5,12 @@
       "rules": [
         {
           "masks": {
-            "rule_group": "nope"
+            "rule_source_group": "nope"
           },
           "action": "block"
         }
       ]
     }
   ],
-  "expect": "unknown rule group: nope"
+  "expect": "unknown rule source group: nope"
 }

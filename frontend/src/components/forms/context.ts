@@ -27,9 +27,9 @@ export interface FormContext {
   /** The problems the entry had when the form opened: shown at once, since nothing the operator does here caused them. */
   initial: Set<string>
   /**
-   * Every rule group by name, from every source (the edited one's previous version excluded).
-   * A listener's `rules` names the policy groups among them; a `{rule_group}` condition the
-   * groups of rule-set files.
+   * Every rule group and rule-set group by name, one namespace, from every source (the edited
+   * one's previous version excluded). A listener's `rules` names the policy groups among them
+   * (`rule_group`); a `{rule_source_group}` condition the rule-set groups (`rule_source_group`).
    */
   ruleGroups: Map<string, Obj>
   /** Every DNS group by name, from every source (the edited one's previous version excluded). */

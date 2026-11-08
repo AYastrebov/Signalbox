@@ -182,7 +182,7 @@ const dialog = useReviewDialog()
 const MANAGE_PAGES = [
   { page: 'listeners', kinds: ['server', 'tun'] },
   { page: 'exits', kinds: ['client_group'] },
-  { page: 'routing', kinds: ['rule_group', 'dns_group'] },
+  { page: 'routing', kinds: ['rule_group', 'rule_source_group', 'dns_group'] },
   { page: 'certificates', kinds: ['certificate_source', 'pem'] },
   { page: 'global', kinds: ['global_settings', 'cache_file'] },
 ] as const

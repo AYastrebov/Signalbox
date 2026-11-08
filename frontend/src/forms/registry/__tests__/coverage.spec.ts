@@ -22,6 +22,7 @@ import {
   RULE_FORMAT_DETECT_KEY,
   RULE_GROUP_FIELDS,
   RULE_SOURCE_FIELDS,
+  RULE_SOURCE_GROUP_FIELDS,
   RULE_SOURCE_FORMATS,
   CLIENT_FIELDS,
   CLIENT_GROUP_FIELDS,
@@ -298,6 +299,7 @@ const defOf = (name: string) => (root.$defs as Record<string, Schema>)[name] as 
 /** Stage 4's field lists: rule groups, DNS groups, certificates and the global singletons. */
 const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['ruleGroupEntry', RULE_GROUP_FIELDS, () => schemaKeys('ruleGroupEntry')],
+  ['ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS, () => schemaKeys('ruleSourceGroupEntry')],
   ['rule', RULE_FIELDS, () => schemaKeys('rule'), 'rule'],
   ['ruleSource', RULE_SOURCE_FIELDS, () => schemaKeys('ruleSource'), 'ruleSource'],
   ['dnsGroupEntry', DNS_GROUP_FIELDS, () => schemaKeys('dnsGroupEntry'), 'dnsGroupEntry'],
@@ -338,15 +340,14 @@ describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
   it('offers a condition for every mask predicate but all, any and not, in the spec’s order', () => {
     expect(CONDITION_TYPES.map((c) => c.key)).toEqual([
       'domain_suffix', 'domain', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex',
-      'ip_cidr', 'destination_port', 'destination_port_range', 'rule_group', 'path', 'any_destination', 'legacy',
+      'ip_cidr', 'destination_port', 'destination_port_range', 'rule_source_group', 'path', 'any_destination', 'legacy',
     ])
-    // `rule_group` is the 0.3.6 predicate; Task 5 (spec 28) makes the condition {rule_source_group}.
-    const pending = UNTIL_LATER_TASKS.filter((u) => u.list === 'maskPredicate').map((u) => u.key)
-    const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key).filter((k) => !pending.includes(k))
+    const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)
     const placed = [...predicates, ...MATCH_YAML_PREDICATES]
     const keys = schemaKeys('maskPredicate')
     const later = exceptedKeys('maskPredicate').filter((k) => !(MATCH_YAML_PREDICATES as readonly string[]).includes(k))
-    for (const k of pending) expect(keys, k).not.toContain(k)
+    // shoes 0.3.7 refuses the 0.3.6 {rule_group} predicate (rules/config.rs:121-123).
+    expect(keys).not.toContain('rule_group')
     expect(keys.filter((k) => !placed.includes(k) && !later.includes(k)), 'mask predicates the overlay doesn’t place').toEqual([])
     expect(placed.filter((k) => !keys.includes(k)), 'overlay predicates missing from the schema').toEqual([])
     // A rule-set file condition is a ruleSource, keyed by its `path`.
@@ -458,7 +459,7 @@ function nestedProps(ref: string, key: string): Record<string, { minimum?: numbe
 /**
  * What the forms deliberately leave to YAML, each with the reason. A stale entry fails the walk.
  * `spec28` marks the keys shoes 0.3.7 added that a later spec 28 item places: a stage A task
- * (`A5`: Task 5 of docs/superpowers/plans/2026-11-08-shoes-0.3.7-stage-a.md), a stage B item
+ * (`A7`: Task 7 of docs/superpowers/plans/2026-11-08-shoes-0.3.7-stage-a.md), a stage B item
  * (`B1`…`B11`) or `deferred` (specs/28-shoes-0.3.7.md, "Deferred"). Each item removes its own.
  */
 const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: string; spec28?: string }> = [
@@ -490,8 +491,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     properties.map((property) => ({ def, property, reason, spec28 }))
   return [
     // Stage A.
-    { def: 'ruleSourceGroupEntry', spec28: 'A5', reason: 'stage A, Task 5 (spec 28, Routing): rule-set file groups become rule_source_group entries; until then the kind opens in the YAML editor.' },
-    ...at('A5', 'maskPredicate', ['rule_source_group'], 'stage A, Task 5 (spec 28, Routing): the rule-set group condition writes {rule_source_group: x}; today it still offers the 0.3.6 {rule_group}.'),
     ...at('A7', 'clientGroupEntry', ['client_chains', 'client_chain'], 'stage A, Task 7 (spec 28, Exits): the members editor writes wrapped client_chains; until then it writes client_proxies, which 0.3.7 still reads.'),
     // Stage B.
     ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
@@ -526,11 +525,10 @@ const exceptedKeys = (def: string) => COVERAGE_EXCEPTIONS.filter((e) => e.def ==
 
 /**
  * Overlay keys shoes 0.3.7 no longer has, which a later spec 28 task removes from the registry
- * with its UI: Task 7 Fallback's `health_check`, Task 5 the `{rule_group}` condition.
+ * with its UI: Task 7 Fallback's `health_check`.
  */
 const UNTIL_LATER_TASKS: Array<{ list: string; key: string; task: string }> = [
   { list: 'clientGroupEntry', key: 'health_check', task: 'A7' },
-  { list: 'maskPredicate', key: 'rule_group', task: 'A5' },
 ]
 
 interface Variant {
@@ -566,6 +564,7 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   clientQuicSettings: () => one('clientQuicSettings', CLIENT_QUIC_SETTINGS_FIELDS),
   clientGroupEntry: () => one('clientGroupEntry', CLIENT_GROUP_FIELDS),
   ruleGroupEntry: () => one('ruleGroupEntry', RULE_GROUP_FIELDS),
+  ruleSourceGroupEntry: () => one('ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS),
   rule: () => one('rule', RULE_FIELDS),
   ruleSource: () => one('ruleSource', RULE_SOURCE_FIELDS),
   maskPredicate: () => own('maskPredicate', 'ConditionList', CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)),

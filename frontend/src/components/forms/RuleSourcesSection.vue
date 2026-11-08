@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// A rule group of rule-set files (specs/27-protocol-forms.md, "Stage 4", the rule-set files
-// form): one card per file, in order, each a RuleSourceFields. shoes watches the files but not
+// A rule-set group's files (`rule_source_group`, shoes 0.3.7; specs/27-protocol-forms.md,
+// "Stage 4", the rule-set files form): one card per file, in order, each a RuleSourceFields. shoes watches the files but not
 // under `--no-reload`, which is how the hub runs it (process.rs:655-666 at v0.3.6), so the
 // section says a replaced file needs Reload shoes. The panel doesn't upload files: the paths
 // are on the hub's machine.

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// One rule group or DNS group in the list: its name, kind and source, a one-line summary, and
+// One rule group, rule-set group or DNS group in the list: its name, kind and source, a one-line summary, and
 // the entries that use it, with the actions its source allows. Panel rows show Edit and put
 // the rest behind their More menu (row-menu.ts); YAML editor rows offer Adopt, and Reload shoes
-// beside it; main.yaml rows are read-only. A rule-set files group offers
+// beside it; main.yaml rows are read-only. A rule-set group (`rule_source_group`) offers
 // Reload shoes from every source, since shoes reads the files from disk (the hub runs it with
 // --no-reload, so a replaced file waits for a reload). Groups are named, never placed, so
 // there is no Up or Down: their order doesn't change what shoes does.
@@ -28,7 +28,7 @@ export interface RoutingItem {
   kindLabel: string
   summary: string
   usedBy: UseRef[]
-  /** A rule-set files group shoes reads: Reload shoes reads its files again. */
+  /** A rule-set group shoes reads: Reload shoes reads its files again. */
   reload: boolean
 }
 

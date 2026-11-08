@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // A rule's Match as a list of conditions, any of which matches (specs/27-protocol-forms.md,
 // "Stage 4", the Match table; forms/masks.ts reads and writes them). Each condition is a type
-// from CONDITION_TYPES and its values. The rule-set group condition names a group of files
-// only: a policy group there is refused (rules/compile.rs:155-167 at v0.3.6), so the picker
-// lists the groups whose items are all files. The list never offers to remove the last value
+// from CONDITION_TYPES and its values. The rule-set group condition (`{rule_source_group}`)
+// names a rule-set group only: a policy group there is refused (rules/compile.rs:192-210 at
+// v0.3.7), so the picker lists the `rule_source_group` entries. The list never offers to remove the last value
 // of a condition: remove the condition instead.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -31,7 +31,7 @@ const kindOf = (type: string): ConditionType['value'] => CONDITION_TYPES.find((c
 
 const sourceGroups = computed(() => [...form.ruleGroups].flatMap(([name, g]) => (isSourceGroup(g) ? [name] : [])))
 const groupChoices = (current: string) => (current === '' || sourceGroups.value.includes(current) ? sourceGroups.value : [...sourceGroups.value, current])
-const typeDisabled = (key: string, current: string) => key === 'rule_group' && current !== 'rule_group' && !sourceGroups.value.length
+const typeDisabled = (key: string, current: string) => key === 'rule_source_group' && current !== 'rule_source_group' && !sourceGroups.value.length
 
 /**
  * Where each condition sits in the mask: one condition is the mask itself; in a list (or a

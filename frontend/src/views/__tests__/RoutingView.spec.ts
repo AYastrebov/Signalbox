@@ -65,8 +65,8 @@ async function confirmReview(w: W) {
 const posted = () => hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST').map(([, i]) => JSON.parse(i.body).entry as Obj)
 const history = async () => JSON.stringify(await (await mockHubFetch('/config/revisions')).json())
 
-const strict: Obj = { rule_group: 'strict', rules: [{ masks: { rule_group: 'ads' }, action: 'block' }, { masks: { domain_suffix: ['example.com'] }, action: 'allow' }] }
-const ads: Obj = { rule_group: 'ads', rules: [{ path: 'geosite.dat', format: 'geosite_dat', code: 'category-ads-all' }, 'extra.srs'] }
+const strict: Obj = { rule_group: 'strict', rules: [{ masks: { rule_source_group: 'ads' }, action: 'block' }, { masks: { domain_suffix: ['example.com'] }, action: 'allow' }] }
+const ads: Obj = { rule_source_group: 'ads', rules: [{ path: 'geosite.dat', format: 'geosite_dat', code: 'category-ads-all' }, 'extra.srs'] }
 const edge: Obj = { name: 'edge', address: '0.0.0.0:1080', protocol: { type: 'socks' }, rules: ['strict'], dns: { servers: 'cloudflare' } }
 
 beforeEach(async () => {
@@ -83,7 +83,7 @@ afterEach(() => {
 })
 
 describe('RoutingView', () => {
-  it('lists rule and DNS groups from every source in two sections', async () => {
+  it('lists rule groups and rule-set groups in one section, DNS groups in another, from every source', async () => {
     await hubWrite('/entries', 'POST', { entry: ads })
     await hubWrite('/entries', 'POST', { entry: strict })
     await hubWrite('/entries', 'POST', { entry: edge })
@@ -99,7 +99,7 @@ describe('RoutingView', () => {
     expect(rowsIn(w, 'rule-groups').map((r) => r.get('.routing-name').text())).toEqual(['ads', 'strict'])
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['sys', 'cloudflare'])
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('[data-test="routing-source"]').text())).toEqual(['main.yaml', 'YAML editor'])
-    expect(rowNamed(w, 'ads').get('[data-test="routing-kind"]').text()).toBe('Rule-set files')
+    expect(rowNamed(w, 'ads').get('[data-test="routing-kind"]').text()).toBe('Rule-set group')
     expect(rowNamed(w, 'strict').get('[data-test="routing-kind"]').text()).toBe('Rules')
     expect(rowNamed(w, 'cloudflare').get('[data-test="routing-kind"]').text()).toBe('DNS')
     expect(rowNamed(w, 'ads').get('[data-test="routing-summary"]').text()).toBe('2 files · geosite · srs')
@@ -116,7 +116,7 @@ describe('RoutingView', () => {
     expect(rowNamed(w, 'sys').find('button').exists()).toBe(false)
     expect(rowNamed(w, 'cloudflare').find('[data-test="action-adopt"]').exists()).toBe(true)
     expect(rowNamed(w, 'strict').find('[data-test="action-edit"]').exists()).toBe(true)
-    // Only a rule-set files group offers a reload, in a panel row's More menu.
+    // Only a rule-set group offers a reload, in a panel row's More menu.
     expect(await rowMenu(rowNamed(w, 'ads'))).toEqual(['toggle', 'reload', 'to-yaml', 'delete'])
     expect(await rowMenu(rowNamed(w, 'strict'))).toEqual(['toggle', 'to-yaml', 'delete'])
     expect(rowNamed(w, 'ads').find('[data-test="row-menu-list"]').exists()).toBe(false)
@@ -156,6 +156,52 @@ describe('RoutingView', () => {
     // Without a message, the hub names the entry.
     expect(await history()).toContain('Add DNS group quad9')
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['quad9'])
+  })
+
+  it('adds a rule-set group from Rule-set files, writes rule_source_group, and a rule names it with {rule_source_group}', async () => {
+    const w = await mountView()
+    await $(w, 'add-routing').trigger('click')
+    await settle()
+    await $(w, 'start-files').setValue(true)
+    await $(w, 'add-name').setValue('lists')
+    await w.find('.add-routing').trigger('submit')
+    await settle()
+    expect(w.get('#routing-form-title').text()).toBe('New rule-set group')
+    // A rule-set group's form is its files: no rule cards, no type switch.
+    expect(w.find('[data-rule-group-type]').exists()).toBe(false)
+    expect(w.find('[data-rule]').exists()).toBe(false)
+    await w.get('[data-source="0"] [data-source-path]').setValue('files/ads.srs')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add rule-set group lists')
+    await confirmReview(w)
+    expect(posted()).toEqual([{ rule_source_group: 'lists', rules: ['files/ads.srs'] }])
+    expect(rowNamed(w, 'lists').get('[data-test="routing-kind"]').text()).toBe('Rule-set group')
+    expect(await rowMenu(rowNamed(w, 'lists'))).toEqual(['toggle', 'reload', 'to-yaml', 'delete'])
+
+    // A new rule group's rule picks it in the rule-set group condition.
+    await $(w, 'add-routing').trigger('click')
+    await settle()
+    await $(w, 'add-name').setValue('block-lists')
+    await w.find('.add-routing').trigger('submit')
+    await settle()
+    await w.get('[data-rule="0"] [data-condition-type]').setValue('rule_source_group')
+    expect(w.get('[data-rule="0"] [data-condition-group]').findAll('option').map((o) => o.attributes('value'))).toEqual(['lists'])
+    await w.get('[data-rule="0"] [data-rule-action]').setValue('block')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(posted().at(-1)).toEqual({ rule_group: 'block-lists', rules: [{ masks: { rule_source_group: 'lists' }, action: 'block' }] })
+    expect(rowNamed(w, 'lists').get('[data-test="routing-used-by"]').text()).toContain('rule group block-lists')
+  })
+
+  it('a rule-set group from the YAML editor offers Reload shoes and Adopt', async () => {
+    await setCustom('- rule_source_group: geo\n  rules:\n    - geosite.srs\n')
+    const w = await mountView()
+    const row = rowNamed(w, 'geo')
+    expect(row.get('[data-test="routing-kind"]').text()).toBe('Rule-set group')
+    expect(row.find('[data-test="action-adopt"]').exists()).toBe(true)
+    expect(row.find('[data-test="action-reload"]').exists()).toBe(true)
   })
 
   it("the DNS groups card has its own Add, which opens on the DNS type and returns focus to it", async () => {
@@ -211,7 +257,7 @@ describe('RoutingView', () => {
     // A rule-set group a mask names warns too, when turned off.
     await chooseRowAction(rowNamed(w, 'ads'), 'toggle')
     await settle()
-    expect(w.find('.review-title').text()).toBe('Disable rule group ads')
+    expect(w.find('.review-title').text()).toBe('Disable rule-set group ads')
     expect(w.get('.review-dialog [data-test="exit-warning"]').text()).toContain('rule group strict (Panel)')
     await w.get('.review-dialog [data-test="cancel"]').trigger('click')
     await settle()
@@ -246,9 +292,10 @@ describe('RoutingView', () => {
     expect(warning.text()).toContain('listener edge (Panel)')
   })
 
-  it('flags a rename to another group of the same kind, not its own name or the other kind', async () => {
+  it('flags a rename to another rule group or rule-set group (one namespace), not its own name or a DNS group', async () => {
     await hubWrite('/entries', 'POST', { entry: strict })
     await hubWrite('/entries', 'POST', { entry: ads })
+    await hubWrite('/entries', 'POST', { entry: { rule_group: 'lax', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] } })
     // A DNS group named like a rule group: separate namespaces.
     await hubWrite('/entries', 'POST', { entry: { dns_group: 'other', dns_servers: ['https://9.9.9.9/dns-query'] } })
     const w = await mountView()
@@ -265,6 +312,16 @@ describe('RoutingView', () => {
     // Back to its own old name: the edited row isn't another entry.
     await input.setValue('strict')
     expect(name().find('.field-problem').exists()).toBe(false)
+    // A rule-set group can't take a rule group's name either.
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    await rowNamed(w, 'ads').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    const sourceName = () => w.get('[data-field="rule_source_group"]')
+    await sourceName().get('input').setValue('lax')
+    expect(sourceName().get('.field-problem').text()).toBe('Another entry is already named lax.')
+    await sourceName().get('input').setValue('other')
+    expect(sourceName().find('.field-problem').exists()).toBe(false)
   })
 
   it("the listener's rule-group picker lists policy groups only", async () => {

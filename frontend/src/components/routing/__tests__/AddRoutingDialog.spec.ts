@@ -40,7 +40,7 @@ describe('AddRoutingDialog', () => {
     await w.get('[data-test="start-files"]').setValue(true)
     expect(name(w)).toBe('lists')
     await w.get('.add-routing').trigger('submit')
-    expect(created(w)).toEqual([{ rule_group: 'lists', rules: [''] }, 'rule_group'])
+    expect(created(w)).toEqual([{ rule_source_group: 'lists', rules: [''] }, 'rule_source_group'])
   })
 
   it('offers the DNS presets, names the group after one, and keeps a typed name', async () => {

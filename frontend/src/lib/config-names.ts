@@ -4,10 +4,10 @@ import { parseDocument } from 'yaml'
 // is a list of entries; a name sits under one of these keys at any depth
 // (`name` inside a listener's protocol, `client_group: exits` at the top).
 
-const DEFINING_KEYS = new Set(['name', 'client_group', 'rule_group', 'pem', 'dns_group', 'certificate_source'])
+const DEFINING_KEYS = new Set(['name', 'client_group', 'rule_group', 'rule_source_group', 'pem', 'dns_group', 'certificate_source'])
 
 /** Keys whose value (or list items) refers to a name defined elsewhere. */
-const REFERENCING_KEYS = ['client_chain', 'rules', 'rule_group', 'certificate_source', 'pem', 'dns']
+const REFERENCING_KEYS = ['client_chain', 'rules', 'rule_source_group', 'certificate_source', 'pem', 'dns']
 
 function walk(node: unknown, out: Set<string>): void {
   if (Array.isArray(node)) {

@@ -30,6 +30,7 @@ import {
   rangesInUse,
   renderOrder,
   rowKey,
+  ruleGroupsByName,
 } from '../components/listeners/listener-info'
 import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
@@ -132,8 +133,11 @@ const existingNames = computed(() => namesInUse(rows.value, editing.value?.key))
 const usedPorts = computed(() => portsInUse(rows.value, editing.value?.key))
 /** For a new listener: every port and range in use, the controller's included. */
 const allRanges = computed(() => rangesInUse(rows.value))
-/** Every rule group and DNS group from every source: what the routing and DNS choices can name. */
-const ruleGroupEntries = computed(() => entriesByName(rows.value, 'rule_group'))
+/**
+ * Every rule group and rule-set group (one namespace) and every DNS group from every source: what
+ * the routing and DNS choices can name, and what a listener's `rules` is checked against.
+ */
+const ruleGroupEntries = computed(() => ruleGroupsByName(rows.value))
 /** The policy groups among them, for the Add dialog: the same set the form's routing choice offers. */
 const ruleGroups = computed(() => [...ruleGroupEntries.value].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])))
 const dnsGroupEntries = computed(() => entriesByName(rows.value, 'dns_group'))

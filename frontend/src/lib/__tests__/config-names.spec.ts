@@ -12,6 +12,8 @@ describe('collectNames', () => {
   client_proxies: [direct]
 - rule_group: lan
   rules: []
+- rule_source_group: lists
+  rules: [ads.srs]
 - pem: my-cert
   path: /etc/cert.pem
 - dns_group: resolvers
@@ -22,7 +24,7 @@ describe('collectNames', () => {
     name: edge
 `
     const main = '- address: 127.0.0.1:9090\n  type: controller\n  name: ctl\n'
-    expect(collectNames(custom, main)).toEqual(['acme', 'ctl', 'edge', 'exits', 'lan', 'my-cert', 'resolvers'])
+    expect(collectNames(custom, main)).toEqual(['acme', 'ctl', 'edge', 'exits', 'lan', 'lists', 'my-cert', 'resolvers'])
   })
 
   it('skips text that does not parse and values that are not strings', () => {
@@ -38,7 +40,7 @@ describe('nameReferenceAt', () => {
 
   it('matches a value after a referencing key on the same line', () => {
     expect(at('  client_chain: ex')).toEqual({ key: 'client_chain', typed: 'ex' })
-    expect(at('    rule_group: ')).toEqual({ key: 'rule_group', typed: '' })
+    expect(at('    rule_source_group: ')).toEqual({ key: 'rule_source_group', typed: '' })
     expect(at('  dns: re')).toEqual({ key: 'dns', typed: 're' })
     expect(at('- pem: my')).toEqual({ key: 'pem', typed: 'my' })
   })

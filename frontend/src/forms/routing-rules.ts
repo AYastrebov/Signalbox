@@ -1,8 +1,9 @@
-// Cross-field rules for stage 4's routing kinds: rule groups (policies and rule-set files) and
-// DNS groups (specs/27-protocol-forms.md, "Stage 4", Routing). Each rule cites where shoes v0.3.6
-// refuses the case, by path under src/. Like rules.ts, these are the checks the JSON Schema
-// can't express, and an alias counts as its canonical key (`rule`, `mask`, `client_chain`,
-// `client_proxy`, `dns_server`).
+// Cross-field rules for stage 4's routing kinds: rule groups (policies), rule-set groups
+// (`rule_source_group`, rule-set files) and DNS groups (specs/27-protocol-forms.md, "Stage 4",
+// Routing; specs/28-shoes-0.3.7.md, "Panel"). Each rule cites where shoes refuses the case, by
+// path under src/ (v0.3.6 where 0.3.7 didn't move it, else v0.3.7). Like rules.ts, these are
+// the checks the JSON Schema can't express, and an alias counts as its canonical key (`rule`,
+// `mask`, `client_chain`, `client_proxy`, `dns_server`).
 import { isObj } from './field-shape'
 import { samePath } from '../lib/paths'
 import { chainRules, expandGroup } from './exit-rules'
@@ -14,7 +15,10 @@ type Obj = Record<string, unknown>
 
 /** Every entry the routing rules look across, from all sources, by name. */
 export interface RoutingContext {
-  /** Every rule group; the edited one may be in it under its old or new name. */
+  /**
+   * Every rule group and rule-set group, one namespace (rule_set/mod.rs:603-626 at v0.3.7); the
+   * edited one may be in it under its old or new name. `isSourceGroup` tells the kinds apart.
+   */
   ruleGroups: Map<string, Obj>
   /** Every DNS group; the edited one may be in it under its old or new name. */
   dnsGroups: Map<string, Obj>
@@ -105,30 +109,33 @@ function ipMask(s: string): boolean {
 // ---------------------------------------------------------------------------------------------
 // Rule groups
 
-/** shoes' built-in policy groups (src/rule_set/mod.rs:166-170). */
+/** shoes' built-in policy groups (src/rule_set/mod.rs:597-599 at v0.3.7). */
 const BUILT_IN_GROUPS: readonly string[] = ['allow-all-direct', 'block-all']
 
-/** An item of a rule group that is a rule-set file: a string or a mapping with `path` (groups.rs:466-472). */
-export const isSourceItem = (v: unknown) => typeof v === 'string' || (isObj(v) && 'path' in v)
+/**
+ * A rule-set group, `rule_source_group` (groups.rs:507-516 at v0.3.7): what a
+ * `{rule_source_group}` mask names (rules/compile.rs:192-210). shoes reads the key before
+ * `rule_group` (groups.rs:779), so an entry with both is one.
+ */
+export const isSourceGroup = (entry: Obj | undefined) => !!entry && 'rule_source_group' in entry
+
+/** A rule group of policies: what a listener's `rules` names (rule_set/mod.rs:627-640 at v0.3.7). */
+export const isPolicyGroup = (entry: Obj | undefined) => !!entry && 'rule_group' in entry && !isSourceGroup(entry)
+
+/** A rule-set source object: `path` or `url` (rules/config.rs:83-85 at v0.3.7). */
+const isSourceObject = (v: unknown): boolean => isObj(v) && ('path' in v || 'url' in v)
 
 /**
- * What a rule group holds, by its items (groups.rs:445-497): rule objects (a policy group),
- * rule-set files (a source group), both (refused), or nothing yet.
+ * A rule-set group item the files form shows as a card: a path, or a `{path}` source with only
+ * the keys a local file takes. Anything else in the group (an expression, a remote source)
+ * opens the group's items as YAML.
  */
-export function ruleGroupKind(entry: Obj | undefined): 'policy' | 'source' | 'mixed' | 'empty' {
-  if (!entry) return 'empty'
-  const key = pick(entry, 'rules', 'rule')
-  const items = asList(key ? entry[key] : undefined)
-  if (items.length === 0) return 'empty'
-  const sources = items.filter(isSourceItem).length
-  return sources === items.length ? 'source' : sources === 0 ? 'policy' : 'mixed'
-}
+export const isFileItem = (v: unknown) =>
+  typeof v === 'string' || (isObj(v) && 'path' in v && Object.keys(v).every((k) => FILE_KEYS.has(k)))
+const FILE_KEYS = new Set(['path', 'format', 'behavior', 'code', 'attributes'])
 
-/** A group of rule-set files, not policies: what a `{rule_group}` mask names (rules/compile.rs:155-167). */
-export const isSourceGroup = (entry: Obj | undefined) => ruleGroupKind(entry) === 'source'
-
-/** A group of rules: what a listener's `rules` names (rule_set/mod.rs:186-193). */
-export const isPolicyGroup = (entry: Obj | undefined) => ruleGroupKind(entry) === 'policy'
+/** A rule group item the rule cards show: a rule object, not a flat source (types/rules.rs:300-322 at v0.3.7). */
+export const isRuleItem = (v: unknown) => isObj(v) && !isSourceObject(v)
 
 const STRING_KEYS = new Set(['domain', 'domain_suffix', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex', 'ip_cidr'])
 const MAX_STRING_BYTES = 64 * 1024
@@ -162,13 +169,13 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
     return
   }
   if (Array.isArray(value)) {
-    // rules/config.rs:20-22: "masks cannot be empty".
+    // rules/config.rs:76-78 at v0.3.7: "rule expression list cannot be empty".
     if (value.length === 0) out.push({ path, messageKey: msg('rule.matchEmpty') })
     value.forEach((v, i) => maskRules(v, join(path, String(i)), ctx, own, out))
     return
   }
   if (!isObj(value)) return
-  if ('path' in value) {
+  if (isSourceObject(value)) {
     out.push(...ruleSourceRules(value, path))
     return
   }
@@ -184,11 +191,17 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
   } else if (key === 'not') maskRules(v, at, ctx, own, out)
   // compile.rs:79-82: "any_destination must be true".
   else if (key === 'any_destination' && v === false) out.push({ path: at, messageKey: msg('rule.anyDestination') })
-  else if (key === 'rule_group' && typeof v === 'string') {
-    // compile.rs:155-167: a mask names a group of files; a policy group is refused, so is an unknown one.
-    const target = v === own.rule_group ? own : ctx.ruleGroups.get(v)
+  // rules/config.rs:121-123 at v0.3.7: "rule_group predicate was renamed; use {rule_source_group: name}".
+  else if (key === 'rule_group') out.push({ path: at, messageKey: msg('rule.groupPredicateRenamed') })
+  else if (key === 'rule_source_group' && typeof v === 'string') {
+    // rules/compile.rs:192-210 at v0.3.7: "rule group '<name>' contains policies with actions; use
+    // it in rules, not masks", then "unknown rule source group: <name>"; the edited entry is in the
+    // namespace under its own name. rules/config.rs:24-30: "cyclic rule source group: <name>".
+    const ownName = isSourceGroup(own) ? own.rule_source_group : own.rule_group
+    const target = v === ownName ? own : ctx.ruleGroups.get(v)
     if (BUILT_IN_GROUPS.includes(v) || (target && !isSourceGroup(target))) out.push({ path: at, messageKey: msg('rule.groupNotSource'), params: { name: v } })
-    else if (!target) out.push({ path: at, messageKey: msg('rule.unknownGroup'), params: { name: v } })
+    else if (!target) out.push({ path: at, messageKey: msg('rule.unknownSourceGroup'), params: { name: v } })
+    else if (isSourceGroup(own) && typeof ownName === 'string' && reaches(v, ownName, ctx)) out.push({ path: at, messageKey: msg('rule.sourceGroupCycle'), params: { name: v } })
   } else if (key === 'destination_port' && Array.isArray(v)) {
     // compile.rs:118-121: "typed destination ports must be 1-65535".
     v.forEach((p, i) => {
@@ -211,7 +224,7 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
 function hasIp(value: unknown): boolean {
   if (typeof value === 'string') return ipMask(value)
   if (Array.isArray(value)) return value.some(hasIp)
-  if (!isObj(value) || 'path' in value) return false
+  if (!isObj(value) || isSourceObject(value)) return false
   return Object.entries(value).some(([k, v]) => (k === 'ip_cidr' ? asList(v).length > 0 : k === 'all' || k === 'any' || k === 'not' ? hasIp(v) : false))
 }
 
@@ -245,10 +258,13 @@ function chainProblems(value: unknown, groups: Map<string, Obj>, path: string): 
 /** The checks for one rule object (src/config/types/rules.rs:228-330). */
 function policyRules(rule: Obj, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
   const mk = pick(rule, 'masks', 'mask')
+  // types/rules.rs:300-322 at v0.3.7: a `{path}` or `{url}` item is a flat source policy, its
+  // source the match, allow by default.
+  if (isSourceObject(rule)) out.push(...ruleSourceRules(sourceOf(rule), path))
   // The schema requires a mask; the form drops it when no condition is left (rules/config.rs:20-22).
   // Without one the rule matches no shape of a group item, so the schema's problems on it (a
   // rule-set file's `path`, `action` unknown there, the `mask` alias) are left to this one.
-  if (!mk || !present(rule[mk])) out.push({ path: join(path, mk ?? 'masks'), messageKey: msg('rule.matchEmpty'), covers: path })
+  else if (!mk || !present(rule[mk])) out.push({ path: join(path, mk ?? 'masks'), messageKey: msg('rule.matchEmpty'), covers: path })
   else maskRules(rule[mk], join(path, mk), ctx, own, out)
   // rules.rs:259-263: a block rule's chain and override_address are never parsed.
   if (rule.action === 'block') return
@@ -275,38 +291,83 @@ function policyRules(rule: Obj, path: string, ctx: RoutingContext, own: Obj, out
   }
 }
 
-/** The policy rules of a rule group, with their paths; none for a group of files. */
+/** A rule group's or rule-set group's items, with their paths: `rules` or its alias `rule`, one value or a list. */
 function groupItems(entry: Obj): { key: string; items: unknown[]; at: (i: number) => string } {
   const key = pick(entry, 'rules', 'rule') ?? 'rules'
   const value = entry[key]
   return { key, items: asList(value), at: (i) => (Array.isArray(value) ? join(key, String(i)) : key) }
 }
 
+/** The source keys of a flat source policy (types/rules.rs:303-318 at v0.3.7). */
+const SOURCE_KEYS = ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval']
+const sourceOf = (rule: Obj): Obj => Object.fromEntries(SOURCE_KEYS.filter((k) => k in rule).map((k) => [k, rule[k]]))
+
+/** Whether the rule-set group `from` names `to`, through the groups it names at any depth. */
+function reaches(from: string, to: string, ctx: RoutingContext, seen = new Set<string>()): boolean {
+  if (from === to) return true
+  if (seen.has(from)) return false
+  seen.add(from)
+  const group = ctx.ruleGroups.get(from)
+  if (!isSourceGroup(group)) return false
+  return sourceRefs(groupItems(group!).items).some((name) => reaches(name, to, ctx, seen))
+}
+
+/** The rule-set groups an expression names, at any depth. */
+function sourceRefs(value: unknown, depth = 0): string[] {
+  if (depth > 32) return []
+  if (Array.isArray(value)) return value.flatMap((v) => sourceRefs(v, depth + 1))
+  if (!isObj(value) || isSourceObject(value)) return []
+  if (typeof value.rule_source_group === 'string') return [value.rule_source_group]
+  return Object.values(value).flatMap((v) => sourceRefs(v, depth + 1))
+}
+
+/** The name checks both kinds share (rule_set/mod.rs:597-626 at v0.3.7): "duplicate or empty rule group name", the built-ins included. */
+function groupName(entry: Obj, key: 'rule_group' | 'rule_source_group', out: FieldProblem[]) {
+  const name = entry[key]
+  if (name === '') out.push({ path: key, messageKey: msg('required') })
+  else if (typeof name === 'string' && BUILT_IN_GROUPS.includes(name)) out.push({ path: key, messageKey: msg('rule.nameBuiltIn') })
+}
+
 /**
- * The checks for one `rule_group` entry: the name, the group's kind by its items, each rule's
- * Match, action and chain, and each rule-set file. `ctx` holds every group from all sources.
+ * The checks for one `rule_group` entry: the name, then each rule's Match, action and chain.
+ * shoes 0.3.7 holds only policies there: a bare string is refused, and a `{path}` item is a flat
+ * source policy. `ctx` holds every rule group and rule-set group from all sources.
  */
 export function ruleGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] {
   const out: FieldProblem[] = []
-  const name = entry.rule_group
-  // rule_set/mod.rs:166-180: "duplicate or empty rule group name", the built-ins included.
-  if (name === '') out.push({ path: 'rule_group', messageKey: msg('required') })
-  else if (typeof name === 'string' && BUILT_IN_GROUPS.includes(name)) out.push({ path: 'rule_group', messageKey: msg('rule.nameBuiltIn') })
+  groupName(entry, 'rule_group', out)
   const { key, items, at } = groupItems(entry)
-  // groups.rs:456-458: "rule group cannot be empty".
+  // groups.rs:478-480 at v0.3.7: "rule group cannot be empty".
   if (items.length === 0) {
     out.push({ path: key, messageKey: msg('rule.groupEmpty') })
     return out
   }
-  const sources = items.filter(isSourceItem).length
-  // groups.rs:479-483: "rule group cannot mix policies with file sources".
-  if (sources > 0 && sources < items.length) {
-    out.push({ path: key, messageKey: msg('rule.groupMixed') })
+  items.forEach((item, i) => {
+    // groups.rs:490-494 at v0.3.7: "action-free file sources moved to rule_source_group; rule_group requires policy objects".
+    if (typeof item === 'string') out.push({ path: at(i), messageKey: msg('rule.bareString') })
+    else if (isObj(item)) policyRules(item, at(i), ctx, entry, out)
+  })
+  return out
+}
+
+/**
+ * The checks for one `rule_source_group` entry (groups.rs:507-542 at v0.3.7): the name, shared
+ * with the rule groups, then each item: a path or `{path}` source gets the source checks, any
+ * other expression the mask checks, a `{rule_source_group}` in it naming another rule-set group
+ * without a cycle.
+ */
+export function ruleSourceGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] {
+  const out: FieldProblem[] = []
+  groupName(entry, 'rule_source_group', out)
+  const { key, items, at } = groupItems(entry)
+  // groups.rs:529-531 at v0.3.7: "rule source group cannot be empty".
+  if (items.length === 0) {
+    out.push({ path: key, messageKey: msg('rule.sourceGroupEmpty') })
     return out
   }
   items.forEach((item, i) => {
-    if (sources > 0) out.push(...ruleSourceRules(item, at(i)))
-    else if (isObj(item)) policyRules(item, at(i), ctx, entry, out)
+    if (typeof item === 'string') out.push(...ruleSourceRules(item, at(i)))
+    else maskRules(item, at(i), ctx, entry, out)
   })
   return out
 }
@@ -314,9 +375,9 @@ export function ruleGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] 
 /**
  * The rule groups a server's or TUN's `rules` (alias `rule`) name: each string item is a group
  * name (config/rule_visit.rs `rules`). shoes refuses an unknown one, "unknown rule group: <name>",
- * and a group of rule-set files, "rule group '<name>' contains file sources; reference it with
- * masks: {rule_group: <name>} and an action" (rule_set/mod.rs:184-195). `ruleGroups` holds every
- * rule group from all sources; the built-ins are always there.
+ * and a rule-set group, "'<name>' is a rule source group; reference it with masks:
+ * {rule_source_group: <name>} and an action" (rule_set/mod.rs:627-640 at v0.3.7). `ruleGroups`
+ * holds every rule group and rule-set group from all sources; the built-ins are always there.
  */
 export function listenerRuleGroupRules(entry: Obj, ruleGroups: Map<string, Obj>): FieldProblem[] {
   const key = pick(entry, 'rules', 'rule')
@@ -339,10 +400,9 @@ export function listenerRuleGroupRules(entry: Obj, ruleGroups: Map<string, Obj>)
  */
 export function ruleGroupWarnings(entry: Obj): FieldProblem[] {
   const { items, at } = groupItems(entry)
-  if (items.some(isSourceItem)) return []
   const out: FieldProblem[] = []
   items.forEach((rule, i) => {
-    if (!isObj(rule) || rule.action !== 'block' || rule.no_resolve !== true) return
+    if (!isObj(rule) || !isRuleItem(rule) || rule.action !== 'block' || rule.no_resolve !== true) return
     const mk = pick(rule, 'masks', 'mask')
     if (mk && hasIp(rule[mk])) out.push({ path: join(at(i), 'no_resolve'), messageKey: msg('rule.blockNoResolve') })
   })
@@ -357,6 +417,8 @@ export function ruleSourceRules(source: unknown, path: string): FieldProblem[] {
   const out: FieldProblem[] = []
   const o: Obj = typeof source === 'string' ? { path: source } : isObj(source) ? source : {}
   const at = (k: string) => (typeof source === 'string' ? path : join(path, k))
+  // A remote source (`url`) comes with stage B (spec 28 B11); shoes check never downloads it.
+  if (present(o.url)) return out
   const file = typeof o.path === 'string' ? o.path : ''
   if (file === '') {
     out.push({ path: at('path'), messageKey: msg('required') })

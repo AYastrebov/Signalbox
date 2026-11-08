@@ -1,18 +1,31 @@
-// Stage 4's routing kinds: rule groups (policies and rule-set files) and DNS groups
-// (specs/27-protocol-forms.md, "Stage 4", Routing). Field names come from the schema; the
-// facts beside them from shoes v0.3.6, cited by path under src/.
+// Stage 4's routing kinds: rule groups (policies), rule-set groups (rule-set files) and DNS
+// groups (specs/27-protocol-forms.md, "Stage 4", Routing; specs/28-shoes-0.3.7.md, "Panel").
+// Field names come from the schema; the facts beside them from shoes v0.3.6, or v0.3.7 where
+// it says so, cited by path under src/.
 import { alias, main, more } from './fields'
 import type { ConditionType, DnsProtocol, FieldSpec, RuleSourceFormat } from './types'
 
 /**
- * A `rule_group` entry (src/config/types/groups.rs:430-436). `rules` holds rule objects (a
- * policy group) or rule-set files (a source group), never both (groups.rs:445-497); the form
- * renders it as rule cards or source cards by the items.
+ * A `rule_group` entry (src/config/types/groups.rs:458-463 at v0.3.7). `rules` holds policies
+ * only: a bare string is refused and a `{path}` item is a flat source policy (groups.rs:465-503,
+ * types/rules.rs:300-322). The form renders rule cards, or the items as YAML when one isn't a rule.
  */
 export const RULE_GROUP_FIELDS: FieldSpec[] = [
   main('rule_group', { label: 'ruleGroupName', help: true }),
   main('rules', { label: 'ruleGroupRules', help: true }),
   alias('rule', 'rules', 'ruleGroupRules'),
+]
+
+/**
+ * A `rule_source_group` entry, a rule-set group (groups.rs:507-542 at v0.3.7): `rules` holds
+ * rule-set files, paths or `{path}` sources, or expressions over them, any of which matches. Its
+ * name shares one namespace with the rule groups (rule_set/mod.rs:603-626). The form renders
+ * source cards, or the items as YAML when one isn't a local file.
+ */
+export const RULE_SOURCE_GROUP_FIELDS: FieldSpec[] = [
+  main('rule_source_group', { label: 'sourceGroupName', help: true }),
+  main('rules', { label: 'sourceGroupRules', help: true }),
+  alias('rule', 'rules', 'sourceGroupRules'),
 ]
 
 /**
@@ -37,6 +50,7 @@ export const RULE_FIELDS: FieldSpec[] = [
  * The Match conditions, in the order the picker offers them (the spec's Match table). Each
  * predicate key but `all`, `any` and `not` is one; `{path, …}` is a rule-set file and a
  * bare string shoes' legacy address mask (src/rules/config.rs:13-60, rules/compile.rs:279-325).
+ * shoes 0.3.7's `network`, `protocol` and `{masks}` leaf come with stage B (spec 28 B1, B10).
  */
 export const CONDITION_TYPES: ConditionType[] = [
   { key: 'domain_suffix', labelKey: 'forms.condition.domainSuffix', value: 'names' },
@@ -49,8 +63,8 @@ export const CONDITION_TYPES: ConditionType[] = [
   { key: 'destination_port', labelKey: 'forms.condition.destinationPort', value: 'ports' },
   // "start:end", ascending, within 1-65535 (rules/compile.rs:132-148).
   { key: 'destination_port_range', labelKey: 'forms.condition.destinationPortRange', value: 'ranges' },
-  // A source group only; a policy group as a mask is refused (rules/compile.rs:156-160).
-  { key: 'rule_group', labelKey: 'forms.condition.ruleGroup', value: 'group' },
+  // A rule-set group only; a policy group as a mask is refused (rules/compile.rs:192-210 at v0.3.7).
+  { key: 'rule_source_group', labelKey: 'forms.condition.ruleSourceGroup', value: 'group' },
   { key: 'path', labelKey: 'forms.condition.path', value: 'source' },
   { key: 'any_destination', labelKey: 'forms.condition.anyDestination', value: 'none' },
   { key: 'legacy', labelKey: 'forms.condition.legacy', value: 'legacy' },

@@ -1,6 +1,6 @@
 [
   {
-    "rule_group": "lists",
+    "rule_source_group": "lists",
     "rules": [
       {
         "path": "files/ads.srs"
@@ -20,7 +20,7 @@
     "rules": [
       {
         "masks": {
-          "rule_group": "lists"
+          "rule_source_group": "lists"
         },
         "action": "block"
       },

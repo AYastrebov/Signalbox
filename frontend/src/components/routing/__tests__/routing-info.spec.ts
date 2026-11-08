@@ -5,21 +5,26 @@ import { dnsGroups, isSourceRow, ruleGroups, summary, usedBy } from '../routing-
 type Obj = Record<string, unknown>
 let n = 0
 const row = (kind: string, entry: Obj, extra: Partial<EntryRow> = {}): EntryRow => ({ source: 'panel', id: ++n, index: n, kind, entry, ...extra }) as EntryRow
-const names = (rows: EntryRow[]) => rows.map((r) => (r.entry?.name ?? r.entry?.rule_group ?? r.entry?.dns_group) as string)
+const names = (rows: EntryRow[]) => rows.map((r) => (r.entry?.name ?? r.entry?.rule_group ?? r.entry?.rule_source_group ?? r.entry?.dns_group) as string)
 
 describe('routing-info', () => {
-  it('finds a rule group in rules, override_rules and masks, by shape', () => {
+  it('finds a rule group in rules and override_rules, and a rule-set group in masks, by shape', () => {
     const rows = [
-      row('rule_group', { rule_group: 'ads', rules: ['ads.srs'] }),
-      row('rule_group', { rule_group: 'strict', rules: [{ masks: [{ rule_group: 'ads' }, 'x.com'], action: 'block' }] }),
+      row('rule_source_group', { rule_source_group: 'ads', rules: ['ads.srs'] }),
+      row('rule_group', { rule_group: 'strict', rules: [{ masks: [{ rule_source_group: 'ads' }, 'x.com'], action: 'block' }] }),
       row('server', { name: 'a', address: '0.0.0.0:1', protocol: { type: 'socks' }, rules: 'strict' }),
       row('server', { name: 'b', address: '0.0.0.0:2', protocol: { type: 'tls', tls_targets: { 'x.com': { override_rule: ['strict'] } } } }),
-      row('tun', { name: 'c', device_name: 'tun0', rules: [{ masks: { rule_group: 'ads' }, action: 'allow', client_chain: 'nl' }] }),
-      // A source group's items are paths, never names.
-      row('rule_group', { rule_group: 'paths', rules: ['strict'] }),
+      row('tun', { name: 'c', device_name: 'tun0', rules: [{ masks: { rule_source_group: 'ads' }, action: 'allow', client_chain: 'nl' }] }),
+      // A rule-set group's items are paths and expressions, never policy group names.
+      row('rule_source_group', { rule_source_group: 'paths', rules: ['strict'] }),
+      // Another rule-set group may name it in an expression (rules/config.rs:117 at v0.3.7).
+      row('rule_source_group', { rule_source_group: 'more', rules: ['more.srs', { rule_source_group: 'ads' }] }),
+      // The 0.3.6 predicate names nothing in 0.3.7.
+      row('rule_group', { rule_group: 'old', rules: [{ masks: { rule_group: 'ads' }, action: 'block' }] }),
     ]
     expect(names(usedBy(rows, 'rule_group', 'strict'))).toEqual(['a', 'b'])
-    expect(names(usedBy(rows, 'rule_group', 'ads'))).toEqual(['strict', 'c'])
+    expect(names(usedBy(rows, 'rule_source_group', 'ads'))).toEqual(['strict', 'c', 'more'])
+    expect(usedBy(rows, 'rule_group', 'ads')).toEqual([])
     expect(usedBy(rows, 'rule_group', 'none')).toEqual([])
   })
 
@@ -35,12 +40,17 @@ describe('routing-info', () => {
     expect(names(usedBy(rows, 'dns_group', 'cf'))).toEqual(['all', 'boot', 'a', 't'])
   })
 
-  it('maps groups by name, leaving disabled panel rows out', () => {
-    const rows = [row('rule_group', { rule_group: 'a', rules: [] }), row('rule_group', { rule_group: 'b', rules: [] }, { enabled: false }), row('dns_group', { dns_group: 'd', dns_servers: [] })]
-    expect([...ruleGroups(rows).keys()]).toEqual(['a'])
+  it('maps rule groups and rule-set groups by name in one map, leaving disabled panel rows out', () => {
+    const rows = [
+      row('rule_group', { rule_group: 'a', rules: [] }),
+      row('rule_group', { rule_group: 'b', rules: [] }, { enabled: false }),
+      row('rule_source_group', { rule_source_group: 's', rules: ['x.srs'] }),
+      row('dns_group', { dns_group: 'd', dns_servers: [] }),
+    ]
+    expect([...ruleGroups(rows).keys()]).toEqual(['a', 's'])
     expect([...dnsGroups(rows).keys()]).toEqual(['d'])
-    expect(isSourceRow(row('rule_group', { rule_group: 's', rules: [{ path: 'x.srs' }] }))).toBe(true)
-    expect(isSourceRow(row('rule_group', { rule_group: 'p', rules: [{ masks: 'x.com' }] }))).toBe(false)
+    expect(isSourceRow(row('rule_source_group', { rule_source_group: 's', rules: [{ path: 'x.srs' }] }))).toBe(true)
+    expect(isSourceRow(row('rule_group', { rule_group: 'p', rules: [{ path: 'x.srs' }] }))).toBe(false)
   })
 
   it('sums a group up in one line', () => {
@@ -48,8 +58,10 @@ describe('routing-info', () => {
       summary({ rule_group: 'p', rules: [{ masks: 'a.com', action: 'allow', client_chain: 'nl' }, { masks: 'b.com', client_chain: ['nl', 'de'] }, { masks: 'c.com', action: 'block' }, { masks: 'd.com' }] }, 'rule_group'),
     ).toBe('4 rules · 2 through nl · 1 blocked')
     expect(summary({ rule_group: 'p', rules: [{ masks: 'a.com', client_chain: 'nl' }, { masks: 'b.com', client_chain: 'de' }] }, 'rule_group')).toBe('2 rules · 2 through exits')
-    expect(summary({ rule_group: 's', rules: [{ path: 'g.dat', format: 'geosite_dat', code: 'cn' }, { path: 'h.dat', format: 'geosite_dat', code: 'ru' }] }, 'rule_group')).toBe('2 files · geosite')
-    expect(summary({ rule_group: 'm', rules: ['a.srs', { masks: 'x.com' }] }, 'rule_group')).toBe('Mixes rules and files, which shoes refuses')
+    expect(summary({ rule_source_group: 's', rules: [{ path: 'g.dat', format: 'geosite_dat', code: 'cn' }, { path: 'h.dat', format: 'geosite_dat', code: 'ru' }] }, 'rule_source_group')).toBe('2 files · geosite')
+    expect(summary({ rule_source_group: 's', rules: ['a.srs', { rule_source_group: 'other' }] }, 'rule_source_group')).toBe('1 file · 1 expression · srs')
+    expect(summary({ rule_source_group: 's', rules: [] }, 'rule_source_group')).toBe('No files yet')
+    expect(summary({ rule_group: 'm', rules: ['a.srs', { masks: 'x.com' }] }, 'rule_group')).toBe('1 rule · a file path outside a rule, which shoes refuses')
     expect(summary({ dns_group: 'd', fake_ip: true, dns_servers: ['https://1.1.1.1/dns-query'] }, 'dns_group')).toBe('https://1.1.1.1/dns-query · fake IP')
     expect(summary({ dns_group: 'd', dns_servers: [{ url: 'tls://1.1.1.1' }, 'cf'] }, 'dns_group')).toBe('tls://1.1.1.1 +1')
   })
