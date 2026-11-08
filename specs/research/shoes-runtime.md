@@ -102,7 +102,7 @@ shoes [OPTIONS] <config.yaml> [config.yaml...]
   -l, --log-file PATH   repeatable; "-" = stderr; default stderr
   -d, --dry-run         validate config + certificates, no listeners
   --no-reload           disable file-watch reloads (SIGHUP still works)
-  -V, --version         prints "shoes X.Y.Z"
+  -V, --version         prints "shoes X.Y.Z" (from v0.3.7, `--version` prints three lines and `-V` one; see shoes-0.3.7.md §2.3)
 COMMANDS
   check <files...>      == --dry-run (first arg rewritten)
   version               == --version

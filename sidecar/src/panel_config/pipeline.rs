@@ -30,7 +30,7 @@ use super::{
 };
 use crate::accounts;
 use crate::db::Db;
-use crate::supervisor::{ShoesState, Supervisor, SupervisorEvent};
+use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
 const PREV_FILE: &str = "panel.shoes.yaml.prev";
@@ -190,6 +190,9 @@ struct Outstanding {
     /// restart, whose late answer only needs to be kept from the next run.
     revision: Option<i64>,
     rx: broadcast::Receiver<SupervisorEvent>,
+    /// The run's apply window, kept open until the late answer is taken, so
+    /// the supervisor still treats that answer as asked for.
+    _window: ApplyWindow,
 }
 
 struct Inner {
@@ -675,14 +678,16 @@ impl Inner {
             });
         }
         let sup = &self.deps.supervisor;
+        let window = sup.apply_window();
         let mut rx = sup.subscribe();
         let confirm = if sup.status().state == ShoesState::Ready && sup.reload().is_ok() {
             let exit = |code| exit_message(sup, code);
             let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
             // A late answer settles no revision; it's only kept from the next run.
-            self.leave_outstanding(&confirm, None, rx);
+            self.leave_outstanding(&confirm, None, rx, window);
             confirm
         } else {
+            drop(window);
             self.restart(None).await?
         };
         let (outcome, shoes_message) = match confirm {
@@ -1004,14 +1009,17 @@ impl Inner {
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
         let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
 
-        // Subscribe before triggering, so no answer is missed.
+        // The window and the subscription come before the signal, so no
+        // answer is missed or taken as unprompted. A restart opens its own.
+        let window = sup.apply_window();
         let mut rx = sup.subscribe();
         let confirm = if !restart && sup.reload().is_ok() {
             let exit = |code| exit_message(sup, code);
             let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
-            self.leave_outstanding(&confirm, Some(id), rx);
+            self.leave_outstanding(&confirm, Some(id), rx, window);
             confirm
         } else {
+            drop(window);
             self.restart(Some(id)).await?
         };
         Ok(match confirm {
@@ -1091,25 +1099,32 @@ impl Inner {
     /// the one a late `Servers ready` would confirm, if any.
     async fn restart(&self, revision: Option<i64>) -> anyhow::Result<Confirm> {
         let sup = &self.deps.supervisor;
-        // Subscribe first, so no answer is missed.
+        // Window and subscription first, so no answer is missed.
+        let window = sup.apply_window();
         let mut rx = sup.subscribe();
         let killed = sup.restart_now();
         let exit = |code| exit_message(sup, code);
         let confirm = await_restart(&mut rx, self.timing.confirm_timeout, killed, &exit).await?;
-        self.leave_outstanding(&confirm, revision, rx);
+        self.leave_outstanding(&confirm, revision, rx, window);
         Ok(confirm)
     }
 
-    /// After a silent run, keeps its event stream: shoes may still answer,
-    /// and that answer is this run's, not the next one's.
+    /// After a silent run, keeps its event stream and its apply window:
+    /// shoes may still answer, and that answer is this run's, not the next
+    /// one's. Otherwise the window closes here, at the end of the confirm.
     fn leave_outstanding(
         &self,
         confirm: &Confirm,
         revision: Option<i64>,
         rx: broadcast::Receiver<SupervisorEvent>,
+        window: ApplyWindow,
     ) {
         if matches!(confirm, Confirm::Silent) {
-            *lock(&self.outstanding) = Some(Outstanding { revision, rx });
+            *lock(&self.outstanding) = Some(Outstanding {
+                revision,
+                rx,
+                _window: window,
+            });
         }
     }
 

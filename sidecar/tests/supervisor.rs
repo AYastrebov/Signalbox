@@ -42,7 +42,7 @@ async fn reaches_ready_with_fake_shoes() {
     assert_eq!(sup.status().state, ShoesState::Starting);
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
     let status = sup.status();
-    assert_eq!(status.version.as_deref(), Some("shoes 0.3.6"));
+    assert_eq!(status.version.as_deref(), Some("shoes 0.3.7"));
     assert!(status.pid.is_some());
     assert!(sup.recent_lines().contains(&"Servers ready".to_string()));
     sup.shutdown().await;
@@ -230,6 +230,7 @@ async fn reload_emits_ready() {
     let f = Reloadable::start("# panel\n");
     wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
     assert_eq!(f.hups(), "0");
+    let _window = f.sup.apply_window();
     let mut rx = f.sup.subscribe();
     f.sup.reload().unwrap();
     assert!(matches!(
@@ -244,6 +245,7 @@ async fn reload_emits_ready() {
 async fn reload_retained_event() {
     let f = Reloadable::start("# panel\n# fake: hup-retained\n");
     wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let _window = f.sup.apply_window();
     let mut rx = f.sup.subscribe();
     f.sup.reload().unwrap();
     match recv(&mut rx).await {
@@ -269,6 +271,67 @@ async fn fatal_reload_emits_exit() {
         SupervisorEvent::Exited { code } => assert_eq!(code, Some(1)),
         other => panic!("unexpected event {other:?}"),
     }
+    f.sup.shutdown().await;
+}
+
+const UNPROMPTED_REJECTION: &str = "Reload rejected; current servers retained: fake unprompted";
+
+/// Waits until the fake's `count`th unprompted pair has been read: its
+/// rejection, and its `Servers ready` (the startup's one plus `count`).
+/// They come on stderr and stdout, which may be read in either order.
+async fn wait_for_unprompted(sup: &Supervisor, count: usize) {
+    wait_for(sup, "the unprompted reload", |s| {
+        let lines = s.recent_lines();
+        let n = |want: &str| lines.iter().filter(|l| *l == want).count();
+        n(UNPROMPTED_REJECTION) >= count && n("Servers ready") > count
+    })
+    .await;
+}
+
+/// shoes 0.3.7 reloads on its own when a remote rule source refreshes. With
+/// no apply in flight, its `Servers ready` and its rejection are ignored:
+/// no event, and `last_error` stays as it was.
+#[tokio::test]
+async fn unprompted_reload_answers_are_ignored() {
+    // A second's delay, so the subscription below comes first.
+    let f = Reloadable::start("# panel\n# fake: reload-unprompted 1\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = f.sup.subscribe();
+    wait_for_unprompted(&f.sup, 1).await;
+    let status = f.sup.status();
+    assert_eq!(status.last_error, None);
+    assert_eq!(status.state, ShoesState::Ready);
+    assert!(rx.try_recv().is_err(), "no event for an unprompted answer");
+    f.sup.shutdown().await;
+}
+
+/// Inside an apply's window, answers are taken as today: the SIGHUP's own
+/// `Servers ready` reaches the subscriber, and so do lines shoes prints on
+/// its own meanwhile (which the supervisor can't tell apart).
+#[tokio::test]
+async fn answers_inside_an_apply_window_still_count() {
+    let f = Reloadable::start("# panel\n# fake: reload-unprompted 0.5\n");
+    wait_for(&f.sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    // Let the startup's unprompted pair pass outside any window.
+    wait_for_unprompted(&f.sup, 1).await;
+    let window = f.sup.apply_window();
+    let mut rx = f.sup.subscribe();
+    f.sup.reload().unwrap();
+    // The SIGHUP's `Servers ready`, then the pair it scheduled, still inside
+    // the window. stdout and stderr may be read in either order.
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        got.push(recv(&mut rx).await);
+    }
+    let ready = SupervisorEvent::Output(OutputEvent::Ready);
+    let rejected = SupervisorEvent::Output(OutputEvent::RejectedRetained("fake unprompted".into()));
+    assert_eq!(got.iter().filter(|e| **e == ready).count(), 2, "{got:?}");
+    assert!(got.contains(&rejected), "{got:?}");
+    // The rejection sets `last_error` as today; a `Servers ready` after it
+    // clears it again.
+    let want = (got.last() == Some(&rejected)).then_some(UNPROMPTED_REJECTION);
+    assert_eq!(f.sup.status().last_error.as_deref(), want);
+    drop(window);
     f.sup.shutdown().await;
 }
 

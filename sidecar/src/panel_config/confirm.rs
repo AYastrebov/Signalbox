@@ -43,7 +43,8 @@ pub(super) fn exit_message(sup: &Supervisor, code: Option<i32>) -> String {
 /// `Inner::settle_late`). Only later does that run signal and call this, so
 /// what this sees is this reload's answer, unless shoes answers later still
 /// than the grace window (accepted: shoes reloads from the file, so it
-/// reaches this file in the end).
+/// reaches this file in the end). Reloads shoes makes on its own with no
+/// apply window open never reach the stream (see `Supervisor::apply_window`).
 pub(super) async fn await_reload(
     rx: &mut broadcast::Receiver<SupervisorEvent>,
     timeout: Duration,

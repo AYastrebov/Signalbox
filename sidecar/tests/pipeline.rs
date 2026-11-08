@@ -1620,3 +1620,29 @@ async fn died_rollback_finishes_despite_a_database_error() {
     .await;
     assert!(!h.pipeline.status().drift);
 }
+
+/// shoes 0.3.7 reloads on its own when a remote rule source refreshes. Its
+/// `Servers ready` and rejection, with no apply in flight, settle no
+/// revision: the applied one stays applied and its file stays in place,
+/// `last_error` stays clear, and the next apply gets its own answer.
+#[tokio::test]
+async fn unprompted_reload_answers_settle_no_revision() {
+    let h = Harness::new().await;
+    let a_text = with_marker(1080, "reload-unprompted 0.5");
+    let a = h.applied(&a_text).await;
+    h.wait_for("the unprompted reload", |h| {
+        h.sup
+            .recent_lines()
+            .iter()
+            .any(|l| l == "Reload rejected; current servers retained: fake unprompted")
+    })
+    .await;
+    assert_eq!(outcome_of(&h, rev_id(&a)).await, Outcome::Applied);
+    assert_eq!(h.pipeline.status().outcome, Some(Outcome::Applied));
+    assert_eq!(h.sup.status().last_error, None);
+    assert_eq!(h.disk(), render("", &a_text));
+    let b = h.applied(&socks(1081)).await;
+    assert_eq!(b.revision.as_ref().unwrap().outcome, Outcome::Applied);
+    assert_eq!(outcome_of(&h, rev_id(&a)).await, Outcome::Applied);
+    assert_eq!(h.live_id().await, Some(rev_id(&b)));
+}

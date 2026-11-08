@@ -58,7 +58,7 @@ async fn fake_rest(State(log): State<Log>, req: Request) -> Response<Body> {
                 ("content-type", "application/json"),
                 ("set-cookie", "upstream=1"),
             ],
-            r#"{"version":"0.3.6"}"#,
+            r#"{"version":"0.3.7"}"#,
         )
             .into_response(),
         ("GET", "/proxies/x") => (
@@ -220,7 +220,7 @@ async fn query_without_token_is_dropped_entirely() {
         r.headers().get("set-cookie").is_none(),
         "upstream Set-Cookie passed"
     );
-    assert_eq!(text(r).await, r#"{"version":"0.3.6"}"#);
+    assert_eq!(text(r).await, r#"{"version":"0.3.7"}"#);
     assert_eq!(log.lock().unwrap()[0].path_and_query, "/version");
 }
 

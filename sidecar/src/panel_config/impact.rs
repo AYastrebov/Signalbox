@@ -13,7 +13,8 @@ use super::{Impact, ImpactKind};
 /// Keys under any `fake_ip` mapping that shoes reads only at startup.
 const FAKE_IP_RESTART_KEYS: &[&str] = &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
 /// Keys on TUN entries (`device_name` or `device_fd`) that shoes reads only at
-/// startup.
+/// startup. `auto_route` turning on or off is "enabling managed TUN requires a
+/// restart" (src/desktop/mod.rs:39-45 at v0.3.7) or a topology change.
 const TUN_RESTART_KEYS: &[&str] = &[
     "auto_route",
     "auto_redirect",
@@ -22,12 +23,37 @@ const TUN_RESTART_KEYS: &[&str] = &[
     "route_exclude_address",
     "linux",
 ];
+/// What a managed TUN (`auto_route: true`) compares on reload: the keys its
+/// `Spec` is built from (src/desktop/linux/spec.rs:15-27 and :171-184 at
+/// v0.3.7); any change is "managed TUN topology changes require a restart"
+/// (src/desktop/linux/mod.rs:184-190). `address`, `netmask` and the entry's
+/// `name` aren't in it (a managed TUN refuses the first two).
+const MANAGED_TUN_RESTART_KEYS: &[&str] = &[
+    "device_name",
+    "addresses",
+    "mtu",
+    "segmentation_offload",
+    "route_address",
+    "route_exclude_address",
+    "bootstrap_dns",
+    "auto_redirect",
+    "auto_dns",
+    "dns_hijack",
+    "icmp_enabled",
+    "linux",
+];
 /// The selection cache's entry key. shoes refuses a reload that adds, changes
 /// or removes it: "controller listeners, credentials, origins, and
-/// cache_file_path require a restart" (src/control/runtime.rs:195-200 at
-/// v0.3.6), and "enabling controller or cache_file_path requires a restart"
-/// (src/process.rs:80-86). It's a singleton, so it needs no identity.
+/// cache_file_path require a restart" (src/control/runtime.rs:200 at
+/// v0.3.7), and "enabling controller or cache_file_path requires a restart"
+/// (src/process.rs:197). It's a singleton, so it needs no identity.
 const CACHE_FILE_KEY: &str = "cache_file_path";
+/// The global settings entry, under its name and its old one
+/// (src/config/types/groups.rs:712-724 at v0.3.7), and its key shoes reads only at
+/// startup: "changing rule_cache_dir requires a restart" (src/process.rs:64-70),
+/// whether it's added, changed or removed. One per config, so no identity.
+const GLOBAL_KEYS: &[&str] = &["global_settings", "global_limits"];
+const RULE_CACHE_DIR_KEY: &str = "rule_cache_dir";
 /// Protocol types that run on QUIC/UDP or WireGuard, which a reload cannot
 /// carry over.
 const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5", "wireguard"];
@@ -200,8 +226,22 @@ fn restart_values(text: &str) -> BTreeMap<String, String> {
         if let Some(v) = get(entry, CACHE_FILE_KEY) {
             out.insert(format!("[{CACHE_FILE_KEY}]"), canon(v));
         }
+        for global in GLOBAL_KEYS {
+            if let Some(v) = get(entry, global).and_then(|g| get(g, RULE_CACHE_DIR_KEY)) {
+                out.insert(format!("[{RULE_CACHE_DIR_KEY}]"), canon(v));
+            }
+        }
         if is_tun(entry) {
-            for name in TUN_RESTART_KEYS {
+            // With `auto_route` on either side its own value differs, or it's
+            // on both and these are compared on both.
+            let managed = get(entry, "auto_route").and_then(resolved) == Some(Value::Bool(true));
+            let keys = TUN_RESTART_KEYS.iter().chain(
+                managed
+                    .then_some(MANAGED_TUN_RESTART_KEYS)
+                    .into_iter()
+                    .flatten(),
+            );
+            for name in keys {
                 if let Some(v) = get(entry, name) {
                     out.insert(format!("{key}.{name}"), canon(v));
                 }
@@ -413,6 +453,136 @@ mod tests {
     fn global_limits_change_is_reload() {
         let l = |n: u32| format!("{SOCKS}- global_limits:\n    max_connections: {n}\n");
         assert_eq!(run(&l(100), &l(200)).kind, ImpactKind::Reload);
+    }
+
+    #[test]
+    fn global_settings_change_is_reload() {
+        let l = |n: u32| format!("{SOCKS}- global_settings:\n    max_connections: {n}\n");
+        assert_eq!(run(&l(100), &l(200)).kind, ImpactKind::Reload);
+    }
+
+    fn with_rule_cache(global: &str, dir: Option<&str>) -> String {
+        let dir = dir.map_or(String::new(), |d| format!("    rule_cache_dir: {d}\n"));
+        format!("{SOCKS}- {global}:\n    max_connections: 10\n{dir}")
+    }
+
+    #[test]
+    fn rule_cache_dir_added_changed_or_removed_is_restart() {
+        for global in ["global_settings", "global_limits"] {
+            let none = with_rule_cache(global, None);
+            let a = with_rule_cache(global, Some("./cache-a"));
+            let b = with_rule_cache(global, Some("./cache-b"));
+            assert_eq!(run(&none, &a).kind, ImpactKind::Restart, "{global} added");
+            assert_eq!(run(&a, &b).kind, ImpactKind::Restart, "{global} changed");
+            assert_eq!(run(&a, &none).kind, ImpactKind::Restart, "{global} removed");
+            assert_eq!(
+                run(SOCKS, &a).kind,
+                ImpactKind::Restart,
+                "{global} entry added"
+            );
+            assert_eq!(
+                run(&a, SOCKS).kind,
+                ImpactKind::Restart,
+                "{global} entry removed"
+            );
+        }
+    }
+
+    #[test]
+    fn renaming_global_limits_keeps_its_rule_cache_dir() {
+        let old = with_rule_cache("global_limits", Some("./cache"));
+        let new = with_rule_cache("global_settings", Some("./cache"));
+        assert_eq!(run(&old, &new).kind, ImpactKind::Reload);
+        let moved = format!("- global_settings:\n    rule_cache_dir: ./cache\n{SOCKS}");
+        assert_eq!(run(&new, &moved).kind, ImpactKind::Reload);
+    }
+
+    #[test]
+    fn rule_cache_dir_outside_global_settings_is_ignored() {
+        let e = |d: &str| format!("- address: 0.0.0.0:1\n  rule_cache_dir: {d}\n");
+        assert_eq!(run(&e("a"), &e("b")).kind, ImpactKind::Reload);
+    }
+
+    fn managed_tun(auto_route: bool, key: &str, value: &str) -> String {
+        if key == "device_name" {
+            return format!("- device_name: {value}\n  auto_route: {auto_route}\n");
+        }
+        format!("- device_name: tun0\n  auto_route: {auto_route}\n  {key}: {value}\n")
+    }
+
+    #[test]
+    fn every_managed_tun_key_is_restart_with_auto_route() {
+        let expected = [
+            "device_name",
+            "addresses",
+            "mtu",
+            "segmentation_offload",
+            "route_address",
+            "route_exclude_address",
+            "bootstrap_dns",
+            "auto_redirect",
+            "auto_dns",
+            "dns_hijack",
+            "icmp_enabled",
+            "linux",
+        ];
+        assert_eq!(
+            BTreeSet::from_iter(MANAGED_TUN_RESTART_KEYS.iter().copied()),
+            BTreeSet::from(expected)
+        );
+        for key in expected {
+            let (one, two) = (managed_tun(true, key, "one"), managed_tun(true, key, "two"));
+            assert_eq!(run(&one, &two).kind, ImpactKind::Restart, "{key}");
+            let added = "- device_name: tun0\n  auto_route: true\n";
+            assert_eq!(run(added, &two).kind, ImpactKind::Restart, "{key} added");
+        }
+    }
+
+    #[test]
+    fn spec_keys_without_auto_route_keep_reload() {
+        for key in [
+            "mtu",
+            "segmentation_offload",
+            "bootstrap_dns",
+            "auto_dns",
+            "dns_hijack",
+            "icmp_enabled",
+        ] {
+            let (one, two) = (
+                managed_tun(false, key, "1500"),
+                managed_tun(false, key, "1400"),
+            );
+            assert_eq!(run(&one, &two).kind, ImpactKind::Reload, "{key}");
+            let plain = |v: &str| format!("- device_name: tun0\n  {key}: {v}\n");
+            assert_eq!(
+                run(&plain("1"), &plain("2")).kind,
+                ImpactKind::Reload,
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_route_on_one_side_is_restart() {
+        let off = managed_tun(false, "mtu", "1500");
+        let on = managed_tun(true, "mtu", "1500");
+        assert_eq!(run(&off, &on).kind, ImpactKind::Restart);
+        assert_eq!(run(&on, &off).kind, ImpactKind::Restart);
+        let changed = managed_tun(true, "mtu", "1400");
+        assert_eq!(run(&off, &changed).kind, ImpactKind::Restart);
+    }
+
+    #[test]
+    fn a_managed_tuns_entry_name_is_not_in_its_spec() {
+        let n = |name: &str| {
+            format!("- name: {name}\n  device_name: tun0\n  auto_route: true\n  mtu: 1500\n")
+        };
+        assert_eq!(run(&n("a"), &n("b")).kind, ImpactKind::Reload);
+        let other = |v: &str| format!("- device_name: tun0\n  auto_route: true\n  sniff: {v}\n");
+        assert_eq!(
+            run(&other("true"), &other("false")).kind,
+            ImpactKind::Reload
+        );
     }
 
     #[test]
