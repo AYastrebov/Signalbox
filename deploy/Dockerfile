@@ -29,6 +29,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/shoes-admin /shoes-admin
 
 # --- 3. pinned upstream shoes ----------------------------------------------
+# The release asks distributors to keep LICENSE, THIRD_PARTY_NOTICES.md and
+# licenses/ with the binary; they go to /usr/share/licenses/shoes/.
 FROM alpine:3.22 AS shoes
 ARG TARGETARCH
 ARG PINS_FILE=deploy/shoes-pins.env
@@ -46,13 +48,21 @@ RUN set -eu; \
       "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"; \
     echo "${SHA}  /tmp/${asset}" | sha256sum -c -; \
     mkdir /tmp/shoes; tar -xzf "/tmp/${asset}" -C /tmp/shoes; \
-    install -m 0755 "$(find /tmp/shoes -type f -name shoes | head -n1)" /shoes; \
-    /shoes --version
+    bin=$(find /tmp/shoes -type f -name shoes | head -n1); \
+    install -m 0755 "${bin}" /shoes; \
+    /shoes --version; \
+    src=$(dirname "${bin}"); \
+    install -d -m 0755 /licenses; \
+    install -m 0644 "${src}/LICENSE" "${src}/THIRD_PARTY_NOTICES.md" /licenses/; \
+    [ -d "${src}/licenses" ] || { echo "no licenses/ in ${asset}" >&2; exit 1; }; \
+    cp -R "${src}/licenses" /licenses/licenses; \
+    chmod -R u+rwX,go+rX,go-w /licenses
 
 # --- 4. runtime -------------------------------------------------------------
 FROM alpine:3.22
 COPY --from=agent /shoes-admin /usr/local/bin/shoes-admin
 COPY --from=shoes /shoes /usr/local/bin/shoes
+COPY --from=shoes /licenses /usr/share/licenses/shoes
 COPY deploy/docker-entrypoint-admin.sh /usr/local/bin/docker-entrypoint-admin.sh
 # shoes binds the listener ports (including <1024) as a non-root user.
 RUN apk add --no-cache libcap \
