@@ -148,13 +148,13 @@ describe('ListenersView', () => {
   })
 
   it('offers existing policy rule groups from GET entries as routing', async () => {
-    const yaml = `- rule_group: streaming\n  rules:\n    - masks: example.com\n      action: allow\n- rule_group: files\n  rules:\n    - geo.srs\n`
+    const yaml = `- rule_group: streaming\n  rules:\n    - masks: example.com\n      action: allow\n- rule_source_group: files\n  rules:\n    - geo.srs\n`
     await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: yaml }) })
     const w = await mountView()
     await $(w, 'add-listener').trigger('click')
     await settle()
     expect($(w, 'route-streaming').exists()).toBe(true)
-    // A group of rule-set files is used through a mask, never by name.
+    // A rule-set group is used through a mask, never by name.
     expect($(w, 'route-files').exists()).toBe(false)
     await $(w, 'preset-http').setValue(true)
     await $(w, 'route-streaming').setValue(true)

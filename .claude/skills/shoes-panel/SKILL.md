@@ -35,7 +35,7 @@ YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 (`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)
 and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
 listener through an exit or a chain of exits) and the Routing page (`/routing`,
-stage 4: rule groups, rule-set files, DNS groups, Reload shoes) and the Certificates
+stage 4: rule groups, rule-set groups, DNS groups, Reload shoes) and the Certificates
 page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker)
 and the Global page (`/global`, stage 4: the limits and the selection cache);
 users and share links come with later milestones. Project rules live

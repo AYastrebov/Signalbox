@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, parseDnsUrl, ruleGroupRules, ruleGroupWarnings, ruleSourceRules, type RoutingContext } from '../routing-rules'
+import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, parseDnsUrl, ruleGroupRules, ruleGroupWarnings, ruleSourceGroupRules, ruleSourceRules, type RoutingContext } from '../routing-rules'
 import type { FieldProblem } from '../rules'
 
 type E = Record<string, unknown>
@@ -12,7 +12,7 @@ const d = (key: string) => `forms.problem.dns.${key}`
 
 const ctx = (extra: Partial<RoutingContext> = {}): RoutingContext => ({
   ruleGroups: new Map<string, E>([
-    ['geo', { rule_group: 'geo', rules: ['geosite.srs'] }],
+    ['geo', { rule_source_group: 'geo', rules: ['geosite.srs'] }],
     ['policy', { rule_group: 'policy', rules: [{ masks: '0.0.0.0/0' }] }],
   ]),
   dnsGroups: new Map(),
@@ -29,9 +29,8 @@ const rule = (masks: unknown, extra: E = {}): E => ({ masks, ...extra })
 const ruleKeys = (entry: E, c = ctx()) => show(ruleGroupRules(entry, c))
 
 describe('ruleGroupRules', () => {
-  it('a sound policy group and a sound source group pass', () => {
+  it('a sound policy group passes', () => {
     expect(ruleKeys(group([rule({ domain_suffix: ['example.com'] }, { action: 'allow', client_chain: 'nl' }), rule('0.0.0.0/0', { action: 'block' })]))).toEqual([])
-    expect(ruleKeys(group(['geosite.srs', { path: 'geo.dat', format: 'geosite_dat', code: 'cn' }]))).toEqual([])
     // A single item, not in a list, is a group of one (groups.rs:451-455).
     expect(ruleKeys(group(rule('example.com')))).toEqual([])
   })
@@ -49,9 +48,15 @@ describe('ruleGroupRules', () => {
     expect(ruleKeys({ rule_group: 'g' })).toEqual([`rules:${r('groupEmpty')}`])
   })
 
-  it('"rule group cannot mix policies with file sources" (groups.rs:479-483)', () => {
-    expect(ruleKeys(group([rule('a.example'), 'geosite.srs']))).toEqual([`rules:${r('groupMixed')}`])
-    expect(ruleKeys(group([{ path: 'x.srs' }, rule('a.example')]))).toEqual([`rules:${r('groupMixed')}`])
+  it('"action-free file sources moved to rule_source_group; rule_group requires policy objects" (groups.rs:490-494)', () => {
+    expect(ruleKeys(group([rule('a.example'), 'geosite.srs']))).toEqual([`rules.1:${r('bareString')}`])
+    expect(ruleKeys(group('geosite.srs'))).toEqual([`rules:${r('bareString')}`])
+  })
+
+  it('a {path} item is a flat source policy, allow by default, with the source checks (types/rules.rs:300-322)', () => {
+    expect(ruleKeys(group([{ path: 'x.srs' }, rule('a.example')]))).toEqual([])
+    expect(ruleKeys(group([{ path: 'x.srs', action: 'block' }]))).toEqual([])
+    expect(ruleKeys(group([{ path: 'x.dat', action: 'block' }]))).toEqual([`rules.0.format:${r('sourceDetect')}`])
   })
 
   it('"masks cannot be empty" and "all/any requires at least one predicate" (rules/config.rs:20-22, :62-65)', () => {
@@ -90,11 +95,19 @@ describe('ruleGroupRules', () => {
     expect(ruleKeys(group([rule({ any_destination: true })]))).toEqual([])
   })
 
-  it('a rule_group mask names a source group: "unknown rule group" and "contains policies with actions; use it in rules, not masks" (rules/compile.rs:155-167)', () => {
-    expect(ruleKeys(group([rule({ rule_group: 'nope' })]))).toEqual([`rules.0.masks.rule_group:${r('unknownGroup')}`])
-    expect(ruleKeys(group([rule({ rule_group: 'policy' })]))).toEqual([`rules.0.masks.rule_group:${r('groupNotSource')}`])
-    expect(ruleKeys(group([rule({ rule_group: 'block-all' })]))).toEqual([`rules.0.masks.rule_group:${r('groupNotSource')}`])
-    expect(ruleKeys(group([rule([{ rule_group: 'geo' }, 'a.example'])]))).toEqual([])
+  it('a {rule_source_group} mask names a rule-set group: "unknown rule source group" and "contains policies with actions; use it in rules, not masks" (rules/compile.rs:192-210)', () => {
+    expect(ruleKeys(group([rule({ rule_source_group: 'nope' })]))).toEqual([`rules.0.masks.rule_source_group:${r('unknownSourceGroup')}`])
+    expect(ruleKeys(group([rule({ rule_source_group: 'policy' })]))).toEqual([`rules.0.masks.rule_source_group:${r('groupNotSource')}`])
+    expect(ruleKeys(group([rule({ rule_source_group: 'block-all' })]))).toEqual([`rules.0.masks.rule_source_group:${r('groupNotSource')}`])
+    // The edited group itself is a policy group under any name.
+    expect(ruleKeys(group([rule({ rule_source_group: 'g' })]))).toEqual([`rules.0.masks.rule_source_group:${r('groupNotSource')}`])
+    expect(ruleKeys(group([rule([{ rule_source_group: 'geo' }, 'a.example'])]))).toEqual([])
+    expect(ruleKeys(group([rule({ not: { rule_source_group: 'nope' } })]))).toEqual([`rules.0.masks.not.rule_source_group:${r('unknownSourceGroup')}`])
+  })
+
+  it('"rule_group predicate was renamed; use {rule_source_group: name}" (rules/config.rs:121-123)', () => {
+    expect(ruleKeys(group([rule({ rule_group: 'geo' })]))).toEqual([`rules.0.masks.rule_group:${r('groupPredicateRenamed')}`])
+    expect(ruleKeys(group([rule([{ rule_group: 'geo' }, 'a.example'])]))).toEqual([`rules.0.masks.0.rule_group:${r('groupPredicateRenamed')}`])
   })
 
   it('a rule-set file in a mask gets the source checks', () => {
@@ -122,6 +135,40 @@ describe('ruleGroupRules', () => {
     expect(ruleKeys(group([rule('a.example', { client_chain: ['wg', 'nl'] })]))).toEqual([])
     // Block drops the chain (rules.rs:261-263).
     expect(ruleKeys(group([rule('a.example', { action: 'block', client_chain: 'nope' })]))).toEqual([])
+  })
+})
+
+describe('ruleSourceGroupRules', () => {
+  const sg = (rules: unknown, name = 's'): E => ({ rule_source_group: name, rules })
+  const keys = (entry: E, c = ctx()) => show(ruleSourceGroupRules(entry, c))
+
+  it('a sound rule-set group passes: paths, {path} sources and expressions over them (groups.rs:507-542)', () => {
+    expect(keys(sg(['geosite.srs', { path: 'geo.dat', format: 'geosite_dat', code: 'cn' }]))).toEqual([])
+    expect(keys(sg('ads.srs'))).toEqual([])
+    expect(keys({ rule_source_group: 's', rule: [{ domain: ['a.example'] }, { rule_source_group: 'geo' }] })).toEqual([])
+  })
+
+  it('"duplicate or empty rule group name": empty, or one of the built-ins (rule_set/mod.rs:597-626)', () => {
+    expect(keys({ rule_source_group: '', rules: ['a.srs'] })).toContain('rule_source_group:forms.problem.required')
+    expect(keys(sg(['a.srs'], 'block-all'))).toEqual([`rule_source_group:${r('nameBuiltIn')}`])
+  })
+
+  it('"rule source group cannot be empty" (groups.rs:529-531)', () => {
+    expect(keys(sg([]))).toEqual([`rules:${r('sourceGroupEmpty')}`])
+    expect(keys({ rule_source_group: 's' })).toEqual([`rules:${r('sourceGroupEmpty')}`])
+  })
+
+  it('each file gets the source checks, each expression the mask checks', () => {
+    expect(keys(sg(['geosite.dat', { path: 'list.yaml' }]))).toEqual([`rules.0:${r('sourceDetect')}`, `rules.1.behavior:${r('sourceBehaviorRequired')}`])
+    expect(keys(sg([{ destination_port: [0] }]))).toEqual([`rules.0.destination_port.0:${r('port')}`])
+  })
+
+  it('names another rule-set group, never a policy group, an unknown one or itself ("cyclic rule source group", rules/config.rs:24-30)', () => {
+    expect(keys(sg([{ rule_source_group: 'policy' }]))).toEqual([`rules.0.rule_source_group:${r('groupNotSource')}`])
+    expect(keys(sg([{ rule_source_group: 'nope' }]))).toEqual([`rules.0.rule_source_group:${r('unknownSourceGroup')}`])
+    expect(keys(sg([{ rule_source_group: 's' }]))).toEqual([`rules.0.rule_source_group:${r('sourceGroupCycle')}`])
+    const loop = ctx({ ruleGroups: new Map<string, E>([['b', { rule_source_group: 'b', rules: [{ any: [{ rule_source_group: 'a' }] }] }]]) })
+    expect(keys(sg([{ rule_source_group: 'b' }], 'a'), loop)).toEqual([`rules.0.rule_source_group:${r('sourceGroupCycle')}`])
   })
 })
 
@@ -399,7 +446,8 @@ describe('listenerRuleGroupRules (rule_set/mod.rs:184-195)', () => {
     expect(show(listenerRuleGroupRules({ rules: 'nope' }, groups))).toEqual([`rules:${r('unknownGroup')}`])
     expect(show(listenerRuleGroupRules({ rule: ['policy', 'nope'] }, groups))).toEqual([`rule.1:${r('unknownGroup')}`])
   })
-  it('flags a group of files: "contains file sources; reference it with masks"', () => {
+  it("flags a rule-set group: \"'<name>' is a rule source group; reference it with masks: {rule_source_group: <name>} and an action\" (rule_set/mod.rs:629-636)", () => {
     expect(show(listenerRuleGroupRules({ rules: ['geo'] }, groups))).toEqual([`rules.0:${r('groupIsSource')}`])
+    expect(show(listenerRuleGroupRules({ rules: 'geo' }, groups))).toEqual([`rules:${r('groupIsSource')}`])
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server, TUN, client group, rule group, DNS group, certificate source, PEM or global settings entry (specs/27-protocol-forms.md,
+// The form for one server, TUN, client group, rule group, rule-set group, DNS group, certificate source, PEM or global settings entry (specs/27-protocol-forms.md,
 // "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
@@ -18,7 +18,7 @@ import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalLimitsRules } from '../../forms/global-rules'
-import { dnsGroupRules, dnsGroupWarnings, listenerRuleGroupRules, ruleGroupKind, ruleGroupRules, ruleGroupWarnings } from '../../forms/routing-rules'
+import { dnsGroupRules, dnsGroupWarnings, isFileItem, isRuleItem, listenerRuleGroupRules, ruleGroupRules, ruleGroupWarnings, ruleSourceGroupRules } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
   CLIENT_GROUP_FIELDS,
@@ -30,6 +30,7 @@ import {
   protocolSpec,
   QUIC_SETTINGS_FIELDS,
   RULE_GROUP_FIELDS,
+  RULE_SOURCE_GROUP_FIELDS,
   TUN_DOCS,
   TUN_FIELDS,
   type Side,
@@ -69,11 +70,11 @@ const props = defineProps<{
   usedPorts: number[]
   /** A new entry: no problem counts as one it came with. */
   fresh?: boolean
-  /** Every rule group by name, from every source, this one's previous version excluded. */
+  /** Every rule group and rule-set group by name (one namespace), from every source, this one's previous version excluded. */
   ruleGroups?: Map<string, Obj>
   /** Every DNS group by name, from every source, this one's previous version excluded. */
   dnsGroups?: Map<string, Obj>
-  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source, a PEM or the global settings. */
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a rule-set group, a DNS group, a certificate source, a PEM or the global settings. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
@@ -113,6 +114,7 @@ const quic = computed(() => effectiveTransport(entry.value) === 'quic')
 const tun = computed(() => props.kind === 'tun')
 const group = computed(() => props.kind === 'client_group')
 const ruleGroup = computed(() => props.kind === 'rule_group')
+const sourceGroup = computed(() => props.kind === 'rule_source_group')
 const dnsGroup = computed(() => props.kind === 'dns_group')
 const certSource = computed(() => props.kind === 'certificate_source')
 const pem = computed(() => props.kind === 'pem')
@@ -124,7 +126,7 @@ const groupFields = computed(() => {
   return CLIENT_GROUP_FIELDS.filter((f) => !refused.has(f.key))
 })
 const fields = computed(() =>
-  dnsGroup.value ? DNS_GROUP_FIELDS : ruleGroup.value ? RULE_GROUP_FIELDS : group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
+  dnsGroup.value ? DNS_GROUP_FIELDS : ruleGroup.value ? RULE_GROUP_FIELDS : sourceGroup.value ? RULE_SOURCE_GROUP_FIELDS : group.value ? groupFields.value : tun.value ? TUN_FIELDS : quic.value ? LISTENER_FIELDS : LISTENER_FIELDS.filter((f) => f.key !== 'quic_settings'),
 )
 const parts = computed(() => expand({ $ref: `#/$defs/${ENTRY_DEFS[props.kind ?? 'server']}` }, siblingsOf(entry.value), root))
 const specOf = (key: string) => fields.value.find((f) => f.key === key)!
@@ -135,11 +137,13 @@ const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, 
 const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns, configDir: ctx.dirs?.config })
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
-  // A rule group's, DNS group's, certificate source's or PEM's name isn't a controller name: it
-  // only has to differ from the other entries of its kind (rule_set/mod.rs:166-180,
-  // certificates/mod.rs:571-583, and the hub's name check).
+  // A rule group's, rule-set group's, DNS group's, certificate source's or PEM's name isn't a
+  // controller name: it only has to differ from the other entries of its namespace (rule groups
+  // and rule-set groups share one, rule_set/mod.rs:603-626 at v0.3.7; certificates/mod.rs:571-583,
+  // and the hub's name check).
   const taken = (key: string) => takenNameRules(e, key, props.existingNames)
   if (ruleGroup.value) return dedupe([...withSchema([...ruleGroupRules(e, routing()), ...taken('rule_group')], validateEntry(e, 'rule_group')), ...ctx.locals.values()])
+  if (sourceGroup.value) return dedupe([...withSchema([...ruleSourceGroupRules(e, routing()), ...taken('rule_source_group')], validateEntry(e, 'rule_source_group')), ...ctx.locals.values()])
   if (dnsGroup.value) return dedupe([...withSchema([...dnsGroupRules(e, routing()), ...taken('dns_group')], validateEntry(e, 'dns_group')), ...ctx.locals.values()])
   if (certSource.value) {
     const certs = { sources: ctx.certificateSources ?? new Map(), servers: ctx.servers, pems: ctx.pems, configDir: ctx.dirs?.config }
@@ -151,7 +155,7 @@ const problems = computed<FieldProblem[]>(() => {
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.
   const rulesKey = 'rules' in e ? 'rules' : 'rule'
-  // The rule groups it names, when the page passed them (every source's): unknown or a group of files.
+  // The rule groups it names, when the page passed them (every source's): unknown or a rule-set group.
   const named = group.value || !props.ruleGroups ? [] : listenerRuleGroupRules(e, ctx.ruleGroups)
   const route = group.value ? [] : [...routeProblems(e[rulesKey], ctx.clientGroups, rulesKey), ...named]
   // On a path a field rule flags, the rule's message is the one shown (withSchema).
@@ -288,42 +292,20 @@ function onAddress(key: string, v: { address: string | string[] | undefined; pat
   update(withKey(withKey(entry.value, key, v.address), 'path', v.path))
 }
 
-// A rule group's type, Rules or Rule-set files, comes from its items (groups.rs:445-497); a new
-// group starts as Rules. A group mixing both (refused) opens its items as YAML. Switching the
-// type with items asks first, since they leave the entry; they wait in memory, so switching
-// back before saving brings them back.
-type RuleGroupType = 'rules' | 'files'
-const itemsKey = computed(() => (Object.hasOwn(entry.value, 'rule') && !Object.hasOwn(entry.value, 'rules') ? 'rule' : 'rules'))
-const items = computed(() => {
-  const v = entry.value[itemsKey.value]
+// A rule group holds rules, a rule-set group files (shoes 0.3.7, groups.rs:458-542): the kind
+// is the entry's, never switched in the form. A group whose items the cards can't show (a bare
+// string or a flat source in a rule group; an expression or a remote source in a rule-set group)
+// opens its items as YAML, decided once when the form opens so typing never swaps the editor.
+function itemsOf(e: Obj): unknown[] {
+  const key = Object.hasOwn(e, 'rule') && !Object.hasOwn(e, 'rules') ? 'rule' : 'rules'
+  const v = e[key]
   return Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]
-})
-const openedKind = ruleGroupKind(props.modelValue)
-const mixed = shallowRef(openedKind === 'mixed')
-const ruleGroupType = shallowRef<RuleGroupType>(openedKind === 'source' ? 'files' : 'rules')
-const pendingType = shallowRef<RuleGroupType | null>(null)
-const typeMemory = new Map<RuleGroupType, unknown>()
-const confirmEl = shallowRef<HTMLButtonElement | null>(null)
-function pickType(next: RuleGroupType) {
-  if (next === ruleGroupType.value) {
-    pendingType.value = null
-    return
-  }
-  if (items.value.length) {
-    pendingType.value = next
-    void nextTick(() => confirmEl.value?.focus())
-    return
-  }
-  switchType(next)
 }
-function switchType(next: RuleGroupType) {
-  typeMemory.set(ruleGroupType.value, entry.value[itemsKey.value])
-  ruleGroupType.value = next
-  pendingType.value = null
-  update(withKey(entry.value, itemsKey.value, typeMemory.get(next) ?? []))
-}
+const openedItems = itemsOf(props.modelValue)
+const itemsAsYaml =
+  (props.kind === 'rule_group' && !openedItems.every(isRuleItem)) || (props.kind === 'rule_source_group' && !openedItems.every(isFileItem))
 const dnsGroupName = computed(() => (typeof entry.value.dns_group === 'string' ? entry.value.dns_group : ''))
-const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.rules.yaml', helpKey: 'forms.help.ruleGroupRules' }))
+const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.rules.yaml', helpKey: sourceGroup.value ? 'forms.help.sourceGroupRules' : 'forms.help.ruleGroupRules' }))
 
 /** Marks the form submitted (problems are announced from now on), opens and focuses the first problem, and returns them all. */
 function submit(): FieldProblem[] {
@@ -356,10 +338,10 @@ defineExpose({ submit })
         <FakeIpSection :value="entry.fake_ip" :segments="['fake_ip']" @update="update(withKey(entry, 'fake_ip', $event))" />
       </template>
     </FieldGroup>
-    <FieldGroup v-else-if="ruleGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['rules']" @update="update">
+    <FieldGroup v-else-if="ruleGroup || sourceGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['rules']" @update="update">
       <template #field-rules="{ fieldKey }">
         <SchemaField
-          v-if="mixed"
+          v-if="itemsAsYaml"
           :spec="rulesSpec"
           :schemas="schemasOf(fieldKey)"
           :value="entry[fieldKey]"
@@ -368,36 +350,8 @@ defineExpose({ submit })
           :siblings="entry"
           @update="update(withKey(entry, fieldKey, $event))"
         />
-        <template v-else>
-          <FieldShell path="rule_group.type" :label="t('forms.ruleGroup.type')" :help="t('forms.ruleGroup.typeHelp')" :problems="[]" :submitted="false">
-            <template #default="{ id, describedby }">
-              <select
-                :id="id"
-                class="form-input"
-                data-rule-group-type
-                :value="pendingType ?? ruleGroupType"
-                :aria-describedby="describedby"
-                @change="pickType(($event.target as HTMLSelectElement).value as RuleGroupType)"
-              >
-                <option value="rules">{{ t('forms.ruleGroup.typeRules') }}</option>
-                <option value="files">{{ t('forms.ruleGroup.typeFiles') }}</option>
-              </select>
-            </template>
-          </FieldShell>
-          <div v-if="pendingType" class="entry-confirm" role="group" :aria-label="t('forms.ruleGroup.switchLabel')">
-            <p class="entry-confirm-text">
-              {{ t(pendingType === 'files' ? 'forms.ruleGroup.switchToFiles' : 'forms.ruleGroup.switchToRules', { n: items.length }, items.length) }}
-            </p>
-            <div class="entry-confirm-actions">
-              <button ref="confirmEl" type="button" class="ui-btn ui-btn--danger ui-btn--small" data-type-confirm @click="switchType(pendingType)">
-                {{ t('forms.ruleGroup.switchConfirm') }}
-              </button>
-              <button type="button" class="ui-btn ui-btn--small" data-type-cancel @click="pendingType = null">{{ t('forms.ruleGroup.switchCancel') }}</button>
-            </div>
-          </div>
-          <RulesSection v-if="ruleGroupType === 'rules'" :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
-          <RuleSourcesSection v-else :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
-        </template>
+        <RulesSection v-else-if="ruleGroup" :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
+        <RuleSourcesSection v-else :value="entry[fieldKey]" :segments="[fieldKey]" @update="update(withKey(entry, fieldKey, $event))" />
       </template>
     </FieldGroup>
     <FieldGroup
@@ -555,26 +509,6 @@ defineExpose({ submit })
 .entry-section-help {
   font-size: 0.75rem;
   color: var(--text-muted);
-}
-
-.entry-confirm {
-  display: grid;
-  gap: 10px;
-  padding: 12px 16px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.entry-confirm-text {
-  font-size: 0.82rem;
-  color: var(--text-primary);
-}
-
-.entry-confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .entry-problems {

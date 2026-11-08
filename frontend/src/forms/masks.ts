@@ -1,9 +1,10 @@
 // A rule's Match (`masks`) as a list of conditions, and back (specs/27-protocol-forms.md,
 // "Stage 4", the rules form). shoes reads a mask string, a list, a predicate object or a
-// rule-set file {path} (src/rules/config.rs:13-60 at v0.3.6):
+// rule-set source {path} (src/rules/config.rs:69-127 at v0.3.7):
 // - a string, or a list of nothing but strings, is one legacy address mask;
 // - any other list is `any` of its items, each string in it a legacy mask of its own;
-// - an object with `path` is a rule-set file, any other object one predicate key.
+// - an object with `path` is a rule-set file, any other object one predicate key; a remote
+//   source (`url`) opens as YAML until stage B (spec 28 B11).
 // A list is shoes' `any` already, so the conditions are an implicit any. A top-level
 // `{any: [...]}` of plain items opens as conditions too: an unchanged save hands back the value
 // read, and a changed one writes the plain list shoes reads the same way. `all`, `not`, an `any`
@@ -15,7 +16,8 @@ type Obj = Record<string, unknown>
 
 /**
  * One condition: a CONDITION_TYPES key and its values. `legacy` holds bare mask strings,
- * `rule_group` one group name, `any_destination` none, and `path` its rule-set file in `source`.
+ * `rule_source_group` one rule-set group's name, `any_destination` none, and `path` its rule-set
+ * file in `source`.
  */
 export interface Condition {
   type: string
@@ -34,6 +36,7 @@ export const masksKey = (rule: Obj): 'masks' | 'mask' => (!('masks' in rule) && 
 
 /** One predicate object as a condition, or null when the conditions can't show it. */
 function predicate(o: Obj): Condition | null {
+  if ('url' in o) return null
   if ('path' in o) return { type: 'path', values: [], source: o }
   const keys = Object.keys(o)
   // rules/config.rs:31-36: exactly one key.
@@ -71,7 +74,7 @@ function items(list: unknown[]): MasksView {
 export function readMasks(value: unknown): MasksView {
   if (typeof value === 'string') return { conditions: [{ type: 'legacy', values: [value] }] }
   if (Array.isArray(value)) {
-    // config.rs:20-22: "masks cannot be empty".
+    // config.rs:76-78 at v0.3.7: "rule expression list cannot be empty".
     if (value.length === 0) return YAML
     if (value.every((v) => typeof v === 'string')) return { conditions: [{ type: 'legacy', values: [...value] }] }
     return items(value)

@@ -35,7 +35,7 @@ describe('readMasks and writeMasks round-trip (rules/config.rs:13-60)', () => {
     expect(conditions({ ip_cidr: ['10.0.0.0/8'] })).toEqual([{ type: 'ip_cidr', values: ['10.0.0.0/8'] }])
     expect(conditions({ destination_port: [443, 8443] })).toEqual([{ type: 'destination_port', values: [443, 8443] }])
     expect(conditions({ destination_port_range: ['1000:2000'] })).toEqual([{ type: 'destination_port_range', values: ['1000:2000'] }])
-    expect(conditions({ rule_group: 'ads' })).toEqual([{ type: 'rule_group', values: ['ads'] }])
+    expect(conditions({ rule_source_group: 'ads' })).toEqual([{ type: 'rule_source_group', values: ['ads'] }])
     expect(conditions({ any_destination: true })).toEqual([{ type: 'any_destination', values: [] }])
     const source = { path: 'geosite.dat', format: 'geosite_dat', code: 'cn' }
     expect(conditions(source)).toEqual([{ type: 'path', values: [], source }])
@@ -95,6 +95,12 @@ describe('Match as YAML: what the conditions cannot express', () => {
     yaml({ domain: 'example.com' })
     yaml({ domain: ['a'], ip_cidr: ['10.0.0.0/8'] })
     yaml({ unknown: ['a'] })
+    // shoes 0.3.7 renamed it {rule_source_group} and refuses the old key (rules/config.rs:121-123).
+    yaml({ rule_group: 'ads' })
+    // 0.3.7's network, protocol and {masks} leaf, and a remote source, come with stage B.
+    yaml({ network: 'udp' })
+    yaml({ masks: ['a.example'] })
+    yaml({ url: 'https://example.com/ads.srs', path: 'ads.srs' })
     yaml({ any_destination: false })
     yaml({ destination_port: ['443'] })
     yaml(42)
@@ -105,7 +111,7 @@ describe('Match as YAML: what the conditions cannot express', () => {
 describe('writeMasks with changed conditions', () => {
   it('one condition writes a single predicate', () => {
     expect(writeMasks([{ type: 'domain', values: ['a.example'] }], 'x.example')).toEqual({ domain: ['a.example'] })
-    expect(writeMasks([{ type: 'rule_group', values: ['ads'] }], undefined)).toEqual({ rule_group: 'ads' })
+    expect(writeMasks([{ type: 'rule_source_group', values: ['ads'] }], undefined)).toEqual({ rule_source_group: 'ads' })
     expect(writeMasks([{ type: 'any_destination', values: [] }], undefined)).toEqual({ any_destination: true })
     const source = { path: 'rules.srs' }
     expect(writeMasks([{ type: 'path', values: [], source }], undefined)).toEqual(source)

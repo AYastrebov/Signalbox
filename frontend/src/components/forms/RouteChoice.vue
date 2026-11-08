@@ -137,8 +137,8 @@ const form = useForm()
 // The groups live on the Routing page, when the hub offers it (a form mounted on its own has no session).
 const routingPage = getActivePinia() ? useSessionStore().features.includes('forms-routing') : false
 
-// A listener's `rules` names a policy group; a group of rule-set files is only a mask
-// (rule_set/mod.rs:186-193).
+// A listener's `rules` names a policy group (`rule_group`); a rule-set group is only a mask
+// (rule_set/mod.rs:627-640 at v0.3.7).
 const groups = computed(() =>
   props.kind === 'rules' ? [...form.ruleGroups].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])) : [...form.dnsGroups.keys()],
 )

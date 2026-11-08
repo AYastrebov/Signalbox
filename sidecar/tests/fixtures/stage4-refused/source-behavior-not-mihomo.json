@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "rule_group": "g",
+      "rule_source_group": "g",
       "rules": [
         {
           "path": "files/ads.srs",

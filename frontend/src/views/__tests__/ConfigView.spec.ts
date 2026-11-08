@@ -169,6 +169,14 @@ describe('ConfigView', () => {
     w = await mountView()
     await until(() => links(w).length > 0)
     expect(links(w)).toEqual(['listeners', 'routing'])
+    // A rule-set group alone is the Routing page's too.
+    view.value = null
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), custom_yaml: `${LIVE_TEXT}- rule_source_group: lists\n  rules: [ads.srs]\n` }
+    })
+    w = await mountView()
+    await until(() => links(w).includes('routing'))
+    expect(links(w)).toEqual(['listeners', 'routing'])
   })
 
   it('loads the live custom text into an editable editor', async () => {

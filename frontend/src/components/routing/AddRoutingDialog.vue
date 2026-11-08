@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// Adding a group (specs/27-protocol-forms.md, "Stage 4", Routing): Rules (one rule to fill in),
-// Rule-set files (one source), or a DNS group, blank or from a preset (forms/dns-presets.ts).
-// It builds the entry and hands it to the page, whose form does the rest. The name follows the
-// choice until the operator types one; it's free among the groups of its kind, the only names
-// shoes compares it with (rule_set/mod.rs:169-179, validate.rs:643-675 at v0.3.6).
+// Adding a group (specs/27-protocol-forms.md, "Stage 4", Routing): Rules (a rule group, one rule
+// to fill in), Rule-set files (a rule-set group, `rule_source_group`, one file; spec 28), or a
+// DNS group, blank or from a preset (forms/dns-presets.ts). It builds the entry and hands it to
+// the page, whose form does the rest. The name follows the choice until the operator types one;
+// it's free among the names shoes compares it with: rule groups and rule-set groups share one
+// namespace (rule_set/mod.rs:603-626 at v0.3.7), DNS groups have their own (validate.rs:643-675
+// at v0.3.6).
 // Each section's Add opens it on its own kind (`start`).
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -16,14 +18,14 @@ type Start = 'rules' | 'files' | 'dns'
 
 const props = defineProps<{
   open: boolean
-  /** Every rule group name, from every source. */
+  /** Every rule group and rule-set group name, from every source. */
   ruleGroups: string[]
   /** Every DNS group name, from every source. */
   dnsGroups: string[]
   /** The type it opens on: the DNS groups card's Add opens on a DNS group. */
   start?: 'rules' | 'dns'
 }>()
-const emit = defineEmits<{ create: [entry: Obj, kind: 'rule_group' | 'dns_group']; close: [] }>()
+const emit = defineEmits<{ create: [entry: Obj, kind: 'rule_group' | 'rule_source_group' | 'dns_group']; close: [] }>()
 const { t } = useI18n()
 
 const STARTS: readonly Start[] = ['rules', 'files', 'dns']
@@ -87,9 +89,9 @@ function next() {
     emit('create', entry, 'dns_group')
     return
   }
-  // The rules form's first rule, as its Add rule makes one; a source group's first file.
-  const items = start.value === 'rules' ? [{ masks: { domain_suffix: [''] }, action: 'allow' }] : ['']
-  emit('create', { rule_group: group, rules: items }, 'rule_group')
+  // The rules form's first rule, as its Add rule makes one; a rule-set group's first file.
+  if (start.value === 'files') emit('create', { rule_source_group: group, rules: [''] }, 'rule_source_group')
+  else emit('create', { rule_group: group, rules: [{ masks: { domain_suffix: [''] }, action: 'allow' }] }, 'rule_group')
 }
 
 function onCancel(e: Event) {

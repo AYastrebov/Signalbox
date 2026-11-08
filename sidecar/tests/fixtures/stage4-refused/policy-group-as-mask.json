@@ -14,7 +14,7 @@
       "rules": [
         {
           "masks": {
-            "rule_group": "policy"
+            "rule_source_group": "policy"
           },
           "action": "block"
         }

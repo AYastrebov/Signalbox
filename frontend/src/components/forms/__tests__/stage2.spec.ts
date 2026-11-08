@@ -62,8 +62,8 @@ describe('routing and DNS choices', () => {
       ruleGroups: new Map<string, Entry>([
         ['strict', { rule_group: 'strict', rules: [{ masks: 'example.com', action: 'block' }] }],
         ['lax', { rule_group: 'lax', rules: [{ masks: '0.0.0.0/0' }] }],
-        // A group of rule-set files is only a mask: the routing choice doesn't offer it.
-        ['geo', { rule_group: 'geo', rules: ['geosite.srs'] }],
+        // A rule-set group is only a mask: the routing choice doesn't offer it.
+        ['geo', { rule_source_group: 'geo', rules: ['geosite.srs'] }],
       ]),
     })
     await wrapper.get('[data-route="rules"] [data-route-mode]').setValue('group')

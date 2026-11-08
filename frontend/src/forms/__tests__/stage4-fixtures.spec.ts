@@ -15,7 +15,7 @@ import { DNS_PRESETS } from '../dns-presets'
 import { ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
 import { cacheFileRules, globalLimitsRules } from '../global-rules'
-import { dnsGroupRules, listenerRuleGroupRules, ruleGroupRules } from '../routing-rules'
+import { dnsGroupRules, listenerRuleGroupRules, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
 import { fieldRules, tunRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
 
@@ -69,7 +69,7 @@ const throughChain = (hops: unknown[]) => routeThroughChain(hops as never)[0].cl
 
 const srs = { path: 'files/ads.srs' }
 const geosite = { path: 'files/geosite.dat', format: 'geosite_dat', code: 'ads', attributes: ['tracker'] }
-const lists = { rule_group: 'lists', rules: [srs, geosite] }
+const lists = { rule_source_group: 'lists', rules: [srs, geosite] }
 
 const dns = (name: string, servers: unknown[], extra: Obj = {}): Obj => ({ dns_group: name, ...extra, dns_servers: servers })
 const acme = (name: string, extra: Obj = {}): Obj => ({
@@ -105,7 +105,7 @@ const ACCEPTED: Record<string, Obj[]> = {
   ],
   'rule-set-files': [
     lists,
-    { rule_group: 'ads', rules: [{ masks: { rule_group: 'lists' }, action: 'block' }, { masks: '0.0.0.0/0', action: 'allow' }] },
+    { rule_group: 'ads', rules: [{ masks: { rule_source_group: 'lists' }, action: 'block' }, { masks: '0.0.0.0/0', action: 'allow' }] },
     listener({ rules: 'ads' }),
   ],
   'dns-system': [dns('sys', [{ url: 'system', native_cache_secs: 30 }]), listener({ dns: { servers: 'sys' } })],
@@ -185,21 +185,35 @@ const p = (...keys: string[]) => keys.map((k) => `forms.problem.${k}`)
 const tun = (address: string): Obj => ({ device_name: 'tun0', address, netmask: '255.255.255.0' })
 
 const REFUSED: Record<string, Refusal> = {
-  // Rule groups (rule_set/mod.rs, rules/compile.rs, types/groups.rs).
-  'rule-group-mixed': {
-    entries: [{ rule_group: 'mixed', rules: [srs, { masks: '0.0.0.0/0', action: 'allow' }] }],
-    expect: 'rule group cannot mix policies with file sources',
-    panel: p('rule.groupMixed'),
+  // Rule groups and rule-set groups (rule_set/mod.rs, rules/compile.rs, rules/config.rs,
+  // types/groups.rs at v0.3.7).
+  'rule-group-bare-string': {
+    entries: [{ rule_group: 'bare', rules: [srs.path, { masks: '0.0.0.0/0', action: 'allow' }] }],
+    expect: 'action-free file sources moved to rule_source_group; rule_group requires policy objects',
+    panel: p('rule.bareString'),
   },
-  'source-group-in-rules': {
+  'source-group-as-listener-rules': {
     entries: [lists, listener({ rules: 'lists' })],
-    expect: "rule group 'lists' contains file sources; reference it with masks: {rule_group: lists}",
+    expect: "'lists' is a rule source group; reference it with masks: {rule_source_group: lists} and an action",
     panel: p('rule.groupIsSource'),
+  },
+  'source-group-shares-name': {
+    entries: [{ rule_group: 'lists', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, lists],
+    expect: 'duplicate or empty rule group name: lists',
+    panel: { hub: '`lists` is already defined by the panel' },
+  },
+  'source-group-cycle': {
+    entries: [
+      { rule_source_group: 'a', rules: [srs, { rule_source_group: 'b' }] },
+      { rule_source_group: 'b', rules: [{ rule_source_group: 'a' }] },
+    ],
+    expect: 'cyclic rule source group',
+    panel: p('rule.sourceGroupCycle'),
   },
   'policy-group-as-mask': {
     entries: [
       { rule_group: 'policy', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] },
-      { rule_group: 'outer', rules: [{ masks: { rule_group: 'policy' }, action: 'block' }] },
+      { rule_group: 'outer', rules: [{ masks: { rule_source_group: 'policy' }, action: 'block' }] },
     ],
     expect: "rule group 'policy' contains policies with actions; use it in rules, not masks",
     panel: p('rule.groupNotSource'),
@@ -210,9 +224,9 @@ const REFUSED: Record<string, Refusal> = {
     panel: p('rule.unknownGroup'),
   },
   'unknown-rule-group-mask': {
-    entries: [{ rule_group: 'outer', rules: [{ masks: { rule_group: 'nope' }, action: 'block' }] }],
-    expect: 'unknown rule group: nope',
-    panel: p('rule.unknownGroup'),
+    entries: [{ rule_group: 'outer', rules: [{ masks: { rule_source_group: 'nope' }, action: 'block' }] }],
+    expect: 'unknown rule source group: nope',
+    panel: p('rule.unknownSourceGroup'),
   },
   'rule-group-built-in-name': {
     entries: [{ rule_group: 'block-all', rules: [{ masks: '0.0.0.0/0', action: 'block' }] }],
@@ -229,7 +243,7 @@ const REFUSED: Record<string, Refusal> = {
   },
   'masks-empty': {
     entries: [{ rule_group: 'g', rules: [{ masks: [], action: 'allow' }] }],
-    expect: 'masks cannot be empty',
+    expect: 'rule expression list cannot be empty',
     panel: p('rule.matchEmpty'),
   },
   'legacy-wildcard': {
@@ -257,39 +271,39 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'invalid override_address',
     panel: p('rule.overrideAddress'),
   },
-  // Rule-set files (rule_set/mod.rs:93-117, :256-310, geodata.rs:106).
+  // Rule-set files, in a rule-set group (rule_set/mod.rs:93-117, :256-310, geodata.rs:106).
   'source-dat-undetected': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/geosite.dat', code: 'ads' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/geosite.dat', code: 'ads' }] }],
     expect: 'cannot detect rule source format',
     panel: p('rule.sourceDetect'),
   },
   'source-behavior-not-mihomo': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/ads.srs', behavior: 'domain' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/ads.srs', behavior: 'domain' }] }],
     expect: 'behavior is only valid for Mihomo formats',
     panel: p('rule.sourceBehavior'),
   },
   'source-mihomo-behavior-required': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/ads.srs', format: 'mihomo_text' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/ads.srs', format: 'mihomo_text' }] }],
     expect: 'Mihomo YAML/text requires behavior',
     panel: p('rule.sourceBehaviorRequired'),
   },
   'source-code-not-dat': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/ads.srs', code: 'ads' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/ads.srs', code: 'ads' }] }],
     expect: 'code and attributes are only valid for DAT formats',
     panel: p('rule.sourceDatOnly'),
   },
   'source-dat-code-required': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/geosite.dat', format: 'geosite_dat' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/geosite.dat', format: 'geosite_dat' }] }],
     expect: 'DAT sources require an explicit code',
     panel: p('rule.sourceCode'),
   },
   'source-geoip-attributes': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/geosite.dat', format: 'geoip_dat', code: 'ads', attributes: ['tracker'] }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/geosite.dat', format: 'geoip_dat', code: 'ads', attributes: ['tracker'] }] }],
     expect: 'GeoIP has no attribute filters',
     panel: p('rule.sourceGeoipAttributes'),
   },
   'source-missing-file': {
-    entries: [{ rule_group: 'g', rules: [{ path: 'files/missing.srs' }] }],
+    entries: [{ rule_source_group: 'g', rules: [{ path: 'files/missing.srs' }] }],
     expect: 'No such file or directory',
     panel: 'disk',
   },
@@ -549,7 +563,7 @@ const REFUSED: Record<string, Refusal> = {
 function kindOf(e: Obj): EntryKind {
   if ('global_settings' in e) return 'global_settings'
   if ('cache_file_path' in e) return 'cache_file'
-  for (const k of ['certificate_source', 'pem', 'client_group', 'rule_group', 'dns_group'] as const) if (k in e) return k
+  for (const k of ['certificate_source', 'pem', 'client_group', 'rule_source_group', 'rule_group', 'dns_group'] as const) if (k in e) return k
   return 'device_name' in e ? 'tun' : 'server'
 }
 
@@ -578,6 +592,8 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
     switch (kind) {
       case 'rule_group':
         return [...ruleGroupRules(e, routing), ...schemaProblems]
+      case 'rule_source_group':
+        return [...ruleSourceGroupRules(e, routing), ...schemaProblems]
       case 'dns_group':
         return [...dnsGroupRules(e, routing), ...schemaProblems]
       case 'certificate_source':
@@ -606,15 +622,7 @@ describe('stage 4 fixtures', () => {
     expect(Object.keys(ACCEPTED)).toHaveLength(23)
   })
 
-  // A file-backed rule_group named in a {rule_group} mask: shoes 0.3.7 refuses it, and so does
-  // the 0.3.7 schema. It becomes a rule_source_group fixture in Task 10 (spec 28), once Task 5's
-  // forms write that kind.
-  const untilTask10 = new Set(['rule-set-files'])
   for (const [id, entries] of Object.entries(ACCEPTED)) {
-    if (untilTask10.has(id)) {
-      it.todo(`${id}: the schema and the panel's rules accept it (until Task 10, spec 28)`)
-      continue
-    }
     it(`${id}: the schema and the panel's rules accept it`, () => {
       expect(panelProblems(entries)).toEqual([])
     })

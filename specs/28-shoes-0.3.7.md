@@ -143,6 +143,8 @@ Ships in one PR with the pin bump.
   - The checks drop the 0.3.6 mixed-group rules (research B2) and add 0.3.7's refusals: a bare string in a `rule_group`, a source group named in listener `rules`, an unknown source group, and a policy group named in `{rule_source_group}` (research B1 has the messages).
   - The name check puts both kinds in one namespace.
   - Reload shoes applies to `rule_source_group` rows.
+  - The page lists both kinds in its first section, each row with its kind (Rules, Rule-set group), since they share one namespace. The Add dialog chooses: Rules starts a `rule_group`, Rule-set files a `rule_source_group`. Neither form switches kinds. A `rule_group` with a bare path or a flat `{path}` source, or a `rule_source_group` with an expression or a remote source, opens its items as YAML, unchanged.
+  - The checks also catch "cyclic rule source group: x" (`src/rules/config.rs:28`) and keep the built-in names (`allow-all-direct`, `block-all`) out of both kinds. A `{path}` item in a `rule_group` gets the rule-set file checks, as the flat source policy it is.
   - Files: `forms/routing-rules.ts`, `forms/masks.ts`, `forms/registry/routing.ts`, `components/routing/routing-info.ts`, `views/RoutingView.vue`, `forms/entry-kinds.ts` (`EntryKind`, `ENTRY_DEFS`), `ConditionList.vue`, `RuleCard.vue`, the locales (research §4 has the lines).
 - **Global:**
   - The entry is `global_settings`, and the page writes it. The form can open a `global_limits` entry, and saving writes `global_settings`.
@@ -176,6 +178,7 @@ Written by `exit-fixtures.spec.ts` and `stage4-fixtures.spec.ts`, as today, and 
   - The `expect` substrings follow the research's "E2E evidence": `limits-grace-long`, `limits-window-small`, `masks-empty`, `policy-group-as-mask` (through `{rule_source_group: policy}`), `unknown-rule-group-mask` ("unknown rule source group: nope"). `limits-twice` too, if its substring names `global_limits`.
   - Every exit fixture's groups use wrapped `client_chains`.
 - Replaced: `rule-group-mixed.json` and `source-group-in-rules.json` (0.3.7 accepts both) by `rule-group-bare-string.json` and `source-group-as-listener-rules.json`.
+- Added with Task 5: `stage4-refused/source-group-shares-name.json` (a `rule_group` and a `rule_source_group` with one name, with `hub`) and `stage4-refused/source-group-cycle.json`.
 - Added:
   - `exits/group-chains.json` (selector and URL test with wrapped members, a one-server exit);
   - `stage4/dns-alternatives.json`, `stage4/global-settings.json`;

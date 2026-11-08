@@ -71,6 +71,7 @@ export interface EntriesPageOptions {
  */
 const NAME_KEYS: Partial<Record<EntryKind, string>> = {
   client_group: 'client_group',
+  rule_source_group: 'rule_source_group',
   rule_group: 'rule_group',
   dns_group: 'dns_group',
   certificate_source: 'certificate_source',
@@ -238,7 +239,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
   /** A new entry's draft holds only the entry: its kind is read off its keys, as the hub does (managed.rs entry_kind). */
   function draftKind(entry: Obj): EntryKind {
     if (opts.kinds.includes('global_settings') && ('global_settings' in entry || 'global_limits' in entry)) return 'global_settings'
-    for (const kind of ['client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
+    for (const kind of ['client_group', 'rule_source_group', 'rule_group', 'dns_group', 'certificate_source', 'pem'] as const) if (opts.kinds.includes(kind) && kind in entry) return kind
     if (opts.kinds.includes('cache_file') && 'cache_file_path' in entry) return 'cache_file'
     if (opts.kinds.includes('tun') && ('device_name' in entry || 'device_fd' in entry) && !('protocol' in entry)) return 'tun'
     return opts.kinds.includes('server') ? 'server' : opts.kinds[0]
