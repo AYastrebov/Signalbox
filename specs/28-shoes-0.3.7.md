@@ -110,8 +110,10 @@ Ships in one PR with the pin bump.
   - `NAME_KEYS` gains `rule_source_group`, and `namespace` gives it the rule group namespace (verified above).
   - `SINGLETONS` is `global_settings` and `cache_file_path`. A `global_limits` key counts as `global_settings`, since shoes allows one across both spellings ("global_settings may only be specified once across all config files").
   - The inline-name walk follows `client_chains`/`client_chain` in groups, into `{chain: […]}` and `{pool: […]}`. A named member (`{name, chain}`) claims a control name, as an inline client's `name` does (research §1.3, `src/config/validate.rs:733-734`).
-- `http/entries.rs` `require_form_kind` accepts `rule_source_group` and `global_settings`. An entry sent with the `global_limits` key is refused (422), so nothing is written with the old name. Adopting a `global_limits` entry from the YAML editor renames the key to `global_settings` and keeps its values; the dialog shows the rename.
-- Revision messages: "Add rule-set group lists", "Change global settings".
+- `http/entries.rs` `require_form_kind` accepts `rule_source_group` and `global_settings`. An entry sent with the `global_limits` key is refused (422), so nothing is written with the old name. Adopting a `global_limits` entry from the YAML editor renames the key to `global_settings` and keeps its values and its place among the keys (comments go, as with any Adopt); the revision message says so ("Adopt global settings, renaming global_limits to global_settings"), and the dialog shows the rename.
+- Revision messages: "Add rule-set group lists", "Change global settings". A form save of either singleton is "Change …" ("Change selection cache" too), since neither has a name to edit.
+- The `/status` features don't change: the hub and the panel ship together, and `forms-routing` and `forms-global` already gate the pages.
+- The inline-name walk doesn't yet follow a remote rule source's `download.client_chain` or `global_settings.default_dns`: both come with their stage B forms.
 
 ### Restart rules (`impact.rs`)
 

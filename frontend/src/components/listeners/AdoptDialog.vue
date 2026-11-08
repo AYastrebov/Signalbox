@@ -2,8 +2,9 @@
 // Adopt's review: the custom text's diff (what the hub cuts) plus what the hub does that the
 // diff doesn't show (specs/27-protocol-forms.md, "Adopt and Edit as YAML"): the comment block
 // above the item goes with it (for the first item, the comments at the top of the file too),
-// comments inside it are dropped, it moves ahead of the custom entries, and an unnamed
-// listener's default controller name follows its new position.
+// comments inside it are dropped, it moves ahead of the custom entries, an unnamed
+// listener's default controller name follows its new position, and a key under its old name
+// (`global_limits`) is written under the current one (`global_settings`, spec 28).
 import { useI18n } from 'vue-i18n'
 import ReviewDialog from '../config/ReviewDialog.vue'
 import type { ApplyResponse } from '../../composables/useHubConfig'
@@ -22,6 +23,8 @@ defineProps<{
   first: boolean
   /** Set for an unnamed listener: its default name before and after. */
   rename: { before: string; after: string } | null
+  /** Set when the hub writes a key under its current name: `global_limits` as `global_settings`. */
+  renamedKey?: { before: string; after: string } | null
 }>()
 const emit = defineEmits<{ confirm: [message: string]; close: []; 'load-live': [] }>()
 const { t } = useI18n()
@@ -55,6 +58,12 @@ const { t } = useI18n()
           <i18n-t v-else keypath="listeners.adopt.unnamed" scope="global">
             <template #before><code>{{ rename.before }}</code></template>
             <template #after><code>{{ rename.after }}</code></template>
+          </i18n-t>
+        </li>
+        <li v-if="renamedKey" data-test="adopt-renamed-key">
+          <i18n-t keypath="listeners.adopt.renamedKey" scope="global">
+            <template #before><code>{{ renamedKey.before }}</code></template>
+            <template #after><code>{{ renamedKey.after }}</code></template>
           </i18n-t>
         </li>
       </ul>

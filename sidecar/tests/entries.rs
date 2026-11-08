@@ -483,10 +483,15 @@ async fn client_group_entries_have_forms() {
     assert_eq!(v["outcome"], "applied", "{v}");
 }
 
-/// One entry per stage 4 kind, its edited form, and the noun its revision
-/// messages use.
+/// One entry per stage 4 kind (and spec 28's rule-set group), its edited
+/// form, and the noun its revision messages use.
 fn stage4_entries() -> Vec<(Value, Value, &'static str)> {
     vec![
+        (
+            json!({ "rule_source_group": "lists", "rules": ["ads.srs"] }),
+            json!({ "rule_source_group": "lists", "rules": ["ads.srs", { "path": "more.srs" }] }),
+            "rule-set group lists",
+        ),
         (
             json!({ "rule_group": "ads", "rules": [{ "masks": "ads.example", "action": "block" }] }),
             json!({ "rule_group": "ads", "rules": [{ "masks": "ads.example.net", "action": "block" }] }),
@@ -508,9 +513,9 @@ fn stage4_entries() -> Vec<(Value, Value, &'static str)> {
             "PEM ca",
         ),
         (
-            json!({ "global_limits": { "max_connections": 1000 } }),
-            json!({ "global_limits": { "max_connections": 2000 } }),
-            "global limits",
+            json!({ "global_settings": { "max_connections": 1000 } }),
+            json!({ "global_settings": { "max_connections": 2000 } }),
+            "global settings",
         ),
         (
             json!({ "cache_file_path": "/var/lib/shoes-admin/selections.json" }),
@@ -561,7 +566,14 @@ async fn stage4_entries_have_forms() {
             StatusCode::OK,
         )
         .await;
-        assert_eq!(v["revision"]["message"], format!("Edit {noun}"));
+        // A singleton has no name: "Change global settings".
+        let verb =
+            if entry.get("global_settings").is_some() || entry.get("cache_file_path").is_some() {
+                "Change"
+            } else {
+                "Edit"
+            };
+        assert_eq!(v["revision"]["message"], format!("{verb} {noun}"));
         let rev2 = v["revision"]["id"].as_i64().unwrap();
         let v = mutate(
             &c,
@@ -611,6 +623,147 @@ async fn stage4_entries_have_forms() {
         .await;
         assert_eq!(v["revision"]["message"], format!("Move {noun} to YAML"));
     }
+}
+
+/// Nothing is written with `global_limits`, the old name of
+/// `global_settings` in shoes 0.3.7: a form save or check with it is a 422.
+#[tokio::test]
+async fn global_limits_key_is_422() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(
+        &c,
+        &socks(1080),
+        vec![row(
+            1,
+            json!({ "global_settings": { "max_connections": 10 } }),
+        )],
+    )
+    .await;
+    let old = json!({ "entry": { "global_limits": { "max_connections": 20 } } });
+    for (method, uri) in [
+        ("POST", ENTRIES),
+        ("PUT", leak(format!("{ENTRIES}/1"))),
+        ("POST", leak(format!("{ENTRIES}/check"))),
+    ] {
+        let v = mutate(
+            &c,
+            &t,
+            method,
+            uri,
+            old.clone(),
+            rev,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+        assert_eq!(
+            v["message"], "Write `global_settings`: `global_limits` is its old name",
+            "{method} {uri}"
+        );
+    }
+    assert_eq!(revision_count(&c).await, 1);
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[0]["kind"], "global_settings");
+    assert_eq!(
+        rows[0]["entry"],
+        json!({ "global_settings": { "max_connections": 10 } })
+    );
+}
+
+/// Adopting a `global_limits` item from the custom text renames the key to
+/// `global_settings`, keeping its values and its place, and the revision
+/// message says so. The custom row is listed as the kind it will be.
+#[tokio::test]
+async fn adopt_renames_global_limits() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = format!(
+        "{}# the limits\n- global_limits:\n    max_connections: 100\n    # streams\n    max_streams: 8\n  # after\n",
+        socks(1080)
+    );
+    let rev = seed(&c, &custom, vec![]).await;
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[1]["source"], "custom");
+    assert_eq!(rows[1]["kind"], "global_settings");
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/adopt")),
+        json!({ "index": 1 }),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        v["revision"]["message"],
+        "Adopt global settings, renaming global_limits to global_settings"
+    );
+    let rev = v["revision"]["id"].as_i64().unwrap();
+    let rows = list(&c, &t).await["rows"].clone();
+    let adopted = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["source"] == "panel")
+        .unwrap()
+        .clone();
+    assert_eq!(adopted["kind"], "global_settings");
+    assert_eq!(
+        adopted["entry"],
+        json!({ "global_settings": { "max_connections": 100, "max_streams": 8 } })
+    );
+    assert!(disk(&c).contains("- global_settings:\n"), "{}", disk(&c));
+    assert!(!disk(&c).contains("global_limits"), "{}", disk(&c));
+    // Edit as YAML gives back the same entry, under its new name.
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/{}/to-yaml", adopted["id"])),
+        json!({}),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["outcome"], "applied", "{v}");
+    let rows = list(&c, &t).await["rows"].clone();
+    assert_eq!(rows[1]["source"], "custom");
+    assert_eq!(
+        rows[1]["entry"],
+        json!({ "global_settings": { "max_connections": 100, "max_streams": 8 } })
+    );
+}
+
+/// Through the check route: a rule-set group can't take a rule group's name.
+#[tokio::test]
+async fn check_reports_a_rule_set_group_named_as_a_rule_group() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = seed(
+        &c,
+        &socks(1080),
+        vec![row(
+            1,
+            json!({ "rule_group": "lists", "rules": [{ "masks": "a.example", "action": "block" }] }),
+        )],
+    )
+    .await;
+    let v = mutate(
+        &c,
+        &t,
+        "POST",
+        leak(format!("{ENTRIES}/check")),
+        json!({ "entry": { "rule_source_group": "lists", "rules": ["ads.srs"] } }),
+        rev,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(
+        v["problems"][0]["message"],
+        "rule-set group `lists` is already defined by the panel's rule group `lists`"
+    );
 }
 
 #[tokio::test]

@@ -27,10 +27,10 @@ describe('validateEntry', () => {
     expect(validateEntry({ dns_group: 'd', dns_servers: ['1.1.1.1'] }, 'dns_group')).toEqual([])
     expect(validateEntry({ certificate_source: 'c', type: 'files', cert: 'a', key: 'b' }, 'certificate_source')).toEqual([])
     expect(validateEntry({ pem: 'p', path: 'p.pem' }, 'pem')).toEqual([])
-    expect(validateEntry({ global_limits: { max_connections: 10 } }, 'global_limits')).toEqual([])
+    expect(validateEntry({ global_settings: { max_connections: 10 } }, 'global_settings')).toEqual([])
     expect(validateEntry({ cache_file_path: 'cache.json' }, 'cache_file')).toEqual([])
     expect(validateEntry({ cache_file_path: 'cache.json', bogus: 1 }, 'cache_file').some((p) => p.path === 'bogus')).toBe(true)
-    expect(validateEntry({ global_limits: { max_connections: 0 } }, 'global_limits').some((p) => p.path === 'global_limits.max_connections')).toBe(true)
+    expect(validateEntry({ global_settings: { max_connections: 0 } }, 'global_settings').some((p) => p.path === 'global_settings.max_connections')).toBe(true)
   })
   it('accepts a good server entry', () => {
     expect(validateEntry(good)).toEqual([])
@@ -100,7 +100,7 @@ describe('validateEntry', () => {
     const RAW = /\b(integer|string|boolean|array|object|null)\b|of type|\{|\}/
 
     it('a limit that is not a number reads as the panel message, in both languages (#70)', () => {
-      const ps = validateEntry({ global_limits: { max_connections: 'abc' } }, 'global_limits').filter((p) => p.path === 'global_limits.max_connections')
+      const ps = validateEntry({ global_settings: { max_connections: 'abc' } }, 'global_settings').filter((p) => p.path === 'global_settings.max_connections')
       expect(ps).toHaveLength(1)
       expect(say(ps[0])).toBe('Enter a whole number.')
       expect(say(ps[0], 'ru')).toBe('Введите целое число.')
@@ -114,14 +114,14 @@ describe('validateEntry', () => {
     })
 
     it('a range names its bound', () => {
-      const ps = validateEntry({ global_limits: { max_streams_per_connection: 70000 } }, 'global_limits').filter((p) => p.path === 'global_limits.max_streams_per_connection')
+      const ps = validateEntry({ global_settings: { max_streams_per_connection: 70000 } }, 'global_settings').filter((p) => p.path === 'global_settings.max_streams_per_connection')
       expect(ps.map((p) => say(p))).toEqual(['Use 65535 or less.'])
     })
 
     it('no message leaks a JSON type name or an unfilled placeholder', () => {
       const bad: [unknown, Parameters<typeof validateEntry>[1]][] = [
-        [{ global_limits: { max_connections: 'abc', reload_grace_secs: true, quic_receive_window: 1.5 } }, 'global_limits'],
-        [{ global_limits: 'x' }, 'global_limits'],
+        [{ global_settings: { max_connections: 'abc', reload_grace_secs: true, quic_receive_window: 1.5 } }, 'global_settings'],
+        [{ global_settings: 'x' }, 'global_settings'],
         [{ ...good, address: 5, rules: 7, transport: 3, quic_settings: { num_endpoints: 'x' }, name: [] }, 'server'],
         [{ ...good, protocol: { type: 'trojan', password: 5 } }, 'server'],
         [{ cache_file_path: '' }, 'cache_file'],

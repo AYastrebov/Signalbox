@@ -1,6 +1,8 @@
-// Stage 4's singletons: `global_limits` and `cache_file_path`, one each across every config
-// file (src/config/validate.rs:138, :147 at v0.3.6; specs/27-protocol-forms.md, "Stage 4",
-// Global). Ranges and defaults are the schema's; the facts beside them from shoes v0.3.6.
+// The singletons: `global_settings` and `cache_file_path`, one each across every config file
+// (src/config/validate.rs:157, :167 at v0.3.7; specs/27-protocol-forms.md, "Stage 4", Global;
+// spec 28). Ranges and defaults are the schema's; the facts beside them from shoes v0.3.7.
+// Stage A places the limits only: 0.3.7's `ntp`, `rule_cache_dir` and `default_dns` come with
+// spec 28's stage B.
 import type { FieldSpec, LimitField } from './types'
 import { main, more } from './fields'
 
@@ -18,10 +20,11 @@ const limit = (field: FieldSpec, unit: LimitField['unit'], min: number, max?: nu
 })
 
 /**
- * The keys under `global_limits` (`GlobalLimits`, src/config/types/global.rs:6-110,
- * `deny_unknown_fields`). The admission caps are unlimited when the key is absent and refuse 0
- * ("omit it for unlimited", global.rs:63-67); the QUIC sizes are finite, with shoes' defaults.
- * `reload_grace_secs` is how long old TCP connections drain after a reload (global.rs:104-108).
+ * The limits under `global_settings` (`GlobalLimits`, flattened into `GlobalSettings`,
+ * src/config/types/global.rs:3-150 at v0.3.7, `deny_unknown_fields`). The admission caps are
+ * unlimited when the key is absent and refuse 0 ("omit it for unlimited", global.rs:83-110); the
+ * QUIC sizes are finite, with shoes' defaults. `reload_grace_secs` is how long old TCP
+ * connections drain after a reload (global.rs:145-150).
  */
 export const GLOBAL_LIMIT_FIELDS: LimitField[] = [
   limit(main('max_connections', { help: true }), 'count', 1),

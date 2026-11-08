@@ -5,7 +5,7 @@ import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
 import { customItems, cutItem } from '../forms/custom-items'
-import { ENTRY_DEFS, type EntryKind } from '../forms/entry-kinds'
+import { ENTRY_DEFS, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
 import type { ApplyResponse, useHubConfig } from './useHubConfig'
@@ -81,7 +81,11 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
   const pending = shallowRef<Pending | null>(null)
   const impact = shallowRef<Impact | null>(null)
-  const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null }>({ first: false, rename: null })
+  const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null; renamedKey: { before: string; after: string } | null }>({
+    first: false,
+    rename: null,
+    renamedKey: null,
+  })
   const starting = shallowRef(false)
   /**
    * The last apply's answer, for the page's EntryApplyStatus: set once the review settles, and
@@ -219,8 +223,10 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     switch (action) {
       case 'toggle': {
         const enabled = r.enabled === false
-        const entry = r.entry
-        const after = before.map((m) => (m.id === id ? { ...m, enabled } : m))
+        // A row stored under an old key name (`global_limits`) is written under the current one:
+        // the hub refuses the old name.
+        const entry = withCurrentKeys(r.entry)
+        const after = before.map((m) => (m.id === id ? { ...m, enabled, entry } : m))
         // Recorded first: the row's buttons disable themselves while the hub checks.
         const from = focused()
         const found = await rowImpact(id, entry, enabled)
@@ -252,7 +258,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
       }
       case 'delete': {
         const from = focused()
-        const found = await rowImpact(id, r.entry, false)
+        const found = await rowImpact(id, withCurrentKeys(r.entry), false)
         return ask(
           {
             kind: 'row',
@@ -293,11 +299,14 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     const cut = cutItem(custom.value, r.index)
     if (cut === null) return
     const nextId = managed.value.reduce((m, x) => Math.max(m, x.id), 0) + 1
-    const after = [...managed.value, { id: nextId, enabled: true, note: '', entry: r.entry }]
+    // The hub adopts an old `global_limits` as `global_settings` (entries.rs `rename_global_limits`).
+    const entry = withCurrentKeys(r.entry)
+    const after = [...managed.value, { id: nextId, enabled: true, note: '', entry }]
     const position = renderedBeforeCustom(allRows.value) + 1
     adoptInfo.value = {
       first: r.index === 0 && customItems(custom.value).length > 0,
       rename: item.named ? null : { before: item.label, after: `inbound-${position}` },
+      renamedKey: entry !== r.entry ? { before: 'global_limits', after: 'global_settings' } : null,
     }
     const unnamed = !item.named
     ask({

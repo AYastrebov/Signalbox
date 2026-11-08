@@ -1,7 +1,8 @@
-// Field rules for stage 4's singletons: `global_limits` and `cache_file_path`
-// (specs/27-protocol-forms.md, "Stage 4", Global). Each rule cites where shoes v0.3.6 refuses the
-// case, by path under src/. The ranges come from GLOBAL_LIMIT_FIELDS, the registry's copy of the
+// Field rules for the singletons: `global_settings` and `cache_file_path`
+// (specs/27-protocol-forms.md, "Stage 4", Global; spec 28). The limits' rules cite where shoes
+// v0.3.7 refuses the case, by path under src/; the cache's, v0.3.6, unchanged in 0.3.7. The ranges come from GLOBAL_LIMIT_FIELDS, the registry's copy of the
 // schema's.
+import { globalSettingsOf } from './entry-kinds'
 import { isObj } from './field-shape'
 import { resolvePath } from '../lib/paths'
 import { GLOBAL_LIMIT_FIELDS } from './registry'
@@ -20,19 +21,23 @@ export interface GlobalContext {
 const msg = (key: string) => `forms.problem.${key}`
 
 /**
- * The checks for a `{global_limits: {...}}` entry (GlobalLimits::validate,
- * config/types/global.rs:41-109). An absent or null key is shoes' default; the schema covers types.
+ * The limits' checks for a `{global_settings: {...}}` entry, or one written `global_limits`
+ * (GlobalLimits::validate, config/types/global.rs:83-150 at v0.3.7). shoes' messages start
+ * `global_settings.` under either name ("global_settings.max_connections must be in 1..=…; omit
+ * it for unlimited"), and the paths are the form's, under `global_settings`. An absent or null
+ * key is shoes' default; the schema covers types.
  */
 export function globalLimitsRules(entry: Obj): FieldProblem[] {
   const out: FieldProblem[] = []
-  const limits = isObj(entry.global_limits) ? entry.global_limits : {}
+  const value = globalSettingsOf(entry)
+  const limits = isObj(value) ? value : {}
   for (const f of GLOBAL_LIMIT_FIELDS) {
     const v = limits[f.key]
     if (typeof v !== 'number' || !Number.isInteger(v)) continue
-    const path = `global_limits.${f.key}`
-    // global.rs:41-69: an admission cap of 0 is refused: "omit it for unlimited".
+    const path = `global_settings.${f.key}`
+    // global.rs:83-110: an admission cap of 0 is refused: "omit it for unlimited".
     if (v === 0 && f.min === 1 && f.default === undefined) out.push({ path, messageKey: msg('global.unlimited') })
-    // global.rs:41-108: "must be in <min>..=<max>", reload_grace_secs "at most 86400".
+    // global.rs:111-150: "must be in <min>..=<max>", reload_grace_secs "at most 86400".
     else if (v < f.min || (f.max !== undefined && v > f.max)) out.push({ path, messageKey: msg('global.range'), params: { min: f.min, max: f.max ?? '∞' } })
   }
   return out

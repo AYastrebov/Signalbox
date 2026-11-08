@@ -324,8 +324,11 @@ async fn apply_refuses_duplicate_name() {
     assert_eq!(revision_count(&c).await, before);
 }
 
+/// shoes 0.3.7 allows one `global_settings`, counting `global_limits`, its
+/// old name, as one: a custom `global_limits` beside a disabled panel row
+/// is refused.
 #[tokio::test]
-async fn apply_refuses_a_second_global_limits() {
+async fn apply_refuses_a_second_global_settings() {
     let c = ctx(false).await;
     let before = revision_count(&c).await;
     let err = c
@@ -341,16 +344,55 @@ async fn apply_refuses_a_second_global_limits() {
                 id: 1,
                 enabled: false,
                 note: String::new(),
-                entry: json!({ "global_limits": { "max_streams": 4 } }),
+                entry: json!({ "global_settings": { "max_streams": 4 } }),
             }]),
         })
         .await
-        .expect_err("a second global_limits is refused");
+        .expect_err("a second global_settings is refused");
     match err {
         shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert_eq!(
                 p[0].message,
-                "global_limits is already defined by the panel's global limits; shoes allows one"
+                "global_settings is already defined by the panel's global settings; shoes allows one"
+            );
+            assert_eq!(p[0].line, Some(1));
+        }
+        other => panic!("expected Invalid, got {other}"),
+    }
+    assert_eq!(revision_count(&c).await, before);
+}
+
+/// A rule-set group and a rule group share one set of names in shoes 0.3.7
+/// ("duplicate or empty rule group name").
+#[tokio::test]
+async fn apply_refuses_a_rule_group_named_as_a_rule_set_group() {
+    let c = ctx(false).await;
+    let before = revision_count(&c).await;
+    let err = c
+        .pipeline
+        .apply(ApplyRequest {
+            custom_yaml:
+                "- rule_group: lists\n  rules:\n    - masks: a.example\n      action: block\n"
+                    .to_string(),
+            message: "test".to_string(),
+            actor: "admin".to_string(),
+            expected_live: None,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed: Some(vec![ManagedEntry {
+                id: 1,
+                enabled: true,
+                note: String::new(),
+                entry: json!({ "rule_source_group": "lists", "rules": ["ads.srs"] }),
+            }]),
+        })
+        .await
+        .expect_err("a shared name is refused");
+    match err {
+        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+            assert_eq!(
+                p[0].message,
+                "rule group `lists` is already defined by the panel's rule-set group `lists`"
             );
             assert_eq!(p[0].line, Some(1));
         }

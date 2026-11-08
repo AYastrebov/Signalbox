@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The form for one server, TUN, client group, rule group, DNS group, certificate source, PEM or global limits entry (specs/27-protocol-forms.md,
+// The form for one server, TUN, client group, rule group, DNS group, certificate source, PEM or global settings entry (specs/27-protocol-forms.md,
 // "Forms", "Stage 3" and "Stage 4"; a client group is an exit, with side `client`). It edits the entry
 // exactly as shoes reads it: `modelValue` in, a new object out on every edit, with keys the
 // form doesn't know kept in Other fields. Problems come from the field rules, the JSON Schema
@@ -73,7 +73,7 @@ const props = defineProps<{
   ruleGroups?: Map<string, Obj>
   /** Every DNS group by name, from every source, this one's previous version excluded. */
   dnsGroups?: Map<string, Obj>
-  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source, a PEM or the global limits. */
+  /** A listener (the default), a TUN device, a client group (an exit, with side `client`), a rule group, a DNS group, a certificate source, a PEM or the global settings. */
   kind?: EntryKind
   /** Every client group by name, from every source, this one's previous version excluded. */
   clientGroups?: Map<string, Obj>
@@ -116,7 +116,7 @@ const ruleGroup = computed(() => props.kind === 'rule_group')
 const dnsGroup = computed(() => props.kind === 'dns_group')
 const certSource = computed(() => props.kind === 'certificate_source')
 const pem = computed(() => props.kind === 'pem')
-const limits = computed(() => props.kind === 'global_limits')
+const limits = computed(() => props.kind === 'global_settings')
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -146,7 +146,7 @@ const problems = computed<FieldProblem[]>(() => {
     return dedupe([...withSchema([...certSourceRules(e, certs), ...taken('certificate_source'), ...acmeRules(e, certs)], validateEntry(e, 'certificate_source')), ...ctx.locals.values()])
   }
   if (pem.value) return dedupe([...withSchema([...pemRules(e), ...taken('pem')], validateEntry(e, 'pem')), ...ctx.locals.values()])
-  if (limits.value) return dedupe([...withSchema(globalLimitsRules(e), validateEntry(e, 'global_limits')), ...ctx.locals.values()])
+  if (limits.value) return dedupe([...withSchema(globalLimitsRules(e), validateEntry(e, 'global_settings')), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.

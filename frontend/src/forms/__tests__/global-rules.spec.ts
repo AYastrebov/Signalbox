@@ -11,7 +11,7 @@ const g = (key: string) => `forms.problem.global.${key}`
 const MiB = 1024 * 1024
 
 describe('globalLimitsRules', () => {
-  const keys = (limits: unknown) => show(globalLimitsRules({ global_limits: limits }))
+  const keys = (limits: unknown) => show(globalLimitsRules({ global_settings: limits }))
 
   it('no limits, empty limits and sound values pass (global.rs:124-132)', () => {
     expect(keys(null)).toEqual([])
@@ -19,22 +19,28 @@ describe('globalLimitsRules', () => {
     expect(keys({ max_connections: 1000, max_streams_per_connection: 65535, quic_receive_window: 64 * MiB, reload_grace_secs: 0, max_udp_destinations: null })).toEqual([])
   })
 
-  it('"global_limits.<name> must be in 1..=<max>; omit it for unlimited": 0 is refused (global.rs:41-69)', () => {
-    expect(keys({ max_connections: 0 })).toEqual([`global_limits.max_connections:${g('unlimited')}`])
-    expect(keys({ quic_memory_bytes: 0 })).toEqual([`global_limits.quic_memory_bytes:${g('unlimited')}`])
-    expect(keys({ max_streams_per_connection: 65536 })).toEqual([`global_limits.max_streams_per_connection:${g('range')}`])
+  it('"global_settings.<name> must be in 1..=<max>; omit it for unlimited": 0 is refused (global.rs:83-110 at v0.3.7)', () => {
+    expect(keys({ max_connections: 0 })).toEqual([`global_settings.max_connections:${g('unlimited')}`])
+    expect(keys({ quic_memory_bytes: 0 })).toEqual([`global_settings.quic_memory_bytes:${g('unlimited')}`])
+    expect(keys({ max_streams_per_connection: 65536 })).toEqual([`global_settings.max_streams_per_connection:${g('range')}`])
   })
 
-  it('"global_limits.<name> must be in <min>..=<max>" for the QUIC sizes (global.rs:70-101)', () => {
-    const p = globalLimitsRules({ global_limits: { quic_stream_window: 1024 } })
-    expect(show(p)).toEqual([`global_limits.quic_stream_window:${g('range')}`])
+  it('"global_settings.<name> must be in <min>..=<max>" for the QUIC sizes (global.rs:111-144)', () => {
+    const p = globalLimitsRules({ global_settings: { quic_stream_window: 1024 } })
+    expect(show(p)).toEqual([`global_settings.quic_stream_window:${g('range')}`])
     expect(p[0].params).toEqual({ min: 16384, max: 64 * MiB })
-    expect(keys({ quic_dns_memory_bytes: 2 * 1024 * MiB })).toEqual([`global_limits.quic_dns_memory_bytes:${g('range')}`])
+    expect(keys({ quic_dns_memory_bytes: 2 * 1024 * MiB })).toEqual([`global_settings.quic_dns_memory_bytes:${g('range')}`])
     expect(keys({ quic_socket_buffer: 16 * MiB })).toEqual([])
   })
 
-  it('"global_limits.reload_grace_secs must be at most 86400" (global.rs:102-108)', () => {
-    expect(keys({ reload_grace_secs: 86401 })).toEqual([`global_limits.reload_grace_secs:${g('range')}`])
+  it('"global_settings.reload_grace_secs must be at most 86400" (global.rs:145-150)', () => {
+    expect(keys({ reload_grace_secs: 86401 })).toEqual([`global_settings.reload_grace_secs:${g('range')}`])
+  })
+
+  it('reads an entry written global_limits, the old name, under the form\'s global_settings paths', () => {
+    // shoes 0.3.7 says "global_settings.max_connections must be in 1..=…" under either name.
+    expect(show(globalLimitsRules({ global_limits: { max_connections: 0 } }))).toEqual([`global_settings.max_connections:${g('unlimited')}`])
+    expect(globalLimitsRules({ global_limits: null })).toEqual([])
   })
 })
 

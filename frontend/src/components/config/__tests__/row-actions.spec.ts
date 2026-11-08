@@ -90,7 +90,7 @@ const certificate = (source: Source, reload: boolean): CertificateItem => ({
 
 const global = (source: Source, editable: boolean): GlobalItem => ({
   key: `${source}:0`,
-  row: rowOf(source, editable ? 'global_limits' : 'cache_file', editable ? { global_limits: {} } : { cache_file_path: '/x' }),
+  row: rowOf(source, editable ? 'global_settings' : 'cache_file', editable ? { global_settings: {} } : { cache_file_path: '/x' }),
   label: editable ? 'Global limits' : 'Selection cache',
   named: true,
   summary: '',

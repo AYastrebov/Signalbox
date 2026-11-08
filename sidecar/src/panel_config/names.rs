@@ -1,31 +1,35 @@
-//! Unique names, in the namespaces shoes 0.3.6 itself uses.
+//! Unique names, in the namespaces shoes 0.3.7 itself uses.
 //!
-//! shoes refuses a duplicate within each of these: rule groups
-//! (`rule group already exists`, src/config/validate.rs:~159), named PEMs
-//! (`named pem already exists`, validate.rs:~194 and src/config/pem.rs:~151),
-//! DNS groups (`dns group already exists`, validate.rs:~203) and certificate
-//! sources (`invalid or duplicate certificate_source name`,
-//! src/certificates/mod.rs:572-581). Client groups and the explicit `name` of
-//! servers and TUNs share one set of control names (`claim` in
-//! src/control/catalog.rs:210-260, "invalid or duplicate control name"); the
-//! hub always has a controller, so that set is always live, and a client group
-//! also has its own map (validate.rs:~173). Kinds in different namespaces
-//! don't clash: a `rule_group: x` and a `client_group: x` are fine. This looks
-//! across the form-managed rows (enabled or not, so re-enabling one can never
-//! clash), the custom text and main.yaml. A clash between two main.yaml items
-//! is not reported: the panel can't edit that file and `shoes check` catches
-//! real duplicates there. The explicit `name` of an inline client, wherever
-//! it is nested in an entry, claims a control name too (see
-//! [`inline_client_names`]) and is checked here. So are the names shoes
-//! reserves: `DIRECT`, `REJECT` and `GLOBAL` as any control name, and
-//! `direct` as a client group (see [`RESERVED`]). Names that shoes derives
-//! (`inbound-N`, `tun-N`, `client-N-k`) still aren't, nor the 1–256
-//! character, no-control-character rule for a control name.
+//! shoes refuses a duplicate within each of these: rule groups and rule-set
+//! groups, which share one set ("duplicate or empty rule group name",
+//! src/rule_set/mod.rs:607-626; a second `rule_group` is also "rule group
+//! already exists", src/config/validate.rs:192-201), named PEMs (`named pem
+//! already exists`, validate.rs:219), DNS groups (`dns group already exists`,
+//! validate.rs:228) and certificate sources (`invalid or duplicate
+//! certificate_source name`, src/certificates/mod.rs:656). Client groups,
+//! their named chain members and the explicit `name` of servers and TUNs
+//! share one set of control names (`claim` in src/control/catalog.rs:214-262,
+//! "invalid or duplicate control name"); the hub always has a controller, so
+//! that set is always live, and a client group also has its own map
+//! (validate.rs:187). Kinds in different namespaces don't clash: a
+//! `rule_group: x` and a `client_group: x` are fine. This looks across the
+//! form-managed rows (enabled or not, so re-enabling one can never clash),
+//! the custom text and main.yaml. A clash between two main.yaml items is not
+//! reported: the panel can't edit that file and `shoes check` catches real
+//! duplicates there. The explicit `name` of an inline client, wherever it is
+//! nested in an entry, and of a client group's `{name, chain}` member claim a
+//! control name too (see [`inline_client_names`]) and are checked here. So
+//! are the names shoes reserves: `DIRECT`, `REJECT` and `GLOBAL` as any
+//! control name, and `direct` as a client group (see [`RESERVED`]). Names
+//! that shoes derives (`inbound-N`, `tun-N`, `client-N-k`, `chain-N-k`) still
+//! aren't, nor the 1–256 character, no-control-character rule for a control
+//! name.
 //!
-//! The singletons are checked the same way: shoes allows one `global_limits`
-//! and one `cache_file_path` across all files ("… may only be specified once
-//! across all config files", validate.rs:138, :147), so each counts as one
-//! name in a namespace of its own (see [`SINGLETONS`]).
+//! The singletons are checked the same way: shoes allows one `global_settings`
+//! (written `global_limits` too, its old name) and one `cache_file_path`
+//! across all files ("… may only be specified once across all config files",
+//! validate.rs:157, :167), so each counts as one name in a namespace of its
+//! own (see [`SINGLETONS`]).
 
 use std::collections::HashMap;
 
@@ -42,13 +46,13 @@ use super::{Problem, ProblemSource};
 /// first, then each nested client's).
 const INLINE: &str = "client";
 
-/// The control names shoes keeps for itself (src/control/catalog.rs:205-216):
+/// The control names shoes keeps for itself (src/control/catalog.rs:214-218):
 /// no server, TUN, client group or inline client may take one ("invalid or
 /// duplicate control name: GLOBAL").
 const RESERVED: [&str; 3] = ["DIRECT", "REJECT", "GLOBAL"];
 
-/// shoes' built-in client group (validate.rs:98-101): a `client_group: direct`
-/// is refused as "client group already exists: direct" (validate.rs:~159).
+/// shoes' built-in client group (validate.rs:112-120): a `client_group: direct`
+/// is refused as "client group already exists: direct" (validate.rs:567-568).
 const BUILTIN_GROUP: &str = "direct";
 
 /// Why shoes refuses a name whatever else is defined, if it does.
@@ -63,29 +67,38 @@ fn reserved(key: &str, name: &str) -> Option<&'static str> {
 }
 
 /// The top-level keys whose string value defines a name.
-const NAME_KEYS: [&str; 6] = [
+const NAME_KEYS: [&str; 7] = [
     "name",
     "client_group",
+    "rule_source_group",
     "rule_group",
     "pem",
     "dns_group",
     "certificate_source",
 ];
 
-/// Entry kinds shoes allows once across all files (validate.rs:138, :147).
-/// The key stands in for the name, so a second one clashes with the first.
-const SINGLETONS: [&str; 2] = ["global_limits", "cache_file_path"];
+/// Entry kinds shoes allows once across all files (validate.rs:157, :167),
+/// each with the keys that make one: `global_limits` is the old name of
+/// `global_settings`, and the two count as one ("global_settings may only be
+/// specified once across all config files"). The first key stands in for
+/// the name, so a second one clashes with the first.
+const SINGLETONS: [&[&str]; 2] = [&["global_settings", "global_limits"], &["cache_file_path"]];
+
+fn is_singleton(key: &str) -> bool {
+    SINGLETONS.iter().any(|keys| keys[0] == key)
+}
 
 /// The singleton an entry is, as a name entry: `(key, key)`.
 fn singleton(has: impl Fn(&str) -> bool) -> Option<(&'static str, String)> {
     SINGLETONS
         .iter()
-        .find(|key| has(key))
-        .map(|key| (*key, key.to_string()))
+        .find(|keys| keys.iter().any(|key| has(key)))
+        .map(|keys| (keys[0], keys[0].to_string()))
 }
 
 /// The names an entry itself defines: its top-level `name`, `client_group`,
-/// `rule_group`, `pem`, `dns_group`, `certificate_source` string values.
+/// `rule_source_group`, `rule_group`, `pem`, `dns_group`,
+/// `certificate_source` string values.
 pub fn own_names(entry: &Value) -> Vec<(&'static str, String)> {
     let Some(map) = entry.as_object() else {
         return Vec::new();
@@ -114,30 +127,54 @@ fn inline_names(entry: &Value) -> impl Iterator<Item = (&'static str, String)> {
 }
 
 /// The explicit `name` of every inline client in the entry, in the order
-/// shoes visits them (`client_visit::visit_configs`, src/config/client_visit.rs
-/// at v0.3.6): a client group's members; a rule group's rules; a server's
-/// `rules`, then its protocol's nested clients, then its DNS servers; a TUN's
-/// `rules` then DNS; a DNS group's servers. A client's WireGuard
-/// `peer_client_chain` is visited before the client. shoes puts these names in
-/// the same controller namespace as groups, servers and TUNs
-/// (src/control/catalog.rs:~240-265). A client with no `name` claims a derived
-/// one, which isn't returned. A string hop or member is a group reference.
+/// shoes visits them (`client_visit::visit_source_configs`,
+/// src/config/client_visit.rs at v0.3.7): a client group's members; a rule
+/// group's rules; a server's `rules`, then its protocol's nested clients,
+/// then its DNS servers; a TUN's `rules` then DNS; a DNS group's servers. A
+/// client's WireGuard `peer_client_chain` is visited before the client. A
+/// client group's `{name, chain}` members come first, before any client:
+/// shoes claims them right after the group's own name (catalog.rs:229-243).
+/// shoes puts these names in the same controller namespace as groups,
+/// servers and TUNs (catalog.rs:266-292). A client or chain member with no
+/// `name` claims a derived one, which isn't returned. A string hop or member
+/// is a group reference.
 pub fn inline_client_names(entry: &Value) -> Vec<String> {
     let mut names = Vec::new();
     let Some(map) = entry.as_object() else {
         return names;
     };
     if map.contains_key("client_group") {
-        // groups.rs: `client_proxies`, alias `client_proxy`.
-        walk_keys(map, &["client_proxies", "client_proxy"], &mut names, chain);
+        // groups.rs:149-161: `client_chains` (alias `client_chain`), and the
+        // deprecated `client_proxies` (alias `client_proxy`).
+        walk_keys(
+            map,
+            &["client_chains", "client_chain"],
+            &mut names,
+            member_names,
+        );
+        walk_keys(
+            map,
+            &[
+                "client_chains",
+                "client_chain",
+                "client_proxies",
+                "client_proxy",
+            ],
+            &mut names,
+            chain,
+        );
+    } else if map.contains_key("rule_source_group") {
+        // Plain rule sources hold no clients. A remote source's
+        // `download.client_chain` does (rule_set::visit_sources), and comes
+        // with the remote sources' forms (spec 28, stage B).
     } else if map.contains_key("rule_group") {
         walk_keys(map, &["rules", "rule"], &mut names, rules);
     } else if map.contains_key("dns_group") {
-        // dns.rs:196: `dns_servers`, alias `dns_server`.
+        // dns.rs:197: `dns_servers`, alias `dns_server`.
         walk_keys(map, &["dns_servers", "dns_server"], &mut names, dns_specs);
     } else {
-        // Server: rules, protocol, dns (client_visit.rs `visit_configs`);
-        // a TUN has no protocol. server.rs:179 and dns.rs:208 give the aliases.
+        // Server: rules, protocol, dns (client_visit.rs `visit_source_configs`);
+        // a TUN has no protocol. server.rs:179 and dns.rs:211 give the aliases.
         walk_keys(map, &["rules", "rule"], &mut names, rules);
         if let Some(protocol) = map.get("protocol") {
             server_protocol(protocol, &mut names);
@@ -147,6 +184,22 @@ pub fn inline_client_names(entry: &Value) -> Vec<String> {
         }
     }
     names
+}
+
+/// A client group's `{name, chain}` members (`ClientGroupMember`,
+/// groups.rs:81-105): the explicit name of each, in order. A member without
+/// `chain` is a group reference or a one-hop chain, named only through its
+/// inline client, which [`chain`] finds.
+fn member_names(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| member_names(v, out)),
+        Value::Object(member) if member.contains_key("chain") => {
+            if let Some(name) = member.get("name").and_then(Value::as_str) {
+                out.push(name.to_string());
+            }
+        }
+        _ => {}
+    }
 }
 
 type Walker = fn(&Value, &mut Vec<String>);
@@ -212,11 +265,12 @@ fn rules(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// DNS servers: only the option form has a `client_chain` (dns.rs).
+/// DNS servers: only the option form has a `client_chain`, alias
+/// `client_chains` (dns.rs:43-44).
 fn dns_specs(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Array(items) => items.iter().for_each(|v| dns_specs(v, out)),
-        Value::Object(spec) => walk_keys(spec, &["client_chain"], out, chain),
+        Value::Object(spec) => walk_keys(spec, &["client_chain", "client_chains"], out, chain),
         _ => {}
     }
 }
@@ -303,10 +357,12 @@ fn namespace(key: &str) -> (&'static str, &'static str) {
     match key {
         "name" | INLINE => ("control", "name"),
         "client_group" => ("control", "client group"),
+        // One set for both (src/rule_set/mod.rs:607-626).
         "rule_group" => ("rule_group", "rule group"),
+        "rule_source_group" => ("rule_group", "rule-set group"),
         "pem" => ("pem", "pem"),
         "dns_group" => ("dns_group", "dns group"),
-        "global_limits" => ("global_limits", "global_limits"),
+        "global_settings" => ("global_settings", "global_settings"),
         "cache_file_path" => ("cache_file_path", "cache_file_path"),
         _ => ("certificate_source", "certificate source"),
     }
@@ -322,7 +378,7 @@ enum Place {
 
 /// How a message calls a managed row: by its kind's noun and name, as the
 /// panel's pages do ("the panel's DNS group `x`"), a singleton by its noun
-/// ("the panel's global limits"), an unnamed listener by its address ("the
+/// ("the panel's global settings"), an unnamed listener by its address ("the
 /// panel's listener at 0.0.0.0:443"), and otherwise by its id ("the panel's
 /// TUN #3"), never the hub's bare "entry N".
 fn managed_place(row: &ManagedEntry) -> String {
@@ -483,7 +539,7 @@ pub fn name_clashes(managed: &[ManagedEntry], custom: &str, main_yaml: &str) -> 
                     source: ProblemSource::Rules,
                     line: place.line().or_else(|| other.line()),
                     entry: None,
-                    message: if SINGLETONS.contains(key) {
+                    message: if is_singleton(key) {
                         format!(
                             "{label} is already defined by {}; shoes allows one",
                             other.describe()
@@ -552,8 +608,8 @@ mod tests {
             "the panel's TUN `t`"
         );
         assert_eq!(
-            place(7, json!({ "global_limits": {} })),
-            "the panel's global limits"
+            place(7, json!({ "global_settings": {} })),
+            "the panel's global settings"
         );
         assert_eq!(
             place(8, json!({ "cache_file_path": "/x" })),
@@ -600,21 +656,41 @@ mod tests {
     }
 
     #[test]
-    fn second_global_limits_is_refused() {
+    fn second_global_settings_is_refused() {
         let managed = [row(
             1,
             false,
-            json!({ "global_limits": { "max_connections": 9 } }),
+            json!({ "global_settings": { "max_connections": 9 } }),
         )];
-        let p = name_clashes(&managed, "- global_limits:\n    max_streams: 4\n", "");
+        let p = name_clashes(&managed, "- global_settings:\n    max_streams: 4\n", "");
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].line, Some(1));
         assert_eq!(
             p[0].message,
-            "global_limits is already defined by the panel's global limits; shoes allows one"
+            "global_settings is already defined by the panel's global settings; shoes allows one"
         );
         // A null value is still the entry (all defaults).
-        assert_eq!(name_clashes(&managed, "- global_limits:\n", "").len(), 1);
+        assert_eq!(name_clashes(&managed, "- global_settings:\n", "").len(), 1);
+    }
+
+    /// shoes 0.3.7 counts `global_limits`, the old name, as `global_settings`:
+    /// "global_settings may only be specified once across all config files".
+    #[test]
+    fn global_limits_counts_as_global_settings() {
+        let managed = [row(1, true, json!({ "global_settings": {} }))];
+        let p = name_clashes(&managed, "- global_limits:\n    max_streams: 4\n", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "global_settings is already defined by the panel's global settings; shoes allows one"
+        );
+        let managed = [row(1, true, json!({ "global_limits": {} }))];
+        let p = name_clashes(&managed, "", "- global_settings: null\n");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "global_settings is already defined by the panel's global settings; shoes allows one"
+        );
     }
 
     #[test]
@@ -632,11 +708,11 @@ mod tests {
     #[test]
     fn one_of_each_singleton_is_fine() {
         let managed = [
-            row(1, true, json!({ "global_limits": {} })),
+            row(1, true, json!({ "global_settings": {} })),
             row(2, true, json!({ "cache_file_path": "/tmp/a.json" })),
         ];
         assert!(
-            name_clashes(&managed, "- rule_group: global_limits\n  rules: []\n", "").is_empty()
+            name_clashes(&managed, "- rule_group: global_settings\n  rules: []\n", "").is_empty()
         );
     }
 
@@ -1046,5 +1122,131 @@ mod tests {
         assert!(name_clashes(&managed, "", "").is_empty());
         let allow = json!({ "rules": [{ "action": "allow", "client_chain": client("a") }] });
         assert_eq!(inline_client_names(&allow), ["a"]);
+    }
+
+    /// Confirmed with the pinned shoes 0.3.7: a `rule_source_group: x` beside
+    /// a `rule_group: x` is "duplicate or empty rule group name: x", and so
+    /// are two `rule_source_group: x`.
+    #[test]
+    fn rule_groups_and_rule_set_groups_share_names() {
+        let managed = [row(
+            1,
+            true,
+            json!({ "rule_group": "x", "rules": [{ "masks": "a.example", "action": "block" }] }),
+        )];
+        let p = name_clashes(&managed, "- rule_source_group: x\n  rules: [a.srs]\n", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(p[0].line, Some(1));
+        assert_eq!(
+            p[0].message,
+            "rule-set group `x` is already defined by the panel's rule group `x`"
+        );
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "rule_source_group": "y", "rules": ["a.srs"] }),
+            ),
+            row(
+                2,
+                true,
+                json!({ "rule_source_group": "y", "rules": ["b.srs"] }),
+            ),
+            row(3, true, json!({ "rule_group": "y", "rules": [] })),
+        ];
+        let msgs: Vec<_> = name_clashes(&managed, "", "")
+            .into_iter()
+            .map(|p| p.message)
+            .collect();
+        assert_eq!(
+            msgs,
+            [
+                "rule-set group `y` is already defined by the panel's rule-set group `y`",
+                "rule group `y` is already defined by the panel's rule-set group `y`",
+            ]
+        );
+        // Still apart from the other namespaces.
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "rule_source_group": "z", "rules": ["a.srs"] }),
+            ),
+            row(
+                2,
+                true,
+                json!({ "client_group": "z", "client_chains": ["direct"] }),
+            ),
+            row(
+                3,
+                true,
+                json!({ "dns_group": "z", "dns_servers": ["system"] }),
+            ),
+        ];
+        assert!(name_clashes(&managed, "", "").is_empty());
+    }
+
+    /// A client group's `{name, chain}` member claims a control name
+    /// (src/control/catalog.rs:229-243 at v0.3.7), so it clashes with a
+    /// listener's name: the pinned shoes 0.3.7 says "invalid or duplicate
+    /// control name: edge".
+    #[test]
+    fn named_chain_member_clashes_with_server_name() {
+        let managed = [
+            row(
+                1,
+                true,
+                json!({ "client_group": "g", "type": "selector", "client_chains": [
+                    { "name": "edge", "chain": ["nl", "direct"] },
+                    { "chain": ["direct"] },
+                ] }),
+            ),
+            row(2, true, json!({ "name": "edge", "address": "a:1" })),
+        ];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `edge` is already defined by the panel's exit `g`"
+        );
+        // The group's own name repeated by a member is a clash in one entry.
+        let managed = [row(
+            1,
+            true,
+            json!({ "client_group": "g", "client_chain": { "name": "g", "chain": ["direct"] } }),
+        )];
+        let p = name_clashes(&managed, "", "");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert_eq!(
+            p[0].message,
+            "name `g` is defined more than once in the panel's exit `g`"
+        );
+    }
+
+    #[test]
+    fn group_chains_are_walked_into_chain_and_pool() {
+        let entry = json!({ "client_group": "g", "client_chains": [
+            { "name": "m1", "chain": [{ "pool": [client("p1"), "x"] }, client("h2")] },
+            { "chain": [client("only")] },
+            "nl",
+        ] });
+        // The members' names first (shoes claims them right after the
+        // group's), then the inline clients in visit order.
+        assert_eq!(inline_client_names(&entry), ["m1", "p1", "h2", "only"]);
+        // One sequential chain `[a, b]`, with an inline hop.
+        let entry = json!({ "client_group": "g", "client_chain": ["nl", client("h")] });
+        assert_eq!(inline_client_names(&entry), ["h"]);
+        // The deprecated spelling walks as before.
+        let entry = json!({ "client_group": "g", "client_proxies": [client("a"), { "pool": [client("b")] }] });
+        assert_eq!(inline_client_names(&entry), ["a", "b"]);
+        // A `name` beside `chain` in a rule's chain is no member: rules have
+        // no named alternatives.
+        let entry = json!({ "address": "a:1", "rules": [{ "masks": "::/0",
+            "client_chains": [{ "name": "n", "chain": [client("c")] }] }] });
+        assert_eq!(inline_client_names(&entry), ["c"]);
+        // DNS's `client_chains` alias.
+        let entry = json!({ "dns_group": "d", "dns_servers": [{ "url": "tls://1.1.1.1",
+            "client_chains": [{ "chain": [client("d1")] }] }] });
+        assert_eq!(inline_client_names(&entry), ["d1"]);
     }
 }
