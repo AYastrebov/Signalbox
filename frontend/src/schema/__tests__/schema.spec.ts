@@ -37,8 +37,8 @@ describe('shoes config schema', () => {
   })
 
   it('has every example from the shoes release', () => {
-    // shoes v0.3.6 ships 54 example configs.
-    expect(fixtures.length).toBeGreaterThanOrEqual(54)
+    // shoes v0.3.7 ships 62 example configs.
+    expect(fixtures.length).toBeGreaterThanOrEqual(62)
   })
 
   it('describes every property for hover', () => {
@@ -70,7 +70,7 @@ describe('shoes config schema', () => {
     expect(validate.errors ?? null).toBeNull()
   })
 
-  // Each of these fails `shoes check` at v0.3.6, so the schema must flag it too.
+  // Each of these fails `shoes check` at v0.3.7, so the schema must flag it too.
   // This keeps the fixture test from passing against a schema that accepts anything.
   // Each names the error that says why, so a schema rejecting it for another
   // reason doesn't pass for the right one.
@@ -88,8 +88,22 @@ describe('shoes config schema', () => {
     ['an unknown key in a closed protocol', [{ address: '0.0.0.0:1080', protocol: { type: 'ss', cipher: 'aes-128-gcm', password: 'x', extra: 1 } }], extra('/0/protocol', 'extra')],
     ['a rule action other than allow or block', [{ ...socks, rules: [{ masks: '0.0.0.0/0', action: 'drop' }] }], { instancePath: '/0/rules/0/action', keyword: 'enum', params: { allowedValues: ['allow', 'block', null] } }],
     ['the removed rule_set entry', [{ rule_set: 'x', rules: [] }], { instancePath: '/0', keyword: 'not' }],
-    ['an entry with no known key', [{ global_settings: { max_connections: 10 } }], extra('/0', 'global_settings')],
-    ['client_chains on a client_group', [{ client_group: 'g', client_chains: ['direct'] }], extra('/0', 'client_chains')],
+    ['an entry with no known key', [{ global_limit: { max_connections: 10 } }], extra('/0', 'global_limit')],
+    ['rule_cache_dir outside global_settings', [{ rule_cache_dir: '/var/cache/shoes' }], { instancePath: '/0', keyword: 'not' }],
+    ['an unknown key in global_settings', [{ global_settings: { bogus: 1 } }], extra('/0/global_settings', 'bogus')],
+    ['global_settings and global_limits in one entry', [{ global_settings: {}, global_limits: {} }], { instancePath: '/0', keyword: 'not' }],
+    ['an unknown key in ntp', [{ global_settings: { ntp: { server: 'time.example:123', bogus: 1 } } }], extra('/0/global_settings/ntp', 'bogus')],
+    ['the removed fallback group type', [{ client_group: 'g', type: 'fallback', client_proxies: ['direct'] }], { instancePath: '/0/type', keyword: 'enum' }],
+    ['the removed health_check', [{ client_group: 'g', client_proxies: ['direct'], health_check: { url: 'https://a.example/', interval_secs: 30 } }], extra('/0', 'health_check')],
+    ['client_chains and client_proxies in one group', [{ client_group: 'g', client_chains: ['direct'], client_proxies: ['direct'] }], { instancePath: '/0', keyword: 'not' }],
+    ['an unknown key in a {chain} member', [{ client_group: 'g', client_chains: [{ chain: ['direct'], bogus: 1 }] }], extra('/0/client_chains/0', 'bogus')],
+    ['a bare string in a rule_group', [{ rule_group: 'g', rules: ['a.srs'] }], { instancePath: '/0/rules/0', keyword: 'type', params: { type: 'object' } }],
+    ['the renamed {rule_group} predicate', [{ ...socks, rules: [{ masks: { rule_group: 'x' } }] }], extra('/0/rules/0/masks', 'rule_group')],
+    ['conditions and masks in one rule', [{ ...socks, rules: [{ masks: '0.0.0.0/0', conditions: { any_destination: true } }] }], { instancePath: '/0/rules/0', keyword: 'not' }],
+    ['a source key in a rule without a source', [{ ...socks, rules: [{ masks: '0.0.0.0/0', format: 'srs' }] }], { instancePath: '/0/rules/0', keyword: 'not' }],
+    ['a network other than tcp or udp', [{ ...socks, rules: [{ conditions: { network: 'quic' } }] }], { instancePath: '/0/rules/0/conditions/network', keyword: 'enum' }],
+    ['an unknown key in a hysteria2 client', [{ client_group: 'g', client_chains: [{ address: 'h.example:443', protocol: { type: 'hysteria2', password: 'p', bogus: 1 } }] }], extra('/0/client_chains/0/protocol', 'bogus')],
+    ['hosts: null on a DNS group', [{ dns_group: 'd', hosts: null, dns_servers: 'system' }], { instancePath: '/0/hosts', keyword: 'type' }],
     ['a pem with both path and data', [{ pem: 'p', path: 'a.pem', data: 'x' }], { instancePath: '/0', keyword: 'oneOf', params: { passingSchemas: [0, 1] } }],
     ['an unknown key in a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', bogus: 1 }] }], extra('/0/dns_servers/0', 'bogus')],
     ['an unknown key in a certificate source', [{ certificate_source: 'c', type: 'files', cert: '/a.crt', key: '/a.key', bogus: 1 }], extra('/0', 'bogus')],
@@ -99,7 +113,7 @@ describe('shoes config schema', () => {
     expect(validate.errors).toContainEqual(expect.objectContaining({ ...expected, params: expect.objectContaining(expected.params ?? {}) }))
   })
 
-  // shoes v0.3.6 ignores unknown keys in protocols without deny_unknown_fields.
+  // shoes v0.3.7 ignores unknown keys in protocols without deny_unknown_fields.
   it('accepts an unknown key where shoes ignores it', () => {
     validate([{ address: '0.0.0.0:1080', protocol: { type: 'socks', bogus: 1 } }])
     expect(validate.errors ?? null).toBeNull()
@@ -111,7 +125,6 @@ describe('shoes config schema', () => {
   it.each<[string, unknown]>([
     ['fake_ip: null in a server dns', socksWith({ dns: { fake_ip: null, servers: 'd' } })],
     ['dns: null on a server', socksWith({ dns: null })],
-    ['name: null on a server', socksWith({ name: null })],
     ['tcp_settings and quic_settings: null on a server', socksWith({ tcp_settings: null, quic_settings: null })],
     ['fake_ip: null in a dns_group', [{ dns_group: 'd', fake_ip: null, dns_servers: 'system' }]],
     ['optional DNS server fields as null', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', server_name: null, bootstrap_url: null }] }]],
@@ -120,6 +133,11 @@ describe('shoes config schema', () => {
     ['optional client fields as null', [{ client_group: 'g', client_proxies: [{ name: null, tcp_settings: null, quic_settings: null, protocol: { type: 'direct' } }] }]],
     ['url-test group options as null', [{ client_group: 'g', client_proxies: ['direct'], default: null, url: null, interval: null, lazy: null }]],
     ['optional vless server fields as null', socksWith({ protocol: { type: 'vless', user_id: 'u', encryption_limits: null, fallback: null } })],
+    ['global_settings: null', [{ global_settings: null }]],
+    ['global_settings keys as null', [{ global_settings: { rule_cache_dir: null, default_dns: null, ntp: null, max_connections: null } }]],
+    ['a {chain} member name as null', [{ client_group: 'g', client_chains: [{ name: null, chain: ['direct'] }] }]],
+    ['optional hysteria2 fields as null', [{ client_group: 'g', client_chains: [{ address: 'h.example:443', protocol: { type: 'hysteria2', password: 'p', obfs: null, hopping: { ports: '443', interval_secs: null } } }] }]],
+    ['optional rule-set source fields as null', [{ rule_group: 'g', rules: [{ path: 'a.srs', format: null, behavior: null, code: null, url: null, action: null }] }]],
   ])('accepts %s', (_label, config) => {
     validate(config)
     expect(validate.errors ?? null).toBeNull()
@@ -130,7 +148,8 @@ describe('shoes config schema', () => {
     ['transport: null on a server', socksWith({ transport: null }), '/0/transport'],
     ['native_cache_secs: null on a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'system', native_cache_secs: null }] }], '/0/dns_servers/0/native_cache_secs'],
     ['cache_file_path: null', [{ cache_file_path: null }], '/0/cache_file_path'],
-    ['health_check: null on a group', [{ client_group: 'g', type: 'fallback', client_proxies: ['direct'], health_check: null }], '/0/health_check'],
+    ['name: null on a server', socksWith({ name: null }), '/0/name'],
+    ['client_chains: null on a group', [{ client_group: 'g', client_chains: null }], '/0/client_chains'],
   ])('still rejects %s', (_label, config, path) => {
     expect(validate(config)).toBe(false)
     expect(validate.errors).toContainEqual(expect.objectContaining({ instancePath: path }))

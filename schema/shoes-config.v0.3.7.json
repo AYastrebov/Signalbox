@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v0.3.6.json",
+  "$id": "https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v0.3.7.json",
   "title": "shoes config",
-  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.6. Hints only; shoes check is authoritative.",
-  "x-shoes-version": "0.3.6",
+  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.7. Hints only; shoes check is authoritative.",
+  "x-shoes-version": "0.3.7",
   "type": "array",
   "items": {
     "$ref": "#/$defs/entry"
@@ -340,9 +340,12 @@
           "description": "HTTP/2 stream flow-control window in bytes."
         },
         "h2_connection_window_bytes": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
-          "description": "HTTP/2 connection flow-control window in bytes."
+          "description": "HTTP/2 connection flow-control window in bytes, 65535 or more. Defaults to 64 MiB on a client and 8 MiB on a server."
         },
         "setup_timeout_secs": {
           "type": "integer",
@@ -453,7 +456,11 @@
             },
             "client_chain": {
               "$ref": "#/$defs/clientChains",
-              "description": "Proxy chain used to reach this DNS server. UDP and H3 servers need a direct chain."
+              "description": "Proxy chain used to reach this DNS server: a list of hops is one chain, a → b; [{chain: [a]}, {chain: [b]}] are alternatives. UDP and H3 servers need a direct chain."
+            },
+            "client_chains": {
+              "$ref": "#/$defs/clientChains",
+              "description": "Alias of `client_chain`. Proxy chain used to reach this DNS server: a list of hops is one chain, a → b; [{chain: [a]}, {chain: [b]}] are alternatives. UDP and H3 servers need a direct chain."
             },
             "bootstrap_url": {
               "type": [
@@ -507,6 +514,24 @@
         }
       ]
     },
+    "dnsHosts": {
+      "type": "object",
+      "description": "Static DNS answers: hostname → an IP address or a list of them, answered with TTL 60 before any server is asked.",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        ]
+      }
+    },
     "dnsServers": {
       "description": "DNS servers: a dns_group name, a server, or a list of servers.",
       "anyOf": [
@@ -529,9 +554,12 @@
         "object",
         "null"
       ],
-      "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+      "description": "DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.",
       "additionalProperties": false,
       "properties": {
+        "hosts": {
+          "$ref": "#/$defs/dnsHosts"
+        },
         "fake_ip": {
           "description": "Fake-IP DNS: true for defaults, false to disable, or options.",
           "anyOf": [
@@ -555,15 +583,55 @@
     },
     "ruleSource": {
       "type": "object",
-      "description": "A local rule-set file.",
+      "description": "A rule-set source: a local file (path) or a remote list (url, with download).",
       "additionalProperties": false,
-      "required": [
-        "path"
+      "anyOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "url"
+          ]
+        }
       ],
       "properties": {
         "path": {
           "type": "string",
-          "description": "Rule-set file path, relative to this config file."
+          "description": "Rule-set file path, relative to this config file. For a remote source, where the download is cached."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Remote rule-set URL (http or https), downloaded by shoes and refreshed every update_interval. shoes check never downloads."
+        },
+        "download": {
+          "description": "How to fetch a remote rule-set source. Both keys are required for a remote source.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ruleDownload"
+            }
+          ]
+        },
+        "update_interval": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How often to refresh a remote source, such as \"24h\" or \"30m\"; 1s to 365d.",
+          "default": "24h",
+          "examples": [
+            "24h",
+            "12h",
+            "30m"
+          ]
         },
         "format": {
           "enum": [
@@ -576,7 +644,7 @@
             "geoip_dat",
             null
           ],
-          "description": "File format. Inferred from the extension when omitted."
+          "description": "File format. Inferred from the content or extension when omitted."
         },
         "behavior": {
           "enum": [
@@ -603,6 +671,25 @@
         }
       }
     },
+    "ruleDownload": {
+      "type": "object",
+      "description": "How to fetch a remote rule-set source. Both keys are required for a remote source.",
+      "additionalProperties": false,
+      "required": [
+        "client_chain",
+        "bootstrap_url"
+      ],
+      "properties": {
+        "client_chain": {
+          "$ref": "#/$defs/clientChain",
+          "description": "Proxy chain the download goes through, such as direct."
+        },
+        "bootstrap_url": {
+          "type": "string",
+          "description": "Resolver for the download host: direct, or an inline TCP DNS URL with an IP, or system."
+        }
+      }
+    },
     "maskPredicate": {
       "type": "object",
       "description": "A typed predicate with exactly one key.",
@@ -610,6 +697,21 @@
       "maxProperties": 1,
       "additionalProperties": false,
       "properties": {
+        "masks": {
+          "description": "Mask strings (CIDR, ip:port or hostname): one, or a nonempty list matching any of them. Use it to put masks inside all, any or not.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ]
+        },
         "any_destination": {
           "type": "boolean",
           "description": "Match every destination."
@@ -679,9 +781,49 @@
           },
           "description": "Destination port ranges, \"start:end\"."
         },
-        "rule_group": {
+        "network": {
+          "description": "Match the transport: tcp or udp, or a list.",
+          "anyOf": [
+            {
+              "enum": [
+                "tcp",
+                "udp"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "tcp",
+                  "udp"
+                ]
+              }
+            }
+          ]
+        },
+        "protocol": {
+          "description": "Match a UDP protocol sniffed from the first datagram: stun or dtls, or a list. The listener then peeks at UDP traffic.",
+          "anyOf": [
+            {
+              "enum": [
+                "stun",
+                "dtls"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "stun",
+                  "dtls"
+                ]
+              }
+            }
+          ]
+        },
+        "rule_source_group": {
           "type": "string",
-          "description": "Match the sources of this rule_group."
+          "description": "Match the sources of this rule_source_group."
         },
         "all": {
           "type": "array",
@@ -706,7 +848,7 @@
       }
     },
     "masks": {
-      "description": "What a rule matches: a mask string (CIDR, ip:port or hostname), a list (any of them), a typed predicate, or a rule-set file {path}.",
+      "description": "What a rule matches: a mask string (CIDR, ip:port or hostname), a list (any of them), a typed predicate, or a rule-set source {path} or {url}.",
       "anyOf": [
         {
           "type": "string",
@@ -733,9 +875,14 @@
     },
     "rule": {
       "type": "object",
-      "description": "A routing rule: masks to match and what to do with matching traffic.",
+      "description": "A routing rule: what to match (conditions, or a flat rule-set source) and what to do with matching traffic.",
       "additionalProperties": false,
       "anyOf": [
+        {
+          "required": [
+            "conditions"
+          ]
+        },
         {
           "required": [
             "masks"
@@ -745,16 +892,129 @@
           "required": [
             "mask"
           ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "url"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "conditions",
+                  "masks"
+                ]
+              },
+              {
+                "required": [
+                  "conditions",
+                  "mask"
+                ]
+              },
+              {
+                "required": [
+                  "masks",
+                  "mask"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "url"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "conditions"
+                  ]
+                },
+                {
+                  "required": [
+                    "masks"
+                  ]
+                },
+                {
+                  "required": [
+                    "mask"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "format"
+                  ]
+                },
+                {
+                  "required": [
+                    "behavior"
+                  ]
+                },
+                {
+                  "required": [
+                    "code"
+                  ]
+                },
+                {
+                  "required": [
+                    "attributes"
+                  ]
+                },
+                {
+                  "required": [
+                    "download"
+                  ]
+                },
+                {
+                  "required": [
+                    "update_interval"
+                  ]
+                }
+              ]
+            }
+          }
         }
       ],
       "properties": {
+        "conditions": {
+          "$ref": "#/$defs/masks",
+          "description": "What this rule matches: masks, predicates, all/any/not, or a rule-set source."
+        },
         "masks": {
           "$ref": "#/$defs/masks",
-          "description": "Destinations this rule matches."
+          "description": "Alias of `conditions`. What this rule matches: masks, predicates, all/any/not, or a rule-set source."
         },
         "mask": {
           "$ref": "#/$defs/masks",
-          "description": "Alias of `masks`. Destinations this rule matches."
+          "description": "Alias of `conditions`. What this rule matches: masks, predicates, all/any/not, or a rule-set source."
         },
         "no_resolve": {
           "type": "boolean",
@@ -792,6 +1052,77 @@
         "client_proxy": {
           "$ref": "#/$defs/clientSelections",
           "description": "Alias of `client_proxies`. Deprecated: use client_chains. Proxies for matching traffic; several form a pool."
+        },
+        "path": {
+          "type": "string",
+          "description": "Flat rule-set source: Rule-set file path, relative to this config file. For a remote source, where the download is cached."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Flat rule-set source: Remote rule-set URL (http or https), downloaded by shoes and refreshed every update_interval. shoes check never downloads."
+        },
+        "download": {
+          "description": "Flat rule-set source: How to fetch a remote rule-set source. Both keys are required for a remote source.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ruleDownload"
+            }
+          ]
+        },
+        "update_interval": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Flat rule-set source: How often to refresh a remote source, such as \"24h\" or \"30m\"; 1s to 365d.",
+          "default": "24h",
+          "examples": [
+            "24h",
+            "12h",
+            "30m"
+          ]
+        },
+        "format": {
+          "enum": [
+            "srs",
+            "singbox_json",
+            "mihomo_yaml",
+            "mihomo_text",
+            "mrs",
+            "geosite_dat",
+            "geoip_dat",
+            null
+          ],
+          "description": "Flat rule-set source: File format. Inferred from the content or extension when omitted."
+        },
+        "behavior": {
+          "enum": [
+            "domain",
+            "ipcidr",
+            "classical",
+            null
+          ],
+          "description": "Flat rule-set source: Mihomo rule-set behavior."
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Flat rule-set source: Geosite or GeoIP code to load from a .dat file."
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Flat rule-set source: Geosite attributes to filter by."
         }
       }
     },
@@ -823,18 +1154,15 @@
         }
       ]
     },
-    "ruleGroupItem": {
-      "description": "A rule, a rule-set file path, or a rule-set file object. A group holds either rules or files, not both.",
+    "ruleSourceItem": {
+      "description": "A rule-set file path, a rule-set source {path} or {url}, or a rule expression (masks, predicates, all/any/not).",
       "anyOf": [
         {
           "type": "string",
           "description": "A rule-set file path."
         },
         {
-          "$ref": "#/$defs/ruleSource"
-        },
-        {
-          "$ref": "#/$defs/rule"
+          "$ref": "#/$defs/masks"
         }
       ]
     },
@@ -941,6 +1269,56 @@
         },
         {
           "$ref": "#/$defs/client"
+        }
+      ]
+    },
+    "clientGroupMember": {
+      "description": "A group member: a client_group name, an inline client, a list of hops (one chain, in order), or {chain: [hops]} with an optional name.",
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A client_group name; \"direct\" is built in."
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/clientChainHop"
+          },
+          "minItems": 1
+        },
+        {
+          "$ref": "#/$defs/client"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chain"
+          ],
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Label for this member in the dashboard and controller (a Relay node)."
+            },
+            "chain": {
+              "description": "Hops in order, first to last.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/clientChainHop"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/clientChainHop"
+                  },
+                  "minItems": 1
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -1711,6 +2089,19 @@
           },
           "description": "Headers the request must carry."
         },
+        "max_early_data": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Accept up to this many bytes of early data in the handshake; 0 (default) turns it off.",
+          "default": 0
+        },
+        "early_data_header_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Header that carries the early data, such as Sec-WebSocket-Protocol. Without it the data goes in the path. Needs max_early_data."
+        },
         "protocol": {
           "$ref": "#/$defs/serverProtocol",
           "description": "Protocol carried inside WebSocket."
@@ -1812,6 +2203,69 @@
         }
       }
     },
+    "hysteria2Obfs": {
+      "type": "object",
+      "description": "Salamander obfuscation; the server must use the same password.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "password"
+      ],
+      "properties": {
+        "type": {
+          "const": "salamander",
+          "description": "The obfuscation type: salamander."
+        },
+        "password": {
+          "type": "string",
+          "description": "Salamander password, at least 4 bytes.",
+          "minLength": 4
+        }
+      }
+    },
+    "hysteria2Hopping": {
+      "type": "object",
+      "description": "Port hopping: move between the listed server ports on a timer.",
+      "additionalProperties": false,
+      "required": [
+        "ports"
+      ],
+      "properties": {
+        "ports": {
+          "type": "string",
+          "description": "Server ports: a comma-separated list of ports and start-end ranges.",
+          "examples": [
+            "20000-50000",
+            "443,8443,20000-20100"
+          ]
+        },
+        "interval_secs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "description": "Seconds between hops, at least 5. Use this or min/max_interval_secs.",
+          "default": 30
+        },
+        "min_interval_secs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "description": "Shortest random hop interval in seconds, at least 5 (with max_interval_secs)."
+        },
+        "max_interval_secs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "description": "Longest random hop interval in seconds (with min_interval_secs)."
+        }
+      }
+    },
     "serverProtocol": {
       "type": "object",
       "description": "Server protocol, chosen by type.",
@@ -1846,9 +2300,10 @@
             "http+socks",
             "socks+http",
             "naiveproxy",
-            "naive"
+            "naive",
+            "sudoku_mask"
           ],
-          "description": "Protocol type.\nwireguard: WireGuard server.\nxhttp / splithttp: XHTTP (SplitHTTP) server.\nhttp: HTTP proxy server.\nsocks / socks5: SOCKS5 server.\nshadowsocks / ss: Shadowsocks server.\nsnell: Snell server.\nvless: VLESS server.\ntrojan: Trojan server.\ntls: TLS, REALITY and ShadowTLS server, routed by SNI.\nvmess: VMess server (AEAD only).\nanytls: AnyTLS server (use inside TLS).\nwebsocket / ws: WebSocket server.\nportforward / forward: Port forwarding to fixed destinations.\nhysteria2: Hysteria2 server (transport quic).\ntuicv5 / tuic: TUIC v5 server (transport quic).\nmixed / http+socks / socks+http: HTTP and SOCKS5 on one port.\nnaiveproxy / naive: NaiveProxy server (use inside TLS)."
+          "description": "Protocol type.\nwireguard: WireGuard server.\nxhttp / splithttp: XHTTP (SplitHTTP) server.\nhttp: HTTP proxy server.\nsocks / socks5: SOCKS5 server.\nshadowsocks / ss: Shadowsocks server.\nsnell: Snell server.\nvless: VLESS server.\ntrojan: Trojan server.\ntls: TLS, REALITY and ShadowTLS server, routed by SNI.\nvmess: VMess server (AEAD only).\nanytls: AnyTLS server (use inside TLS).\nwebsocket / ws: WebSocket server.\nportforward / forward: Port forwarding to fixed destinations.\nhysteria2: Hysteria2 server (transport quic).\ntuicv5 / tuic: TUIC v5 server (transport quic).\nmixed / http+socks / socks+http: HTTP and SOCKS5 on one port.\nnaiveproxy / naive: NaiveProxy server (use inside TLS).\nsudoku_mask: Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only)."
         }
       },
       "allOf": [
@@ -2862,6 +3317,96 @@
               }
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "sudoku_mask"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only).",
+            "properties": {
+              "type": {
+                "description": "Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only)."
+              },
+              "password": {
+                "type": "string",
+                "description": "Mask password; both sides must match."
+              },
+              "ascii": {
+                "type": "string",
+                "description": "Byte layout: entropy (default) or ascii, also prefer_entropy or prefer_ascii.",
+                "examples": [
+                  "entropy",
+                  "ascii",
+                  "prefer_entropy",
+                  "prefer_ascii"
+                ]
+              },
+              "custom_table": {
+                "type": "string",
+                "description": "A custom table pattern for the entropy layout."
+              },
+              "customTable": {
+                "type": "string",
+                "description": "Alias of `custom_table`. A custom table pattern for the entropy layout."
+              },
+              "custom_tables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Custom table patterns, one layout each."
+              },
+              "customTables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Alias of `custom_tables`. Custom table patterns, one layout each."
+              },
+              "padding_min": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Minimum padding percentage, up to 100.",
+                "default": 0
+              },
+              "paddingMin": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Alias of `padding_min`. Minimum padding percentage, up to 100.",
+                "default": 0
+              },
+              "padding_max": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum padding percentage, up to 100.",
+                "default": 0
+              },
+              "paddingMax": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Alias of `padding_max`. Maximum padding percentage, up to 100.",
+                "default": 0
+              },
+              "protocol": {
+                "$ref": "#/$defs/serverProtocol",
+                "description": "Protocol carried inside the mask."
+              }
+            },
+            "required": [
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
         }
       ]
     },
@@ -2896,9 +3441,14 @@
             "noop",
             "anytls",
             "naiveproxy",
-            "naive"
+            "naive",
+            "hysteria2",
+            "hy2",
+            "tuic",
+            "tuicv5",
+            "sudoku_mask"
           ],
-          "description": "Protocol type.\ndirect: Connect directly.\nwireguard: WireGuard client (hop 0 only).\nhttp: HTTP CONNECT proxy client.\nsocks / socks5: SOCKS5 client.\nshadowsocks / ss: Shadowsocks client.\nsnell: Snell client.\nvless: VLESS client.\ntrojan: Trojan client.\nreality: REALITY client.\nshadowtls: ShadowTLS v3 client.\ntls: TLS client.\nvmess: VMess client (AEAD only).\nwebsocket / ws: WebSocket client.\nxhttp / splithttp: XHTTP (SplitHTTP) client.\nportforward / noop: No protocol: pass the stream through as is.\nanytls: AnyTLS client (use inside TLS).\nnaiveproxy / naive: NaiveProxy client (use inside TLS)."
+          "description": "Protocol type.\ndirect: Connect directly.\nwireguard: WireGuard client (hop 0 only).\nhttp: HTTP CONNECT proxy client.\nsocks / socks5: SOCKS5 client.\nshadowsocks / ss: Shadowsocks client.\nsnell: Snell client.\nvless: VLESS client.\ntrojan: Trojan client.\nreality: REALITY client.\nshadowtls: ShadowTLS v3 client.\ntls: TLS client.\nvmess: VMess client (AEAD only).\nwebsocket / ws: WebSocket client.\nxhttp / splithttp: XHTTP (SplitHTTP) client.\nportforward / noop: No protocol: pass the stream through as is.\nanytls: AnyTLS client (use inside TLS).\nnaiveproxy / naive: NaiveProxy client (use inside TLS).\nhysteria2 / hy2: Hysteria2 client (native QUIC, hop 0 only).\ntuic / tuicv5: TUIC v5 client (native QUIC, hop 0 only).\nsudoku_mask: Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only)."
         }
       },
       "allOf": [
@@ -3626,6 +4176,19 @@
                 },
                 "description": "Request headers to send."
               },
+              "max_early_data": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Send up to this many bytes of early data in the handshake; 0 (default) turns it off.",
+                "default": 0
+              },
+              "early_data_header_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Header that carries the early data, such as Sec-WebSocket-Protocol. Without it the data goes in the path. Needs max_early_data."
+              },
               "ping_type": {
                 "$ref": "#/$defs/wsPingType"
               },
@@ -3732,6 +4295,11 @@
                     "type": "integer",
                     "minimum": 0,
                     "description": "Seconds before an idle connection closes."
+                  },
+                  "h2_receive_admission": {
+                    "type": "boolean",
+                    "description": "Admit HTTP/2 downloads against the receive window before opening streams.",
+                    "default": false
                   }
                 }
               },
@@ -3806,6 +4374,29 @@
                   "type": "string"
                 },
                 "description": "Padding scheme lines."
+              },
+              "idle_session_check_interval_secs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Seconds between checks for idle sessions; 5 or less uses 30.",
+                "default": 30
+              },
+              "idle_session_timeout_secs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Seconds an idle session is kept for reuse; 5 or less uses 30.",
+                "default": 30
+              },
+              "min_idle_session": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Idle sessions always kept, however old.",
+                "default": 0
+              },
+              "disable_reuse": {
+                "type": "boolean",
+                "description": "Open a new session for every connection.",
+                "default": false
               }
             },
             "required": [
@@ -3852,6 +4443,210 @@
               "password"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "hysteria2",
+                  "hy2"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Hysteria2 client (native QUIC, hop 0 only).",
+            "properties": {
+              "type": {
+                "description": "Hysteria2 client (native QUIC, hop 0 only)."
+              },
+              "password": {
+                "type": "string",
+                "description": "Hysteria2 password."
+              },
+              "obfs": {
+                "description": "Salamander obfuscation; the server must use the same password.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/hysteria2Obfs"
+                  }
+                ]
+              },
+              "hopping": {
+                "description": "Port hopping: move between the listed server ports on a timer.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/hysteria2Hopping"
+                  }
+                ]
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "password"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "tuic",
+                  "tuicv5"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "TUIC v5 client (native QUIC, hop 0 only).",
+            "properties": {
+              "type": {
+                "description": "TUIC v5 client (native QUIC, hop 0 only)."
+              },
+              "uuid": {
+                "type": "string",
+                "description": "User UUID, hexadecimal."
+              },
+              "password": {
+                "type": "string",
+                "description": "User password."
+              },
+              "udp_relay_mode": {
+                "enum": [
+                  "native",
+                  "quic"
+                ],
+                "description": "How UDP is relayed: native (datagrams, default) or quic (streams).",
+                "default": "native"
+              },
+              "heartbeat_interval_secs": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Seconds between heartbeats, 1-30.",
+                "maximum": 30,
+                "default": 10
+              },
+              "udp_enabled": {
+                "type": "boolean",
+                "description": "Enable UDP relaying.",
+                "default": true
+              }
+            },
+            "required": [
+              "uuid",
+              "password"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "sudoku_mask"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "description": "Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only).",
+            "properties": {
+              "type": {
+                "description": "Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only)."
+              },
+              "password": {
+                "type": "string",
+                "description": "Mask password; both sides must match."
+              },
+              "ascii": {
+                "type": "string",
+                "description": "Byte layout: entropy (default) or ascii, also prefer_entropy or prefer_ascii.",
+                "examples": [
+                  "entropy",
+                  "ascii",
+                  "prefer_entropy",
+                  "prefer_ascii"
+                ]
+              },
+              "custom_table": {
+                "type": "string",
+                "description": "A custom table pattern for the entropy layout."
+              },
+              "customTable": {
+                "type": "string",
+                "description": "Alias of `custom_table`. A custom table pattern for the entropy layout."
+              },
+              "custom_tables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Custom table patterns, one layout each."
+              },
+              "customTables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Alias of `custom_tables`. Custom table patterns, one layout each."
+              },
+              "padding_min": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Minimum padding percentage, up to 100.",
+                "default": 0
+              },
+              "paddingMin": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Alias of `padding_min`. Minimum padding percentage, up to 100.",
+                "default": 0
+              },
+              "padding_max": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum padding percentage, up to 100.",
+                "default": 0
+              },
+              "paddingMax": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Alias of `padding_max`. Maximum padding percentage, up to 100.",
+                "default": 0
+              },
+              "protocol": {
+                "$ref": "#/$defs/clientProtocol",
+                "description": "Protocol carried inside the mask."
+              }
+            },
+            "required": [
+              "protocol"
+            ],
+            "additionalProperties": false
+          }
         }
       ]
     },
@@ -3885,7 +4680,8 @@
           "$ref": "#/$defs/clientProtocol"
         },
         "transport": {
-          "$ref": "#/$defs/transport"
+          "$ref": "#/$defs/transport",
+          "description": "Transport: tcp (default), quic (the default for hysteria2 and tuic), or udp (the default for WireGuard)."
         },
         "tcp_settings": {
           "description": "TCP socket options. Only valid with transport tcp.",
@@ -3995,6 +4791,27 @@
               ]
             }
           ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              }
+            ]
+          }
         }
       ]
     },
@@ -4028,6 +4845,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -4041,117 +4873,204 @@
         }
       ]
     },
-    "globalLimitsEntry": {
+    "globalSettings": {
       "type": "object",
-      "title": "global_limits",
-      "description": "Process-wide limits. At most one per config.",
+      "description": "Process-wide settings: admission caps (omit for unlimited), QUIC buffer sizes, the rule cache, the default DNS and NTP.",
       "additionalProperties": false,
       "properties": {
-        "global_limits": {
+        "max_connections": {
           "type": [
-            "object",
+            "integer",
             "null"
           ],
-          "description": "Admission caps (omit for unlimited) and QUIC buffer sizes.",
-          "additionalProperties": false,
-          "properties": {
-            "max_connections": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "Maximum concurrent connections."
+          "minimum": 1,
+          "description": "Maximum concurrent connections."
+        },
+        "max_connections_per_ip": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum concurrent connections per client IP."
+        },
+        "max_streams": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum concurrent multiplexed streams."
+        },
+        "max_streams_per_connection": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum streams per connection, up to 65535.",
+          "maximum": 65535
+        },
+        "max_udp_destinations": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "Maximum UDP destinations."
+        },
+        "quic_memory_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "QUIC memory budget in bytes."
+        },
+        "quic_receive_window": {
+          "type": "integer",
+          "minimum": 65536,
+          "description": "QUIC connection receive window, 64 KiB to 64 MiB.",
+          "maximum": 67108864,
+          "default": 2097152
+        },
+        "quic_send_window": {
+          "type": "integer",
+          "minimum": 65536,
+          "description": "QUIC send window, 64 KiB to 64 MiB.",
+          "maximum": 67108864,
+          "default": 2097152
+        },
+        "quic_stream_window": {
+          "type": "integer",
+          "minimum": 16384,
+          "description": "QUIC stream receive window, 16 KiB to 64 MiB.",
+          "maximum": 67108864,
+          "default": 262144
+        },
+        "quic_dns_memory_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "description": "Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.",
+          "maximum": 1073741824,
+          "default": 16777216
+        },
+        "quic_socket_buffer": {
+          "type": "integer",
+          "minimum": 65536,
+          "description": "UDP socket buffer for QUIC listeners, outbound QUIC and DoH3, 64 KiB to 16 MiB.",
+          "maximum": 16777216,
+          "default": 8388608
+        },
+        "reload_grace_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds old connections may live after a reload, up to 86400.",
+          "maximum": 86400,
+          "default": 300
+        },
+        "rule_cache_dir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Directory for downloaded remote rule sources, so they survive restarts. Absolute after anchoring to the config directory, not world-writable. Changing it requires a restart."
+        },
+        "default_dns": {
+          "description": "DNS for every listener, TUN and WireGuard inbound whose dns is absent or null. An explicit dns replaces it whole.",
+          "anyOf": [
+            {
+              "type": "null"
             },
-            "max_connections_per_ip": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "Maximum concurrent connections per client IP."
-            },
-            "max_streams": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "Maximum concurrent multiplexed streams."
-            },
-            "max_streams_per_connection": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "Maximum streams per connection, up to 65535.",
-              "maximum": 65535
-            },
-            "max_udp_destinations": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "Maximum UDP destinations."
-            },
-            "quic_memory_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "QUIC memory budget in bytes."
-            },
-            "quic_receive_window": {
-              "type": "integer",
-              "minimum": 65536,
-              "description": "QUIC connection receive window, 64 KiB to 64 MiB.",
-              "maximum": 67108864,
-              "default": 2097152
-            },
-            "quic_send_window": {
-              "type": "integer",
-              "minimum": 65536,
-              "description": "QUIC send window, 64 KiB to 64 MiB.",
-              "maximum": 67108864,
-              "default": 2097152
-            },
-            "quic_stream_window": {
-              "type": "integer",
-              "minimum": 16384,
-              "description": "QUIC stream receive window, 16 KiB to 64 MiB.",
-              "maximum": 67108864,
-              "default": 262144
-            },
-            "quic_dns_memory_bytes": {
-              "type": "integer",
-              "minimum": 1048576,
-              "description": "Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.",
-              "maximum": 1073741824,
-              "default": 16777216
-            },
-            "quic_socket_buffer": {
-              "type": "integer",
-              "minimum": 65536,
-              "description": "QUIC UDP socket buffer, 64 KiB to 16 MiB.",
-              "maximum": 16777216,
-              "default": 1048576
-            },
-            "reload_grace_secs": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Seconds old connections may live after a reload, up to 86400.",
-              "maximum": 86400,
-              "default": 300
+            {
+              "$ref": "#/$defs/dnsConfig"
             }
-          }
+          ]
+        },
+        "ntp": {
+          "description": "An NTP server whose clock shoes measures for time-sensitive protocols. shoes never sets the system clock.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ntpConfig"
+            }
+          ]
+        }
+      }
+    },
+    "ntpConfig": {
+      "type": "object",
+      "description": "An NTP server whose clock shoes measures for time-sensitive protocols. shoes never sets the system clock.",
+      "additionalProperties": false,
+      "required": [
+        "server"
+      ],
+      "properties": {
+        "server": {
+          "$ref": "#/$defs/netLocation",
+          "description": "NTP server, host:port (a unicast address)."
+        },
+        "interval_secs": {
+          "type": "integer",
+          "minimum": 60,
+          "description": "Seconds between queries, 60 to 86400.",
+          "maximum": 86400,
+          "default": 1800
+        },
+        "timeout_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Query timeout in seconds, 1 to 30.",
+          "maximum": 30,
+          "default": 5
+        }
+      }
+    },
+    "globalSettingsEntry": {
+      "type": "object",
+      "title": "global_settings",
+      "description": "Process-wide settings. At most one across all config files, counting global_limits.",
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "global_settings",
+          "global_limits"
+        ]
+      },
+      "properties": {
+        "global_settings": {
+          "description": "Process-wide settings: admission caps (omit for unlimited), QUIC buffer sizes, the rule cache, the default DNS and NTP.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/globalSettings"
+            }
+          ]
+        },
+        "global_limits": {
+          "description": "Alias of `global_settings`. undefined",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/globalSettings"
+            }
+          ]
         }
       },
       "allOf": [
         {
           "anyOf": [
+            {
+              "required": [
+                "global_settings"
+              ]
+            },
             {
               "required": [
                 "global_limits"
@@ -4164,22 +5083,7 @@
             "anyOf": [
               {
                 "required": [
-                  "clash_api_address"
-                ]
-              },
-              {
-                "required": [
-                  "clash_api_path"
-                ]
-              },
-              {
-                "required": [
-                  "cache_file_path"
-                ]
-              },
-              {
-                "required": [
-                  "rule_set"
+                  "rule_cache_dir"
                 ]
               }
             ]
@@ -4354,6 +5258,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -4370,11 +5289,6 @@
               {
                 "required": [
                   "rule_set"
-                ]
-              },
-              {
-                "required": [
-                  "global_limits"
                 ]
               }
             ]
@@ -4431,6 +5345,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -4447,11 +5376,6 @@
               {
                 "required": [
                   "rule_set"
-                ]
-              },
-              {
-                "required": [
-                  "global_limits"
                 ]
               },
               {
@@ -4475,6 +5399,16 @@
       "anyOf": [
         {
           "required": [
+            "client_chains"
+          ]
+        },
+        {
+          "required": [
+            "client_chain"
+          ]
+        },
+        {
+          "required": [
             "client_proxies"
           ]
         },
@@ -4484,6 +5418,34 @@
           ]
         }
       ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "client_chains",
+              "client_proxies"
+            ]
+          },
+          {
+            "required": [
+              "client_chains",
+              "client_proxy"
+            ]
+          },
+          {
+            "required": [
+              "client_chain",
+              "client_proxies"
+            ]
+          },
+          {
+            "required": [
+              "client_chain",
+              "client_proxy"
+            ]
+          }
+        ]
+      },
       "properties": {
         "client_group": {
           "type": "string",
@@ -4493,10 +5455,9 @@
           "enum": [
             "round-robin",
             "selector",
-            "url-test",
-            "fallback"
+            "url-test"
           ],
-          "description": "round-robin (default), selector (picked in the dashboard), url-test (lowest latency) or fallback (first healthy).",
+          "description": "round-robin (default; each member gets a turn, a nested group keeps its own policy), selector (picked in the dashboard) or url-test (lowest latency).",
           "default": "round-robin"
         },
         "default": {
@@ -4506,8 +5467,38 @@
           ],
           "description": "Member selected by default (selector only)."
         },
+        "client_chains": {
+          "description": "Members, each its own alternative: [{chain: [a]}, {chain: [b]}]. A bare list [a, b] is one member, a chain a → b.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clientGroupMember"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/clientGroupMember"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "client_chain": {
+          "description": "Alias of `client_chains`. Members, each its own alternative: [{chain: [a]}, {chain: [b]}]. A bare list [a, b] is one member, a chain a → b.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/clientGroupMember"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/clientGroupMember"
+              },
+              "minItems": 1
+            }
+          ]
+        },
         "client_proxies": {
-          "description": "Members: clients, client_group names, or {name, chain} entries.",
+          "description": "Deprecated: use client_chains. Members, each its own alternative: clients or client_group names.",
           "anyOf": [
             {
               "$ref": "#/$defs/clientSelection"
@@ -4522,7 +5513,7 @@
           ]
         },
         "client_proxy": {
-          "description": "Alias of `client_proxies`. Members: clients, client_group names, or {name, chain} entries.",
+          "description": "Alias of `client_proxies`. Deprecated: use client_chains. Members, each its own alternative: clients or client_group names.",
           "anyOf": [
             {
               "$ref": "#/$defs/clientSelection"
@@ -4559,7 +5550,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "Probe timeout in ms, 1-60000 (url-test only).",
+          "description": "Probe timeout in ms, 1-60000 and at most interval (url-test only).",
           "maximum": 60000,
           "default": 5000
         },
@@ -4580,41 +5571,6 @@
           ],
           "description": "Probe only while the group is in use (url-test only).",
           "default": true
-        },
-        "health_check": {
-          "type": "object",
-          "description": "Health check (fallback only).",
-          "additionalProperties": false,
-          "required": [
-            "url",
-            "interval_secs"
-          ],
-          "properties": {
-            "url": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Probe URL, http(s)."
-            },
-            "interval_secs": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Seconds between checks."
-            },
-            "timeout_ms": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Check timeout in ms, 1-32767.",
-              "default": 5000
-            },
-            "expected_status": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "HTTP status that counts as healthy.",
-              "default": 204
-            }
-          }
         }
       },
       "allOf": [
@@ -4630,6 +5586,21 @@
         {
           "not": {
             "anyOf": [
+              {
+                "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
               {
                 "required": [
                   "clash_api_address"
@@ -4652,11 +5623,6 @@
               },
               {
                 "required": [
-                  "global_limits"
-                ]
-              },
-              {
-                "required": [
                   "certificate_source"
                 ]
               },
@@ -4670,10 +5636,134 @@
         }
       ]
     },
+    "ruleSourceGroupEntry": {
+      "type": "object",
+      "title": "rule_source_group",
+      "description": "A named set of rule-set sources that conditions refer to as {rule_source_group: name}.",
+      "additionalProperties": false,
+      "required": [
+        "rule_source_group"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "rules"
+          ]
+        },
+        {
+          "required": [
+            "rule"
+          ]
+        }
+      ],
+      "properties": {
+        "rule_source_group": {
+          "type": "string",
+          "description": "Group name, unique across rule_group and rule_source_group entries."
+        },
+        "rules": {
+          "description": "Rule-set sources (paths, {path} or {url} objects) or expressions over them. Matches when any item matches.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ruleSourceItem"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ruleSourceItem"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "rule": {
+          "description": "Alias of `rules`. Rule-set sources (paths, {path} or {url} objects) or expressions over them. Matches when any item matches.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ruleSourceItem"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ruleSourceItem"
+              },
+              "minItems": 1
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "rule_source_group"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_address"
+                ]
+              },
+              {
+                "required": [
+                  "clash_api_path"
+                ]
+              },
+              {
+                "required": [
+                  "cache_file_path"
+                ]
+              },
+              {
+                "required": [
+                  "rule_set"
+                ]
+              },
+              {
+                "required": [
+                  "certificate_source"
+                ]
+              },
+              {
+                "required": [
+                  "pem"
+                ]
+              },
+              {
+                "required": [
+                  "client_group"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
     "ruleGroupEntry": {
       "type": "object",
       "title": "rule_group",
-      "description": "A named list of rules, or of rule-set files, that servers and masks refer to.",
+      "description": "A named list of rules that servers refer to.",
       "additionalProperties": false,
       "required": [
         "rule_group"
@@ -4693,33 +5783,33 @@
       "properties": {
         "rule_group": {
           "type": "string",
-          "description": "Group name, unique across the config (allow-all-direct and block-all are built in)."
+          "description": "Group name, unique across rule_group and rule_source_group entries (allow-all-direct and block-all are built in)."
         },
         "rules": {
-          "description": "Rules, or rule-set files (paths or {path} objects). Not both.",
+          "description": "Rules, in order. Rule-set files go in a rule_source_group.",
           "anyOf": [
             {
-              "$ref": "#/$defs/ruleGroupItem"
+              "$ref": "#/$defs/rule"
             },
             {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/ruleGroupItem"
+                "$ref": "#/$defs/rule"
               },
               "minItems": 1
             }
           ]
         },
         "rule": {
-          "description": "Alias of `rules`. Rules, or rule-set files (paths or {path} objects). Not both.",
+          "description": "Alias of `rules`. Rules, in order. Rule-set files go in a rule_source_group.",
           "anyOf": [
             {
-              "$ref": "#/$defs/ruleGroupItem"
+              "$ref": "#/$defs/rule"
             },
             {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/ruleGroupItem"
+                "$ref": "#/$defs/rule"
               },
               "minItems": 1
             }
@@ -4741,6 +5831,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -4761,11 +5866,6 @@
               },
               {
                 "required": [
-                  "global_limits"
-                ]
-              },
-              {
-                "required": [
                   "certificate_source"
                 ]
               },
@@ -4777,6 +5877,11 @@
               {
                 "required": [
                   "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_source_group"
                 ]
               }
             ]
@@ -4808,6 +5913,9 @@
         "dns_group": {
           "type": "string",
           "description": "Group name, unique across the config."
+        },
+        "hosts": {
+          "$ref": "#/$defs/dnsHosts"
         },
         "fake_ip": {
           "description": "Fake-IP DNS: true for defaults, false to disable, or options.",
@@ -4844,6 +5952,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -4864,11 +5987,6 @@
               },
               {
                 "required": [
-                  "global_limits"
-                ]
-              },
-              {
-                "required": [
                   "certificate_source"
                 ]
               },
@@ -4880,6 +5998,11 @@
               {
                 "required": [
                   "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_source_group"
                 ]
               },
               {
@@ -4898,6 +6021,98 @@
       "description": "A TUN device listener (VPN mode).",
       "additionalProperties": false,
       "properties": {
+        "auto_route": {
+          "type": "boolean",
+          "description": "Managed mode: route the system's traffic into this TUN (Linux, needs CAP_NET_ADMIN and nft). One per process; changing it requires a restart.",
+          "default": false
+        },
+        "auto_redirect": {
+          "type": "boolean",
+          "description": "Managed mode: redirect TCP with nftables instead of routing it through the TUN (needs auto_route).",
+          "default": false
+        },
+        "auto_dns": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Managed mode: point the host resolver at the TUN (systemd-resolved). Defaults to true with auto_route."
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Managed mode: interface CIDRs, IPv4 and IPv6 (instead of address and netmask)."
+        },
+        "route_address": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Managed mode: networks to route into the TUN. Defaults to everything."
+        },
+        "route_exclude_address": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Managed mode: networks kept out of the TUN."
+        },
+        "bootstrap_dns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Managed mode: 1-8 literal DNS socket addresses (ip:port) shoes itself uses. Required with auto_route."
+        },
+        "linux": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Managed mode on Linux: the routing table, rule priority and packet marks shoes uses.",
+          "additionalProperties": false,
+          "properties": {
+            "table": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Routing table number.",
+              "default": 12000
+            },
+            "rule_priority": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Priority of the policy routing rules.",
+              "default": 12000
+            },
+            "capture_mark": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Packet mark for captured traffic.",
+              "default": 536870912
+            },
+            "bypass_mark": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Packet mark for shoes' own traffic.",
+              "default": 1073741824
+            },
+            "mark_mask": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Mask covering both marks.",
+              "default": 1610612736
+            }
+          }
+        },
+        "dns_hijack": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Answer DNS queries captured by the TUN. Defaults to true with auto_route; otherwise it follows the fake-IP policy."
+        },
         "name": {
           "type": [
             "string",
@@ -4992,7 +6207,7 @@
           "description": "Alias of `rules`. undefined"
         },
         "dns": {
-          "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+          "description": "DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.",
           "anyOf": [
             {
               "type": "null"
@@ -5023,6 +6238,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -5043,11 +6273,6 @@
               },
               {
                 "required": [
-                  "global_limits"
-                ]
-              },
-              {
-                "required": [
                   "certificate_source"
                 ]
               },
@@ -5059,6 +6284,11 @@
               {
                 "required": [
                   "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_source_group"
                 ]
               },
               {
@@ -5086,10 +6316,7 @@
       ],
       "properties": {
         "name": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": "string",
           "description": "Label for this listener in the dashboard and controller."
         },
         "address": {
@@ -5162,7 +6389,7 @@
           "description": "Alias of `rules`. undefined"
         },
         "dns": {
-          "description": "DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.",
+          "description": "DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.",
           "anyOf": [
             {
               "type": "null"
@@ -5208,6 +6435,21 @@
             "anyOf": [
               {
                 "required": [
+                  "rule_cache_dir"
+                ]
+              },
+              {
+                "required": [
+                  "global_settings"
+                ]
+              },
+              {
+                "required": [
+                  "global_limits"
+                ]
+              },
+              {
+                "required": [
                   "clash_api_address"
                 ]
               },
@@ -5228,11 +6470,6 @@
               },
               {
                 "required": [
-                  "global_limits"
-                ]
-              },
-              {
-                "required": [
                   "certificate_source"
                 ]
               },
@@ -5244,6 +6481,11 @@
               {
                 "required": [
                   "client_group"
+                ]
+              },
+              {
+                "required": [
+                  "rule_source_group"
                 ]
               },
               {
@@ -5310,16 +6552,16 @@
       ]
     },
     "entry": {
-      "description": "One config entry. shoes picks the kind from the keys present, in this order: clash_api_address/clash_api_path, cache_file_path, global_limits, certificate_source, pem, client_group, rule_group, dns_group, device_name/device_fd (TUN), then address/addresses/path/protocol (server).",
+      "description": "One config entry. shoes picks the kind from the keys present, in this order: global_settings/global_limits, clash_api_address/clash_api_path, cache_file_path, certificate_source, pem, client_group, rule_source_group, rule_group, dns_group, device_name/device_fd (TUN), then address/addresses/path/protocol (server).",
       "oneOf": [
+        {
+          "$ref": "#/$defs/globalSettingsEntry"
+        },
         {
           "$ref": "#/$defs/clashApiEntry"
         },
         {
           "$ref": "#/$defs/cacheFileEntry"
-        },
-        {
-          "$ref": "#/$defs/globalLimitsEntry"
         },
         {
           "$ref": "#/$defs/certificateSourceEntry"
@@ -5329,6 +6571,9 @@
         },
         {
           "$ref": "#/$defs/clientGroupEntry"
+        },
+        {
+          "$ref": "#/$defs/ruleSourceGroupEntry"
         },
         {
           "$ref": "#/$defs/ruleGroupEntry"

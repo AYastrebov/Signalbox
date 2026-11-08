@@ -139,7 +139,7 @@ pub struct Revision {
 }
 
 /// The shoes version the embedded schema was written against.
-pub const SCHEMA_VERSION: &str = "0.3.6";
+pub const SCHEMA_VERSION: &str = "0.3.7";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigView {

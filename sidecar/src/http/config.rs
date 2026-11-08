@@ -20,7 +20,7 @@ use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
 
 /// The JSON Schema for the editor, written against the pinned shoes release.
-const SCHEMA: &str = include_str!("../../../schema/shoes-config.v0.3.6.json");
+const SCHEMA: &str = include_str!("../../../schema/shoes-config.v0.3.7.json");
 
 const DEFAULT_LIMIT: u32 = 50;
 

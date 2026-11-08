@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.6.json'
+import shoes from '../../../../schema/shoes-config.v0.3.7.json'
 import { certificateSources, pemNames } from '../../components/certificates/certificate-info'
 import { clientGroups, oneServerExit } from '../../components/exits/exit-info'
 import { routeProblems, routeThroughChain, routeThroughExit } from '../../components/forms/RouteChoice.vue'
@@ -605,7 +605,15 @@ describe('stage 4 fixtures', () => {
     expect(Object.keys(ACCEPTED)).toHaveLength(23)
   })
 
+  // A file-backed rule_group named in a {rule_group} mask: shoes 0.3.7 refuses it, and so does
+  // the 0.3.7 schema. It becomes a rule_source_group fixture in Task 10 (spec 28), once Task 5's
+  // forms write that kind.
+  const untilTask10 = new Set(['rule-set-files'])
   for (const [id, entries] of Object.entries(ACCEPTED)) {
+    if (untilTask10.has(id)) {
+      it.todo(`${id}: the schema and the panel's rules accept it (until Task 10, spec 28)`)
+      continue
+    }
     it(`${id}: the schema and the panel's rules accept it`, () => {
       expect(panelProblems(entries)).toEqual([])
     })

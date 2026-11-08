@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.6.json'
+import shoes from '../../../../schema/shoes-config.v0.3.7.json'
 import { clientGroups, oneServerExit } from '../../components/exits/exit-info'
 import { routeProblems, routeThroughChain, routeThroughExit } from '../../components/forms/RouteChoice.vue'
 import { namesInUse, rowKey } from '../../components/listeners/listener-info'
@@ -184,6 +184,11 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
 
 const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$defs/${'client_group' in e ? 'clientGroupEntry' : 'serverEntry'}` }, schema))
 
+// shoes 0.3.7 refuses these 0.3.6 shapes (fallback groups, health_check), and so does the 0.3.7
+// schema. Spec 28 drops both fixtures; their committed files stay as they are until Task 10
+// (spec 28) regenerates the fixtures and the counts e2e_config.rs asserts.
+const UNTIL_TASK_10 = new Set(['group-fallback', 'fallback-duplicate-members'])
+
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
     expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(17)
@@ -191,12 +196,20 @@ describe('exit fixtures', () => {
   })
 
   for (const [id, entries] of Object.entries(ACCEPTED)) {
+    if (UNTIL_TASK_10.has(id)) {
+      it.todo(`${id}: the schema and the panel's rules accept it (until Task 10, spec 28)`)
+      continue
+    }
     it(`${id}: the schema and the panel's rules accept it`, () => {
       expect(panelProblems(entries)).toEqual([])
     })
   }
 
   for (const [id, refusal] of Object.entries(REFUSED)) {
+    if (UNTIL_TASK_10.has(id)) {
+      it.todo(`${id}: the panel flags it for shoes' reason, and only that (until Task 10, spec 28)`)
+      continue
+    }
     it(`${id}: the panel flags it for shoes' reason, and only that`, () => {
       const keys = new Set(panelProblems(refusal.entries).map((p) => p.messageKey))
       keys.delete('forms.problem.nameTaken') // the name clash also flags the listener's own name
@@ -216,12 +229,13 @@ describe('exit fixtures', () => {
       if (update && !existsSync(dir)) mkdirSync(dir, { recursive: true })
       for (const name of existsSync(dir) ? readdirSync(dir) : []) {
         const file = join(dir, name)
-        if (files.has(file)) continue
+        if (files.has(file) || UNTIL_TASK_10.has(name.replace(/\.json$/, ''))) continue
         if (update) rmSync(file)
         else stale.push(file)
       }
     }
     for (const [file, text] of files) {
+      if (UNTIL_TASK_10.has(basename(file, '.json'))) continue
       if (existsSync(file) && readFileSync(file, 'utf8') === text) continue
       if (update) writeFileSync(file, text)
       else stale.push(file)
