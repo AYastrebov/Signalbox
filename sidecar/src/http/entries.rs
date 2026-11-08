@@ -2,8 +2,8 @@
 //!
 //! Each mutation reads the live revision, builds the next desired state (the
 //! managed rows and the custom text) and applies it through the pipeline, so
-//! it answers exactly like `PUT config`. Stage 1 has forms for server entries
-//! only; other kinds are refused with a 422.
+//! it answers exactly like `PUT config`. Kinds without a form are refused
+//! with a 422 (see [`require_form_kind`]).
 
 use axum::Json;
 use axum::Router;
@@ -155,21 +155,48 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
 }
 
 /// Forms exist for server entries and TUNs (the Listeners page, stage 2),
-/// client groups (the Exits page, stage 3), and rule groups, DNS groups,
-/// certificate sources, PEMs, `global_limits` and `cache_file_path`
-/// (the Routing, Certificates and Global pages, stage 4). The controller
-/// entry stays the installer's, in main.yaml.
+/// client groups (the Exits page, stage 3), and rule groups, rule-set groups,
+/// DNS groups, certificate sources, PEMs, `global_settings` and
+/// `cache_file_path` (the Routing, Certificates and Global pages, stage 4 and
+/// spec 28). The controller entry stays the installer's, in main.yaml. A
+/// `global_limits` entry is refused: shoes 0.3.7 still reads it, as the old
+/// name of `global_settings` (src/config/types/groups.rs:712-730), but warns
+/// that it is going, so nothing is written with it; Adopt renames it.
 fn require_form_kind(entry: &Value) -> Result<(), ApiError> {
     if !entry.is_object() {
         return Err(unprocessable("The entry must be a JSON object"));
     }
+    if entry.get("global_limits").is_some() {
+        return Err(unprocessable(
+            "Write `global_settings`: `global_limits` is its old name",
+        ));
+    }
     match entry_kind(entry) {
-        "server" | "tun" | "client_group" | "rule_group" | "dns_group" | "certificate_source"
-        | "pem" | "global_limits" | "cache_file" => Ok(()),
+        "server" | "tun" | "client_group" | "rule_source_group" | "rule_group" | "dns_group"
+        | "certificate_source" | "pem" | "global_settings" | "cache_file" => Ok(()),
         "clash_api" => Err(unprocessable("The controller is defined in main.yaml")),
         kind => Err(unprocessable(format!(
             "Forms for {kind} entries come in a later stage"
         ))),
+    }
+}
+
+/// An adopted `global_limits` entry under its 0.3.7 name, `global_settings`,
+/// with its value and its place among the keys kept; `true` if it renamed.
+/// Any other entry is returned as it was.
+fn rename_global_limits(entry: Value) -> (Value, bool) {
+    match entry {
+        Value::Object(map) if map.contains_key("global_limits") => {
+            let renamed = map
+                .into_iter()
+                .map(|(k, v)| match k.as_str() {
+                    "global_limits" => ("global_settings".to_string(), v),
+                    _ => (k, v),
+                })
+                .collect();
+            (Value::Object(renamed), true)
+        }
+        other => (other, false),
     }
 }
 
@@ -381,6 +408,8 @@ async fn replace(
     let verb = match body.enabled {
         Some(false) if row.enabled => "Disable",
         Some(true) if !row.enabled => "Enable",
+        // A singleton has no name to edit: "Change global settings".
+        _ if kind_noun(&body.entry).1.is_none() => "Change",
         _ => "Edit",
     };
     let message = message_or(
@@ -497,12 +526,18 @@ async fn adopt(
     let body = json_body(body)?;
     let live = live_matching(&state, &headers).await?;
     let (custom, entry) = take_item(&live.custom, body.index).map_err(invalid)?;
+    let (entry, renamed) = rename_global_limits(entry);
     require_form_kind(&entry)?;
     let mut rows = live.rows;
     let id = next_id(&rows);
+    let adopted = label(&entry, format!("entry {}", body.index));
     let message = message_or(
         body.message,
-        format!("Adopt {}", label(&entry, format!("entry {}", body.index))),
+        if renamed {
+            format!("Adopt {adopted}, renaming global_limits to global_settings")
+        } else {
+            format!("Adopt {adopted}")
+        },
     );
     // Last among the panel rows: entry order doesn't change what shoes 0.3.6
     // runs (spec 27, Adopt step 3).

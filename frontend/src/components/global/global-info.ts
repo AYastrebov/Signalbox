@@ -1,8 +1,9 @@
 // What the Global page shows of its two singletons (specs/27-protocol-forms.md, "Stage 4",
-// Global): a limits entry as the limits it sets, sizes in KiB or MiB, and the selection cache as
+// Global): a global settings entry (`global_settings`, or the old `global_limits`) as the limits it sets, sizes in KiB or MiB, and the selection cache as
 // its file, with where a relative one resolves. shoes runs in the config dir (the hub starts it
 // there), so a relative `cache_file_path` is read from under it (src/control/store.rs:47-59 at
 // v0.3.6 makes it absolute against the working directory).
+import { globalSettingsOf } from '../../forms/entry-kinds'
 import { isObj } from '../../forms/field-shape'
 import { t } from '../../i18n'
 import { GLOBAL_LIMIT_FIELDS } from '../../forms/registry/global'
@@ -38,9 +39,10 @@ export function limitText(field: LimitField, v: unknown): string {
   return t('units.size', { value: formatNumber(n, Number.isInteger(n) ? 0 : 2), unit: t(`units.${unit}`) })
 }
 
-/** A `global_limits` entry's one-line summary: the limits it sets, or that it keeps shoes' defaults. */
+/** A global settings entry's one-line summary (either name): the limits it sets, or that it keeps shoes' defaults. */
 export function limitsSummary(entry: Obj | null): string {
-  const limits = isObj(entry?.global_limits) ? entry.global_limits : {}
+  const value = globalSettingsOf(entry)
+  const limits = isObj(value) ? value : {}
   const set = GLOBAL_LIMIT_FIELDS.filter((f) => limits[f.key] !== undefined && limits[f.key] !== null)
   if (!set.length) return t('global.limits.defaults')
   return set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) })).join(' · ')

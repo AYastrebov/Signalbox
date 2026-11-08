@@ -1,5 +1,6 @@
 import { stringify } from 'yaml'
 import { customItems, entryKind } from '../forms/custom-items'
+import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
 import type {
   ApplyResult,
@@ -37,8 +38,8 @@ import type {
 // name that two entries define, or `type: sock` in a managed entry, fail as
 // the hub's name check and `shoes check` do, and so does a reference to a
 // client group no rendered entry defines (shoes' "references unknown group").
-// A second `global_limits` or `cache_file_path` in any source is the name
-// check's "shoes allows one", and a check that adds, changes or removes the
+// A second `global_settings` (counting `global_limits`, its old name) or
+// `cache_file_path` in any source is the name check's "shoes allows one", and a check that adds, changes or removes the
 // selection cache's path reports a restart.
 
 const SECRET_MASK = '••••••'
@@ -431,30 +432,36 @@ function resolveDrift(how: 'import' | 'overwrite'): Response {
 // ---- Entries ---------------------------------------------------------------
 
 /** Keys whose string values name an entry (sidecar/src/panel_config/names.rs). */
-const NAME_KEYS = ['name', 'client_group', 'rule_group', 'pem', 'dns_group', 'certificate_source']
+const NAME_KEYS = ['name', 'client_group', 'rule_source_group', 'rule_group', 'pem', 'dns_group', 'certificate_source']
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const definedNames = (entry: unknown): string[] =>
   isObject(entry) ? NAME_KEYS.flatMap((k) => (typeof entry[k] === 'string' ? [entry[k] as string] : [])) : []
 
-/** The namespace a defining key belongs to (shoes 0.3.6): `name` and `client_group` share the control names; the rest are their own. */
+/**
+ * The namespace a defining key belongs to (shoes 0.3.7): `name` and `client_group` share the control
+ * names; rule groups and rule-set groups share one set (src/rule_set/mod.rs:607-626); the rest are their own.
+ */
 const NAMESPACES: Record<string, [string, string]> = {
   name: ['control', 'name'],
   client_group: ['control', 'client group'],
   rule_group: ['rule_group', 'rule group'],
+  rule_source_group: ['rule_group', 'rule-set group'],
   pem: ['pem', 'pem'],
   dns_group: ['dns_group', 'dns group'],
   certificate_source: ['certificate_source', 'certificate source'],
-  global_limits: ['global_limits', 'global_limits'],
+  global_settings: ['global_settings', 'global_settings'],
   cache_file_path: ['cache_file_path', 'cache_file_path'],
 }
 
 /**
- * The entries shoes allows once across all files (validate.rs:138, :147 at v0.3.6). As in
- * names.rs `SINGLETONS`, the key stands in for the name, so a second one clashes.
+ * The entries shoes allows once across all files (validate.rs:157, :167 at v0.3.7), each with the
+ * keys that make one: `global_limits` is the old name of `global_settings`, and the two count as
+ * one. As in names.rs `SINGLETONS`, the first key stands in for the name, so a second one clashes.
  */
-const SINGLETONS = ['global_limits', 'cache_file_path']
+const SINGLETONS: string[][] = [['global_settings', 'global_limits'], ['cache_file_path']]
+const isSingleton = (key: string) => SINGLETONS.some((keys) => keys[0] === key)
 
 /** The keys whose values hold inline clients: chains, pools, group members, hops (names.rs `inline_client_names`). */
 const CLIENT_KEYS = new Set(['client_proxies', 'client_proxy', 'client_chains', 'client_chain', 'dest_client_chain', 'peer_client_chain', 'chain', 'pool'])
@@ -477,6 +484,18 @@ function inlineClientNames(value: unknown, inChain = false, out: string[] = []):
   return out
 }
 
+/**
+ * A client group's `{name, chain}` members' names (names.rs `member_names`): shoes claims them right
+ * after the group's own name (src/control/catalog.rs:229-243 at v0.3.7). Rules have no named members.
+ */
+function memberNames(entry: Record<string, unknown>): string[] {
+  if (typeof entry.client_group !== 'string') return []
+  const members = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v])
+  return [...members(entry.client_chains), ...members(entry.client_chain)].flatMap((m) =>
+    isObject(m) && 'chain' in m && typeof m.name === 'string' ? [m.name] : [],
+  )
+}
+
 /** The (namespace, label, name) triples an entry defines; `inline` marks a nested client's name. */
 const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: string; key: string }> =>
   isObject(entry)
@@ -484,10 +503,10 @@ const namespaced = (entry: unknown): Array<{ ns: string; label: string; name: st
         ...NAME_KEYS.flatMap((k) =>
           typeof entry[k] === 'string' ? [{ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: entry[k] as string, key: k }] : [],
         ),
-        ...SINGLETONS.filter((k) => k in entry)
+        ...SINGLETONS.filter((keys) => keys.some((k) => k in entry))
           .slice(0, 1)
-          .map((k) => ({ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: k, key: k })),
-        ...inlineClientNames(entry).map((name) => ({ ns: 'control', label: 'name', name, key: 'client' })),
+          .map(([k]) => ({ ns: NAMESPACES[k][0], label: NAMESPACES[k][1], name: k, key: k })),
+        ...[...memberNames(entry), ...inlineClientNames(entry)].map((name) => ({ ns: 'control', label: 'name', name, key: 'client' })),
       ]
     : []
 
@@ -535,7 +554,7 @@ function nameClashes(managed: ManagedEntry[], custom: string): Problem[] {
           source: 'rules',
           line: def.place.kind === 'custom' ? def.place.line : other.kind === 'custom' ? other.line : null,
           entry: null,
-          message: SINGLETONS.includes(key)
+          message: isSingleton(key)
             ? `${label} is already defined by ${other.text}; shoes allows one`
             : `${label} \`${name}\` is already defined by ${other.text}`,
         })
@@ -604,12 +623,16 @@ const refuse = (message: string, line: number | null = null, entry: number | nul
 
 const unprocessable = (message: string) => json(422, { message })
 
-/** The kinds forms edit, through stage 4 (entries.rs `require_form_kind`). */
-const FORM_KINDS = new Set(['server', 'tun', 'client_group', 'rule_group', 'dns_group', 'certificate_source', 'pem', 'global_limits', 'cache_file'])
+/** The kinds forms edit, through stage 4 and spec 28 (entries.rs `require_form_kind`). */
+const FORM_KINDS = new Set(['server', 'tun', 'client_group', 'rule_source_group', 'rule_group', 'dns_group', 'certificate_source', 'pem', 'global_settings', 'cache_file'])
 
-/** Refuses an entry no form edits; the controller entry stays the installer's, in main.yaml. */
+/**
+ * Refuses an entry no form edits; the controller entry stays the installer's, in main.yaml. Nothing is
+ * written with `global_limits`, the old name of `global_settings` in shoes 0.3.7.
+ */
 function requireFormKind(entry: unknown): Response | null {
   if (!isObject(entry)) return unprocessable('The entry must be a JSON object')
+  if ('global_limits' in entry) return unprocessable('Write `global_settings`: `global_limits` is its old name')
   const kind = entryKind(entry)
   if (FORM_KINDS.has(kind)) return null
   if (kind === 'clash_api') return unprocessable('The controller is defined in main.yaml')
@@ -621,11 +644,12 @@ const kindOf = (entry: unknown) => (isObject(entry) ? entryKind(entry) : 'server
 const NOUNS: Record<string, [string, string | null]> = {
   tun: ['TUN', 'name'],
   client_group: ['exit', 'client_group'],
+  rule_source_group: ['rule-set group', 'rule_source_group'],
   rule_group: ['rule group', 'rule_group'],
   dns_group: ['DNS group', 'dns_group'],
   certificate_source: ['certificate', 'certificate_source'],
   pem: ['PEM', 'pem'],
-  global_limits: ['global limits', null],
+  global_settings: ['global settings', null],
   cache_file: ['selection cache', null],
 }
 const nounOf = (entry: unknown): [string, string | null] => NOUNS[kindOf(entry)] ?? ['listener', 'name']
@@ -693,7 +717,8 @@ function replaceEntry({ b, rows, custom }: EntryCtx, id: number) {
   if (refused) return refused
   const row = rows.find((r) => r.id === id)
   if (!row) return json(404, { message: 'Not found' })
-  const verb = b.enabled === false && row.enabled ? 'Disable' : b.enabled === true && !row.enabled ? 'Enable' : 'Edit'
+  // A singleton has no name to edit: "Change global settings".
+  const verb = b.enabled === false && row.enabled ? 'Disable' : b.enabled === true && !row.enabled ? 'Enable' : nounOf(b.entry)[1] === null ? 'Change' : 'Edit'
   const message = messageOr(b.message, `${verb} ${label(b.entry, `entry ${id}`)}`)
   rows[rows.indexOf(row)] = {
     ...row,
@@ -732,13 +757,17 @@ function adoptEntry({ b, rows, custom }: EntryCtx) {
   if (!item.entry) {
     return refuse(`Custom entry ${index} can't be adopted: it is not a mapping JSON can hold`, item.line, index)
   }
-  const refused = requireFormKind(item.entry)
+  // entries.rs `rename_global_limits`: an adopted `global_limits` is written `global_settings`, in its place.
+  const entry = withCurrentKeys(item.entry)
+  const renamed = entry !== item.entry
+  const refused = requireFormKind(entry)
   if (refused) return refused
-  rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: item.entry })
+  rows.push({ id: nextRowId(rows), enabled: true, note: '', entry })
+  const adopted = label(entry, `entry ${index}`)
   return {
     rows,
     custom: custom.slice(0, item.from) + custom.slice(item.to),
-    message: messageOr(b.message, `Adopt ${label(item.entry, `entry ${index}`)}`),
+    message: messageOr(b.message, renamed ? `Adopt ${adopted}, renaming global_limits to global_settings` : `Adopt ${adopted}`),
   }
 }
 

@@ -152,7 +152,7 @@ export interface DnsProtocol {
 
 export type CertSourceType = 'files' | 'acme'
 
-/** A `global_limits` key: what it counts, and the range shoes takes (inclusive). */
+/** A limit under `global_settings`: what it counts, and the range shoes takes (inclusive). */
 export interface LimitField extends FieldSpec {
   unit: 'count' | 'bytes' | 'seconds'
   min: number

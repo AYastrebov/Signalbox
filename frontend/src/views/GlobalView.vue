@@ -1,13 +1,16 @@
 <script setup lang="ts">
-// The Global page (specs/27-protocol-forms.md, "Stage 4", Global): shoes' two singletons, one
-// `global_limits` and one `cache_file_path` across every config file ("may only be specified
-// once across all config files", src/config/validate.rs:138, :147 at v0.3.6). Each card shows
+// The Global page (specs/27-protocol-forms.md, "Stage 4", Global; spec 28): shoes' two
+// singletons, one `global_settings` (an old `global_limits` counting as one) and one
+// `cache_file_path` across every config file ("may only be specified once across all config
+// files", src/config/validate.rs:157, :167 at v0.3.7). The page writes `global_settings`: an
+// entry written `global_limits` opens in the form, and saving, toggling or adopting it writes the
+// current name. Each card shows
 // the entry from whichever source holds it: the panel's opens its form (the limits) or is the
 // switch (the cache); the YAML editor's offers Adopt and the page offers no second one; the
 // main.yaml one is read-only. With none anywhere, the card offers to add it. The hub's name
 // check refuses a second one anyway.
 //
-// The limits are an EntryForm (`kind: 'global_limits'`), with the entries page's drafts
+// The limits are an EntryForm (`kind: 'global_settings'`), with the entries page's drafts
 // (`global:<id>`), review and row actions (useEntriesPage). The cache is a switch: each change
 // is one review, and every one of them, off included, is a restart (shoes refuses to reload a
 // `cache_file_path` change, control/runtime.rs:195-200; the hub's impact check says so too).
@@ -37,7 +40,7 @@ const { t } = useI18n()
 const session = useSessionStore()
 const desk = useMediaQuery('(min-width: 1024px)')
 
-const NOUNS: Record<string, string> = { global_limits: 'global.noun.limits', cache_file: 'global.noun.cache' }
+const NOUNS: Record<string, string> = { global_settings: 'global.noun.limits', cache_file: 'global.noun.cache' }
 const nounOf = (kind: string) => t(NOUNS[kind] ?? 'global.noun.limits')
 
 const {
@@ -77,7 +80,7 @@ const {
   save,
   rowAction,
   hasDraft,
-} = useEntriesPage({ page: 'global', kinds: ['global_limits', 'cache_file'], noun: nounOf, label: (r) => nounOf(r.kind) })
+} = useEntriesPage({ page: 'global', kinds: ['global_settings', 'cache_file'], noun: nounOf, label: (r) => nounOf(r.kind) })
 
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 const loaded = computed(() => entries.view.value !== null)
@@ -92,9 +95,9 @@ const itemOf = (r: EntryRow): GlobalItem => ({
   // Singletons have nothing to name: Adopt never renames one, and no form opens after it.
   named: true,
   summary: r.kind === 'cache_file' ? cacheSummary(r.entry, session.dirs) : limitsSummary(r.entry),
-  editable: r.kind === 'global_limits',
+  editable: r.kind === 'global_settings',
 })
-const limitItems = computed(() => ordered.value.filter((r) => r.kind === 'global_limits').map(itemOf))
+const limitItems = computed(() => ordered.value.filter((r) => r.kind === 'global_settings').map(itemOf))
 const cacheRows = computed(() => ordered.value.filter((r) => r.kind === 'cache_file'))
 /** The panel's cache row: the switch. One from another source stands in for the switch instead. */
 const cachePanel = computed(() => cacheRows.value.find((r) => r.source === 'panel') ?? null)
@@ -113,7 +116,7 @@ const formTitle = computed(() => {
 })
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 function addLimits() {
-  openEntry({ global_limits: {} }, { certificate: false, kind: 'global_limits' }, addButton.value)
+  openEntry({ global_settings: {} }, { certificate: false, kind: 'global_settings' }, addButton.value)
 }
 
 // ── The cache switch ──
@@ -294,6 +297,7 @@ const showList = computed(() => desk.value || !editing.value)
       :error-kind="review.errorKind.value"
       :first="adoptInfo.first"
       :rename="adoptInfo.rename"
+      :renamed-key="adoptInfo.renamedKey"
       @confirm="confirm"
       @close="review.close()"
       @load-live="loadLive"

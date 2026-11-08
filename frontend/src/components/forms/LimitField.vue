@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One `global_limits` key (specs/27-protocol-forms.md, "Stage 4", Global): a count, seconds, or
+// One limit under `global_settings` (specs/27-protocol-forms.md, "Stage 4", Global): a count, seconds, or
 // a size shown in KiB or MiB and written in bytes. An empty field writes no key, which is
 // shoes' default: unlimited for the admission caps and `quic_memory_bytes`, the shown size for
 // the QUIC windows and buffers (src/config/types/global.rs:6-110 at v0.3.6). The default sits in

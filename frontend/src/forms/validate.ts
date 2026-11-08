@@ -28,7 +28,7 @@ const VALIDATORS: Record<EntryKind, typeof validateServerEntry> = {
   dns_group: validateDnsGroupEntry,
   certificate_source: validateCertificateSourceEntry,
   pem: validatePemEntry,
-  global_limits: validateGlobalSettingsEntry,
+  global_settings: validateGlobalSettingsEntry,
   cache_file: validateCacheFileEntry,
 }
 

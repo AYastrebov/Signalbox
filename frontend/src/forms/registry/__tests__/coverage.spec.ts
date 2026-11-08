@@ -307,7 +307,7 @@ const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['certificateSourceEntry (acme)', CERT_SOURCE_FIELDS.acme, () => branchKeys('certificateSourceEntry', 'acme')],
   ['certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS, () => nestedKeys('certificateSourceEntry', 'challenge')],
   ['pemEntry', PEM_FIELDS, () => schemaKeys('pemEntry')],
-  ['globalSettingsEntry.global_limits', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalSettingsEntry', 'global_limits'), 'globalSettings'],
+  ['globalSettingsEntry.global_settings', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalSettingsEntry', 'global_settings'), 'globalSettings'],
   ['cacheFileEntry', CACHE_FIELDS, () => schemaKeys('cacheFileEntry')],
 ]
 
@@ -393,7 +393,7 @@ describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
   })
 
   it('gives each limit the schema’s range and default, with its unit', () => {
-    const props = nestedProps('globalSettingsEntry', 'global_limits')
+    const props = nestedProps('globalSettingsEntry', 'global_settings')
     for (const f of GLOBAL_LIMIT_FIELDS) {
       const s = props[f.key]
       expect([f.min, f.max, f.default], f.key).toEqual([s.minimum, s.maximum, s.default])
@@ -492,7 +492,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     // Stage A.
     { def: 'ruleSourceGroupEntry', spec28: 'A5', reason: 'stage A, Task 5 (spec 28, Routing): rule-set file groups become rule_source_group entries; until then the kind opens in the YAML editor.' },
     ...at('A5', 'maskPredicate', ['rule_source_group'], 'stage A, Task 5 (spec 28, Routing): the rule-set group condition writes {rule_source_group: x}; today it still offers the 0.3.6 {rule_group}.'),
-    ...at('A6', 'globalSettingsEntry', ['global_settings'], 'stage A, Task 6 (spec 28, Global): the Global page writes global_settings; until then LimitsForm edits the alias global_limits, which 0.3.7 still reads.'),
     ...at('A7', 'clientGroupEntry', ['client_chains', 'client_chain'], 'stage A, Task 7 (spec 28, Exits): the members editor writes wrapped client_chains; until then it writes client_proxies, which 0.3.7 still reads.'),
     // Stage B.
     ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
@@ -581,7 +580,9 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   ],
   'certificateSourceEntry.challenge': () => one('certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS),
   pemEntry: () => one('pemEntry', PEM_FIELDS),
-  globalSettingsEntry: () => own('globalSettingsEntry', 'LimitsForm', ['global_limits']),
+  // LimitsForm writes global_settings and opens an entry written global_limits, its old name.
+  globalSettingsEntry: () => own('globalSettingsEntry', 'LimitsForm', ['global_settings', 'global_limits']),
+  'globalSettingsEntry.global_settings': () => one('globalSettingsEntry.global_settings', GLOBAL_LIMIT_FIELDS),
   'globalSettingsEntry.global_limits': () => one('globalSettingsEntry.global_limits', GLOBAL_LIMIT_FIELDS),
   cacheFileEntry: () => one('cacheFileEntry', CACHE_FIELDS),
 }

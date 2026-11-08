@@ -184,7 +184,7 @@ const MANAGE_PAGES = [
   { page: 'exits', kinds: ['client_group'] },
   { page: 'routing', kinds: ['rule_group', 'dns_group'] },
   { page: 'certificates', kinds: ['certificate_source', 'pem'] },
-  { page: 'global', kinds: ['global_limits', 'cache_file'] },
+  { page: 'global', kinds: ['global_settings', 'cache_file'] },
 ] as const
 /** The kinds of the editor text's items, parsed with the names (lazily, as the editor). */
 const kinds = shallowRef<Set<string>>(new Set())
