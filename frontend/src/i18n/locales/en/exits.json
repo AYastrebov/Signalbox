@@ -10,15 +10,13 @@
     "type": {
       "roundRobin": "Round robin",
       "selector": "Selector",
-      "urlTest": "URL test",
-      "fallback": "Fallback"
+      "urlTest": "URL test"
     },
     "members": "Members",
     "noMembers": "No members",
     "pick": {
       "selector": "Picked {name}",
       "urlTest": "Fastest {name}",
-      "fallback": "Using {name}",
       "delay": "{name}, {delay}",
       "link": "Open {name} on the Proxies page"
     },

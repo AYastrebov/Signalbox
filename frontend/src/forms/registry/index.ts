@@ -35,7 +35,7 @@ import { xhttp } from './server/xhttp'
 import { direct } from './client/direct'
 import { reality } from './client/reality'
 import { shadowtls } from './client/shadowtls'
-import { CLIENT_GROUP_FIELDS, GROUP_TYPE_KEYS, HEALTH_CHECK_FIELDS, PROBE_URL, groupPrefill } from './client/group'
+import { CLIENT_GROUP_FIELDS, GROUP_TYPE_KEYS, PROBE_URL, groupPrefill } from './client/group'
 import { TCP_SETTINGS_FIELDS } from './nested'
 
 export * from './types'
@@ -70,7 +70,6 @@ export {
   GROUP_TYPE_KEYS,
   PROBE_URL,
   groupPrefill,
-  HEALTH_CHECK_FIELDS,
   REALITY_DOCS,
   REALITY_TARGET_FIELDS,
   SHADOWTLS_DOCS,

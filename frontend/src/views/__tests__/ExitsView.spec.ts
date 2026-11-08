@@ -52,7 +52,8 @@ const reality = (name: string) => ({
   address: '203.0.113.7:443',
   protocol: { type: 'reality', public_key: 'K'.repeat(43), short_id: '00', sni_hostname: 'www.example.com', protocol: { type: 'vless', user_id: 'b0e80a62-8a51-47f0-91f1-f0f7faf8d9d4' } },
 })
-const exit = (name: string): Obj => ({ client_group: name, client_proxies: [{ ...reality(`${name}-1`) }] })
+const exit = (name: string): Obj => ({ client_group: name, client_chains: [{ chain: [{ ...reality(`${name}-1`) }] }] })
+const wrap = (...members: unknown[]) => members.map((m) => ({ chain: [m] }))
 
 async function settle() {
   for (let i = 0; i < 6; i++) await flushPromises()
@@ -157,13 +158,13 @@ describe('ExitsView', () => {
     await w.find('.add-exit').trigger('submit')
     await settle()
     expect($(w, 'exit-form').exists()).toBe(true)
-    await w.get('[data-field="client_proxies.0.address"] input').setValue('203.0.113.7:1080')
+    await w.get('[data-field="client_chains.0.chain.0.address"] input').setValue('203.0.113.7:1080')
     await $(w, 'form-save').trigger('click')
     await settle()
     expect(w.find('.review-title').text()).toBe('Add exit nl')
     await confirmReview(w)
     expect($(w, 'exit-form').exists()).toBe(false)
-    expect(posted()).toEqual([{ client_group: 'nl', client_proxies: [{ name: 'nl-1', address: '203.0.113.7:1080', protocol: { type: 'socks' } }] }])
+    expect(posted()).toEqual([{ client_group: 'nl', client_chains: wrap({ name: 'nl-1', address: '203.0.113.7:1080', protocol: { type: 'socks' } }) }])
     expect(await history()).toContain('Add exit nl')
     expect(rowNamed(w, 'nl').get('[data-test="exit-source"]').text()).toBe('Panel')
   })
@@ -185,8 +186,29 @@ describe('ExitsView', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Add exit auto')
     await confirmReview(w)
-    expect(posted()).toEqual([{ client_group: 'auto', type: 'url-test', client_proxies: ['nl', 'de'], url: PROBE, interval: 300 }])
+    expect(posted()).toEqual([{ client_group: 'auto', type: 'url-test', client_chains: wrap('nl', 'de'), url: PROBE, interval: 300 }])
     expect(rowNamed(w, 'auto').get('[data-test="exit-type"]').text()).toBe('URL test')
+  })
+
+  it('opens a client_proxies group in the form and saves it as client_chains, each member its own alternative', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'old', type: 'selector', client_proxies: ['nl', 'direct'] } })
+    const w = await mountView()
+    expect(rowNamed(w, 'old').findAll('[data-test="exit-member"]').map((m) => m.text())).toEqual(['nl', 'direct'])
+    await rowNamed(w, 'old').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(w.findAll('[data-member-ref]').map((s) => (s.element as HTMLSelectElement).value)).toEqual(['nl', 'direct'])
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Save exit old')
+    // The review diff shows the respelling.
+    const [base, next] = w.get('.review-dialog .diff-stub').text().split('=>')
+    expect(base).toContain('client_proxies')
+    expect(next).toContain('client_chains')
+    expect(next).not.toContain('client_proxies')
+    await confirmReview(w)
+    const put = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries/2' && i?.method === 'PUT').map(([, i]) => JSON.parse(i.body).entry as Obj)
+    expect(put).toEqual([{ client_group: 'old', type: 'selector', client_chains: wrap('nl', 'direct') }])
   })
 
   it('adopts a client group from the YAML editor and moves it back', async () => {

@@ -28,7 +28,6 @@ import {
   CLIENT_GROUP_FIELDS,
   CLIENT_PROTOCOLS,
   CLIENT_QUIC_SETTINGS_FIELDS,
-  HEALTH_CHECK_FIELDS,
   LISTENER_FIELDS,
   QUIC_SETTINGS_FIELDS,
   REALITY_TARGET_FIELDS,
@@ -70,7 +69,7 @@ const LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['tunEntry', TUN_FIELDS, () => schemaKeys('tunEntry'), 'tunEntry'],
 ]
 
-/** The keys of a property's own object schema, such as `clientGroupEntry.health_check`. */
+/** The keys of a property's own object schema, such as `certificateSourceEntry.challenge`. */
 function nestedKeys(ref: string, key: string): string[] {
   const outer = propertiesOf(expand({ $ref: `#/$defs/${ref}` }, undefined, root))
   return [...propertiesOf((outer.get(key) ?? []).flatMap((sub) => expand(sub, undefined, root))).keys()]
@@ -264,13 +263,6 @@ describe('client registry coverage against the shoes 0.3.7 schema', () => {
   for (const [label, fields, keys, def] of CLIENT_LISTS) {
     it(`places every ${label} property`, () => checkPlaced(label, fields, keys(), def))
   }
-
-  it("keeps health_check's fields only until Task 7 removes Fallback", () => {
-    // shoes 0.3.7 has no health_check (groups.rs:137-161): the schema has no such key to check
-    // HEALTH_CHECK_FIELDS against. Task 7 (spec 28) deletes the list and this test.
-    expect(schemaKeys('clientGroupEntry')).not.toContain('health_check')
-    expect(HEALTH_CHECK_FIELDS.map((f) => f.key)).toEqual(['url', 'interval_secs', 'timeout_ms', 'expected_status'])
-  })
 
   it('shows at least one client field by default', () => {
     for (const p of CLIENT_PROTOCOLS.filter((x) => x.fields.client.length)) {
@@ -482,6 +474,16 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     property,
     reason: 'A Match with `all`, `not` or a nested `any` is a YAML block per card (Match as YAML, MATCH_YAML_PREDICATES): spec 27, "Not in stage 4", "Structured editors for `all`/`not` masks".',
   })),
+  {
+    def: 'clientGroupMember',
+    property: 'name',
+    reason: 'A named member chain (`{name, chain}`) is a YAML member card, kept as written, like a multi-hop chain or a pool (spec 28, Exits: "a member the editor can\'t express as one hop").',
+  },
+  ...(['client_proxies', 'client_proxy'] as const).map((property) => ({
+    def: 'clientGroupEntry',
+    property,
+    reason: "shoes 0.3.7's deprecated spelling of a group's members (groups.rs:189-202). The form reads it and writes each item as its own `{chain: [m]}` under client_chains (spec 28, Exits: withWrappedMembers); beside client_chains it stays in Other fields, flagged.",
+  })),
   ...SPEC28_EXCEPTIONS(),
 ]
 
@@ -490,8 +492,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
   const at = (spec28: string, def: string, properties: string[], reason: string) =>
     properties.map((property) => ({ def, property, reason, spec28 }))
   return [
-    // Stage A.
-    ...at('A7', 'clientGroupEntry', ['client_chains', 'client_chain'], 'stage A, Task 7 (spec 28, Exits): the members editor writes wrapped client_chains; until then it writes client_proxies, which 0.3.7 still reads.'),
     // Stage B.
     ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
@@ -525,11 +525,9 @@ const exceptedKeys = (def: string) => COVERAGE_EXCEPTIONS.filter((e) => e.def ==
 
 /**
  * Overlay keys shoes 0.3.7 no longer has, which a later spec 28 task removes from the registry
- * with its UI: Task 7 Fallback's `health_check`.
+ * with its UI. None are left: Task 7 removed Fallback's `health_check`.
  */
-const UNTIL_LATER_TASKS: Array<{ list: string; key: string; task: string }> = [
-  { list: 'clientGroupEntry', key: 'health_check', task: 'A7' },
-]
+const UNTIL_LATER_TASKS: Array<{ list: string; key: string; task: string }> = []
 
 interface Variant {
   label: string
@@ -563,6 +561,8 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   client: () => one('client', CLIENT_FIELDS),
   clientQuicSettings: () => one('clientQuicSettings', CLIENT_QUIC_SETTINGS_FIELDS),
   clientGroupEntry: () => one('clientGroupEntry', CLIENT_GROUP_FIELDS),
+  // MembersSection writes each member as `{chain: [m]}` and edits its one hop.
+  clientGroupMember: () => own('clientGroupMember', 'MembersSection', ['chain']),
   ruleGroupEntry: () => one('ruleGroupEntry', RULE_GROUP_FIELDS),
   ruleSourceGroupEntry: () => one('ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS),
   rule: () => one('rule', RULE_FIELDS),

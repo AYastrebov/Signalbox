@@ -1,19 +1,23 @@
 [
   {
     "client_group": "tls-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "tls-exit-1",
-        "address": "203.0.113.21:443",
-        "protocol": {
-          "type": "tls",
-          "sni_hostname": "www.example.com",
-          "vision": true,
-          "protocol": {
-            "type": "vless",
-            "user_id": "00000000-0000-4000-8000-000000000001"
+        "chain": [
+          {
+            "name": "tls-exit-1",
+            "address": "203.0.113.21:443",
+            "protocol": {
+              "type": "tls",
+              "sni_hostname": "www.example.com",
+              "vision": true,
+              "protocol": {
+                "type": "vless",
+                "user_id": "00000000-0000-4000-8000-000000000001"
+              }
+            }
           }
-        }
+        ]
       }
     ]
   }

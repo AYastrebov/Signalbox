@@ -1,15 +1,19 @@
 [
   {
     "client_group": "http-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "http-exit-1",
-        "address": "203.0.113.18:8080",
-        "protocol": {
-          "type": "http",
-          "username": "user",
-          "password": "http-secret"
-        }
+        "chain": [
+          {
+            "name": "http-exit-1",
+            "address": "203.0.113.18:8080",
+            "protocol": {
+              "type": "http",
+              "username": "user",
+              "password": "http-secret"
+            }
+          }
+        ]
       }
     ]
   }

@@ -1,19 +1,23 @@
 [
   {
     "client_group": "websocket-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "websocket-exit-1",
-        "address": "203.0.113.24:80",
-        "protocol": {
-          "type": "websocket",
-          "matching_path": "/ws",
-          "protocol": {
-            "type": "vmess",
-            "cipher": "aes-128-gcm",
-            "user_id": "00000000-0000-4000-8000-000000000002"
+        "chain": [
+          {
+            "name": "websocket-exit-1",
+            "address": "203.0.113.24:80",
+            "protocol": {
+              "type": "websocket",
+              "matching_path": "/ws",
+              "protocol": {
+                "type": "vmess",
+                "cipher": "aes-128-gcm",
+                "user_id": "00000000-0000-4000-8000-000000000002"
+              }
+            }
           }
-        }
+        ]
       }
     ]
   }

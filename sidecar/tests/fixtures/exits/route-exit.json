@@ -1,21 +1,25 @@
 [
   {
     "client_group": "nl",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "nl-1",
-        "address": "203.0.113.7:443",
-        "protocol": {
-          "type": "reality",
-          "public_key": "LxYAM_MeghcaVsB7mJFVPSFDKuXurwaRyOt8B0fTLCw",
-          "short_id": "0123456789abcdef",
-          "sni_hostname": "www.example.com",
-          "vision": true,
-          "protocol": {
-            "type": "vless",
-            "user_id": "00000000-0000-4000-8000-000000000007"
+        "chain": [
+          {
+            "name": "nl-1",
+            "address": "203.0.113.7:443",
+            "protocol": {
+              "type": "reality",
+              "public_key": "LxYAM_MeghcaVsB7mJFVPSFDKuXurwaRyOt8B0fTLCw",
+              "short_id": "0123456789abcdef",
+              "sni_hostname": "www.example.com",
+              "vision": true,
+              "protocol": {
+                "type": "vless",
+                "user_id": "00000000-0000-4000-8000-000000000007"
+              }
+            }
           }
-        }
+        ]
       }
     ]
   },

@@ -1,45 +1,55 @@
 <script setup lang="ts">
-// An exit's members (`client_proxies`, or its alias `client_proxy`): one card per member, in
-// order, each either a reference to another group by name (every client group from every
-// source, plus the built-in `direct`) or an inline client (ClientCard). shoes takes one member
-// or a list (groups.rs:81, OneOrSome); a single member stays a single value while it is the only
-// one, as WebSocket targets do. Members move up and down, since order is a fallback's priority
-// and a round robin's rotation.
+// An exit's members (`client_chains`, shoes 0.3.7): one card per member, in order, each its own
+// alternative written `{chain: [m]}` (groups.rs:81-104 at v0.3.7). A member's one hop is either a
+// reference to another group by name (every client group from every source, plus the built-in
+// `direct`) or an inline client (ClientCard). A member the cards can't express as one hop (a chain
+// of several hops, a pool, a named chain) is a YAML card, kept as written until the operator types
+// (MatchYaml). The page opens a group with its members already wrapped (asWritten), so this
+// section always writes a list. Members move up and down, since order is a round robin's rotation
+// and a selector's first pick.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj } from '../../forms/field-shape'
+import { editableHop, wrapHop } from '../../forms/group-members'
 import { clientProtocolSpec } from '../../forms/registry'
 import ClientCard from './ClientCard.vue'
 import { pathOf, useForm, useProblems } from './context'
 import FieldShell from './FieldShell.vue'
+import MatchYaml from './MatchYaml.vue'
 
 const props = defineProps<{
   value: unknown
   /** The path to the members, ending with the key they sit under. */
   segments: string[]
-  /** A selector: its inline members need a name (catalog.rs:301-306). */
+  /** A selector: its members need a name (catalog.rs:233-236 at v0.3.7). */
   selector: boolean
 }>()
 const emit = defineEmits<{ update: [unknown] }>()
 const { t } = useI18n()
 const form = useForm()
 
-const single = computed(() => props.value !== undefined && props.value !== null && !Array.isArray(props.value))
-const list = computed<unknown[]>(() => (Array.isArray(props.value) ? props.value : single.value ? [props.value] : []))
-// A single member sits right under the key; a list's under its index.
-const at = (i: number) => (single.value ? props.segments : [...props.segments, String(i)])
+const list = computed<unknown[]>(() => (Array.isArray(props.value) ? props.value : props.value === undefined || props.value === null ? [] : [props.value]))
+const at = (i: number) => [...props.segments, String(i)]
+const hopAt = (i: number) => [...at(i), 'chain', '0']
+const hops = computed(() => list.value.map(editableHop))
 
 const groupNames = computed(() => [...form.clientGroups.keys(), 'direct'])
 const refChoices = (current: string) => (groupNames.value.includes(current) || current === '' ? groupNames.value : [...groupNames.value, current])
 
-// The list's own problems (none, or repeats); a single member's land on its card instead.
-const listProblems = useProblems(() => (single.value ? [] : [pathOf(props.segments)]))
-// The reference cards' problems (an unknown group, a cycle, a repeat), one claim for them all.
-const refPaths = computed(() => list.value.flatMap((m, i) => (typeof m === 'string' ? [pathOf(at(i))] : [])))
+// The list's own problems (none, or no members).
+const listProblems = useProblems(() => pathOf(props.segments))
+// A member's own problems (a repeat, a selector member without a name), for the cards the form edits.
+const memberPaths = computed(() => list.value.flatMap((_, i) => (hops.value[i] !== undefined ? [pathOf(at(i))] : [])))
+const memberProblems = useProblems(() => memberPaths.value)
+const memberShown = (i: number) => memberProblems.shown().filter((p) => p.path === pathOf(at(i)))
+// The reference cards' problems (an unknown group, a cycle), one claim for them all.
+const refPaths = computed(() => list.value.flatMap((_, i) => (typeof hops.value[i] === 'string' ? [pathOf(hopAt(i))] : [])))
 const refProblems = useProblems(() => refPaths.value)
-const refShown = (i: number) => refProblems.shown().filter((p) => p.path === pathOf(at(i)))
+const refShown = (i: number) => refProblems.shown().filter((p) => p.path === pathOf(hopAt(i)))
 
-function legend(m: unknown, i: number): string {
+function legend(i: number): string {
+  const m = hops.value[i]
+  if (m === undefined) return t('forms.member.yamlLegend', { n: i + 1 })
   if (typeof m === 'string') return t('forms.member.groupLegend', { name: m })
   if (isObj(m) && typeof m.name === 'string' && m.name) return t('forms.member.clientLegendNamed', { n: i + 1, name: m.name })
   const p = isObj(m) && isObj(m.protocol) && typeof m.protocol.type === 'string' ? clientProtocolSpec(m.protocol.type) : undefined
@@ -54,15 +64,15 @@ const keyOf = (i: number) => {
   return keys[i]
 }
 
-function write(items: unknown[]) {
-  emit('update', single.value && items.length === 1 ? items[0] : items)
-}
-const set = (i: number, v: unknown) => write(list.value.map((x, j) => (j === i ? v : x)))
+const set = (i: number, v: unknown) => emit('update', list.value.map((x, j) => (j === i ? v : x)))
+const setHop = (i: number, hop: unknown) => set(i, wrapHop(hop))
 function remove(i: number) {
   keys.splice(i, 1)
-  // An emptied list stays a list, for the schema check to flag: a group needs a member.
+  // An emptied list stays a list, for the rules to flag: a group needs a member.
   emit('update', list.value.filter((_, j) => j !== i))
 }
+// Emptying a YAML card removes its member.
+const setYaml = (i: number, v: unknown) => (v === undefined ? remove(i) : set(i, v))
 function move(i: number, to: number) {
   if (to < 0 || to >= list.value.length) return
   keyOf(Math.max(i, to))
@@ -71,10 +81,9 @@ function move(i: number, to: number) {
   ;[items[i], items[to]] = [items[to], items[i]]
   emit('update', items)
 }
-// A second member turns a single value into a list.
-const add = (member: unknown) => emit('update', [...list.value, member])
+const add = (hop: unknown) => emit('update', [...list.value, wrapHop(hop)])
 function addGroup() {
-  const taken = new Set(list.value.filter((m): m is string => typeof m === 'string'))
+  const taken = new Set(hops.value.filter((m): m is string => typeof m === 'string'))
   add(groupNames.value.find((n) => !taken.has(n)) ?? 'direct')
 }
 const addClient = () => add({ address: '', protocol: { type: 'vless' } })
@@ -88,7 +97,7 @@ const addClient = () => add({ address: '', protocol: { type: 'vless' } })
       {{ t(p.messageKey, p.params ?? {}) }}
     </p>
     <fieldset v-for="(m, i) in list" :key="keyOf(i)" class="member" :data-member="i">
-      <legend class="member-legend">{{ legend(m, i) }}</legend>
+      <legend class="member-legend">{{ legend(i) }}</legend>
       <div class="member-actions">
         <button type="button" class="ui-btn ui-btn--small" data-member-up :disabled="i === 0" :aria-label="t('forms.member.moveUpLabelled', { n: i + 1 })" @click="move(i, i - 1)">
           {{ t('forms.member.moveUp') }}
@@ -107,9 +116,12 @@ const addClient = () => add({ address: '', protocol: { type: 'vless' } })
           {{ t('forms.target.remove') }}
         </button>
       </div>
+      <p v-for="(p, j) in memberShown(i)" :key="j" class="members-error" :role="memberProblems.submitted.value ? 'alert' : undefined">
+        {{ t(p.messageKey, p.params ?? {}) }}
+      </p>
       <FieldShell
-        v-if="typeof m === 'string'"
-        :path="pathOf(at(i))"
+        v-if="typeof hops[i] === 'string'"
+        :path="pathOf(hopAt(i))"
         :label="t('forms.member.group')"
         :help="t('forms.member.groupHelp')"
         :problems="refShown(i)"
@@ -121,17 +133,18 @@ const addClient = () => add({ address: '', protocol: { type: 'vless' } })
             :id="id"
             class="form-input"
             data-member-ref
-            :value="m"
+            :value="hops[i]"
             :aria-describedby="describedby"
             :aria-invalid="invalid"
-            @change="set(i, ($event.target as HTMLSelectElement).value)"
+            @change="setHop(i, ($event.target as HTMLSelectElement).value)"
           >
-            <option v-if="m === ''" value="" disabled>{{ t('forms.member.groupPick') }}</option>
-            <option v-for="n in refChoices(m)" :key="n" :value="n">{{ n }}</option>
+            <option v-if="hops[i] === ''" value="" disabled>{{ t('forms.member.groupPick') }}</option>
+            <option v-for="n in refChoices(hops[i] as string)" :key="n" :value="n">{{ n }}</option>
           </select>
         </template>
       </FieldShell>
-      <ClientCard v-else :value="isObj(m) ? m : {}" :segments="at(i)" @update="set(i, $event)" />
+      <ClientCard v-else-if="isObj(hops[i])" :value="hops[i] as Record<string, unknown>" :segments="hopAt(i)" @update="setHop(i, $event)" />
+      <MatchYaml v-else data-member-yaml :value="m" :segments="at(i)" :label="t('forms.member.yaml', { n: i + 1 })" :help="t('forms.member.yamlHelp')" @update="setYaml(i, $event)" />
     </fieldset>
     <div class="members-add">
       <button type="button" class="ui-btn ui-btn--tinted" data-member-add-client @click="addClient">{{ t('forms.member.addClient') }}</button>

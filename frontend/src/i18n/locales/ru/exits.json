@@ -10,15 +10,13 @@
     "type": {
       "roundRobin": "По очереди",
       "selector": "Селектор",
-      "urlTest": "URL-тест",
-      "fallback": "Резерв"
+      "urlTest": "URL-тест"
     },
     "members": "Участники",
     "noMembers": "Нет участников",
     "pick": {
       "selector": "Выбран: {name}",
       "urlTest": "Самый быстрый: {name}",
-      "fallback": "Сейчас: {name}",
       "delay": "{name}, {delay}",
       "link": "Открыть {name} на странице «Прокси»"
     },

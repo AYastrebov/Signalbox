@@ -98,26 +98,29 @@ const group = (entry: E, others: E[] = []) => show(clientGroupRules(entry, group
 const hasGroup = (entry: E, path: string, key: string, others: E[] = []) => expect(group(entry, others)).toContain(`${path}:${k(key)}`)
 const cleanGroup = (entry: E, others: E[] = []) => expect(clientGroupRules(entry, groupsOf(entry, ...others))).toEqual([])
 const probe = 'https://www.gstatic.com/generate_204'
-const urlTest = (extra: E = {}): E => ({ client_group: 'auto', type: 'url-test', url: probe, client_proxies: [socks('a'), socks('b')], ...extra })
-const fallback = (extra: E = {}): E => ({ client_group: 'fb', type: 'fallback', health_check: { url: probe, interval_secs: 300 }, client_proxies: [socks('a'), socks('b')], ...extra })
+/** Members as the form writes them: each its own `{chain: [m]}` alternative. */
+const wrap = (...members: unknown[]) => members.map((m) => ({ chain: [m] }))
+const urlTest = (extra: E = {}): E => ({ client_group: 'auto', type: 'url-test', url: probe, client_chains: wrap(socks('a'), socks('b')), ...extra })
 
 describe('clientGroupRules', () => {
-  it('default is for a selector only, and names a member (groups.rs:100-102, selection.rs:178-182)', () => {
-    hasGroup({ client_group: 'g', default: 'a', client_proxies: [socks('a')] }, 'default', 'defaultSelectorOnly')
-    hasGroup({ client_group: 'g', type: 'selector', default: 'x', client_proxies: [socks('a')] }, 'default', 'defaultNotMember')
-    cleanGroup({ client_group: 'g', type: 'selector', default: 'a', client_proxies: [socks('a'), 'direct'] })
-    // `default: direct` picks the built-in direct member (catalog.rs:308-315).
-    cleanGroup({ client_group: 'g', type: 'selector', default: 'direct', client_proxies: [socks('a'), 'direct'] })
+  it('default is for a selector only, and names a member (groups.rs:205-208, selection.rs:150-170)', () => {
+    hasGroup({ client_group: 'g', default: 'a', client_chains: wrap(socks('a')) }, 'default', 'defaultSelectorOnly')
+    hasGroup({ client_group: 'g', type: 'selector', default: 'x', client_chains: wrap(socks('a')) }, 'default', 'defaultNotMember')
+    cleanGroup({ client_group: 'g', type: 'selector', default: 'a', client_chains: wrap(socks('a'), 'direct') })
+    // catalog.rs:307-314 maps `direct` to DIRECT before the membership check.
+    cleanGroup({ client_group: 'g', type: 'selector', default: 'direct', client_chains: wrap(socks('a'), 'direct') })
+    // A named chain is picked by its name.
+    cleanGroup({ client_group: 'g', type: 'selector', default: 'via', client_chains: [{ name: 'via', chain: ['direct'] }, ...wrap('direct')] })
   })
 
-  it('URL test fields only on a URL test, with url required (groups.rs:107-136)', () => {
+  it('URL test fields only on a URL test, with url required (groups.rs:209-223)', () => {
     for (const key of ['url', 'interval', 'timeout', 'tolerance', 'lazy']) {
-      hasGroup({ client_group: 'g', type: 'selector', [key]: key === 'url' ? probe : key === 'lazy' ? false : 10, client_proxies: [socks('a')] }, key, 'urlTestOnly')
+      hasGroup({ client_group: 'g', type: 'selector', [key]: key === 'url' ? probe : key === 'lazy' ? false : 10, client_chains: wrap(socks('a')) }, key, 'urlTestOnly')
     }
     hasGroup(urlTest({ url: undefined }), 'url', 'probeUrlRequired')
   })
 
-  it('URL test interval 1-86400, timeout 1-60000 and at most interval·1000 (groups.rs:147-156)', () => {
+  it('URL test interval 1-86400, timeout 1-60000 and at most interval·1000 (groups.rs:239-249)', () => {
     hasGroup(urlTest({ interval: 0 }), 'interval', 'interval')
     hasGroup(urlTest({ interval: 86_401 }), 'interval', 'interval')
     hasGroup(urlTest({ timeout: 0 }), 'timeout', 'urlTestTimeout')
@@ -127,17 +130,12 @@ describe('clientGroupRules', () => {
     cleanGroup(urlTest({ interval: 5, timeout: 5000, tolerance: 10, lazy: false }))
   })
 
-  it('health_check only on a fallback and required there, timeout_ms 1-32767 (groups.rs:103-122, control/health.rs:55-66)', () => {
-    hasGroup({ client_group: 'g', health_check: { url: probe, interval_secs: 30 }, client_proxies: [socks('a')] }, 'health_check', 'healthCheckFallbackOnly')
-    hasGroup({ client_group: 'g', health_check: null, client_proxies: [socks('a')] }, 'health_check', 'healthCheckFallbackOnly')
-    hasGroup(fallback({ health_check: undefined }), 'health_check', 'healthCheckRequired')
-    hasGroup(fallback({ health_check: { url: probe, interval_secs: 30, timeout_ms: 0 } }), 'health_check.timeout_ms', 'checkTimeout')
-    hasGroup(fallback({ health_check: { url: probe, interval_secs: 30, timeout_ms: 32_768 } }), 'health_check.timeout_ms', 'checkTimeout')
-    hasGroup(fallback({ health_check: { url: probe, interval_secs: 0 } }), 'health_check.interval_secs', 'interval')
-    hasGroup(fallback({ health_check: { url: probe, interval_secs: 30, expected_status: 99 } }), 'health_check.expected_status', 'expectedStatus')
+  it('refuses health_check and the fallback type, which shoes 0.3.7 removed (groups.rs:145-166, :232)', () => {
+    // The schema refuses both too; the form's own rules don't add a second problem for them.
+    expect(clientGroupRules({ client_group: 'g', health_check: { url: probe }, client_chains: wrap(socks('a')) }, new Map())).toEqual([])
   })
 
-  it('refuses a probe URL outside the probe policy (control/probes.rs:249-277, 889-905)', () => {
+  it('refuses a probe URL outside the probe policy (control/probes.rs, validate_automatic_target)', () => {
     const bad = [
       'ftp://probe.example/',
       'http://u:p@probe.example/',
@@ -156,96 +154,107 @@ describe('clientGroupRules', () => {
       'http://[ff02::1]/',
       'not a url',
     ]
-    for (const url of bad) {
-      hasGroup(urlTest({ url }), 'url', 'probeUrl')
-      hasGroup(fallback({ health_check: { url, interval_secs: 30 } }), 'health_check.url', 'probeUrl')
-    }
+    for (const url of bad) hasGroup(urlTest({ url }), 'url', 'probeUrl')
     for (const url of [probe, 'http://198.20.0.1/', 'http://[2001:db8::1]/', 'http://localhost/']) cleanGroup(urlTest({ url }))
   })
 
-  it('selector inline members need a name (catalog.rs:301-306)', () => {
-    hasGroup({ client_group: 'g', type: 'selector', client_proxies: ['direct', { address: '192.0.2.1:1', protocol: { type: 'socks' } }] }, 'client_proxies.1', 'selectorMemberName')
+  it('selector members need an explicit name, a multi-hop or pooled member too (catalog.rs:233-236)', () => {
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: wrap('direct', { address: '192.0.2.1:1', protocol: { type: 'socks' } }) }, 'client_chains.1', 'selectorMemberName')
+    const two = [{ client_group: 'a', client_chains: wrap(socks('a1')) }, { client_group: 'b', client_chains: wrap(socks('b1')) }]
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: [{ chain: ['a', 'b'] }] }, 'client_chains.0', 'selectorMemberName', two)
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: [{ chain: [{ pool: ['a', 'b'] }] }] }, 'client_chains.0', 'selectorMemberName', two)
+    cleanGroup({ client_group: 'g', type: 'selector', client_chains: [{ name: 'ab', chain: ['a', 'b'] }] }, two)
   })
 
-  it('selector and URL test members are distinct; fallback members non-empty and distinct', () => {
-    // control/selection.rs:170-190
+  it('selector and URL test members are non-empty and distinct; a round robin allows repeats (selection.rs:150-170, url_test.rs:72-77)', () => {
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: [] }, 'client_chains', 'membersEmpty')
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: wrap('direct', 'direct') }, 'client_chains.1', 'membersDistinct')
+    hasGroup(urlTest({ client_chains: wrap(socks('a'), socks('a')) }), 'client_chains.1', 'membersDistinct')
+    // A wrapper and a bare name are one member (from_chain, groups.rs:46-62).
+    hasGroup({ client_group: 'g', type: 'selector', client_chains: [{ chain: ['nl'] }, 'nl'] }, 'client_chains.1', 'membersDistinct', [{ client_group: 'nl', client_chains: wrap(socks('x')) }])
+    // An unnamed plain direct client is DIRECT, the same member as `direct` (catalog.rs:266-283).
+    hasGroup(urlTest({ client_chains: wrap('direct', { protocol: { type: 'direct' } }) }), 'client_chains.1', 'membersDistinct')
+    cleanGroup({ client_group: 'rr', client_chains: wrap('direct', 'direct') })
+  })
+
+  it('checks the hops inside each member as a chain: direct, WireGuard and XHTTP over QUIC only at hop 0 (compiler.rs:211, composition.rs:63-85)', () => {
+    const nl = { client_group: 'nl', client_chains: wrap(socks('n1')) }
+    hasGroup({ client_group: 'g', client_chains: [{ chain: ['nl', 'direct'] }] }, 'client_chains.0.chain.1', 'directHop0', [nl])
+    hasGroup({ client_group: 'g', client_chains: [{ chain: ['nl', { name: 'w', address: '192.0.2.1:51820', protocol: wg() }] }] }, 'client_chains.0.chain.1', 'wireguardHop0', [nl])
+    // A plain list is one chain: the same rule, on the list's own hop.
+    hasGroup({ client_group: 'g', client_chains: ['nl', 'direct'] }, 'client_chains.1', 'directHop0', [nl])
+    cleanGroup({ client_group: 'g', client_chains: [{ chain: ['direct', 'nl'] }] }, [nl])
+    hasGroup({ client_group: 'g', client_chains: [{ chain: [] }] }, 'client_chains.0.chain', 'chainEmpty')
+  })
+
+  it('refuses both spellings at once (groups.rs:185-188)', () => {
+    hasGroup({ client_group: 'g', client_chains: wrap('direct'), client_proxies: ['direct'] }, 'client_proxies', 'membersBothSpellings')
+  })
+
+  it('reads the deprecated client_proxies, each item an alternative (groups.rs:189-202)', () => {
     hasGroup({ client_group: 'g', type: 'selector', client_proxies: ['direct', 'direct'] }, 'client_proxies.1', 'membersDistinct')
-    // control/url_test.rs:116-121: an inline client's name counts as its member name.
-    hasGroup(urlTest({ client_proxies: [socks('a'), socks('a')] }), 'client_proxies.1', 'membersDistinct')
-    // catalog.rs:283-289
-    hasGroup(fallback({ client_proxies: [] }), 'client_proxies', 'membersEmpty')
-    hasGroup(fallback({ client_proxies: ['nl', 'nl'] }), 'client_proxies.1', 'membersDistinct', [{ client_group: 'nl', client_proxies: [socks('x')] }])
-    // An unnamed plain direct client is DIRECT, the same member as the built-in group.
-    hasGroup(fallback({ client_proxies: ['direct', { protocol: { type: 'direct' } }] }), 'client_proxies.1', 'membersDistinct')
-    // Round robin allows repeats; they act as weight.
-    cleanGroup({ client_group: 'rr', client_proxies: ['direct', 'direct'] })
+    hasGroup({ client_group: 'g', type: 'selector', client_proxies: ['direct', { address: '192.0.2.1:1', protocol: { type: 'socks' } }] }, 'client_proxies.1', 'selectorMemberName')
+    cleanGroup({ client_group: 'one', client_proxy: socks('one-1') })
   })
 
-  it('a fallback refuses a WireGuard exit with more than one peer_client_chain path (config/health.rs:16-60)', () => {
-    const two = { client_group: 'two', client_proxies: [socks('p1'), socks('p2')] }
-    const wgMulti = { name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: ['two'] }) }
-    hasGroup(fallback({ client_proxies: [wgMulti, socks('b')] }), 'client_proxies.0', 'fallbackWireguard', [two])
-    const pool = { name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: [{ pool: [socks('p1'), socks('p2')] }] }) }
-    hasGroup(fallback({ client_proxies: [pool] }), 'client_proxies.0', 'fallbackWireguard')
-    // One path is fine, and so is the multi-path exit outside a fallback.
-    const one = { name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: [socks('p1')] }) }
-    cleanGroup(fallback({ client_proxies: [one] }))
-    cleanGroup({ client_group: 'rr', client_proxies: [wgMulti] }, [two])
+  it('refuses a self-reference, a cycle and an unknown reference (validate.rs:699-726)', () => {
+    hasGroup({ client_group: 'g', client_chains: wrap('direct', 'g') }, 'client_chains.1.chain.0', 'selfReference')
+    const b = { client_group: 'b', client_chains: wrap('g') }
+    hasGroup({ client_group: 'g', client_chains: wrap('b') }, 'client_chains.0.chain.0', 'cycle', [b])
+    hasGroup({ client_group: 'g', client_chains: wrap('nope') }, 'client_chains.0.chain.0', 'unknownGroup')
+    hasGroup({ client_group: 'g', client_chains: [{ chain: [{ pool: ['direct', 'nope'] }] }] }, 'client_chains.0.chain.0.pool.1', 'unknownGroup')
+    // WireGuard peer chains are walked too.
+    const viaPeer = { client_group: 'g', client_chains: wrap({ name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: ['nope'] }) }) }
+    hasGroup(viaPeer, 'client_chains.0.chain.0.protocol.peer_client_chain.0', 'unknownGroup')
+    expect(clientGroupRules({ client_group: 'g', client_chain: 'nope' }, new Map())).toContainEqual({ path: 'client_chain', messageKey: k('unknownGroup'), params: { name: 'nope' } })
   })
 
-  it('refuses a self-reference, a cycle and an unknown reference (validate.rs:447-476)', () => {
-    hasGroup({ client_group: 'g', client_proxies: ['direct', 'g'] }, 'client_proxies.1', 'selfReference')
-    const b = { client_group: 'b', client_proxies: ['g'] }
-    hasGroup({ client_group: 'g', client_proxies: ['b'] }, 'client_proxies.0', 'cycle', [b])
-    hasGroup({ client_group: 'g', client_proxies: ['nope'] }, 'client_proxies.0', 'unknownGroup')
-    // A WireGuard member's peer chain is a dependency too (collect_client_dependencies).
-    const viaPeer = { client_group: 'g', client_proxies: [{ name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: ['nope'] }) }] }
-    hasGroup(viaPeer, 'client_proxies.0.protocol.peer_client_chain.0', 'unknownGroup')
-    expect(clientGroupRules({ client_group: 'g', client_proxy: 'nope' }, new Map())).toContainEqual({ path: 'client_proxy', messageKey: k('unknownGroup'), params: { name: 'nope' } })
-  })
-
-  it('an inline client name claims a controller name: not one another entry has, the group name or a sibling name (catalog.rs:205-265)', () => {
-    const named = (entry: E, taken: string[]) => show(clientGroupRules(entry, groupsOf(entry), taken))
-    expect(named({ client_group: 'g', client_proxies: [socks('edge')] }, ['edge'])).toContain(`client_proxies.0.name:${k('clientNameTaken')}`)
-    expect(named({ client_group: 'g', client_proxies: [socks('g')] }, [])).toContain(`client_proxies.0.name:${k('clientNameTaken')}`)
-    expect(named({ client_group: 'g', client_proxies: [socks('a'), socks('a')] }, [])).toEqual([`client_proxies.1.name:${k('clientNameTaken')}`])
+  it('an inline client or a named chain claims a controller name: not one another entry has, the group name or a sibling name (catalog.rs:222-283)', () => {
+    const named = (entry: E, taken: string[]) => show(clientGroupRules(entry, new Map(), taken)).filter((p) => p.includes('clientNameTaken'))
+    expect(named({ client_group: 'g', client_chains: wrap(socks('edge')) }, ['edge'])).toContain(`client_chains.0.chain.0.name:${k('clientNameTaken')}`)
+    expect(named({ client_group: 'g', client_chains: wrap(socks('g')) }, [])).toContain(`client_chains.0.chain.0.name:${k('clientNameTaken')}`)
+    expect(named({ client_group: 'g', client_chains: wrap(socks('a'), socks('a')) }, [])).toEqual([`client_chains.1.chain.0.name:${k('clientNameTaken')}`])
+    expect(named({ client_group: 'g', client_chains: [{ name: 'edge', chain: ['direct'] }] }, ['edge'])).toEqual([`client_chains.0.name:${k('clientNameTaken')}`])
     const peer = { name: 'w', address: '192.0.2.1:51820', protocol: wg({ peer_client_chain: [socks('edge')] }) }
-    expect(named({ client_group: 'g', client_proxies: [peer] }, ['edge'])).toContain(`client_proxies.0.protocol.peer_client_chain.0.name:${k('clientNameTaken')}`)
-    expect(clientGroupRules({ client_group: 'g', client_proxies: [socks('a'), socks('b')] }, new Map(), ['g', 'edge'])).toEqual([])
+    expect(named({ client_group: 'g', client_chains: wrap(peer) }, ['edge'])).toContain(`client_chains.0.chain.0.protocol.peer_client_chain.0.name:${k('clientNameTaken')}`)
+    expect(clientGroupRules({ client_group: 'g', client_chains: wrap(socks('a'), socks('b')) }, new Map(), ['g', 'edge'])).toEqual([])
   })
 
-  it("an inline client can't take a name the controller keeps: DIRECT, REJECT, GLOBAL (catalog.rs:205-216)", () => {
+  it("an inline client can't take a name the controller keeps: DIRECT, REJECT, GLOBAL (catalog.rs:218-230)", () => {
     const reserved = 'forms.problem.nameReserved'
     for (const name of ['DIRECT', 'REJECT', 'GLOBAL']) {
-      expect(clientGroupRules({ client_group: 'g', client_proxies: [socks(name)] }, new Map())).toContainEqual({ path: 'client_proxies.0.name', messageKey: reserved, params: { name } })
+      expect(clientGroupRules({ client_group: 'g', client_chains: wrap(socks(name)) }, new Map())).toContainEqual({ path: 'client_chains.0.chain.0.name', messageKey: reserved, params: { name } })
     }
-    // Exact case only: shoes' set holds the upper-case names.
-    expect(clientGroupRules({ client_group: 'g', client_proxies: [socks('direct'), socks('Global')] }, new Map())).toEqual([])
+    // Case matters, and `direct` is only reserved as a group name.
+    expect(clientGroupRules({ client_group: 'g', client_chains: wrap(socks('direct'), socks('Global')) }, new Map())).toEqual([])
   })
 
-  it('runs clientRules on inline members', () => {
-    hasGroup({ client_group: 'g', client_proxies: [socks('a'), { name: 'b', protocol: { type: 'socks' } }] }, 'client_proxies.1.address', 'addressRequired')
+  it('runs clientRules on inline members, in a chain too', () => {
+    hasGroup({ client_group: 'g', client_chains: wrap(socks('a'), { name: 'b', protocol: { type: 'socks' } }) }, 'client_chains.1.chain.0.address', 'addressRequired')
+    hasGroup({ client_group: 'g', client_chains: [{ name: 'c', chain: ['direct', { name: 'b', protocol: { type: 'socks' } }] }] }, 'client_chains.0.chain.1.address', 'addressRequired')
   })
 
   it('passes a sound group of each type', () => {
-    const nl = { client_group: 'nl', client_proxies: [{ name: 'nl-1', address: '203.0.113.7:443', protocol: reality() }] }
-    cleanGroup({ client_group: 'rr', client_proxies: ['nl', socks('x'), 'nl'] }, [nl])
-    cleanGroup({ client_group: 'pick', type: 'selector', default: 'nl', client_proxies: ['nl', 'direct', socks('x')] }, [nl])
-    cleanGroup(urlTest({ client_proxies: ['nl', socks('x')] }), [nl])
-    cleanGroup(fallback({ client_proxies: ['nl', 'direct'] }), [nl])
-    cleanGroup({ client_group: 'one', client_proxy: socks('one-1') })
+    const nl = { client_group: 'nl', client_chains: wrap({ name: 'nl-1', address: '203.0.113.7:443', protocol: reality() }) }
+    cleanGroup({ client_group: 'rr', client_chains: wrap('nl', socks('x'), 'nl') }, [nl])
+    cleanGroup({ client_group: 'pick', type: 'selector', default: 'nl', client_chains: wrap('nl', 'direct', socks('x')) }, [nl])
+    cleanGroup(urlTest({ client_chains: wrap('nl', socks('x')) }), [nl])
+    cleanGroup({ client_group: 'one', client_chains: wrap(socks('one-1')) })
+    cleanGroup({ client_group: 'mixed', client_chains: [{ name: 'via-nl', chain: ['nl', socks('y')] }, { chain: [{ pool: ['nl', 'direct'] }] }, 'direct'] }, [nl])
   })
 })
 
 const groups = groupsOf(
-  { client_group: 'nl', client_proxies: [socks('nl-1')] },
-  { client_group: 'de', client_proxies: [socks('de-1'), socks('de-2')] },
-  { client_group: 'home', client_proxies: [{ name: 'h', protocol: { type: 'direct' } }] },
-  { client_group: 'wgx', client_proxies: [{ name: 'w', address: '192.0.2.1:51820', protocol: wg() }] },
-  { client_group: 'h3', client_proxies: [{ name: 'x', address: 'h.example:443', transport: 'quic', protocol: { type: 'xhttp', protocol: vless() } }] },
-  { client_group: 'kex', client_proxies: [socks('q', { transport: 'quic', quic_settings: { key_exchange_groups: ['X25519'] } })] },
-  { client_group: 'outer', client_proxies: ['home'] },
-  { client_group: 'fb', type: 'fallback', health_check: { url: probe, interval_secs: 30 }, client_proxies: [{ name: 'n', address: 'h.example:443', protocol: { type: 'naiveproxy', username: 'u', password: 'p' } }] },
+  { client_group: 'nl', client_chains: wrap(socks('nl-1')) },
+  { client_group: 'de', client_chains: wrap(socks('de-1'), socks('de-2')) },
+  { client_group: 'home', client_chains: wrap({ name: 'h', protocol: { type: 'direct' } }) },
+  { client_group: 'wgx', client_chains: wrap({ name: 'w', address: '192.0.2.1:51820', protocol: wg() }) },
+  { client_group: 'h3', client_chains: wrap({ name: 'x', address: 'h.example:443', transport: 'quic', protocol: { type: 'xhttp', protocol: vless() } }) },
+  { client_group: 'kex', client_chains: wrap(socks('q', { transport: 'quic', quic_settings: { key_exchange_groups: ['X25519'] } })) },
+  { client_group: 'outer', client_chains: wrap('home') },
+  // A member chain whose second hop is direct, and a deprecated spelling.
+  { client_group: 'deep', client_chains: [{ name: 'deep-1', chain: ['nl', 'de'] }] },
+  { client_group: 'old', client_proxies: ['home'] },
 )
 const chain = (hops: unknown[]) => show(chainRules(hops, groups, 'rules.0.client_chain'))
 const hasChain = (hops: unknown[], path: string, key: string) => expect(chain(hops)).toContain(`${path}:${k(key)}`)
@@ -278,9 +287,10 @@ describe('chainRules', () => {
     hasChain([{ pool: [] }], 'rules.0.client_chain.0.pool', 'chainEmpty')
   })
 
-  it('with a fallback in the chain, refuses NaiveProxy after a hop of several exits (config/health.rs:16-50)', () => {
-    hasChain(['de', 'fb'], 'rules.0.client_chain.1', 'fallbackNaive')
-    expect(chain(['nl', 'fb'])).toEqual([])
+  it("a group's member chains count past the hop that names them (plan_ops.rs walk_positions)", () => {
+    // deep's member is nl → de: at hop 0 its own second hop is the group's check, not the route's.
+    expect(chain(['deep', 'nl'])).toEqual([])
+    hasChain(['nl', 'old'], 'rules.0.client_chain.1', 'directHop0')
   })
 
   it('passes a sound two-hop chain', () => {
@@ -293,6 +303,8 @@ describe('groupReferences and expandGroup', () => {
   it('collects names in chain and member positions, as names.rs walks inline clients', () => {
     expect(groupReferences({ client_group: 'g', client_proxies: ['a', socks('x'), { name: 'w', protocol: wg({ peer_client_chain: ['b', { pool: ['c'] }] }) }] })).toEqual(['a', 'b', 'c'])
     expect(groupReferences({ client_group: 'g', client_proxy: 'a' })).toEqual(['a'])
+    expect(groupReferences({ client_group: 'g', client_chains: [{ chain: ['a', { pool: ['b'] }] }, { name: 'n', chain: ['c'] }, 'd'] })).toEqual(['a', 'b', 'c', 'd'])
+    expect(groupReferences({ client_group: 'g', client_chain: ['a', 'b'] })).toEqual(['a', 'b'])
     const server = {
       address: '0.0.0.0:443',
       rules: [
@@ -328,13 +340,22 @@ describe('groupReferences and expandGroup', () => {
     ])
     expect(inlineClientNames({ client_group: 'g', client_proxy: socks('one') })).toEqual([{ name: 'one', path: 'client_proxy.name' }])
     expect(inlineClientNames({ client_group: 'g', client_proxies: ['nl', { address: '192.0.2.1:1', protocol: { type: 'socks' } }] })).toEqual([])
+    // A group's named chain claims a controller name too (catalog.rs:237-243).
+    expect(inlineClientNames({ client_group: 'g', client_chains: [{ chain: [socks('one')] }, { name: 'via', chain: ['nl', socks('two')] }] })).toEqual([
+      { name: 'one', path: 'client_chains.0.chain.0.name' },
+      { name: 'via', path: 'client_chains.1.name' },
+      { name: 'two', path: 'client_chains.1.chain.1.name' },
+    ])
   })
 
   it('expands a group to its inline clients, recursively and guarded against cycles', () => {
     expect(expandGroup('outer', groups)).toEqual([{ name: 'h', protocol: { type: 'direct' } }])
     expect(expandGroup('direct', groups)).toEqual([{ protocol: { type: 'direct' } }])
     expect(expandGroup('nope', groups)).toEqual([])
-    const loop = groupsOf({ client_group: 'a', client_proxies: ['b', socks('a1')] }, { client_group: 'b', client_proxies: ['a', socks('b1')] })
+    const loop = groupsOf({ client_group: 'a', client_chains: wrap('b', socks('a1')) }, { client_group: 'b', client_chains: wrap('a', socks('b1')) })
+    // Every hop of every member chain, and the deprecated spelling.
+    expect(expandGroup('deep', groups).map((c) => c.name)).toEqual(['nl-1', 'de-1', 'de-2'])
+    expect(expandGroup('old', groups)).toEqual([{ name: 'h', protocol: { type: 'direct' } }])
     expect(expandGroup('a', loop).map((c) => c.name)).toEqual(['b1', 'a1'])
   })
 })

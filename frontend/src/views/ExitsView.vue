@@ -90,7 +90,8 @@ const adoptable = computed(() => session.features.includes('forms-adopt'))
 const panelRows = computed(() => rows.value.filter((r) => r.source === 'panel'))
 const groups = computed(() => clientGroups(allRows.value))
 
-const TYPE_KEYS: Record<string, string> = { 'round-robin': 'exits.type.roundRobin', selector: 'exits.type.selector', 'url-test': 'exits.type.urlTest', fallback: 'exits.type.fallback' }
+// shoes 0.3.7's group types (groups.rs:217-233); an unknown one, `fallback` included, shows as written.
+const TYPE_KEYS: Record<string, string> = { 'round-robin': 'exits.type.roundRobin', selector: 'exits.type.selector', 'url-test': 'exits.type.urlTest' }
 const typeLabel = (entry: Obj | null) => {
   const type = typeof entry?.type === 'string' ? entry.type : 'round-robin'
   return TYPE_KEYS[type] ? t(TYPE_KEYS[type]) : type
@@ -113,7 +114,7 @@ const usesOf = (name: string): UseRef[] =>
     to: useLink(r),
   }))
 
-/** The controller's choice for a group: a selector's, a URL test's (with its delay), a fallback's. */
+/** The controller's choice for a group: a selector's or a URL test's (with its delay). shoes 0.3.7 has no Fallback (dto.rs). */
 function pickOf(name: string): ExitItem['pick'] {
   const p = proxies.value?.[name] as (Obj & { type?: string; now?: unknown; history?: { delay: number }[] }) | undefined
   if (!p || typeof p.now !== 'string' || !p.now) return null
@@ -121,7 +122,6 @@ function pickOf(name: string): ExitItem['pick'] {
   let keypath: string
   let shown = now
   if (p.type === 'Selector') keypath = 'exits.pick.selector'
-  else if (p.type === 'Fallback') keypath = 'exits.pick.fallback'
   else if (p.type === 'URLTest') {
     keypath = 'exits.pick.urlTest'
     const delay = proxies.value?.[now]?.history.at(-1)?.delay ?? p.history?.at(-1)?.delay

@@ -1,6 +1,7 @@
 // What the Exits page derives from `GET entries` rows (specs/27-protocol-forms.md, "Stage 3"):
 // every client group by name, which entries use a group, and one line per member.
 import { groupReferences } from '../../forms/exit-rules'
+import { isPool, memberControlName, readMembers, unwrappedHop, wrapHop, type GroupMember } from '../../forms/group-members'
 import { clientProtocolSpec } from '../../forms/registry'
 import { t } from '../../i18n'
 import { entriesByName } from '../listeners/listener-info'
@@ -21,10 +22,9 @@ export function usedBy(rows: EntryRow[], name: string): EntryRow[] {
   return rows.filter((r) => r.entry && r.entry.client_group !== name && groupReferences(r.entry).includes(name))
 }
 
-/** A group's members as written: `client_proxies` or its alias, one value or a list. */
-export function membersOf(entry: Obj | null): unknown[] {
-  if (!entry) return []
-  return asList('client_proxies' in entry ? entry.client_proxies : entry.client_proxy)
+/** A group's members as shoes 0.3.7 reads them, from either spelling (forms/group-members.ts). */
+export function membersOf(entry: Obj | null): GroupMember[] {
+  return entry ? readMembers(entry) : []
 }
 
 /** The protocol layers of an inline client, innermost first: `VLESS · Reality`. */
@@ -44,25 +44,38 @@ export function clientLayers(client: Obj): string {
   return names.join(' · ')
 }
 
-/** One member, one line: `nl · VLESS · Reality · 203.0.113.7:443` for a server, the name for a group. */
-export function memberLine(member: unknown): string {
-  if (typeof member === 'string') return member
-  if (!isObj(member)) return String(member)
-  const parts = [typeof member.name === 'string' ? member.name : '', clientLayers(member), typeof member.address === 'string' ? member.address : '']
+/** One hop, one line: `nl · VLESS · Reality · 203.0.113.7:443` for a server, the name for a group, `a | b` for a pool. */
+function hopLine(hop: unknown): string {
+  if (typeof hop === 'string') return hop
+  if (isPool(hop)) return asList(hop.pool).map(hopLine).join(' | ')
+  if (!isObj(hop)) return String(hop)
+  const parts = [typeof hop.name === 'string' ? hop.name : '', clientLayers(hop), typeof hop.address === 'string' ? hop.address : '']
   return parts.filter((p) => p !== '').join(' · ')
 }
 
+/** One member, one line: a server or a group as its hop, a chain as its hops in order (`nl → de`), a named chain after its name. */
+export function memberLine(member: GroupMember | unknown): string {
+  if (!isMember(member)) return hopLine(member)
+  const hop = unwrappedHop(member)
+  if (hop !== undefined) return hopLine(hop)
+  const hops = member.hops.map(hopLine).join(' → ')
+  return member.name !== undefined ? `${member.name}: ${hops}` : hops
+}
+
+const isMember = (v: unknown): v is GroupMember => isObj(v) && Array.isArray(v.hops) && typeof v.hopPath === 'function'
+
 /**
- * A one-server exit: a round-robin group of one inline client, named after the group. The
- * client gets a name, since an unnamed one would claim a position-based `client-<N>-<k>`.
+ * A one-server exit: a round-robin group of one inline client, named after the group, written
+ * as shoes 0.3.7's one alternative (`client_chains: [{chain: [client]}]`). The client gets a
+ * name, since an unnamed one would claim a position-based `client-<N>-<k>`.
  */
 export function oneServerExit(name: string, client: Obj): Obj {
-  return { client_group: name, client_proxies: [{ ...client, name: `${name}-1` }] }
+  return { client_group: name, client_chains: [wrapHop({ ...client, name: `${name}-1` })] }
 }
 
 /** Whether the group `name` is a selector or one of a selector's members: renaming it drops the saved pick. */
 export function inSelector(groups: Map<string, Obj>, name: string, entry: Obj | null): boolean {
   if (entry?.type === 'selector') return true
-  for (const g of groups.values()) if (g.type === 'selector' && membersOf(g).includes(name)) return true
+  for (const g of groups.values()) if (g.type === 'selector' && membersOf(g).some((m) => memberControlName(m) === name)) return true
   return false
 }
