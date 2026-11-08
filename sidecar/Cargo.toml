@@ -1,6 +1,6 @@
 [package]
 name = "shoes-admin"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 rust-version = "1.99.1"
 description = "Sidecar admin agent for the shoes proxy panel"
