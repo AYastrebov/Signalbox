@@ -1,5 +1,5 @@
 // Writes the tiny rule-set files the stage 4 fixtures name, byte for byte from the formats
-// shoes v0.3.6 decodes. Run `node make-files.mjs` here after a change; the outputs are committed.
+// shoes v0.3.7 decodes. Run `node make-files.mjs` here after a change; the outputs are committed.
 // No dependencies beyond Node itself.
 //
 // - ads.srs: sing-box's binary rule set (src/rule_set/srs.rs, binary.rs): "SRS", version 1,

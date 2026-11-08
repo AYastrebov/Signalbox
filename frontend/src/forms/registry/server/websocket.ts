@@ -3,7 +3,7 @@ import type { FieldSpec, ProtocolSpec } from '../types'
 
 // A wrapper: each target, picked by path and headers, carries its own protocol. It sits at the
 // top level or inside TLS, Reality or ShadowTLS, and can't wrap XHTTP
-// (src/config/types/xhttp.rs:567-575 at v0.3.6).
+// (src/config/types/xhttp.rs:640-648 at v0.3.7).
 export const websocket: ProtocolSpec = {
   type: 'websocket',
   aliases: ['ws'],
@@ -12,7 +12,7 @@ export const websocket: ProtocolSpec = {
   titleKey: 'forms.protocol.websocket',
   wrappers: ['tls', 'reality', 'shadowtls'],
   carries: 'targets',
-  // The client carries one protocol in any wrapper (validate.rs:1306-1343 at v0.3.6).
+  // The client carries one protocol in any wrapper (validate.rs:1583-1627 at v0.3.7).
   clientWrappers: ANY_WRAPPER,
   clientCarries: 'protocol',
   fields: {

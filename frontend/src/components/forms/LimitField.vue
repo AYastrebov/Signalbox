@@ -2,9 +2,9 @@
 // One limit under `global_settings` (specs/27-protocol-forms.md, "Stage 4", Global): a count, seconds, or
 // a size shown in KiB or MiB and written in bytes. An empty field writes no key, which is
 // shoes' default: unlimited for the admission caps and `quic_memory_bytes`, the shown size for
-// the QUIC windows and buffers (src/config/types/global.rs:6-110 at v0.3.6). The default sits in
+// the QUIC windows and buffers (src/config/types/global.rs:47-151 at v0.3.7). The default sits in
 // the field as its placeholder. 0 is written as typed, and the field rules refuse it for a cap
-// ("omit it for unlimited", global.rs:63-67).
+// ("omit it for unlimited", global.rs:104-108).
 //
 // The size's unit starts from the value (MiB for a whole number of MiB, else KiB) and the
 // operator can switch it: the size stays, the number is shown in the new unit. A size's

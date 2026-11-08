@@ -31,7 +31,7 @@ const not = (...keys) => ({ not: { anyOf: keys.map((k) => ({ required: [k] })) }
 // description points at the canonical key.
 const aliased = (canonical, schema, ...aliases) => {
   const props = { [canonical]: schema }
-  for (const a of aliases) props[a] = { ...schema, description: `Alias of \`${canonical}\`. ${schema.description}` }
+  for (const a of aliases) props[a] = { ...schema, description: schema.description ? `Alias of \`${canonical}\`. ${schema.description}` : `Alias of \`${canonical}\`.` }
   return props
 }
 const typeProp = (names, description) => ({ type: { enum: names, description } })

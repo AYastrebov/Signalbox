@@ -10,8 +10,8 @@ export const trojan: ProtocolSpec = {
   titleKey: 'forms.protocol.trojan',
   wrappers: ANY_WRAPPER,
   clientWrappers: ANY_WRAPPER,
-  // The Trojan client has no UDP yet (src/trojan_handler.rs:318-321 at v0.3.6). H2mux on top
-  // carries UDP itself (src/h2mux/h2mux_client_handler.rs:79, tcp_client_handler_factory.rs:160),
+  // The Trojan client has no UDP yet (src/trojan_handler.rs:319-322 at v0.3.7). H2mux on top
+  // carries UDP itself (src/h2mux/h2mux_client_handler.rs:79, tcp_client_handler_factory.rs:202),
   // so the form drops the note when `h2mux` is set.
   noUdp: true,
   fields: {

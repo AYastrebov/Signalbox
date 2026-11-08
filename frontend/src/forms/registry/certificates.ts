@@ -1,6 +1,6 @@
 // Stage 4's certificate kinds: certificate sources (files and ACME) and PEMs
 // (specs/27-protocol-forms.md, "Stage 4", Certificates). Field names come from the schema; the
-// facts beside them from shoes v0.3.6, cited by path under src/.
+// facts beside them from shoes v0.3.7, cited by path under src/.
 import { main, more } from './fields'
 import type { CertSourceType, FieldSpec } from './types'
 
@@ -14,8 +14,8 @@ export const CERT_SOURCE_TYPES: Array<{ type: CertSourceType; titleKey: string }
  * A `certificate_source` entry's keys, by `type` (`NamedSource` and `SourceConfig`,
  * src/certificates/mod.rs:27-37, `deny_unknown_fields`). Files takes two paths, never inline
  * PEM or a PEM name (mod.rs:44-46). ACME is `AcmeConfig` (mod.rs:69-86): `state_dir` is
- * required and distinct per source (mod.rs:602); `terms_of_service` must match the
- * directory's when shoes orders (certificates/acme.rs:135-152), so the form fetches it and
+ * required and distinct per source (mod.rs:677); `terms_of_service` must match the
+ * directory's when shoes orders (certificates/acme.rs:136-153), so the form fetches it and
  * writes it once the operator accepts.
  */
 export const CERT_SOURCE_FIELDS: Record<CertSourceType, FieldSpec[]> = {
@@ -41,7 +41,7 @@ export const CERT_SOURCE_FIELDS: Record<CertSourceType, FieldSpec[]> = {
 /**
  * An ACME source's `challenge` (`ChallengeConfig`, src/certificates/mod.rs:83-87): HTTP-01
  * answers on `listen` (1-16 addresses with nonzero ports, mod.rs:469-473), TLS-ALPN-01 on a
- * TCP TLS listener that covers every domain (mod.rs:720-734).
+ * TCP TLS listener that covers every domain (mod.rs:795-809).
  */
 export const ACME_CHALLENGE_FIELDS: FieldSpec[] = [
   main('type', { label: 'acmeChallengeType', help: true }),
@@ -72,8 +72,8 @@ export const ACME_DIRECTORIES: Array<{ id: 'letsencrypt' | 'staging'; url: strin
 export const ACME_DEFAULT_DIRECTORY = ACME_DIRECTORIES[1].url
 
 /**
- * A `pem` entry: a name and exactly one of `path` and `data` (src/config/types/groups.rs:501-577).
- * `path` is read as is, against shoes' working directory (src/config/pem.rs:514-519). `data`
+ * A `pem` entry: a name and exactly one of `path` and `data` (src/config/types/groups.rs:560-636).
+ * `path` is read as is, against shoes' working directory (src/config/pem.rs:535-540). `data`
  * may hold a private key, so it is a secret: never logged, as with generated keys.
  */
 export const PEM_FIELDS: FieldSpec[] = [

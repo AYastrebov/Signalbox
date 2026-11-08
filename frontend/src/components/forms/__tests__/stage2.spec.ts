@@ -153,7 +153,7 @@ describe('wrappers', () => {
   })
 })
 
-// validate.rs:1648-1667 and pem.rs:286-306 at v0.3.6: Vision needs VLESS inside, without native decryption.
+// validate.rs:1929-1948 and pem.rs:301-321 at v0.3.7: Vision needs VLESS inside, without native decryption.
 describe('Vision', () => {
   const cert = { cert: 'test.crt', key: 'test.key' }
   const tlsWith = (target: Entry, key = 'tls_targets'): Entry => ({

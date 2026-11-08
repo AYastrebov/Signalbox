@@ -495,7 +495,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     // Stage B.
     ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
-    ...at('B10', 'rule', ['conditions'], 'stage B (spec 28 B10): `conditions` is 0.3.7\'s spelling of `masks` (types/rules.rs:267), which the rule card writes; the nested conditions editor decides which it writes.'),
     ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
     ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
     ...at('B2', 'dnsGroupEntry', ['hosts'], 'stage B (spec 28 B2): the hosts editor on DNS groups.'),

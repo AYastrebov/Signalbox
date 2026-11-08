@@ -13,7 +13,7 @@ import type { EntryRow } from '../../types/hub'
 import { acmeRules, certSourceRules, pemRules } from '../certificate-rules'
 import { DNS_PRESETS } from '../dns-presets'
 import { wrapHop } from '../group-members'
-import { ENTRY_DEFS, type EntryKind } from '../entry-kinds'
+import { asWritten, ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
 import { cacheFileRules, globalLimitsRules } from '../global-rules'
 import { dnsGroupRules, listenerRuleGroupRules, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
@@ -178,6 +178,9 @@ const ACCEPTED: Record<string, Obj[]> = {
       },
     },
   ],
+  // An entry written `global_limits` (shoes 0.3.7's alias, groups.rs:712-730) as the Global page
+  // saves it: renamed `global_settings`, its values kept.
+  'global-settings': [asWritten({ global_limits: { max_connections: 512, reload_grace_secs: 30 } })],
   'selection-cache': [{ cache_file_path: 'selections.json' }],
 }
 
@@ -506,7 +509,7 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'TLS/QUIC requires both cert and key, or certificate_source',
     panel: p('identityPartial'),
   },
-  // Stage 5: Vision only with VLESS inside (validate.rs:1648-1667, pem.rs:286-306 at v0.3.6); the
+  // Stage 5: Vision only with VLESS inside (validate.rs:1929-1948, pem.rs:301-321 at v0.3.7); the
   // form shows the switch only there, and an adopted one elsewhere stays, flagged.
   'vision-trojan': {
     entries: [{ address: '127.0.0.1:20443', protocol: { type: 'tls', tls_targets: { localhost: { cert: CERT, key: KEY, vision: true, protocol: { type: 'trojan', password: 'trojan-secret' } } } } }],
@@ -553,6 +556,12 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'may only be specified once across all config files',
     panel: { hub: 'global_settings is already defined' },
   },
+  // One across both spellings (groups.rs:712-730 at v0.3.7); the hub counts them as one singleton.
+  'global-settings-and-limits': {
+    entries: [{ global_settings: { max_connections: 10 } }, { global_limits: { max_connections: 20 } }],
+    expect: 'global_settings may only be specified once across all config files',
+    panel: { hub: 'global_settings is already defined' },
+  },
   'cache-twice': {
     entries: [{ cache_file_path: 'a.json' }, { cache_file_path: 'b.json' }],
     expect: 'may only be specified once across all config files',
@@ -578,7 +587,7 @@ const REFUSED: Record<string, Refusal> = {
 
 /** An entry's kind, in shoes' order (managed.rs `entry_kind`). */
 function kindOf(e: Obj): EntryKind {
-  if ('global_settings' in e) return 'global_settings'
+  if ('global_settings' in e || 'global_limits' in e) return 'global_settings'
   if ('cache_file_path' in e) return 'cache_file'
   for (const k of ['certificate_source', 'pem', 'client_group', 'rule_source_group', 'rule_group', 'dns_group'] as const) if (k in e) return k
   return 'device_name' in e ? 'tun' : 'server'
@@ -636,7 +645,11 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(24)
+    expect(Object.keys(ACCEPTED)).toHaveLength(25)
+  })
+
+  it('writes an entry read as global_limits under global_settings', () => {
+    expect(ACCEPTED['global-settings']).toEqual([{ global_settings: { max_connections: 512, reload_grace_secs: 30 } }])
   })
 
   for (const [id, entries] of Object.entries(ACCEPTED)) {

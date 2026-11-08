@@ -118,7 +118,7 @@ pub fn load_unresolved<'a, N: LoadableYamlNode<'a>>(
     Ok(loader.into_documents())
 }
 
-/// A node from [`load_yaml`] as the JSON value shoes 0.3.6 reads: its config
+/// A node from [`load_yaml`] as the JSON value shoes 0.3.7 reads: its config
 /// loader goes through serde_yaml 0.9, whose scalar resolution this follows
 /// (see [`plain_scalar`]); quoted and block scalars are strings. Fails on
 /// what JSON can't hold or shoes would refuse: tags other than the core
@@ -678,7 +678,7 @@ mod tests {
         Ok(yaml_to_json(&docs[0])?[0]["k"].clone())
     }
 
-    /// Each value as shoes 0.3.6's serde_yaml 0.9.34 reads it (checked by
+    /// Each value as shoes 0.3.7's serde_yaml 0.9.34 reads it (checked by
     /// running that crate); saphyr's own reading differs on the marked ones.
     #[test]
     fn plain_scalars_follow_shoes() {

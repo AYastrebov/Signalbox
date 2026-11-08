@@ -1,12 +1,12 @@
 // What the Certificates page derives from `GET entries` rows (specs/27-protocol-forms.md,
 // "Stage 4", Certificates): every certificate source and PEM by name, a row's kind and one-line
-// summary, and the entries that use one, found by shape. Facts from shoes v0.3.6:
+// summary, and the entries that use one, found by shape. Facts from shoes v0.3.7:
 // - a TLS target's and a server `quic_settings`' `certificate_source` names a source
-//   (src/certificates/mod.rs:645-694); nothing else does;
+//   (src/certificates/mod.rs:720-769); nothing else does;
 // - a PEM's name is looked up wherever shoes reads PEM material: `cert`, `key` and
 //   `client_ca_certs` (alias `client_ca_cert`) on TLS targets, `quic_settings`, ShadowTLS
-//   handshakes and clients' TLS (src/config/pem.rs:191-500, resolved at mod.rs:638-643). A
-//   certificate source's own paths are never looked up as PEM names (mod.rs:587-597).
+//   handshakes and clients' TLS (src/config/pem.rs:190-521, resolved at mod.rs:713-718). A
+//   certificate source's own paths are never looked up as PEM names (mod.rs:662-672).
 // A PEM's `data` is never shown, only what it holds.
 import { isObj } from '../../forms/field-shape'
 import { entriesByName } from '../listeners/listener-info'

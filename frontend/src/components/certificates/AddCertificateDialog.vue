@@ -4,8 +4,8 @@
 // it to the page, whose form does the rest. The name follows the choice until the operator types
 // one; it's free among the entries of its kind, the only names shoes compares it with ("invalid
 // or duplicate certificate_source name", "named pem already exists",
-// src/certificates/mod.rs:566-582 at v0.3.6). A new ACME source starts on Let's Encrypt with
-// HTTP-01 on 0.0.0.0:80 and the state directory `<data dir>/acme/<name>` (acme.rs:404-427).
+// src/certificates/mod.rs:641-657 at v0.3.7). A new ACME source starts on Let's Encrypt with
+// HTTP-01 on 0.0.0.0:80 and the state directory `<data dir>/acme/<name>` (acme.rs:412-435).
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName } from '../../forms/presets'

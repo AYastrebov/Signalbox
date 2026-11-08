@@ -14,8 +14,8 @@ export const xhttp: ProtocolSpec = {
   wrappers: ['tls', 'reality'],
   carries: 'protocol',
   // The client sits at the top level or directly inside TLS or Reality, never in ShadowTLS,
-  // WebSocket or another XHTTP (src/xhttp/connector.rs:118-210 at v0.3.6). Over QUIC it is hop 0
-  // only (src/tcp/chain_builder.rs:175-177), which the field rules check.
+  // WebSocket or another XHTTP (src/xhttp/connector.rs:126-218 at v0.3.7). Over QUIC it is hop 0
+  // only (src/tcp/chain_builder.rs:112-119), which the field rules check.
   clientWrappers: ['tls', 'reality'],
   clientCarries: 'protocol',
   fields: {

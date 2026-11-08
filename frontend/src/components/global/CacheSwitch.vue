@@ -2,9 +2,9 @@
 // The selection cache as a switch (specs/27-protocol-forms.md, "Stage 4", Global): off is no
 // entry, on is `{cache_file_path: <data dir>/selections.json}`. The cache holds only selector
 // picks, with an owner-only `<file>.lock` beside it (src/control/store.rs:8-16, :61-67 at
-// v0.3.6). A file of the operator's own is shown and kept, and can be changed under More
+// v0.3.7). A file of the operator's own is shown and kept, and can be changed under More
 // options; a relative one is read from the config dir, where the hub runs shoes. Any change,
-// on and off included, restarts shoes: it refuses to reload one (control/runtime.rs:195-200).
+// on and off included, restarts shoes: it refuses to reload one (control/runtime.rs:196-201).
 // The page reviews each change; this only asks for it.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

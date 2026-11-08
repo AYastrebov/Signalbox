@@ -174,7 +174,7 @@ export function namesInUse(rows: EntryRow[], except?: string): string[] {
     if (!e) continue
     if ((r.kind === 'server' || r.kind === 'tun') && typeof e.name === 'string') out.add(e.name)
     if (typeof e.client_group === 'string') out.add(e.client_group)
-    // Inline clients claim controller names too (control/catalog.rs:241-265 at shoes v0.3.6).
+    // Inline clients claim controller names too (control/catalog.rs:263-287 at shoes v0.3.7).
     for (const c of inlineClientNames(e)) out.add(c.name)
   }
   return [...out]

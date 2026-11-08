@@ -450,7 +450,7 @@ fn stage4_passes_shoes_check() {
         return;
     };
     let files = fixture_files("stage4");
-    assert_eq!(files.len(), 24, "expected the 24 stage 4 fixtures");
+    assert_eq!(files.len(), 25, "expected the 25 stage 4 fixtures");
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());
     let mut failures = vec![];
@@ -490,8 +490,8 @@ fn stage4_refusals_match_shoes() {
     let files = fixture_files("stage4-refused");
     assert_eq!(
         files.len(),
-        71,
-        "expected the 70 refused cases of stage 4 (spec 28's rule-set groups and DNS chain among them) and stage 5's Vision one"
+        72,
+        "expected the 71 refused cases of stage 4 (spec 28's rule-set groups, DNS chain and global settings among them) and stage 5's Vision one"
     );
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());

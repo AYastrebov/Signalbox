@@ -835,7 +835,7 @@ mod tests {
         );
     }
 
-    /// Each refusal confirmed with the pinned shoes 0.3.6: "invalid or
+    /// Each refusal confirmed with the pinned shoes 0.3.7: "invalid or
     /// duplicate control name: GLOBAL", "client group already exists: direct".
     #[test]
     fn reserved_names_are_refused() {

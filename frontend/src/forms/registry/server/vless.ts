@@ -22,7 +22,7 @@ export const vless: ProtocolSpec = {
       more('fallback', { help: true }),
     ],
     // Client side: `vision` needs native `encryption` (src/vless/vless_client_handler.rs:41-44)
-    // and refuses H2mux (src/tcp/tcp_client_handler_factory.rs:125-130 at v0.3.6).
+    // and refuses H2mux (src/tcp/tcp_client_handler_factory.rs:167-172 at v0.3.7).
     client: [
       main('user_id', { label: 'clientUserId', help: true }),
       more('encryption', { label: 'vlessEncryption', help: true }),

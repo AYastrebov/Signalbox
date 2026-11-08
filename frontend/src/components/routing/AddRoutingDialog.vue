@@ -4,8 +4,8 @@
 // DNS group, blank or from a preset (forms/dns-presets.ts). It builds the entry and hands it to
 // the page, whose form does the rest. The name follows the choice until the operator types one;
 // it's free among the names shoes compares it with: rule groups and rule-set groups share one
-// namespace (rule_set/mod.rs:603-626 at v0.3.7), DNS groups have their own (validate.rs:643-675
-// at v0.3.6).
+// namespace (rule_set/mod.rs:603-626 at v0.3.7), DNS groups have their own (validate.rs:223-231
+// at v0.3.7).
 // Each section's Add opens it on its own kind (`start`).
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

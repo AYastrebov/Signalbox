@@ -1822,7 +1822,7 @@
         },
         "cipher_suite": {
           "$ref": "#/$defs/cipherSuites",
-          "description": "Alias of `cipher_suites`. undefined"
+          "description": "Alias of `cipher_suites`."
         },
         "vision": {
           "type": "boolean",
@@ -3874,7 +3874,7 @@
               },
               "cipher_suite": {
                 "$ref": "#/$defs/cipherSuites",
-                "description": "Alias of `cipher_suites`. undefined"
+                "description": "Alias of `cipher_suites`."
               },
               "vision": {
                 "type": "boolean",
@@ -5052,7 +5052,7 @@
           ]
         },
         "global_limits": {
-          "description": "Alias of `global_settings`. undefined",
+          "description": "Alias of `global_settings`.",
           "anyOf": [
             {
               "type": "null"
@@ -6204,7 +6204,7 @@
         },
         "rule": {
           "$ref": "#/$defs/rules",
-          "description": "Alias of `rules`. undefined"
+          "description": "Alias of `rules`."
         },
         "dns": {
           "description": "DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.",
@@ -6386,7 +6386,7 @@
         },
         "rule": {
           "$ref": "#/$defs/rules",
-          "description": "Alias of `rules`. undefined"
+          "description": "Alias of `rules`."
         },
         "dns": {
           "description": "DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.",

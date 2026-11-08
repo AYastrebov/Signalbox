@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // A DNS group's servers (specs/27-protocol-forms.md, "Stage 4", the DNS form): one card per
 // item of `dns_servers`, in order, each a server or another DNS group. shoes tries them in
-// order (src/config/types/dns.rs:189-198 at v0.3.6), so the cards move up and down. A single
+// order (src/config/types/dns.rs:188-199 at v0.3.7), so the cards move up and down. A single
 // server written as one value stays one value until a second is added. An empty list passes
-// `shoes check` but fails when shoes builds the resolver (dns/builder.rs:857-858), so the list's
+// `shoes check` but fails when shoes builds the resolver (dns/builder.rs:998-999), so the list's
 // own problem asks for one.
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'

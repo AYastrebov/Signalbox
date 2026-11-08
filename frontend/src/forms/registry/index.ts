@@ -83,8 +83,8 @@ export {
 }
 
 /**
- * Every server protocol shoes 0.3.6 has, in the order the picker offers them: the stage-1
- * common ones, then the stage-2 rest and the wrappers.
+ * Every server protocol shoes 0.3.7 has but `sudoku_mask` (spec 28 leaves it for later), in the
+ * order the picker offers them: the stage-1 common ones, then the stage-2 rest and the wrappers.
  */
 export const SERVER_PROTOCOLS: ProtocolSpec[] = [
   vless, hysteria2, tuic, trojan, shadowsocks, anytls, socks, http, mixed,
@@ -137,8 +137,9 @@ export const QUIC_SETTINGS_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * Every client protocol shoes 0.3.6 has, in the order the client picker offers them: direct,
- * the proxies, the hop-0 and pass-through ones, then the wrappers.
+ * Every client protocol shoes 0.3.7 has but `sudoku_mask` and the native QUIC Hysteria2 and TUIC
+ * (spec 28: deferred, and B5), in the order the client picker offers them: direct, the proxies,
+ * the hop-0 and pass-through ones, then the wrappers.
  */
 export const CLIENT_PROTOCOLS: ProtocolSpec[] = [
   direct, vless, vmess, trojan, shadowsocks, snell, anytls, naiveproxy, socks, http,
@@ -156,7 +157,7 @@ export function clientProtocolSpec(type: string): ProtocolSpec | undefined {
 }
 
 /**
- * An inline client's own keys (src/config/types/client.rs:304-360 at v0.3.6). `address` is
+ * An inline client's own keys (src/config/types/client.rs:304-364 at v0.3.7). `address` is
  * host:port and not needed for direct; `transport` is tcp unless WireGuard (udp) or QUIC;
  * `quic_settings` goes with `transport: quic`.
  */

@@ -6,7 +6,7 @@ export const portforward: ProtocolSpec = {
   type: 'portforward',
   aliases: ['forward'],
   sides: ['server', 'client'],
-  // The client spells it `noop`, not `forward` (src/config/types/client.rs:538 at v0.3.6).
+  // The client spells it `noop`, not `forward` (src/config/types/client.rs:562 at v0.3.7).
   clientAliases: ['noop'],
   docs: docs('port-forward'),
   titleKey: 'forms.protocol.portforward',

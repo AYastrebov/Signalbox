@@ -4,10 +4,10 @@
 // the rest behind their More menu (row-menu.ts); YAML editor rows offer Adopt, and Reload shoes
 // beside it; main.yaml rows are read-only. shoes' controller says nothing
 // about certificates, so an ACME row links to Logs, where shoes reports an issuance, a failed
-// attempt or a missing cached certificate (src/certificates/acme.rs:533, :730, :1049 at v0.3.6).
+// attempt or a missing cached certificate (src/certificates/acme.rs:541, :738, :1057 at v0.3.7).
 // A PEM file offers Reload shoes from every source, since shoes reads it from disk and the hub
 // runs it with --no-reload. A files source needs none: shoes watches its files
-// (certificates/runtime.rs:335-395). Named, never placed: no Up or Down.
+// (certificates/runtime.rs:337-397). Named, never placed: no Up or Down.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'

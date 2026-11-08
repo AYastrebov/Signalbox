@@ -32,7 +32,12 @@ const COMPOSITE: readonly string[] = MATCH_YAML_PREDICATES
 const PREDICATES = new Map(CONDITION_TYPES.filter((c) => c.key !== 'path' && c.key !== 'legacy').map((c) => [c.key, c.value]))
 
 /** The key a rule's Match sits under: `mask` when only the alias is set (rules.rs:240-241). */
-export const masksKey = (rule: Obj): 'masks' | 'mask' => (!('masks' in rule) && 'mask' in rule ? 'mask' : 'masks')
+/**
+ * The key a rule's Match is under: `masks`, or the `mask` or `conditions` it was written with
+ * (shoes 0.3.7 reads all three, `conditions` being the canonical one: types/rules.rs:266-268).
+ * The form writes back under that key, so a rule never gains a second spelling.
+ */
+export const masksKey = (rule: Obj): 'masks' | 'mask' | 'conditions' => (['masks', 'mask', 'conditions'] as const).find((k) => k in rule) ?? 'masks'
 
 /** One predicate object as a condition, or null when the conditions can't show it. */
 function predicate(o: Obj): Condition | null {

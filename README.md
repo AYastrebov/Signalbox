@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for every listener protocol in shoes 0.3.6 and for exits (client groups, and routing a listener through an exit or a chain of exits). Forms for rules, DNS and global settings, users and share links come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.7 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Users and share links come next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -64,7 +64,7 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ## Install with shoes-admin
 
-`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.6) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
+`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.7) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
 
 ### Docker Compose
 
@@ -123,7 +123,7 @@ Saving goes through the same review, check and apply as the Config page. You can
 
 ### Editing the config
 
-In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.6, and the schema only gives hints: `shoes check` decides.
+In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.7, and the schema only gives hints: `shoes check` decides.
 
 shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages and your text in the editor. Don't edit it by hand.
 
@@ -156,7 +156,7 @@ The panel listens on 8443 by default; change it with `--listen` at install time.
 
 ## Setting up shoes
 
-Any recent [shoes](https://github.com/cfal/shoes) release works (tested with 0.3.6). The controller is built in; add an entry for it to your config:
+Any recent [shoes](https://github.com/cfal/shoes) release works (tested with 0.3.7). The controller is built in; add an entry for it to your config:
 
 ```yaml
 - clash_api_address: "0.0.0.0:9090"

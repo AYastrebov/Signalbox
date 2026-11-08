@@ -109,12 +109,12 @@ interface Where {
 const XHTTP_TLS_ALPN: Record<string, string[]> = { auto: ['h2', 'http/1.1'], h1: ['http/1.1'], h2: ['h2'] }
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
 
-/** XHTTP's HTTP version against where it sits (src/config/types/xhttp.rs:446-575 at v0.3.6). */
+/** XHTTP's HTTP version against where it sits (src/config/types/xhttp.rs:464-648 at v0.3.7). */
 function xhttpChecks(p: Obj, base: string, where: Where, out: FieldProblem[]) {
   const version = typeof p.http_version === 'string' ? p.http_version : 'auto'
   const at = join(base, 'http_version')
   if (!where.parent) {
-    // Top level: h3 with a QUIC listener, anything but h3 without (xhttp.rs:516-530).
+    // Top level: h3 with a QUIC listener, anything but h3 without (xhttp.rs:591-609).
     if (where.transport === 'quic' && version !== 'auto' && version !== 'h3') out.push({ path: at, messageKey: msg('xhttpQuicH3') })
     if (where.transport !== 'quic' && version === 'h3') out.push({ path: at, messageKey: msg('xhttpH3NeedsQuic') })
     return
@@ -123,9 +123,9 @@ function xhttpChecks(p: Obj, base: string, where: Where, out: FieldProblem[]) {
     out.push({ path: at, messageKey: msg('xhttpH3TopLevel') })
     return
   }
-  // Inside Reality: auto or h2 (xhttp.rs:556-562).
+  // Inside Reality: auto or h2 (xhttp.rs:629-635).
   if (where.parent === 'reality' && version !== 'auto' && version !== 'h2') out.push({ path: at, messageKey: msg('xhttpRealityH2') })
-  // Inside TLS: the target's ALPN must fit the version (xhttp.rs:446-471).
+  // Inside TLS: the target's ALPN must fit the version (xhttp.rs:464-489).
   if (where.parent === 'tls' && where.alpn !== undefined && where.alpn !== null) {
     const allowed = XHTTP_TLS_ALPN[version] ?? []
     const alpn = asList(where.alpn).map(String)
@@ -233,7 +233,7 @@ const literalSocket = (v: unknown) => {
   return !!m && Number(m[1]) > 0 && Number(m[1]) < 65536
 }
 
-/** WireGuard's listener rules (config/types/wireguard.rs:182-330, validate.rs:1002-1035 at v0.3.6). */
+/** WireGuard's listener rules (config/types/wireguard.rs:184-231, :309-417, validate.rs:1203-1242 at v0.3.7). */
 function wireguardRules(entry: Obj, out: FieldProblem[]) {
   const p = isObj(entry.protocol) ? entry.protocol : {}
   const keys = ['address', 'addresses', 'path'].filter((k) => present(entry[k]))
@@ -265,7 +265,7 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
       if (Array.isArray(peer.allowed_ips) && peer.allowed_ips.length === 0) out.push({ path: `protocol.peers.${i}.allowed_ips`, messageKey: msg('required') })
     })
   }
-  // At most one address per family (wireguard.rs:300-318).
+  // At most one address per family (wireguard.rs:347-365).
   const families = new Set<boolean>()
   for (const a of asList(p.addresses)) {
     const v4 = /^\d{1,3}(\.\d{1,3}){3}(\/\d+)?$/.test(String(a).trim())
@@ -336,12 +336,13 @@ export function fieldRules(entry: Obj, opts: { sources?: Map<string, Obj> } = {}
   return out
 }
 
-/** The checks for one TUN entry (validate_tun_config, src/config/validate.rs:2109-2165 at v0.3.6, for Linux). */
+/** The checks for one TUN entry (resolve_tun_config, src/config/validate.rs:2559-2617 at v0.3.7, for Linux). */
 export function tunRules(entry: Obj): FieldProblem[] {
   const out: FieldProblem[] = []
   const fd = present(entry.device_fd)
-  if (!fd) {
-    // Linux needs a device name and an address unless the app hands over a device.
+  if (!fd && entry.auto_route !== true) {
+    // Linux needs a device name and an address unless the app hands over a device or shoes
+    // manages the TUN (`auto_route`, validate.rs:2589-2597).
     for (const k of ['device_name', 'address']) {
       if (typeof entry[k] !== 'string' || entry[k] === '') out.push({ path: k, messageKey: msg('tunDeviceRequired') })
     }

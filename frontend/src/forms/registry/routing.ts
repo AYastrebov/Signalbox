@@ -1,7 +1,7 @@
 // Stage 4's routing kinds: rule groups (policies), rule-set groups (rule-set files) and DNS
 // groups (specs/27-protocol-forms.md, "Stage 4", Routing; specs/28-shoes-0.3.7.md, "Panel").
-// Field names come from the schema; the facts beside them from shoes v0.3.6, or v0.3.7 where
-// it says so, cited by path under src/.
+// Field names come from the schema; the facts beside them from shoes v0.3.7, cited by path
+// under src/.
 import { alias, main, more } from './fields'
 import type { ConditionType, DnsProtocol, FieldSpec, RuleSourceFormat } from './types'
 
@@ -29,14 +29,16 @@ export const RULE_SOURCE_GROUP_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * One rule (src/config/types/rules.rs:228-271). Match is `masks`, the action is `action` with
+ * One rule (src/config/types/rules.rs:263-344). Match is `masks` (or `mask`, or 0.3.7's
+ * canonical `conditions`, read and written back under the key the rule has), the action is `action` with
  * `client_chains`; shoes ignores the chain and `override_address` on a block rule
- * (rules.rs:263). `client_proxies` is the deprecated spelling of a one-hop chain, kept for
+ * (rules.rs:336). `client_proxies` is the deprecated spelling of a one-hop chain, kept for
  * adopted entries.
  */
 export const RULE_FIELDS: FieldSpec[] = [
   main('masks', { label: 'ruleMatch', help: true }),
   alias('mask', 'masks', 'ruleMatch'),
+  alias('conditions', 'masks', 'ruleMatch'),
   main('action', { label: 'ruleAction', help: true }),
   main('client_chains', { label: 'ruleChains', help: true }),
   alias('client_chain', 'client_chains', 'ruleChains'),
@@ -49,7 +51,7 @@ export const RULE_FIELDS: FieldSpec[] = [
 /**
  * The Match conditions, in the order the picker offers them (the spec's Match table). Each
  * predicate key but `all`, `any` and `not` is one; `{path, …}` is a rule-set file and a
- * bare string shoes' legacy address mask (src/rules/config.rs:13-60, rules/compile.rs:279-325).
+ * bare string shoes' legacy address mask (src/rules/config.rs:70-135, rules/compile.rs:329-375).
  * shoes 0.3.7's `network`, `protocol` and `{masks}` leaf come with stage B (spec 28 B1, B10).
  */
 export const CONDITION_TYPES: ConditionType[] = [
@@ -61,7 +63,7 @@ export const CONDITION_TYPES: ConditionType[] = [
   { key: 'domain_regex', labelKey: 'forms.condition.domainRegex', value: 'names' },
   { key: 'ip_cidr', labelKey: 'forms.condition.ipCidr', value: 'cidrs' },
   { key: 'destination_port', labelKey: 'forms.condition.destinationPort', value: 'ports' },
-  // "start:end", ascending, within 1-65535 (rules/compile.rs:132-148).
+  // "start:end", ascending, within 1-65535 (rules/compile.rs:168-184).
   { key: 'destination_port_range', labelKey: 'forms.condition.destinationPortRange', value: 'ranges' },
   // A rule-set group only; a policy group as a mask is refused (rules/compile.rs:192-210 at v0.3.7).
   { key: 'rule_source_group', labelKey: 'forms.condition.ruleSourceGroup', value: 'group' },
@@ -73,12 +75,12 @@ export const CONDITION_TYPES: ConditionType[] = [
 /**
  * Predicate keys the conditions can't express: a card whose mask uses `all` or `not`, or an
  * `any` nested inside a list, opens Match as YAML. A list of conditions is shoes' `any`
- * already (rules/config.rs:13-60).
+ * already (rules/config.rs:70-135).
  */
 export const MATCH_YAML_PREDICATES = ['all', 'any', 'not'] as const
 
 /**
- * A rule-set file source (`RuleSource`, src/rule_set/mod.rs:40-51). `behavior`, `code` and
+ * A rule-set file source (`RuleSource`, src/rule_set/mod.rs:43-61). `behavior`, `code` and
  * `attributes` show only for the formats that take them (`RULE_SOURCE_FORMATS`).
  */
 export const RULE_SOURCE_FIELDS: FieldSpec[] = [
@@ -91,10 +93,10 @@ export const RULE_SOURCE_FIELDS: FieldSpec[] = [
 
 /**
  * The rule-set formats, in the order the picker offers them after Detect (no key). Detection
- * reads the magic bytes, then the extension; a `.dat` never detects (src/rule_set/mod.rs:93-116).
- * `behavior` is for the Mihomo formats and required for YAML and text; MRS has no classical
- * one (mod.rs:257-302, rule_set/mrs.rs:50-58). `code` is required for DAT, and `attributes`
- * is for geosite only (mod.rs:264-309, rule_set/geodata.rs:106).
+ * reads the magic bytes, then the extension; a `.dat` never detects (src/rule_set/mod.rs:170-190,
+ * :250-259). `behavior` is for the Mihomo formats and required for YAML and text; MRS has no
+ * classical one (mod.rs:798-852, rule_set/mrs.rs:50-58). `code` is required for DAT, and
+ * `attributes` is for geosite only (mod.rs:806-863, rule_set/geodata.rs:106).
  */
 export const RULE_SOURCE_FORMATS: RuleSourceFormat[] = [
   { format: 'srs', labelKey: 'forms.ruleFormat.srs', extensions: ['srs'], behavior: 'none', code: false, attributes: false },
@@ -134,8 +136,8 @@ export const RULE_SOURCE_FORMATS: RuleSourceFormat[] = [
 export const RULE_FORMAT_DETECT_KEY = 'forms.ruleFormat.detect'
 
 /**
- * A `dns_group` entry (src/config/types/dns.rs:189-198). An item in `dns_servers` is a URL, a
- * server object, or another group's name (dns.rs:81-93).
+ * A `dns_group` entry (src/config/types/dns.rs:188-199). An item in `dns_servers` is a URL, a
+ * server object, or another group's name (dns.rs:80-92).
  */
 export const DNS_GROUP_FIELDS: FieldSpec[] = [
   main('dns_group', { label: 'dnsGroupName', help: true }),
@@ -145,10 +147,10 @@ export const DNS_GROUP_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * A DNS server written as an object (`DnsServerSpec::WithOptions`, src/config/types/dns.rs:35-76).
+ * A DNS server written as an object (`DnsServerSpec::WithOptions`, src/config/types/dns.rs:34-75).
  * `url` is the protocol, host, port and path; `client_chain` is its route. The defaults:
  * `ip_strategy` ipv4_then_ipv6, timeouts 5 s, one attempt; `native_cache_secs` is for `system`
- * only (config/validate.rs:863-866).
+ * only (config/validate.rs:1094-1097).
  */
 export const DNS_SERVER_FIELDS: FieldSpec[] = [
   main('url', { label: 'dnsUrl', help: true }),
@@ -168,7 +170,7 @@ export const DNS_SERVER_FIELDS: FieldSpec[] = [
  * The DNS server protocols, by URL scheme, with the port shoes uses when the URL has none and
  * the path the form starts `https` and `h3` with; shoes uses the URL's own path
  * (src/dns/parsed.rs:180-250). There is no `quic://`. `system` takes no chain, and `udp` and
- * `h3` take a direct one only (src/config/validate.rs:889-908).
+ * `h3` take a direct one only (src/config/validate.rs:1115-1137).
  */
 export const DNS_PROTOCOLS: DnsProtocol[] = [
   { scheme: 'system', labelKey: 'forms.dnsProtocol.system', serverName: false, route: 'none', nativeCache: true },

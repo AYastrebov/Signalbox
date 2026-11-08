@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A ShadowTLS target's `handshake`, in shoes' two forms (server.rs:620-670 at v0.3.6): remote,
+// A ShadowTLS target's `handshake`, in shoes' two forms (server.rs:639-690 at v0.3.7): remote,
 // a real TLS server's `address`, unless `cert` or `key` is set, then local, a certificate of
 // the operator's own. The mode picker switches between them; each mode's last fields come
 // back when the operator switches back, for the session.
