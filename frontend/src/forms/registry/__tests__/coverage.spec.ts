@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../../schema/shoes-config.v0.3.6.json'
+import shoes from '../../../../../schema/shoes-config.v0.3.7.json'
 import en from '../../../i18n/locales/en/forms.json'
 import ru from '../../../i18n/locales/ru/forms.json'
 import { expand, propertiesOf, type Schema } from '../../../lib/schema-walk'
@@ -56,7 +56,7 @@ function schemaKeys(ref: string, type?: string, siblings?: Map<string, string>):
 }
 
 /** Every field list the overlay has besides the protocols' own. */
-const LISTS: Array<[string, FieldSpec[], () => string[]]> = [
+const LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['serverEntry', LISTENER_FIELDS, () => schemaKeys('serverEntry')],
   ['tlsServerTarget', TLS_TARGET_FIELDS, () => schemaKeys('tlsServerTarget')],
   ['realityServerTarget', REALITY_TARGET_FIELDS, () => schemaKeys('realityServerTarget')],
@@ -64,9 +64,9 @@ const LISTS: Array<[string, FieldSpec[], () => string[]]> = [
   ['shadowTlsServerTarget', SHADOWTLS_TARGET_FIELDS, () => schemaKeys('shadowTlsServerTarget')],
   ['shadowTlsHandshake (remote)', SHADOWTLS_REMOTE_FIELDS, () => schemaKeys('shadowTlsHandshake', undefined, new Map([['address', 'a:443']]))],
   ['shadowTlsHandshake (local)', SHADOWTLS_LOCAL_FIELDS, () => schemaKeys('shadowTlsHandshake', undefined, new Map([['cert', 'c']]))],
-  ['websocketServerTarget', WS_TARGET_FIELDS, () => schemaKeys('websocketServerTarget')],
+  ['websocketServerTarget', WS_TARGET_FIELDS, () => schemaKeys('websocketServerTarget'), 'websocketServerTarget'],
   ['wireguardPeer', WG_PEER_FIELDS, () => schemaKeys('wireguardPeer')],
-  ['tunEntry', TUN_FIELDS, () => schemaKeys('tunEntry')],
+  ['tunEntry', TUN_FIELDS, () => schemaKeys('tunEntry'), 'tunEntry'],
 ]
 
 /** The keys of a property's own object schema, such as `clientGroupEntry.health_check`. */
@@ -76,19 +76,36 @@ function nestedKeys(ref: string, key: string): string[] {
 }
 
 /** The client side's field lists besides the protocols' own. */
-const CLIENT_LISTS: Array<[string, FieldSpec[], () => string[]]> = [
+const CLIENT_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['client', CLIENT_FIELDS, () => schemaKeys('client')],
   ['clientQuicSettings', CLIENT_QUIC_SETTINGS_FIELDS, () => schemaKeys('clientQuicSettings')],
-  ['clientGroupEntry', CLIENT_GROUP_FIELDS, () => schemaKeys('clientGroupEntry')],
-  ['clientGroupEntry.health_check', HEALTH_CHECK_FIELDS, () => nestedKeys('clientGroupEntry', 'health_check')],
+  ['clientGroupEntry', CLIENT_GROUP_FIELDS, () => schemaKeys('clientGroupEntry'), 'clientGroupEntry'],
 ]
 
+const protocolTypes = (def: string) => ((root.$defs as Record<string, Schema>)[def] as { properties: { type: { enum: string[] } } }).properties.type.enum
 const clientTypes = () =>
   ((root.$defs as Record<string, Schema>).clientProtocol as { properties: { type: { enum: string[] } } }).properties.type.enum
 
-function checkPlaced(label: string, fields: FieldSpec[], keys: string[]) {
-  const placed = fields.map((f) => f.key)
-  expect(keys.filter((k) => !placed.includes(k)), `${label}: schema properties the overlay doesn't place`).toEqual([])
+/**
+ * Checks a list against the schema's keys. `def` names the def (or `<def>.<key>`) whose
+ * COVERAGE_EXCEPTIONS the forms leave to YAML for now; those keys must be in the schema and must
+ * not be placed. UNTIL_LATER_TASKS names overlay keys a later spec 28 task removes.
+ */
+function checkPlaced(label: string, fields: FieldSpec[], keys: string[], def?: string) {
+  // A protocol def's exceptions name keys of some types, not every type's (the walk checks staleness).
+  const shared = def === 'serverProtocol' || def === 'clientProtocol'
+  const excepted = def ? exceptedKeys(def).filter((k) => !shared || keys.includes(k)) : []
+  const pending = UNTIL_LATER_TASKS.filter((u) => u.list === label).map((u) => u.key)
+  const placed = fields.map((f) => f.key).filter((k) => !pending.includes(k))
+  for (const k of excepted) {
+    expect(keys, `${label}: excepted ${k} is not in the schema`).toContain(k)
+    expect(placed, `${label}: excepted ${k} is placed`).not.toContain(k)
+  }
+  for (const k of pending) {
+    expect(fields.map((f) => f.key), `${label}: ${k} is no longer in the overlay; drop it from UNTIL_LATER_TASKS`).toContain(k)
+    expect(keys, `${label}: ${k} is in the schema again`).not.toContain(k)
+  }
+  expect(keys.filter((k) => !placed.includes(k) && !excepted.includes(k)), `${label}: schema properties the overlay doesn't place`).toEqual([])
   expect(placed.filter((k) => !keys.includes(k)), `${label}: overlay keys missing from the schema`).toEqual([])
   expect(new Set(placed).size, `${label}: duplicate keys`).toBe(placed.length)
   for (const f of fields) {
@@ -97,14 +114,17 @@ function checkPlaced(label: string, fields: FieldSpec[], keys: string[]) {
   }
 }
 
-describe('registry coverage against the shoes 0.3.6 schema', () => {
+describe('registry coverage against the shoes 0.3.7 schema', () => {
   it('claims every server protocol in the schema', () => {
     expect(SERVER_PROTOCOLS.map((p) => p.type)).toEqual([
       'vless', 'hysteria2', 'tuic', 'trojan', 'shadowsocks', 'anytls', 'socks', 'http', 'mixed',
       'vmess', 'snell', 'naiveproxy', 'wireguard', 'portforward', 'tls', 'websocket', 'xhttp',
     ])
     const types = (root.$defs as Record<string, Schema>).serverProtocol as { properties: { type: { enum: string[] } } }
-    for (const t of types.properties.type.enum) expect(protocolSpec(t), t).toBeDefined()
+    for (const t of types.properties.type.enum) {
+      if (protocolExcepted('server', t)) expect(protocolSpec(t), `${t} is excepted but claimed`).toBeUndefined()
+      else expect(protocolSpec(t), t).toBeDefined()
+    }
   })
 
   it('offers only legal combinations inside each wrapper', () => {
@@ -128,7 +148,7 @@ describe('registry coverage against the shoes 0.3.6 schema', () => {
   for (const spec of SERVER_PROTOCOLS) {
     // The client side is checked against clientProtocol below.
     it(`${spec.type} (server) places every schema property`, () => {
-      checkPlaced(spec.type, spec.fields.server, schemaKeys('serverProtocol', spec.type))
+      checkPlaced(spec.type, spec.fields.server, schemaKeys('serverProtocol', spec.type), 'serverProtocol')
     })
     it(`${spec.type} accepts its aliases and a docs URL`, () => {
       expect(spec.docs).toMatch(/^https:\/\/shoes-rs\.github\.io\/protocols\/[a-z0-9-]+\/$/)
@@ -136,8 +156,8 @@ describe('registry coverage against the shoes 0.3.6 schema', () => {
     })
   }
 
-  for (const [label, fields, keys] of LISTS) {
-    it(`places every ${label} property`, () => checkPlaced(label, fields, keys()))
+  for (const [label, fields, keys, def] of LISTS) {
+    it(`places every ${label} property`, () => checkPlaced(label, fields, keys(), def))
   }
 
   it('shows at least one field by default', () => {
@@ -170,13 +190,16 @@ describe('registry coverage against the shoes 0.3.6 schema', () => {
   })
 })
 
-describe('client registry coverage against the shoes 0.3.6 schema', () => {
+describe('client registry coverage against the shoes 0.3.7 schema', () => {
   it('claims every client protocol in the schema, in picker order', () => {
     expect(CLIENT_PROTOCOLS.map((p) => p.type)).toEqual([
       'direct', 'vless', 'vmess', 'trojan', 'shadowsocks', 'snell', 'anytls', 'naiveproxy', 'socks', 'http',
       'wireguard', 'portforward', 'tls', 'reality', 'shadowtls', 'websocket', 'xhttp',
     ])
-    for (const t of clientTypes()) expect(clientProtocolSpec(t), t).toBeDefined()
+    for (const t of clientTypes()) {
+      if (protocolExcepted('client', t)) expect(clientProtocolSpec(t), `${t} is excepted but claimed`).toBeUndefined()
+      else expect(clientProtocolSpec(t), t).toBeDefined()
+    }
     for (const p of CLIENT_PROTOCOLS) expect(p.sides, p.type).toContain('client')
   })
 
@@ -230,16 +253,23 @@ describe('client registry coverage against the shoes 0.3.6 schema', () => {
 
   for (const spec of CLIENT_PROTOCOLS) {
     it(`${spec.type} (client) places every schema property`, () => {
-      checkPlaced(`${spec.type} (client)`, spec.fields.client, schemaKeys('clientProtocol', spec.type))
+      checkPlaced(`${spec.type} (client)`, spec.fields.client, schemaKeys('clientProtocol', spec.type), 'clientProtocol')
     })
     it(`${spec.type} (client) has a docs URL`, () => {
       expect(spec.docs).toMatch(/^https:\/\/shoes-rs\.github\.io\/protocols\/[a-z0-9-]+\/$/)
     })
   }
 
-  for (const [label, fields, keys] of CLIENT_LISTS) {
-    it(`places every ${label} property`, () => checkPlaced(label, fields, keys()))
+  for (const [label, fields, keys, def] of CLIENT_LISTS) {
+    it(`places every ${label} property`, () => checkPlaced(label, fields, keys(), def))
   }
+
+  it("keeps health_check's fields only until Task 7 removes Fallback", () => {
+    // shoes 0.3.7 has no health_check (groups.rs:137-161): the schema has no such key to check
+    // HEALTH_CHECK_FIELDS against. Task 7 (spec 28) deletes the list and this test.
+    expect(schemaKeys('clientGroupEntry')).not.toContain('health_check')
+    expect(HEALTH_CHECK_FIELDS.map((f) => f.key)).toEqual(['url', 'interval_secs', 'timeout_ms', 'expected_status'])
+  })
 
   it('shows at least one client field by default', () => {
     for (const p of CLIENT_PROTOCOLS.filter((x) => x.fields.client.length)) {
@@ -266,24 +296,24 @@ function branchKeys(ref: string, type: string): string[] {
 const defOf = (name: string) => (root.$defs as Record<string, Schema>)[name] as Record<string, unknown>
 
 /** Stage 4's field lists: rule groups, DNS groups, certificates and the global singletons. */
-const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[]]> = [
+const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['ruleGroupEntry', RULE_GROUP_FIELDS, () => schemaKeys('ruleGroupEntry')],
-  ['rule', RULE_FIELDS, () => schemaKeys('rule')],
-  ['ruleSource', RULE_SOURCE_FIELDS, () => schemaKeys('ruleSource')],
-  ['dnsGroupEntry', DNS_GROUP_FIELDS, () => schemaKeys('dnsGroupEntry')],
-  ['dnsServerSpec', DNS_SERVER_FIELDS, () => schemaKeys('dnsServerSpec')],
+  ['rule', RULE_FIELDS, () => schemaKeys('rule'), 'rule'],
+  ['ruleSource', RULE_SOURCE_FIELDS, () => schemaKeys('ruleSource'), 'ruleSource'],
+  ['dnsGroupEntry', DNS_GROUP_FIELDS, () => schemaKeys('dnsGroupEntry'), 'dnsGroupEntry'],
+  ['dnsServerSpec', DNS_SERVER_FIELDS, () => schemaKeys('dnsServerSpec'), 'dnsServerSpec'],
   ['fakeIp', FAKE_IP_FIELDS, () => schemaKeys('fakeIp')],
   ['certificateSourceEntry (files)', CERT_SOURCE_FIELDS.files, () => branchKeys('certificateSourceEntry', 'files')],
   ['certificateSourceEntry (acme)', CERT_SOURCE_FIELDS.acme, () => branchKeys('certificateSourceEntry', 'acme')],
   ['certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS, () => nestedKeys('certificateSourceEntry', 'challenge')],
   ['pemEntry', PEM_FIELDS, () => schemaKeys('pemEntry')],
-  ['globalLimitsEntry.global_limits', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalLimitsEntry', 'global_limits')],
+  ['globalSettingsEntry.global_limits', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalSettingsEntry', 'global_limits'), 'globalSettings'],
   ['cacheFileEntry', CACHE_FIELDS, () => schemaKeys('cacheFileEntry')],
 ]
 
-describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
-  for (const [label, fields, keys] of STAGE4_LISTS) {
-    it(`places every ${label} property`, () => checkPlaced(label, fields, keys()))
+describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
+  for (const [label, fields, keys, def] of STAGE4_LISTS) {
+    it(`places every ${label} property`, () => checkPlaced(label, fields, keys(), def))
   }
 
   it('shows at least one field by default and generates nothing', () => {
@@ -301,8 +331,8 @@ describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
     }
   })
 
-  it('global_limits is the limits entry’s only key', () => {
-    expect(schemaKeys('globalLimitsEntry')).toEqual(['global_limits'])
+  it('global_settings and its alias global_limits are the settings entry’s only keys', () => {
+    expect(schemaKeys('globalSettingsEntry')).toEqual(['global_settings', 'global_limits'])
   })
 
   it('offers a condition for every mask predicate but all, any and not, in the spec’s order', () => {
@@ -310,10 +340,14 @@ describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
       'domain_suffix', 'domain', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex',
       'ip_cidr', 'destination_port', 'destination_port_range', 'rule_group', 'path', 'any_destination', 'legacy',
     ])
-    const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)
+    // `rule_group` is the 0.3.6 predicate; Task 5 (spec 28) makes the condition {rule_source_group}.
+    const pending = UNTIL_LATER_TASKS.filter((u) => u.list === 'maskPredicate').map((u) => u.key)
+    const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key).filter((k) => !pending.includes(k))
     const placed = [...predicates, ...MATCH_YAML_PREDICATES]
     const keys = schemaKeys('maskPredicate')
-    expect(keys.filter((k) => !placed.includes(k)), 'mask predicates the overlay doesn’t place').toEqual([])
+    const later = exceptedKeys('maskPredicate').filter((k) => !(MATCH_YAML_PREDICATES as readonly string[]).includes(k))
+    for (const k of pending) expect(keys, k).not.toContain(k)
+    expect(keys.filter((k) => !placed.includes(k) && !later.includes(k)), 'mask predicates the overlay doesn’t place').toEqual([])
     expect(placed.filter((k) => !keys.includes(k)), 'overlay predicates missing from the schema').toEqual([])
     // A rule-set file condition is a ruleSource, keyed by its `path`.
     expect(schemaKeys('ruleSource')).toContain('path')
@@ -322,7 +356,7 @@ describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
   it('the stage 4 unions lead only to covered defs', () => {
     const covered = ['rule', 'ruleSource', 'maskPredicate', 'masks', 'dnsServerSpec', 'clientChains']
     const refs = (name: string) => JSON.stringify(defOf(name)).match(/#\/\$defs\/[A-Za-z]+/g)?.map((r) => r.slice(8)) ?? []
-    for (const name of ['rules', 'masks', 'ruleGroupItem', 'dnsServers']) {
+    for (const name of ['rules', 'masks', 'dnsServers']) {
       for (const ref of refs(name)) expect(covered, `${name} → ${ref}`).toContain(ref)
     }
   })
@@ -359,7 +393,7 @@ describe('stage 4 registry coverage against the shoes 0.3.6 schema', () => {
   })
 
   it('gives each limit the schema’s range and default, with its unit', () => {
-    const props = nestedProps('globalLimitsEntry', 'global_limits')
+    const props = nestedProps('globalSettingsEntry', 'global_limits')
     for (const f of GLOBAL_LIMIT_FIELDS) {
       const s = props[f.key]
       expect([f.min, f.max, f.default], f.key).toEqual([s.minimum, s.maximum, s.default])
@@ -421,8 +455,13 @@ function nestedProps(ref: string, key: string): Record<string, { minimum?: numbe
 // A key is placed when its list has it (an alias counts), a component owns it, or an exception
 // names it. Every placed field has its label and help in English and Russian.
 
-/** What the forms deliberately leave to YAML, each with the reason. A stale entry fails the walk. */
-const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: string }> = [
+/**
+ * What the forms deliberately leave to YAML, each with the reason. A stale entry fails the walk.
+ * `spec28` marks the keys shoes 0.3.7 added that a later spec 28 item places: a stage A task
+ * (`A5`: Task 5 of docs/superpowers/plans/2026-11-08-shoes-0.3.7-stage-a.md), a stage B item
+ * (`B1`…`B11`) or `deferred` (specs/28-shoes-0.3.7.md, "Deferred"). Each item removes its own.
+ */
+const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: string; spec28?: string }> = [
   {
     def: 'clashApiEntry',
     reason: "The controller entry stays in main.yaml, which the panel never writes: spec 27, Non-goals (\"`clash_api_*` entries (the controller is the installer's)\") and \"Not in stage 4\".",
@@ -442,6 +481,57 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     property,
     reason: 'A Match with `all`, `not` or a nested `any` is a YAML block per card (Match as YAML, MATCH_YAML_PREDICATES): spec 27, "Not in stage 4", "Structured editors for `all`/`not` masks".',
   })),
+  ...SPEC28_EXCEPTIONS(),
+]
+
+/** The keys shoes 0.3.7 added, by the spec 28 item that places them (see COVERAGE_EXCEPTIONS). */
+function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: string; spec28: string }> {
+  const at = (spec28: string, def: string, properties: string[], reason: string) =>
+    properties.map((property) => ({ def, property, reason, spec28 }))
+  return [
+    // Stage A.
+    { def: 'ruleSourceGroupEntry', spec28: 'A5', reason: 'stage A, Task 5 (spec 28, Routing): rule-set file groups become rule_source_group entries; until then the kind opens in the YAML editor.' },
+    ...at('A5', 'maskPredicate', ['rule_source_group'], 'stage A, Task 5 (spec 28, Routing): the rule-set group condition writes {rule_source_group: x}; today it still offers the 0.3.6 {rule_group}.'),
+    ...at('A6', 'globalSettingsEntry', ['global_settings'], 'stage A, Task 6 (spec 28, Global): the Global page writes global_settings; until then LimitsForm edits the alias global_limits, which 0.3.7 still reads.'),
+    ...at('A7', 'clientGroupEntry', ['client_chains', 'client_chain'], 'stage A, Task 7 (spec 28, Exits): the members editor writes wrapped client_chains; until then it writes client_proxies, which 0.3.7 still reads.'),
+    // Stage B.
+    ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
+    ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
+    ...at('B10', 'rule', ['conditions'], 'stage B (spec 28 B10): `conditions` is 0.3.7\'s spelling of `masks` (types/rules.rs:267), which the rule card writes; the nested conditions editor decides which it writes.'),
+    ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
+    ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
+    ...at('B2', 'dnsGroupEntry', ['hosts'], 'stage B (spec 28 B2): the hosts editor on DNS groups.'),
+    ...at('B2', 'dnsConfig', ['hosts'], 'stage B (spec 28 B2): static hosts on inline DNS; a listener\'s inline dns opens as custom, like fake_ip.'),
+    ...at('B3', 'globalSettings', ['ntp', 'rule_cache_dir'], 'stage B (spec 28 B3): the Global page\'s NTP server and rule cache directory.'),
+    ...at('B4', 'globalSettings', ['default_dns'], 'stage B (spec 28 B4): the global default DNS, reusing the listener DNS choice.'),
+    ...at('B6', 'clientProtocol', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on the client side.'),
+    ...at('B6', 'websocketServerTarget', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on a server target, with the 2048-byte default in the help text.'),
+    ...at('B7', 'clientProtocol', ['idle_session_check_interval_secs', 'idle_session_timeout_secs', 'min_idle_session', 'disable_reuse'], 'stage B (spec 28 B7): the AnyTLS client\'s session reuse fields under More options.'),
+    // Deferred.
+    ...at('deferred', 'tunEntry', ['auto_route', 'auto_redirect', 'auto_dns', 'addresses', 'route_address', 'route_exclude_address', 'bootstrap_dns', 'linux', 'dns_hijack'], 'deferred (spec 28): managed TUN forms need a deploy with CAP_NET_ADMIN, nft and /run/shoes; impact.rs knows their restart keys.'),
+    ...at('deferred', 'clientProtocol.pool', ['h2_receive_admission'], 'deferred (spec 28): XHTTP pool.h2_receive_admission.'),
+    ...at('deferred', 'dnsServerSpec', ['client_chains'], 'deferred (spec 28): the alias of a DNS server\'s client_chain (types/dns.rs:43), which the DNS server card writes.'),
+  ]
+}
+
+/** Protocol types shoes 0.3.7 added that no registry entry claims yet, by side. */
+const PROTOCOL_EXCEPTIONS: Array<{ side: 'server' | 'client'; types: string[]; reason: string; spec28: string }> = [
+  { side: 'client', types: ['hysteria2', 'hy2', 'tuic', 'tuicv5'], spec28: 'B5', reason: 'stage B (spec 28 B5): the native QUIC exits, Hysteria2 (Salamander, port hopping) and TUIC.' },
+  { side: 'client', types: ['sudoku_mask'], spec28: 'deferred', reason: 'deferred (spec 28): the sudoku_mask wrapper.' },
+  { side: 'server', types: ['sudoku_mask'], spec28: 'deferred', reason: 'deferred (spec 28): the sudoku_mask wrapper.' },
+]
+const protocolExcepted = (side: 'server' | 'client', type: string) => PROTOCOL_EXCEPTIONS.some((e) => e.side === side && e.types.includes(type))
+
+/** The properties COVERAGE_EXCEPTIONS leaves to YAML in one def (or `<def>.<key>`). */
+const exceptedKeys = (def: string) => COVERAGE_EXCEPTIONS.filter((e) => e.def === def && e.property).map((e) => e.property!)
+
+/**
+ * Overlay keys shoes 0.3.7 no longer has, which a later spec 28 task removes from the registry
+ * with its UI: Task 7 Fallback's `health_check`, Task 5 the `{rule_group}` condition.
+ */
+const UNTIL_LATER_TASKS: Array<{ list: string; key: string; task: string }> = [
+  { list: 'clientGroupEntry', key: 'health_check', task: 'A7' },
+  { list: 'maskPredicate', key: 'rule_group', task: 'A5' },
 ]
 
 interface Variant {
@@ -476,7 +566,6 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   client: () => one('client', CLIENT_FIELDS),
   clientQuicSettings: () => one('clientQuicSettings', CLIENT_QUIC_SETTINGS_FIELDS),
   clientGroupEntry: () => one('clientGroupEntry', CLIENT_GROUP_FIELDS),
-  'clientGroupEntry.health_check': () => one('clientGroupEntry.health_check', HEALTH_CHECK_FIELDS),
   ruleGroupEntry: () => one('ruleGroupEntry', RULE_GROUP_FIELDS),
   rule: () => one('rule', RULE_FIELDS),
   ruleSource: () => one('ruleSource', RULE_SOURCE_FIELDS),
@@ -492,8 +581,8 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   ],
   'certificateSourceEntry.challenge': () => one('certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS),
   pemEntry: () => one('pemEntry', PEM_FIELDS),
-  globalLimitsEntry: () => own('globalLimitsEntry', 'LimitsForm', ['global_limits']),
-  'globalLimitsEntry.global_limits': () => one('globalLimitsEntry.global_limits', GLOBAL_LIMIT_FIELDS),
+  globalSettingsEntry: () => own('globalSettingsEntry', 'LimitsForm', ['global_limits']),
+  'globalSettingsEntry.global_limits': () => one('globalSettingsEntry.global_limits', GLOBAL_LIMIT_FIELDS),
   cacheFileEntry: () => one('cacheFileEntry', CACHE_FIELDS),
 }
 
@@ -545,12 +634,27 @@ function walkEverything() {
   const idOf = (list?: FieldSpec[]) => (list ? (ids.get(list) ?? ids.set(list, ids.size + 1).get(list)!) : 0)
   const exception = (def: string, property?: string) => COVERAGE_EXCEPTIONS.findIndex((e) => e.def === def && e.property === property)
 
+  /** An excepted part is left to YAML whole: its defs count as reached, and nothing in it is checked. */
+  const reachedInYaml = new Set<string>()
+  function reach(node: unknown) {
+    if (Array.isArray(node)) return node.forEach(reach)
+    if (!isNode(node)) return
+    if (typeof node.$ref === 'string') {
+      const name = node.$ref.replace('#/$defs/', '')
+      reached.add(name)
+      if (reachedInYaml.has(name)) return
+      reachedInYaml.add(name)
+      return reach(defs[name])
+    }
+    for (const [key, child] of Object.entries(node)) if (key !== 'not' && key !== 'if') reach(child)
+  }
+
   function visitDef(name: string, inherited?: FieldSpec[]) {
     reached.add(name)
     const whole = exception(name)
     if (whole >= 0) {
       exceptionsUsed.add(whole)
-      return
+      return reach(defs[name])
     }
     const by = PLACED_BY[name]
     if (by && !inherited) placedByUsed.add(name)
@@ -587,7 +691,7 @@ function walkEverything() {
     const ex = exception(ctx.def, prop)
     if (ex >= 0) {
       exceptionsUsed.add(ex)
-      return
+      return reach(sub)
     }
     const spec = ctx.fields?.find((f) => f.key === prop)
     const canonical = spec?.aliasOf ? ctx.fields!.find((f) => f.key === spec.aliasOf) : spec
@@ -605,7 +709,7 @@ function walkEverything() {
   return { defs, reached, placedByUsed, exceptionsUsed, unplaced, placed, owners, listKeys }
 }
 
-describe('every kind against the shoes 0.3.6 schema', () => {
+describe('every kind against the shoes 0.3.7 schema', () => {
   const walked = walkEverything()
 
   it('places every property of every def reachable from entry, in the context it appears in', () => {
@@ -620,16 +724,29 @@ describe('every kind against the shoes 0.3.6 schema', () => {
     expect(COVERAGE_EXCEPTIONS.filter((_, i) => !walked.exceptionsUsed.has(i)), 'exceptions that match nothing').toEqual([])
     expect(Object.keys(PLACED_BY).filter((k) => !walked.placedByUsed.has(k)), 'placements the walk never used').toEqual([])
     for (const e of COVERAGE_EXCEPTIONS) expect(e.reason.length, `${e.def}.${e.property ?? '*'}`).toBeGreaterThan(40)
+    for (const e of COVERAGE_EXCEPTIONS.filter((x) => x.spec28)) expect(e.reason, `${e.def}.${e.property ?? '*'}`).toMatch(/^(stage A, Task \d+ \(spec 28|stage B \(spec 28 B\d+\)|deferred \(spec 28\))/)
+  })
+
+  it('excepts each protocol type shoes 0.3.7 added that no registry entry claims, and no other', () => {
+    const enums = { server: protocolTypes('serverProtocol'), client: protocolTypes('clientProtocol') }
+    for (const e of PROTOCOL_EXCEPTIONS) {
+      for (const t of e.types) {
+        expect(enums[e.side], `${e.side} ${t}`).toContain(t)
+        expect(e.side === 'server' ? protocolSpec(t) : clientProtocolSpec(t), `${e.side} ${t} is claimed now`).toBeUndefined()
+      }
+      expect(e.reason.length).toBeGreaterThan(30)
+    }
   })
 
   it('keeps Match as YAML for exactly the excepted predicates', () => {
-    const excepted = COVERAGE_EXCEPTIONS.filter((e) => e.def === 'maskPredicate').map((e) => e.property)
+    const excepted = COVERAGE_EXCEPTIONS.filter((e) => e.def === 'maskPredicate' && !e.spec28).map((e) => e.property)
     expect(excepted).toEqual([...MATCH_YAML_PREDICATES])
   })
 
   it('names no key a schema lacks, in any list the walk used', () => {
     for (const [list, { label, keys }] of walked.listKeys) {
-      expect(list.map((f) => f.key).filter((k) => !keys.has(k)), `${label}: overlay keys missing from the schema`).toEqual([])
+      const pending = UNTIL_LATER_TASKS.filter((u) => u.list === label).map((u) => u.key)
+      expect(list.map((f) => f.key).filter((k) => !keys.has(k) && !pending.includes(k)), `${label}: overlay keys missing from the schema`).toEqual([])
       expect(new Set(list.map((f) => f.key)).size, `${label}: duplicate keys`).toBe(list.length)
     }
   })

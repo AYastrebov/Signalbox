@@ -1,7 +1,7 @@
 // Generates frontend/src/forms/entry-validator.generated.js, the protocol forms'
 // schema validators for one entry of each kind a form edits (DEFS below: `#/$defs/serverEntry`,
 // `#/$defs/tunEntry`, `#/$defs/clientGroupEntry`, and stage 4's rule group, DNS group,
-// certificate source, PEM, global limits and cache file entries of the pinned shoes config
+// certificate source, PEM, global settings and cache file entries, and spec 28's rule source group, of the pinned shoes config
 // schema). It is generated output: edit this script, never the JS, and
 // regenerate with
 //
@@ -57,7 +57,7 @@ function strip(schema) {
 /** The defs a form validates an entry against, one exported validator each. */
 const DEFS = [
   'serverEntry', 'tunEntry', 'clientGroupEntry',
-  'ruleGroupEntry', 'dnsGroupEntry', 'certificateSourceEntry', 'pemEntry', 'globalLimitsEntry', 'cacheFileEntry',
+  'ruleGroupEntry', 'ruleSourceGroupEntry', 'dnsGroupEntry', 'certificateSourceEntry', 'pemEntry', 'globalSettingsEntry', 'cacheFileEntry',
 ]
 
 /**

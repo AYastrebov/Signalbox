@@ -35,7 +35,8 @@ export const GLOBAL_LIMIT_FIELDS: LimitField[] = [
   limit(more('quic_send_window', { help: true }), 'bytes', 64 * KiB, 64 * MiB, 2 * MiB),
   limit(more('quic_stream_window', { help: true }), 'bytes', 16 * KiB, 64 * MiB, 256 * KiB),
   limit(more('quic_dns_memory_bytes', { help: true }), 'bytes', 1 * MiB, 1 * GiB, 16 * MiB),
-  limit(more('quic_socket_buffer', { help: true }), 'bytes', 64 * KiB, 16 * MiB, 1 * MiB),
+  // 8 MiB since shoes 0.3.7 (src/config/types/global.rs:76).
+  limit(more('quic_socket_buffer', { help: true }), 'bytes', 64 * KiB, 16 * MiB, 8 * MiB),
 ]
 
 /**

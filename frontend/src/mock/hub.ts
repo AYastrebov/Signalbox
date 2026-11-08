@@ -369,7 +369,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')
   if (route === '/config/drift/overwrite' && method === 'POST') return resolveDrift('overwrite')
   if (route === '/config/schema' && method === 'GET') {
-    const schema = (await import('../../../schema/shoes-config.v0.3.6.json')).default
+    const schema = (await import('../../../schema/shoes-config.v0.3.7.json')).default
     return json(200, schema)
   }
   const entries = /^\/entries(?:\/(check|adopt|\d+)(?:\/(move|to-yaml))?)?$/.exec(route)

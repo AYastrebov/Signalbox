@@ -247,6 +247,6 @@ describe('mock hub schema', () => {
   it('serves the shoes config schema', async () => {
     const res = await call('/config/schema')
     expect(res.status).toBe(200)
-    expect(res.body['x-shoes-version']).toBe('0.3.6')
+    expect(res.body['x-shoes-version']).toBe('0.3.7')
   })
 })

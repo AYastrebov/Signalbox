@@ -1,17 +1,17 @@
-// Generates schema/shoes-config.v0.3.6.json, the JSON Schema the panel's YAML
+// Generates schema/shoes-config.v0.3.7.json, the JSON Schema the panel's YAML
 // editor uses for hints. The generator is the source of truth: edit it, never
 // the JSON, and regenerate with
 //
 //   node tools/gen-shoes-schema.mjs [output-path]
 //
-// The default output is schema/shoes-config.v0.3.6.json in this repo. The
+// The default output is schema/shoes-config.v0.3.7.json in this repo. The
 // schema follows the serde types in shoes' src/config/ at the tag below;
 // schema/README.md has the procedure for a new shoes version.
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SHOES_VERSION = '0.3.6'
+const SHOES_VERSION = '0.3.7'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const defaultOut = resolve(repoRoot, `schema/shoes-config.v${SHOES_VERSION}.json`)
 
@@ -128,7 +128,8 @@ defs.xhttpLimits = {
     max_requests_per_session: nullable(int('Maximum requests per session.')),
     max_requests: nullable(int('Maximum concurrent requests.')),
     h2_stream_window_bytes: int('HTTP/2 stream flow-control window in bytes.'),
-    h2_connection_window_bytes: int('HTTP/2 connection flow-control window in bytes.'),
+    // Optional since v0.3.7: a client defaults to 64 MiB, a server to 8 MiB (types/xhttp.rs:161-162, :198-220).
+    h2_connection_window_bytes: int('HTTP/2 connection flow-control window in bytes, 65535 or more. Defaults to 64 MiB on a client and 8 MiB on a server.'),
     setup_timeout_secs: int('Seconds to wait for a session to be set up.'),
     packet_timeout_secs: int('Seconds to wait for the next packet-up request.'),
     response_header_timeout_secs: int('Seconds to wait for response headers.'),
@@ -166,7 +167,9 @@ defs.dnsServerSpec = {
       required: ['url'],
       properties: {
         url: str('DNS server URL, or "system" for the OS resolver.'),
-        client_chain: ref('clientChains', 'Proxy chain used to reach this DNS server. UDP and H3 servers need a direct chain.'),
+        // NoneOrSome<ClientChain> with alias client_chains (types/dns.rs:43-44): a list of hops is
+        // one chain; alternatives need {chain: …} wrappers.
+        ...aliased('client_chain', ref('clientChains', 'Proxy chain used to reach this DNS server: a list of hops is one chain, a → b; [{chain: [a]}, {chain: [b]}] are alternatives. UDP and H3 servers need a direct chain.'), 'client_chains'),
         bootstrap_url: str('Resolver for this server\'s hostname: an IP-only DNS URL or a dns_group name.'),
         server_name: str('TLS server name override for tls/https/h3 servers.'),
         ip_strategy: { enum: ['ipv4_only', 'ipv6_only', 'ipv4_and_ipv6', 'ipv4_then_ipv6', 'ipv6_then_ipv4'], description: 'Which address families to query.', default: 'ipv4_then_ipv6' },
@@ -178,15 +181,24 @@ defs.dnsServerSpec = {
     },
   ],
 }
+// StaticHosts (src/dns/hosts.rs:22-68): hostname → one IP or a nonempty list, answered with TTL 60.
+defs.dnsHosts = {
+  type: 'object',
+  description: 'Static DNS answers: hostname → an IP address or a list of them, answered with TTL 60 before any server is asked.',
+  additionalProperties: {
+    anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }],
+  },
+}
 defs.dnsServers = {
   description: 'DNS servers: a dns_group name, a server, or a list of servers.',
   anyOf: [{ type: 'null' }, { $ref: '#/$defs/dnsServerSpec' }, { type: 'array', items: { $ref: '#/$defs/dnsServerSpec' } }],
 }
 defs.dnsConfig = {
   type: ['object', 'null'],
-  description: 'DNS for this listener: servers (a dns_group name or inline servers) and fake_ip. Defaults to the system resolver.',
+  description: 'DNS for this listener: servers (a dns_group name or inline servers), fake_ip and static hosts. Defaults to global_settings.default_dns, else the system resolver.',
   additionalProperties: false,
   properties: {
+    hosts: ref('dnsHosts'),
     fake_ip: ref('fakeIp'),
     ...aliased('servers', ref('dnsServers', 'A dns_group name or inline DNS servers.'), 'server'),
   },
@@ -194,20 +206,44 @@ defs.dnsConfig = {
 
 // ---- rules and masks ----------------------------------------------------
 
+// RuleSource (src/rule_set/mod.rs:43-69, deny_unknown_fields): a local file (`path`) or a
+// remote list (`url` with `download`). An object with `path` or `url` is a source wherever an
+// expression goes (src/rules/config.rs:85-87).
+const ruleSourceFields = {
+  path: str('Rule-set file path, relative to this config file. For a remote source, where the download is cached.'),
+  url: str('Remote rule-set URL (http or https), downloaded by shoes and refreshed every update_interval. shoes check never downloads.'),
+  download: ref('ruleDownload'),
+  update_interval: str('How often to refresh a remote source, such as "24h" or "30m"; 1s to 365d.', { default: '24h', examples: ['24h', '12h', '30m'] }),
+  format: { enum: ['srs', 'singbox_json', 'mihomo_yaml', 'mihomo_text', 'mrs', 'geosite_dat', 'geoip_dat'], description: 'File format. Inferred from the content or extension when omitted.' },
+  behavior: { enum: ['domain', 'ipcidr', 'classical'], description: 'Mihomo rule-set behavior.' },
+  code: str('Geosite or GeoIP code to load from a .dat file.'),
+  attributes: strArray('Geosite attributes to filter by.'),
+}
 defs.ruleSource = {
   type: 'object',
-  description: 'A local rule-set file.',
+  description: 'A rule-set source: a local file (path) or a remote list (url, with download).',
   additionalProperties: false,
-  required: ['path'],
+  ...requireOneOf('path', 'url'),
+  properties: ruleSourceFields,
+}
+defs.ruleDownload = {
+  type: 'object',
+  description: 'How to fetch a remote rule-set source. Both keys are required for a remote source.',
+  additionalProperties: false,
+  required: ['client_chain', 'bootstrap_url'],
   properties: {
-    path: str('Rule-set file path, relative to this config file.'),
-    format: { enum: ['srs', 'singbox_json', 'mihomo_yaml', 'mihomo_text', 'mrs', 'geosite_dat', 'geoip_dat'], description: 'File format. Inferred from the extension when omitted.' },
-    behavior: { enum: ['domain', 'ipcidr', 'classical'], description: 'Mihomo rule-set behavior.' },
-    code: str('Geosite or GeoIP code to load from a .dat file.'),
-    attributes: strArray('Geosite attributes to filter by.'),
+    client_chain: ref('clientChain', 'Proxy chain the download goes through, such as direct.'),
+    bootstrap_url: str('Resolver for the download host: direct, or an inline TCP DNS URL with an IP, or system.'),
   },
 }
 const leaf = (description) => ({ type: 'array', items: { type: 'string' }, description })
+// One of `network` or `protocol`: a value or a list (src/rules/config.rs:118-119, :168-174).
+const alternatives = (values, description) => ({
+  description,
+  anyOf: [{ enum: values }, { type: 'array', items: { enum: values } }],
+})
+// Expression::parse_config (src/rules/config.rs:70-134): an object without `path` or `url`
+// holds exactly one predicate.
 defs.maskPredicate = {
   type: 'object',
   description: 'A typed predicate with exactly one key.',
@@ -215,6 +251,10 @@ defs.maskPredicate = {
   maxProperties: 1,
   additionalProperties: false,
   properties: {
+    masks: {
+      description: 'Mask strings (CIDR, ip:port or hostname): one, or a nonempty list matching any of them. Use it to put masks inside all, any or not.',
+      anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }],
+    },
     any_destination: bool('Match every destination.'),
     domain: leaf('Exact domain names.'),
     domain_suffix: leaf('Domain suffixes.'),
@@ -225,14 +265,16 @@ defs.maskPredicate = {
     ip_cidr: leaf('IP networks in CIDR notation.'),
     destination_port: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 65535 }, description: 'Destination ports.' },
     destination_port_range: leaf('Destination port ranges, "start:end".'),
-    rule_group: str('Match the sources of this rule_group.'),
+    network: alternatives(['tcp', 'udp'], 'Match the transport: tcp or udp, or a list.'),
+    protocol: alternatives(['stun', 'dtls'], 'Match a UDP protocol sniffed from the first datagram: stun or dtls, or a list. The listener then peeks at UDP traffic.'),
+    rule_source_group: str('Match the sources of this rule_source_group.'),
     all: { type: 'array', items: { $ref: '#/$defs/masks' }, minItems: 1, description: 'Match when every child matches.' },
     any: { type: 'array', items: { $ref: '#/$defs/masks' }, minItems: 1, description: 'Match when any child matches.' },
     not: ref('masks', 'Match when the child does not match.'),
   },
 }
 defs.masks = {
-  description: 'What a rule matches: a mask string (CIDR, ip:port or hostname), a list (any of them), a typed predicate, or a rule-set file {path}.',
+  description: 'What a rule matches: a mask string (CIDR, ip:port or hostname), a list (any of them), a typed predicate, or a rule-set source {path} or {url}.',
   anyOf: [
     { type: 'string', examples: ['0.0.0.0/0', '::/0', 'example.com'] },
     { type: 'array', items: { $ref: '#/$defs/masks' }, minItems: 1 },
@@ -240,18 +282,33 @@ defs.masks = {
     { $ref: '#/$defs/maskPredicate' },
   ],
 }
+// RuleConfig's deserializer (src/config/types/rules.rs:255-368): one of conditions, masks or
+// mask; or a flat source (path/url and its keys) beside the action, but not both.
+const conditionKeys = ['conditions', 'masks', 'mask']
+const flatSourceKeys = ['format', 'behavior', 'code', 'attributes', 'download', 'update_interval']
 defs.rule = {
   type: 'object',
-  description: 'A routing rule: masks to match and what to do with matching traffic.',
+  description: 'A routing rule: what to match (conditions, or a flat rule-set source) and what to do with matching traffic.',
   additionalProperties: false,
-  ...requireOneOf('masks', 'mask'),
+  ...requireOneOf(...conditionKeys, 'path', 'url'),
+  allOf: [
+    // Only one spelling of the conditions.
+    { not: { anyOf: [{ required: ['conditions', 'masks'] }, { required: ['conditions', 'mask'] }, { required: ['masks', 'mask'] }] } },
+    {
+      if: requireOneOf('path', 'url'),
+      then: not(...conditionKeys),
+      else: not(...flatSourceKeys),
+    },
+  ],
   properties: {
-    ...aliased('masks', ref('masks', 'Destinations this rule matches.'), 'mask'),
+    ...aliased('conditions', ref('masks', 'What this rule matches: masks, predicates, all/any/not, or a rule-set source.'), 'masks', 'mask'),
     no_resolve: bool('Match IP masks without resolving hostnames.', false),
     action: { enum: ['allow', 'block'], description: 'allow (default) routes the traffic; block drops it.', default: 'allow' },
     override_address: str('Rewrite the destination to host[:port] (allow only).'),
     ...aliased('client_chains', ref('clientChains', 'Proxy chains for matching traffic. A list of chains is chosen round-robin. Defaults to direct.'), 'client_chain'),
     ...aliased('client_proxies', ref('clientSelections', 'Deprecated: use client_chains. Proxies for matching traffic; several form a pool.'), 'client_proxy'),
+    // A flat source: the rule matches this rule-set source (types/rules.rs:300-322).
+    ...Object.fromEntries(Object.entries(ruleSourceFields).map(([k, v]) => [k, { ...v, description: `Flat rule-set source: ${v.description ?? defs[v.$ref?.replace('#/$defs/', '')]?.description}` }])),
   },
 }
 defs.rules = {
@@ -263,9 +320,11 @@ defs.rules = {
     { type: 'array', items: { anyOf: [{ type: 'string' }, { $ref: '#/$defs/rule' }] } },
   ],
 }
-defs.ruleGroupItem = {
-  description: 'A rule, a rule-set file path, or a rule-set file object. A group holds either rules or files, not both.',
-  anyOf: [{ type: 'string', description: 'A rule-set file path.' }, { $ref: '#/$defs/ruleSource' }, { $ref: '#/$defs/rule' }],
+// An item of a rule_source_group (types/groups.rs:518-548): a string is a file path; anything
+// else is an expression.
+defs.ruleSourceItem = {
+  description: 'A rule-set file path, a rule-set source {path} or {url}, or a rule expression (masks, predicates, all/any/not).',
+  anyOf: [{ type: 'string', description: 'A rule-set file path.' }, { $ref: '#/$defs/masks' }],
 }
 
 // ---- client chains ------------------------------------------------------
@@ -311,6 +370,29 @@ defs.clientChain = {
       },
     },
     { $ref: '#/$defs/client' },
+  ],
+}
+// ClientGroupMember (src/config/types/groups.rs:25-100): a mapping with `chain` is a member
+// (`{name, chain}`, deny_unknown_fields); anything else is read as a ClientChain, so a bare
+// list of hops is one sequential member.
+defs.clientGroupMember = {
+  description: 'A group member: a client_group name, an inline client, a list of hops (one chain, in order), or {chain: [hops]} with an optional name.',
+  anyOf: [
+    { type: 'string', description: 'A client_group name; "direct" is built in.' },
+    { type: 'array', items: { $ref: '#/$defs/clientChainHop' }, minItems: 1 },
+    { $ref: '#/$defs/client' },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['chain'],
+      properties: {
+        name: str('Label for this member in the dashboard and controller (a Relay node).'),
+        chain: {
+          description: 'Hops in order, first to last.',
+          anyOf: [{ $ref: '#/$defs/clientChainHop' }, { type: 'array', items: { $ref: '#/$defs/clientChainHop' }, minItems: 1 }],
+        },
+      },
+    },
   ],
 }
 defs.clientChains = {
@@ -435,6 +517,12 @@ defs.shadowTlsServerTarget = {
     ...overrideRules,
   },
 }
+// WebSocket early data (types/server.rs:689-697, types/client.rs:685-693, validated in
+// src/websocket/early_data.rs:76-112).
+const earlyData = (verb) => ({
+  max_early_data: int(`${verb} up to this many bytes of early data in the handshake; 0 (default) turns it off.`, { default: 0 }),
+  early_data_header_name: str('Header that carries the early data, such as Sec-WebSocket-Protocol. Without it the data goes in the path. Needs max_early_data.'),
+})
 defs.websocketServerTarget = {
   type: 'object',
   description: 'A WebSocket target, chosen by path and headers.',
@@ -442,6 +530,7 @@ defs.websocketServerTarget = {
   properties: {
     matching_path: { type: ['string', 'null'], description: 'Request path this target serves.' },
     matching_headers: { type: ['object', 'null'], additionalProperties: { type: 'string' }, description: 'Headers the request must carry.' },
+    ...earlyData('Accept'),
     protocol: ref('serverProtocol', 'Protocol carried inside WebSocket.'),
     ping_type: ref('wsPingType'),
     ...overrideRules,
@@ -460,6 +549,21 @@ defs.wireguardPeer = {
     persistent_keepalive: int('Keepalive interval in seconds; 0 disables it.', { default: 0, maximum: 65535 }),
   },
 }
+
+// SudokuMaskConfig (src/sudoku_mask/mod.rs:141-157, deny_unknown_fields), on both sides.
+const sudokuMask = (inner) => ({
+  closed: true,
+  required: ['protocol'],
+  properties: {
+    password: str('Mask password; both sides must match.'),
+    ascii: str('Byte layout: entropy (default) or ascii, also prefer_entropy or prefer_ascii.', { examples: ['entropy', 'ascii', 'prefer_entropy', 'prefer_ascii'] }),
+    ...aliased('custom_table', str('A custom table pattern for the entropy layout.'), 'customTable'),
+    ...aliased('custom_tables', strArray('Custom table patterns, one layout each.'), 'customTables'),
+    ...aliased('padding_min', int('Minimum padding percentage, up to 100.', { default: 0 }), 'paddingMin'),
+    ...aliased('padding_max', int('Maximum padding percentage, up to 100.', { default: 0 }), 'paddingMax'),
+    protocol: ref(inner, 'Protocol carried inside the mask.'),
+  },
+})
 
 const serverProtocols = [
   ['wireguard', [], 'WireGuard server.', {
@@ -594,6 +698,7 @@ const serverProtocols = [
       udp_enabled: bool('Enable UDP-over-TCP.', true),
     },
   }],
+  ['sudoku_mask', [], 'Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only).', sudokuMask('serverProtocol')],
 ]
 defs.anytlsUser = {
   type: 'object',
@@ -713,6 +818,7 @@ const clientProtocols = [
     properties: {
       matching_path: { type: ['string', 'null'], description: 'Request path.' },
       matching_headers: { type: ['object', 'null'], additionalProperties: { type: 'string' }, description: 'Request headers to send.' },
+      ...earlyData('Send'),
       ping_type: ref('wsPingType'),
       protocol: ref('clientProtocol', 'Protocol carried inside WebSocket.'),
     },
@@ -741,6 +847,7 @@ const clientProtocols = [
           max_connections: int('Maximum pooled connections.'),
           max_h1_connections: int('Maximum pooled HTTP/1.1 connections.'),
           idle_timeout_secs: int('Seconds before an idle connection closes.'),
+          h2_receive_admission: bool('Admit HTTP/2 downloads against the receive window before opening streams.', false),
         },
       },
       protocol: ref('clientProtocol', 'Protocol carried inside XHTTP.'),
@@ -753,6 +860,11 @@ const clientProtocols = [
       password: str('User password.'),
       ...udp,
       padding_scheme: { type: ['array', 'null'], items: { type: 'string' }, description: 'Padding scheme lines.' },
+      // Session reuse (types/client.rs:575-584): on unless disable_reuse.
+      idle_session_check_interval_secs: int('Seconds between checks for idle sessions; 5 or less uses 30.', { default: 30 }),
+      idle_session_timeout_secs: int('Seconds an idle session is kept for reuse; 5 or less uses 30.', { default: 30 }),
+      min_idle_session: int('Idle sessions always kept, however old.', { default: 0 }),
+      disable_reuse: bool('Open a new session for every connection.', false),
     },
   }],
   ['naiveproxy', ['naive'], 'NaiveProxy client (use inside TLS).', {
@@ -763,7 +875,53 @@ const clientProtocols = [
       padding: bool('Enable the padding protocol.', true),
     },
   }],
+  // Native QUIC clients (src/config/types/quic_client.rs:15-170, deny_unknown_fields); transport
+  // defaults to quic (types/client.rs:351-359), and only at hop 0 (quic_client/mod.rs:28-42).
+  ['hysteria2', ['hy2'], 'Hysteria2 client (native QUIC, hop 0 only).', {
+    closed: true,
+    required: ['password'],
+    properties: {
+      password: str('Hysteria2 password.'),
+      obfs: ref('hysteria2Obfs'),
+      hopping: ref('hysteria2Hopping'),
+      ...udp,
+    },
+  }],
+  ['tuic', ['tuicv5'], 'TUIC v5 client (native QUIC, hop 0 only).', {
+    closed: true,
+    required: ['uuid', 'password'],
+    properties: {
+      uuid: str('User UUID, hexadecimal.'),
+      password: str('User password.'),
+      udp_relay_mode: { enum: ['native', 'quic'], description: 'How UDP is relayed: native (datagrams, default) or quic (streams).', default: 'native' },
+      heartbeat_interval_secs: int('Seconds between heartbeats, 1-30.', { minimum: 1, maximum: 30, default: 10 }),
+      ...udp,
+    },
+  }],
+  ['sudoku_mask', [], 'Sudoku mask: a byte-level disguise around another protocol (outermost layer, TCP only).', sudokuMask('clientProtocol')],
 ]
+defs.hysteria2Obfs = {
+  type: 'object',
+  description: 'Salamander obfuscation; the server must use the same password.',
+  additionalProperties: false,
+  required: ['type', 'password'],
+  properties: {
+    type: { const: 'salamander', description: 'The obfuscation type: salamander.' },
+    password: str('Salamander password, at least 4 bytes.', { minLength: 4 }),
+  },
+}
+defs.hysteria2Hopping = {
+  type: 'object',
+  description: 'Port hopping: move between the listed server ports on a timer.',
+  additionalProperties: false,
+  required: ['ports'],
+  properties: {
+    ports: str('Server ports: a comma-separated list of ports and start-end ranges.', { examples: ['20000-50000', '443,8443,20000-20100'] }),
+    interval_secs: int('Seconds between hops, at least 5. Use this or min/max_interval_secs.', { minimum: 5, default: 30 }),
+    min_interval_secs: int('Shortest random hop interval in seconds, at least 5 (with max_interval_secs).', { minimum: 5 }),
+    max_interval_secs: int('Longest random hop interval in seconds (with min_interval_secs).', { minimum: 5 }),
+  },
+}
 
 // A protocol object tagged by `type`. Each type adds its fields through
 // if/then so editors can offer the right keys once `type` is set.
@@ -799,7 +957,7 @@ defs.client = {
     bind_interface: { type: ['string', 'null'], description: 'Network interface to bind outbound sockets to (Linux, Android).' },
     address: ref('netLocation', 'Server to connect to, host:port. Not needed for direct.'),
     protocol: ref('clientProtocol'),
-    transport: ref('transport'),
+    transport: ref('transport', 'Transport: tcp (default), quic (the default for hysteria2 and tuic), or udp (the default for WireGuard).'),
     tcp_settings: ref('tcpSettings'),
     quic_settings: ref('clientQuicSettings'),
   },
@@ -808,15 +966,18 @@ defs.client = {
 // ---- top-level entries --------------------------------------------------
 
 // shoes picks the entry kind from the first key present, in this order
-// (src/config/types/groups.rs, Config::deserialize).
+// (src/config/types/groups.rs:691-820, Config::deserialize). A null kind is a key shoes
+// rejects outright: `rule_cache_dir` at the top level (:707-711) and `rule_set` (:759-762).
 const order = [
+  [null, ['rule_cache_dir']],
+  ['global_settings', ['global_settings', 'global_limits']],
   ['clash_api', ['clash_api_address', 'clash_api_path']],
   ['cache_file', ['cache_file_path']],
   [null, ['rule_set']],
-  ['global_limits', ['global_limits']],
   ['certificate_source', ['certificate_source']],
   ['pem', ['pem']],
   ['client_group', ['client_group']],
+  ['rule_source_group', ['rule_source_group']],
   ['rule_group', ['rule_group']],
   ['dns_group', ['dns_group']],
   ['tun', ['device_name', 'device_fd']],
@@ -862,31 +1023,54 @@ defs.cacheFileEntry = discriminated('cache_file', {
   required: ['cache_file_path'],
   properties: { cache_file_path: str('Cache file path. The .lock suffix is reserved.', { minLength: 1 }) },
 })
-defs.globalLimitsEntry = discriminated('global_limits', {
+// GlobalSettings (src/config/types/global.rs:3-80): the limits (GlobalLimits,
+// deny_unknown_fields) and three keys of its own, in one flat map. Any other key fails as an
+// unknown limit. The ranges are GlobalLimits::validate's (:82-153).
+defs.globalSettings = {
   type: 'object',
-  title: 'global_limits',
-  description: 'Process-wide limits. At most one per config.',
+  description: 'Process-wide settings: admission caps (omit for unlimited), QUIC buffer sizes, the rule cache, the default DNS and NTP.',
   additionalProperties: false,
   properties: {
-    global_limits: {
-      type: ['object', 'null'],
-      description: 'Admission caps (omit for unlimited) and QUIC buffer sizes.',
-      additionalProperties: false,
-      properties: {
-        max_connections: nullable(int('Maximum concurrent connections.', { minimum: 1 })),
-        max_connections_per_ip: nullable(int('Maximum concurrent connections per client IP.', { minimum: 1 })),
-        max_streams: nullable(int('Maximum concurrent multiplexed streams.', { minimum: 1 })),
-        max_streams_per_connection: nullable(int('Maximum streams per connection, up to 65535.', { minimum: 1, maximum: 65535 })),
-        max_udp_destinations: nullable(int('Maximum UDP destinations.', { minimum: 1 })),
-        quic_memory_bytes: nullable(int('QUIC memory budget in bytes.', { minimum: 1 })),
-        quic_receive_window: int('QUIC connection receive window, 64 KiB to 64 MiB.', { minimum: 65536, maximum: 67108864, default: 2097152 }),
-        quic_send_window: int('QUIC send window, 64 KiB to 64 MiB.', { minimum: 65536, maximum: 67108864, default: 2097152 }),
-        quic_stream_window: int('QUIC stream receive window, 16 KiB to 64 MiB.', { minimum: 16384, maximum: 67108864, default: 262144 }),
-        quic_dns_memory_bytes: int('Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.', { minimum: 1048576, maximum: 1073741824, default: 16777216 }),
-        quic_socket_buffer: int('QUIC UDP socket buffer, 64 KiB to 16 MiB.', { minimum: 65536, maximum: 16777216, default: 1048576 }),
-        reload_grace_secs: int('Seconds old connections may live after a reload, up to 86400.', { maximum: 86400, default: 300 }),
-      },
-    },
+    max_connections: int('Maximum concurrent connections.', { minimum: 1 }),
+    max_connections_per_ip: int('Maximum concurrent connections per client IP.', { minimum: 1 }),
+    max_streams: int('Maximum concurrent multiplexed streams.', { minimum: 1 }),
+    max_streams_per_connection: int('Maximum streams per connection, up to 65535.', { minimum: 1, maximum: 65535 }),
+    max_udp_destinations: int('Maximum UDP destinations.', { minimum: 1 }),
+    quic_memory_bytes: int('QUIC memory budget in bytes.', { minimum: 1 }),
+    quic_receive_window: int('QUIC connection receive window, 64 KiB to 64 MiB.', { minimum: 65536, maximum: 67108864, default: 2097152 }),
+    quic_send_window: int('QUIC send window, 64 KiB to 64 MiB.', { minimum: 65536, maximum: 67108864, default: 2097152 }),
+    quic_stream_window: int('QUIC stream receive window, 16 KiB to 64 MiB.', { minimum: 16384, maximum: 67108864, default: 262144 }),
+    quic_dns_memory_bytes: int('Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.', { minimum: 1048576, maximum: 1073741824, default: 16777216 }),
+    quic_socket_buffer: int('UDP socket buffer for QUIC listeners, outbound QUIC and DoH3, 64 KiB to 16 MiB.', { minimum: 65536, maximum: 16777216, default: 8388608 }),
+    reload_grace_secs: int('Seconds old connections may live after a reload, up to 86400.', { maximum: 86400, default: 300 }),
+    // rule_set/mod.rs:543-585; changing it requires a restart (src/process.rs:64-70).
+    rule_cache_dir: str('Directory for downloaded remote rule sources, so they survive restarts. Absolute after anchoring to the config directory, not world-writable. Changing it requires a restart.'),
+    // Listeners, TUNs and WireGuard inbounds without dns inherit it (src/config/validate.rs:314-321).
+    default_dns: ref('dnsConfig', 'DNS for every listener, TUN and WireGuard inbound whose dns is absent or null. An explicit dns replaces it whole.'),
+    ntp: ref('ntpConfig'),
+  },
+}
+// NtpConfig (src/config/types/ntp.rs:8-44, deny_unknown_fields).
+defs.ntpConfig = {
+  type: 'object',
+  description: 'An NTP server whose clock shoes measures for time-sensitive protocols. shoes never sets the system clock.',
+  additionalProperties: false,
+  required: ['server'],
+  properties: {
+    server: ref('netLocation', 'NTP server, host:port (a unicast address).'),
+    interval_secs: int('Seconds between queries, 60 to 86400.', { minimum: 60, maximum: 86400, default: 1800 }),
+    timeout_secs: int('Query timeout in seconds, 1 to 30.', { minimum: 1, maximum: 30, default: 5 }),
+  },
+}
+defs.globalSettingsEntry = discriminated('global_settings', {
+  type: 'object',
+  title: 'global_settings',
+  description: 'Process-wide settings. At most one across all config files, counting global_limits.',
+  additionalProperties: false,
+  // serde reads both spellings into one field, so both at once is a duplicate (groups.rs:713-718).
+  not: { required: ['global_settings', 'global_limits'] },
+  properties: {
+    ...aliased('global_settings', ref('globalSettings'), 'global_limits'),
   },
 })
 defs.certificateSourceEntry = discriminated('certificate_source', {
@@ -958,52 +1142,69 @@ defs.pemEntry = discriminated('pem', {
     data: str('Inline PEM text.'),
   },
 })
+// RawClientGroup (src/config/types/groups.rs:137-161, deny_unknown_fields) and its TryFrom
+// (:175-235): members in client_chains (or the deprecated client_proxies), not both.
+const chainMembers = ['client_chains', 'client_chain']
+const proxyMembers = ['client_proxies', 'client_proxy']
 defs.clientGroupEntry = discriminated('client_group', {
   type: 'object',
   title: 'client_group',
   description: 'A named group of clients that rules and chains refer to.',
   additionalProperties: false,
   required: ['client_group'],
-  anyOf: [{ required: ['client_proxies'] }, { required: ['client_proxy'] }],
+  anyOf: [...chainMembers, ...proxyMembers].map((k) => ({ required: [k] })),
+  not: { anyOf: chainMembers.flatMap((c) => proxyMembers.map((p) => ({ required: [c, p] }))) },
   properties: {
     client_group: str('Group name, unique across the config. "direct" is built in.'),
-    type: { enum: ['round-robin', 'selector', 'url-test', 'fallback'], description: 'round-robin (default), selector (picked in the dashboard), url-test (lowest latency) or fallback (first healthy).', default: 'round-robin' },
+    type: { enum: ['round-robin', 'selector', 'url-test'], description: 'round-robin (default; each member gets a turn, a nested group keeps its own policy), selector (picked in the dashboard) or url-test (lowest latency).', default: 'round-robin' },
     default: str('Member selected by default (selector only).'),
+    ...aliased('client_chains', {
+      description: 'Members, each its own alternative: [{chain: [a]}, {chain: [b]}]. A bare list [a, b] is one member, a chain a → b.',
+      anyOf: [ref('clientGroupMember'), { type: 'array', items: ref('clientGroupMember'), minItems: 1 }],
+    }, 'client_chain'),
     ...aliased('client_proxies', {
-      description: 'Members: clients, client_group names, or {name, chain} entries.',
+      description: 'Deprecated: use client_chains. Members, each its own alternative: clients or client_group names.',
       anyOf: [ref('clientSelection'), { type: 'array', items: ref('clientSelection'), minItems: 1 }],
     }, 'client_proxy'),
     url: str('Probe URL, http(s) (url-test only).'),
     interval: int('Seconds between probes, 1-86400 (url-test only).', { minimum: 1, maximum: 86400, default: 300 }),
-    timeout: int('Probe timeout in ms, 1-60000 (url-test only).', { minimum: 1, maximum: 60000, default: 5000 }),
+    timeout: int('Probe timeout in ms, 1-60000 and at most interval (url-test only).', { minimum: 1, maximum: 60000, default: 5000 }),
     tolerance: int('Latency difference in ms before switching (url-test only).', { maximum: 65535, default: 50 }),
     lazy: bool('Probe only while the group is in use (url-test only).', true),
-    health_check: {
-      type: 'object',
-      description: 'Health check (fallback only).',
-      additionalProperties: false,
-      required: ['url', 'interval_secs'],
-      properties: {
-        url: str('Probe URL, http(s).'),
-        interval_secs: int('Seconds between checks.'),
-        timeout_ms: int('Check timeout in ms, 1-32767.', { default: 5000 }),
-        expected_status: int('HTTP status that counts as healthy.', { default: 204 }),
-      },
-    },
   },
 })
+// RuleSourceGroup (src/config/types/groups.rs:506-548, deny_unknown_fields): rule-set sources,
+// referred to as {rule_source_group: name} in conditions. It shares its namespace with rule_group
+// (src/rule_set/mod.rs:607-626).
+defs.ruleSourceGroupEntry = discriminated('rule_source_group', {
+  type: 'object',
+  title: 'rule_source_group',
+  description: 'A named set of rule-set sources that conditions refer to as {rule_source_group: name}.',
+  additionalProperties: false,
+  required: ['rule_source_group'],
+  anyOf: [{ required: ['rules'] }, { required: ['rule'] }],
+  properties: {
+    rule_source_group: str('Group name, unique across rule_group and rule_source_group entries.'),
+    ...aliased('rules', {
+      description: 'Rule-set sources (paths, {path} or {url} objects) or expressions over them. Matches when any item matches.',
+      anyOf: [ref('ruleSourceItem'), { type: 'array', items: ref('ruleSourceItem'), minItems: 1 }],
+    }, 'rule'),
+  },
+})
+// RuleConfigGroup (src/config/types/groups.rs:458-504): policy rules only; a bare string item
+// is refused (:490-493).
 defs.ruleGroupEntry = discriminated('rule_group', {
   type: 'object',
   title: 'rule_group',
-  description: 'A named list of rules, or of rule-set files, that servers and masks refer to.',
+  description: 'A named list of rules that servers refer to.',
   additionalProperties: false,
   required: ['rule_group'],
   anyOf: [{ required: ['rules'] }, { required: ['rule'] }],
   properties: {
-    rule_group: str('Group name, unique across the config (allow-all-direct and block-all are built in).'),
+    rule_group: str('Group name, unique across rule_group and rule_source_group entries (allow-all-direct and block-all are built in).'),
     ...aliased('rules', {
-      description: 'Rules, or rule-set files (paths or {path} objects). Not both.',
-      anyOf: [ref('ruleGroupItem'), { type: 'array', items: ref('ruleGroupItem'), minItems: 1 }],
+      description: 'Rules, in order. Rule-set files go in a rule_source_group.',
+      anyOf: [ref('rule'), { type: 'array', items: ref('rule'), minItems: 1 }],
     }, 'rule'),
   },
 })
@@ -1016,6 +1217,7 @@ defs.dnsGroupEntry = discriminated('dns_group', {
   anyOf: [{ required: ['dns_servers'] }, { required: ['dns_server'] }],
   properties: {
     dns_group: str('Group name, unique across the config.'),
+    hosts: ref('dnsHosts'),
     fake_ip: ref('fakeIp'),
     ...aliased('dns_servers', ref('dnsServers', 'DNS servers, tried in order.'), 'dns_server'),
   },
@@ -1026,6 +1228,28 @@ defs.tunEntry = discriminated('tun', {
   description: 'A TUN device listener (VPN mode).',
   additionalProperties: false,
   properties: {
+    // Managed mode (types/tun.rs:29-49, :186-208, desktop/linux/spec.rs): shoes sets up routes,
+    // DNS and nftables itself. Needs root or CAP_NET_ADMIN and nft (Linux).
+    auto_route: bool('Managed mode: route the system\'s traffic into this TUN (Linux, needs CAP_NET_ADMIN and nft). One per process; changing it requires a restart.', false),
+    auto_redirect: bool('Managed mode: redirect TCP with nftables instead of routing it through the TUN (needs auto_route).', false),
+    auto_dns: bool('Managed mode: point the host resolver at the TUN (systemd-resolved). Defaults to true with auto_route.'),
+    addresses: strArray('Managed mode: interface CIDRs, IPv4 and IPv6 (instead of address and netmask).'),
+    route_address: strArray('Managed mode: networks to route into the TUN. Defaults to everything.'),
+    route_exclude_address: strArray('Managed mode: networks kept out of the TUN.'),
+    bootstrap_dns: strArray('Managed mode: 1-8 literal DNS socket addresses (ip:port) shoes itself uses. Required with auto_route.'),
+    linux: {
+      type: 'object',
+      description: 'Managed mode on Linux: the routing table, rule priority and packet marks shoes uses.',
+      additionalProperties: false,
+      properties: {
+        table: int('Routing table number.', { default: 12000 }),
+        rule_priority: int('Priority of the policy routing rules.', { default: 12000 }),
+        capture_mark: int('Packet mark for captured traffic.', { default: 536870912 }),
+        bypass_mark: int('Packet mark for shoes\' own traffic.', { default: 1073741824 }),
+        mark_mask: int('Mask covering both marks.', { default: 1610612736 }),
+      },
+    },
+    dns_hijack: bool('Answer DNS queries captured by the TUN. Defaults to true with auto_route; otherwise it follows the fake-IP policy.'),
     name: str('Label for this listener in the dashboard.'),
     sniff: bool('Sniff TLS SNI and HTTP Host to recover hostnames.', false),
     segmentation_offload: { type: ['boolean', 'null'], description: 'TCP segmentation offload; automatic for owned Linux devices.' },
@@ -1073,14 +1297,15 @@ defs.serverEntry = discriminated('server', {
 })
 
 defs.entry = {
-  description: 'One config entry. shoes picks the kind from the keys present, in this order: clash_api_address/clash_api_path, cache_file_path, global_limits, certificate_source, pem, client_group, rule_group, dns_group, device_name/device_fd (TUN), then address/addresses/path/protocol (server).',
+  description: 'One config entry. shoes picks the kind from the keys present, in this order: global_settings/global_limits, clash_api_address/clash_api_path, cache_file_path, certificate_source, pem, client_group, rule_source_group, rule_group, dns_group, device_name/device_fd (TUN), then address/addresses/path/protocol (server).',
   oneOf: [
+    ref('globalSettingsEntry'),
     ref('clashApiEntry'),
     ref('cacheFileEntry'),
-    ref('globalLimitsEntry'),
     ref('certificateSourceEntry'),
     ref('pemEntry'),
     ref('clientGroupEntry'),
+    ref('ruleSourceGroupEntry'),
     ref('ruleGroupEntry'),
     ref('dnsGroupEntry'),
     ref('tunEntry'),
@@ -1092,10 +1317,10 @@ defs.entry = {
 //
 // serde reads `key: null` as None for every Option<_> field, so shoes accepts
 // it. The fields below are the Option<_> fields of the structs in shoes
-// v0.3.6 src/config/ (and certificates, rule_set), by the def that holds them.
+// v0.3.7 src/config/ (and certificates, rule_set), by the def that holds them.
 // Fields whose Option has a custom deserializer that rejects null are left
 // out on purpose: ClientConfig.transport (explicit_transport),
-// RawClientGroup.health_check (health_check_if_present) and
+// RawClientGroup.client_chains and client_proxies (deserialize_present) and
 // DnsServerSpec.native_cache_secs (deserialize_native_cache_secs). Also not
 // optional: cache_file_path, a plain PathBuf in CacheFileConfig (the Option in
 // ControlConfig is internal). Leaving a field out
@@ -1159,26 +1384,34 @@ const optionalFields = {
   // Shared shapes.
   resourceLimits: ['tcp_memory_bytes', 'max_tcp_connections', 'max_udp_sessions', 'max_udp_destinations', 'max_udp_destinations_per_session', 'max_udp_queued_bytes'],
   h2mux: ['max_connections', 'min_streams', 'max_streams'],
-  xhttpLimits: ['max_sessions', 'max_pending_sessions', 'max_buffered_bytes', 'max_session_buffered_bytes', 'max_requests_per_session', 'max_requests'],
+  xhttpLimits: ['max_sessions', 'max_pending_sessions', 'max_buffered_bytes', 'max_session_buffered_bytes', 'max_requests_per_session', 'max_requests', 'h2_connection_window_bytes'],
   dnsServerSpec: ['bootstrap_url', 'server_name'],
   dnsConfig: ['fake_ip'],
-  ruleSource: ['format', 'behavior', 'code'],
-  rule: ['action', 'override_address'],
+  ruleSource: ['url', 'download', 'update_interval', 'format', 'behavior', 'code'],
+  // A flat source's keys are moved into a RuleSource (types/rules.rs:300-322), so its Option
+  // fields take null there too.
+  rule: ['action', 'override_address', 'url', 'download', 'update_interval', 'format', 'behavior', 'code'],
+  clientGroupMember: ['name'],
   serverQuicSettings: ['certificate_source'],
   clientQuicSettings: ['key', 'cert'],
   tlsServerTarget: ['certificate_source'],
   realityServerTarget: ['mldsa65_seed', 'max_time_diff', 'min_client_version', 'max_client_version'],
-  websocketServerTarget: ['matching_path', 'matching_headers'],
+  websocketServerTarget: ['matching_path', 'matching_headers', 'early_data_header_name'],
+  hysteria2Hopping: ['interval_secs', 'min_interval_secs', 'max_interval_secs'],
+  // GlobalLimits' Option fields, and the three keys GlobalSettings reads as Option (global.rs:22-33).
+  globalSettings: ['max_connections', 'max_connections_per_ip', 'max_streams', 'max_streams_per_connection', 'max_udp_destinations', 'quic_memory_bytes', 'rule_cache_dir', 'default_dns', 'ntp'],
   wireguardPeer: ['pre_shared_key', 'endpoint'],
   client: ['name', 'tcp_settings', 'quic_settings'],
   // Top-level entries.
   clashApiEntry: ['clash_api_address', 'clash_api_path'],
-  globalLimitsEntry: ['global_limits', 'max_connections', 'max_connections_per_ip', 'max_streams', 'max_streams_per_connection', 'max_udp_destinations', 'quic_memory_bytes'],
+  globalSettingsEntry: ['global_settings'],
   certificateSourceEntry: ['terms_of_service', 'ca_cert'],
   clientGroupEntry: ['default', 'url', 'interval', 'timeout', 'tolerance', 'lazy'],
   dnsGroupEntry: ['fake_ip'],
-  tunEntry: ['name', 'segmentation_offload', 'packet_information', 'device_name', 'device_fd', 'address', 'netmask', 'destination', 'dns'],
-  serverEntry: ['name', 'tcp_settings', 'quic_settings', 'dns'],
+  tunEntry: ['auto_dns', 'linux', 'dns_hijack', 'name', 'segmentation_offload', 'packet_information', 'device_name', 'device_fd', 'address', 'netmask', 'destination', 'dns'],
+  // Not `name`: the server's hand-written deserializer reads it as a String (types/server.rs:335-339),
+  // so `name: null` fails.
+  serverEntry: ['tcp_settings', 'quic_settings', 'dns'],
 }
 for (const [def, keys] of Object.entries(optionalFields)) makeOptional(def, defs[def], keys)
 
@@ -1208,9 +1441,10 @@ const optionalProtocolFields = {
     shadowtls: ['sni_hostname'],
     tls: ['tls_buffer_size', 'key', 'cert', 'shadowtls_password'],
     vmess: ['aead', 'h2mux'],
-    websocket: ['matching_path', 'matching_headers'],
+    websocket: ['matching_path', 'matching_headers', 'early_data_header_name'],
     xhttp: ['host'],
     anytls: ['padding_scheme'],
+    hysteria2: ['obfs', 'hopping'],
   },
 }
 for (const [def, byType] of Object.entries(optionalProtocolFields)) {
@@ -1221,7 +1455,7 @@ const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: `https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v${SHOES_VERSION}.json`,
   title: 'shoes config',
-  description: 'A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.6. Hints only; shoes check is authoritative.',
+  description: 'A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.7. Hints only; shoes check is authoritative.',
   'x-shoes-version': SHOES_VERSION,
   type: 'array',
   items: { $ref: '#/$defs/entry' },

@@ -27,8 +27,11 @@ export declare const validateCertificateSourceEntry: Validator
 /** ajv's validator for `#/$defs/pemEntry`, compiled ahead of time. */
 export declare const validatePemEntry: Validator
 
-/** ajv's validator for `#/$defs/globalLimitsEntry`, compiled ahead of time. */
-export declare const validateGlobalLimitsEntry: Validator
+/** ajv's validator for `#/$defs/ruleSourceGroupEntry`, compiled ahead of time. */
+export declare const validateRuleSourceGroupEntry: Validator
+
+/** ajv's validator for `#/$defs/globalSettingsEntry` (`global_settings`, alias `global_limits`), compiled ahead of time. */
+export declare const validateGlobalSettingsEntry: Validator
 
 /** ajv's validator for `#/$defs/cacheFileEntry`, compiled ahead of time. */
 export declare const validateCacheFileEntry: Validator

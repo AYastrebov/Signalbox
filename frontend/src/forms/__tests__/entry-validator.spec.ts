@@ -14,9 +14,10 @@ import {
   validateCertificateSourceEntry,
   validateClientGroupEntry,
   validateDnsGroupEntry,
-  validateGlobalLimitsEntry,
+  validateGlobalSettingsEntry,
   validatePemEntry,
   validateRuleGroupEntry,
+  validateRuleSourceGroupEntry,
   validateServerEntry,
   validateTunEntry,
 } from '../entry-validator.generated'
@@ -116,9 +117,12 @@ describe('entry-validator.generated.js', () => {
       { client_group: 'nl', client_proxies: [member], bogus: 1 },
       { client_group: 'nl' },
       { client_group: 5, client_proxies: 'x' },
+      { client_group: 'nl', type: 'selector', client_chains: [{ chain: [member] }, { name: 'via', chain: ['direct'] }] },
     ]
     expect(validateClientGroupEntry(groups[0])).toBe(true)
-    expect(validateClientGroupEntry(groups[1])).toBe(true)
+    // shoes 0.3.7 removed the fallback type (groups.rs:212-227).
+    expect(validateClientGroupEntry(groups[1])).toBe(false)
+    expect(validateClientGroupEntry(groups[6])).toBe(true)
     expect(validateClientGroupEntry(groups[3])).toBe(false)
     for (const entry of groups) {
       expect(validateClientGroupEntry(entry)).toBe(runtime(entry))
@@ -130,9 +134,16 @@ describe('entry-validator.generated.js', () => {
   it.each([
     ['ruleGroupEntry', validateRuleGroupEntry, [
       { rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] },
-      { rule_group: 'files', rules: ['geo.srs', { path: 'ads.srs' }] },
+      { rule_group: 'files', rules: [{ path: 'ads.srs', action: 'block' }] },
+      { rule_group: 'files', rules: ['geo.srs'] },
       { rule_group: 'web' },
       { rule_group: 'web', rules: [{ masks: 5, action: 'maybe' }] },
+    ]],
+    ['ruleSourceGroupEntry', validateRuleSourceGroupEntry, [
+      { rule_source_group: 'lists', rules: ['geo.srs', { path: 'ads.txt', format: 'mihomo_text', behavior: 'domain' }] },
+      { rule_source_group: 'lists', rule: { any: [{ path: 'a.srs' }, { domain: ['x.example'] }] } },
+      { rule_source_group: 'lists', rules: [{ masks: '0.0.0.0/0', action: 'block' }] },
+      { rule_source_group: 'lists' },
     ]],
     ['dnsGroupEntry', validateDnsGroupEntry, [
       { dns_group: 'd', dns_servers: ['1.1.1.1', 'https://dns.example/dns-query'] },
@@ -152,9 +163,11 @@ describe('entry-validator.generated.js', () => {
       { pem: 'ca' },
       { pem: 'ca', path: 'a', data: 'b' },
     ]],
-    ['globalLimitsEntry', validateGlobalLimitsEntry, [
+    ['globalSettingsEntry', validateGlobalSettingsEntry, [
+      { global_settings: { max_connections: 100, ntp: { server: 'time.example:123' }, rule_cache_dir: 'rules' } },
       { global_limits: { max_connections: 100, max_connections_per_ip: 10 } },
       { global_limits: null },
+      { global_settings: {}, global_limits: {} },
       { global_limits: { max_connections: 0 } },
       { global_limits: { bogus: 1 } },
     ]],

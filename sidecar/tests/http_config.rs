@@ -366,7 +366,7 @@ async fn schema_is_the_embedded_shoes_schema() {
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.headers()["content-type"], "application/json");
     let v = json_of(r).await;
-    assert_eq!(v["x-shoes-version"], "0.3.6");
+    assert_eq!(v["x-shoes-version"], "0.3.7");
     assert_eq!(
         v["x-shoes-version"],
         shoes_admin::panel_config::SCHEMA_VERSION
