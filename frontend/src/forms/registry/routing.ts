@@ -155,6 +155,8 @@ export const DNS_SERVER_FIELDS: FieldSpec[] = [
   main('server_name', { label: 'dnsServerName', help: true }),
   main('bootstrap_url', { label: 'dnsBootstrap', help: true }),
   main('client_chain', { label: 'dnsRoute', help: true }),
+  // types/dns.rs:43-44 at v0.3.7: read as written; the card writes `client_chain` on a change.
+  alias('client_chains', 'client_chain', 'dnsRoute'),
   more('ip_strategy', { help: true }),
   more('timeout_secs', { label: 'dnsTimeout', help: true }),
   more('connect_timeout_secs', { label: 'dnsConnectTimeout', help: true }),

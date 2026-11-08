@@ -323,6 +323,38 @@ describe('dnsGroupRules', () => {
     expect(keys(dns([{ url: 'tcp://1.1.1.1', client_chain: 'nope' }]))).toEqual(['dns_servers.0.client_chain:forms.problem.exit.unknownGroup'])
   })
 
+  it('reads a list of hops as one chain and checks its hops by position (shoes 0.3.7, types/dns.rs:43-44)', () => {
+    // "Direct connectors can only be used at hop 0, not hop 1", and WireGuard the same.
+    expect(keys(dns([{ url: 'tcp://1.1.1.1', client_chain: ['nl', 'direct'] }]))).toEqual(['dns_servers.0.client_chain.1:forms.problem.exit.directHop0'])
+    expect(keys(dns([{ url: 'tls://1.1.1.1', client_chain: ['nl', 'wg'] }]))).toEqual(['dns_servers.0.client_chain.1:forms.problem.exit.wireguardHop0'])
+    expect(keys(dns([{ url: 'tls://1.1.1.1', client_chain: ['direct', 'nl'] }]))).toEqual([])
+    // The alias reads the same, and the problems sit under it.
+    expect(keys(dns([{ url: 'tcp://1.1.1.1', client_chains: ['nl', 'direct'] }]))).toEqual(['dns_servers.0.client_chains.1:forms.problem.exit.directHop0'])
+  })
+
+  it('reads a list of {chain} wrappers as alternatives, each a chain of its own (dns/builder.rs:1083-1091)', () => {
+    // Each alternative is its own hop 0: direct is fine there.
+    expect(keys(dns([{ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl'] }, { chain: ['direct'] }] }]))).toEqual([])
+    expect(keys(dns([{ url: 'tls://1.1.1.1', client_chain: [{ chain: ['nl'] }, { chain: ['wg'] }] }]))).toEqual([])
+    // A multi-hop alternative is checked by position, and an unknown exit on its hop.
+    expect(keys(dns([{ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl', 'direct'] }, { chain: ['nope'] }] }]))).toEqual([
+      'dns_servers.0.client_chain.0.chain.1:forms.problem.exit.directHop0',
+      'dns_servers.0.client_chain.1.chain.0:forms.problem.exit.unknownGroup',
+    ])
+    // A pool inside one alternative.
+    expect(keys(dns([{ url: 'tls://1.1.1.1', client_chain: { chain: [{ pool: ['nl', 'nope'] }] } }]))).toEqual(['dns_servers.0.client_chain.chain.0.pool.1:forms.problem.exit.unknownGroup'])
+  })
+
+  it('UDP and H3 refuse alternatives unless every one is direct (validate.rs:1122-1140)', () => {
+    expect(keys(dns([{ url: 'udp://1.1.1.1', client_chain: [{ chain: ['nl'] }, { chain: ['direct'] }] }]))).toEqual([`dns_servers.0.client_chain:${d('directOnly')}`])
+    expect(keys(dns([{ url: 'h3://1.1.1.1/dns-query', client_chains: [{ chain: ['nl'] }] }]))).toEqual([`dns_servers.0.client_chains:${d('directOnly')}`])
+    expect(keys(dns([{ url: 'udp://1.1.1.1', client_chain: [{ chain: ['direct'] }, { chain: [{ protocol: { type: 'direct' }, bind_interface: 'eth1' }] }] }]))).toEqual([])
+  })
+
+  it('WireGuard in any alternative needs a literal upstream IP (validate.rs:1143-1149)', () => {
+    expect(keys(dns([{ url: 'tcp://dns.example', client_chain: [{ chain: ['nl'] }, { chain: ['wg'] }] }]))).toEqual([`dns_servers.0.url:${d('wireguardLiteral')}`])
+  })
+
   it('"native_cache_secs is only supported for system DNS resolver" and no explicit null (validate.rs:862-867, dns.rs:26-31)', () => {
     expect(keys(dns([{ url: 'udp://1.1.1.1', native_cache_secs: 30 }]))).toEqual([`dns_servers.0.native_cache_secs:${d('nativeCacheSystem')}`])
     expect(keys(dns([{ url: 'system', native_cache_secs: null }]))).toEqual([`dns_servers.0.native_cache_secs:${d('nativeCacheNull')}`])

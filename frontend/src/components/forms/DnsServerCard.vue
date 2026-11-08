@@ -53,7 +53,14 @@ export const BOOT_PLACEHOLDER = 'udp://9.9.9.9'
 //   the value it came with, the URL string as it was typed included.
 // - The URL is the protocol, host, port and path (dns/parsed.rs:176-250). A URL the fields can't
 //   hold exactly opens as one text field, saved as typed.
-// - The route: `system` takes none, `udp` and `h3` direct only (validate.rs:886-909). An adopted
+// - The route (`client_chain`, alias `client_chains`, types/dns.rs:43-44 at v0.3.7, read as
+//   `NoneOrSome<ClientChain>`; forms/group-members.ts readChains): Direct (none), Through an exit
+//   (a client group's name), Through a chain of exits (a plain list of hops, one chain a → b, as
+//   in a rule), or One of these exits (`[{chain: [a]}, {chain: [b]}]`, alternatives shoes joins
+//   into one round-robin group, dns/builder.rs:1083-1091). Anything else (an inline client, a
+//   multi-hop or pooled alternative) is Route as YAML, kept as written. An alias is read; a
+//   change writes `client_chain`, the schema's canonical key, in its place.
+// - `system` takes no route, `udp` and `h3` direct only (validate.rs:1113-1140). An adopted
 //   route those refuse is shown as it is and flagged, never rewritten; Direct takes it out.
 // - A protocol switch drops what the new protocol refuses (the route, `server_name`,
 //   `native_cache_secs`, the bootstrap) into the card's memory, and a protocol that takes it
@@ -62,9 +69,11 @@ import { computed, shallowRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { DNS_SERVER_FIELDS } from '../../forms/registry'
+import { editableHop as memberHop, wrapHop } from '../../forms/group-members'
 import { isUrlString } from '../../forms/routing-rules'
 import { expand } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
+import ExitAlternatives from './ExitAlternatives.vue'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
@@ -72,7 +81,7 @@ import MatchYaml from './MatchYaml.vue'
 import { editableHop } from './RouteChoice.vue'
 
 type Kind = 'server' | 'group'
-type Route = 'direct' | 'exit' | 'chain' | 'yaml'
+type Route = 'direct' | 'exit' | 'chain' | 'one' | 'yaml'
 type Boot = 'none' | 'url' | 'group'
 
 const props = defineProps<{
@@ -155,7 +164,7 @@ const memory = new Map<string, unknown>()
 const refuses = (key: string, p: (typeof DNS_PROTOCOLS)[number]) =>
   (key === 'server_name' && !p.serverName) ||
   (key === 'native_cache_secs' && !p.nativeCache) ||
-  (key === 'client_chain' && p.route !== 'any') ||
+  ((key === 'client_chain' || key === 'client_chains') && p.route !== 'any') ||
   (key === 'bootstrap_url' && p.scheme === 'system')
 function onProtocol(scheme: string) {
   const p = DNS_PROTOCOLS.find((x) => x.scheme === scheme)
@@ -164,7 +173,7 @@ function onProtocol(scheme: string) {
   if (p.path !== undefined && nextParts.path === '') nextParts.path = p.path
   parts.value = nextParts
   let next = server.value
-  for (const key of ['client_chain', 'bootstrap_url', 'server_name', 'native_cache_secs']) {
+  for (const key of ['client_chain', 'client_chains', 'bootstrap_url', 'server_name', 'native_cache_secs']) {
     if (Object.hasOwn(next, key) && refuses(key, p)) {
       memory.set(key, next[key])
       next = withKey(next, key, undefined)
@@ -211,47 +220,76 @@ const bootProblems = useProblems(() => (kind.value === 'server' && showBoot.valu
 const bootGroups = computed(() => withCurrent(groups.value, boot.value === 'group' ? (bootValue.value ?? '') : ''))
 
 // ── Route ──
-const chain = computed(() => server.value.client_chain)
+/** The key the route sits under: `client_chain`, or the alias as written. */
+const chainKey = computed(() => (!has('client_chain') && has('client_chains') ? 'client_chains' : 'client_chain'))
+const chain = computed(() => server.value[chainKey.value])
+/** An alternative the picker shows: `{chain: [name]}` (or `{chain: name}`) and nothing else. */
+const altName = (v: unknown) => {
+  const hop = memberHop(v)
+  return typeof hop === 'string' ? hop : undefined
+}
 function routeOf(c: unknown): Route {
   if (c === undefined || c === null || (Array.isArray(c) && c.length === 0)) return 'direct'
   if (typeof c === 'string') return 'exit'
-  if (Array.isArray(c) && c.every(editableHop)) return 'chain'
+  if (!Array.isArray(c)) return 'yaml'
+  if (c.every((x) => altName(x) !== undefined)) return 'one'
+  // A plain list of hops is one chain; a wrapper or a list in it makes alternatives (readChains).
+  if (c.every(editableHop)) return 'chain'
   return 'yaml'
 }
 const route = computed(() => routeOf(chain.value))
 const exits = computed(() => [...form.clientGroups.keys()])
 const exitName = computed(() => (typeof chain.value === 'string' ? chain.value : ''))
 const exitChoices = computed(() => withCurrent(exits.value, exitName.value))
-const hops = computed(() => (Array.isArray(chain.value) ? chain.value : []))
+const hops = computed(() => (route.value === 'chain' ? (chain.value as unknown[]) : []))
+const altNames = computed(() => (route.value === 'one' ? (chain.value as unknown[]).map((x) => altName(x)!) : []))
 const routeMemory: Partial<Record<Route, unknown>> = {}
 const yamlRemembered = shallowRef(route.value === 'yaml')
 const takes = computed(() => proto.value?.route ?? 'any')
 const ROUTES = computed<Route[]>(() => {
-  const all: Route[] = takes.value === 'any' ? ['direct', 'exit', 'chain'] : ['direct']
+  const all: Route[] = takes.value === 'any' ? ['direct', 'exit', 'chain', 'one'] : ['direct']
   if (takes.value === 'any' && yamlRemembered.value) all.push('yaml')
   if (!all.includes(route.value)) all.push(route.value)
   return all
 })
 const showRoute = computed(() => takes.value !== 'none' || route.value !== 'direct')
-const disabledRoute = (r: Route) => (r === 'exit' || r === 'chain') && !exits.value.length && r !== route.value
-const firstHop = (v: unknown) => (typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : undefined)
+const needsExits = (r: Route) => r === 'exit' || r === 'chain' || r === 'one'
+const disabledRoute = (r: Route) => needsExits(r) && !exits.value.length && r !== route.value
+/** The exit a route starts from: the one it names, its first hop, or its first alternative. */
+function firstExit(v: unknown): string | undefined {
+  if (typeof v === 'string') return v
+  if (!Array.isArray(v)) return undefined
+  return typeof v[0] === 'string' ? v[0] : altName(v[0])
+}
+/** Writes the route under `client_chain`, in the alias's place when the server was written with it. */
+function setChain(v: unknown) {
+  const key = chainKey.value
+  if (key === 'client_chain') return set('client_chain', v)
+  const renamed = Object.fromEntries(Object.entries(server.value).map(([k, x]) => (k === key ? ['client_chain', x] : [k, x])))
+  write(withKey(renamed, 'client_chain', v))
+}
 function pickRoute(next: Route) {
   const now = route.value
   if (next === now) return
   if (now !== 'direct') routeMemory[now] = chain.value
+  // An exit carries across: an exit is a chain's first hop and an alternative, and back.
+  const start = firstExit(chain.value) ?? Object.values(routeMemory).map(firstExit).find((x) => x !== undefined) ?? exits.value[0] ?? ''
   let v: unknown
-  if (next === 'exit') v = typeof routeMemory.exit === 'string' ? routeMemory.exit : (firstHop(routeMemory.chain) ?? exits.value[0] ?? '')
-  else if (next === 'chain') v = Array.isArray(routeMemory.chain) ? routeMemory.chain : [exitName.value || exits.value[0] || '']
+  if (next === 'exit') v = typeof routeMemory.exit === 'string' ? routeMemory.exit : start
+  else if (next === 'chain') v = Array.isArray(routeMemory.chain) ? routeMemory.chain : [start]
+  else if (next === 'one') v = Array.isArray(routeMemory.one) ? routeMemory.one : [wrapHop(start)]
   else if (next === 'yaml') v = routeMemory.yaml
-  set('client_chain', v)
+  setChain(v)
 }
-const chainPath = computed(() => at('client_chain'))
+const chainSegments = computed(() => [...props.segments, chainKey.value])
+const chainPath = computed(() => at(chainKey.value))
 const routeProblems = useProblems(() => (kind.value === 'server' && showRoute.value && (route.value === 'exit' || route.value === 'direct') ? chainPath.value : []))
 const routeHelp = computed(() => {
   if (takes.value === 'none') return t('forms.dnsServer.routeNone')
   if (takes.value === 'direct') return t('forms.dnsServer.routeDirectOnly', { protocol: proto.value ? t(proto.value.labelKey) : '' })
-  if ((route.value === 'exit' || route.value === 'chain') && !exits.value.length) return t('forms.route.rules.noExits')
-  return t('forms.help.dnsRoute')
+  if (needsExits(route.value) && !exits.value.length) return t('forms.route.rules.noExits')
+  if (route.value === 'yaml') return t('forms.help.dnsRoute')
+  return t(`forms.dnsServer.routeHelp.${route.value}`)
 })
 
 // ── The rest, through FieldGroup ──
@@ -502,21 +540,22 @@ const skip = computed(() => {
                   :aria-label="t('forms.route.rules.exitLabel')"
                   :aria-describedby="describedby"
                   :aria-invalid="invalid"
-                  @change="set('client_chain', ($event.target as HTMLSelectElement).value)"
+                  @change="setChain(($event.target as HTMLSelectElement).value)"
                 >
                   <option v-for="g in exitChoices" :key="g" :value="g">{{ g }}</option>
                 </select>
               </div>
             </template>
           </FieldShell>
-          <ChainEditor v-if="route === 'chain'" :hops="hops" :segments="[...segments, 'client_chain']" @update="set('client_chain', $event)" />
+          <ChainEditor v-if="route === 'chain'" :hops="hops" :segments="chainSegments" @update="setChain($event)" />
+          <ExitAlternatives v-if="route === 'one'" :names="altNames" :segments="chainSegments" @update="setChain($event.map(wrapHop))" />
           <div v-if="route === 'yaml'" data-route-yaml>
             <MatchYaml
               :value="chain"
-              :segments="[...segments, 'client_chain']"
+              :segments="chainSegments"
               :label="t('forms.rule.routeYaml')"
               :help="t('forms.rule.routeYamlHelp')"
-              @update="set('client_chain', $event)"
+              @update="setChain($event)"
             />
           </div>
         </template>

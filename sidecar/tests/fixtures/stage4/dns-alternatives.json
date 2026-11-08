@@ -1,0 +1,86 @@
+[
+  {
+    "client_group": "nl",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "nl-1",
+            "address": "203.0.113.7:443",
+            "protocol": {
+              "type": "reality",
+              "public_key": "LxYAM_MeghcaVsB7mJFVPSFDKuXurwaRyOt8B0fTLCw",
+              "short_id": "0123456789abcdef",
+              "sni_hostname": "www.example.com",
+              "vision": true,
+              "protocol": {
+                "type": "vless",
+                "user_id": "00000000-0000-4000-8000-000000000007"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "client_group": "de",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "de-1",
+            "address": "203.0.113.8:443",
+            "protocol": {
+              "type": "reality",
+              "public_key": "LxYAM_MeghcaVsB7mJFVPSFDKuXurwaRyOt8B0fTLCw",
+              "short_id": "0123456789abcdef",
+              "sni_hostname": "www.example.com",
+              "vision": true,
+              "protocol": {
+                "type": "vless",
+                "user_id": "00000000-0000-4000-8000-000000000008"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "dns_group": "alts",
+    "dns_servers": [
+      {
+        "url": "tls://1.1.1.1",
+        "client_chain": [
+          {
+            "chain": [
+              "nl"
+            ]
+          },
+          {
+            "chain": [
+              "de"
+            ]
+          }
+        ],
+        "server_name": "one.one.one.one"
+      },
+      {
+        "url": "tcp://9.9.9.9",
+        "client_chain": [
+          {
+            "chain": [
+              "nl"
+            ]
+          },
+          {
+            "chain": [
+              "direct"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
