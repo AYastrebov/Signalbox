@@ -2,7 +2,7 @@ import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
 import { NAIVE_USER_FIELDS } from '../nested'
 
-// Only inside a TLS or Reality target (validate.rs:1772-1778 at v0.3.6), whose ALPN should
+// Only inside a TLS or Reality target (validate.rs:2074-2080 at v0.3.7), whose ALPN should
 // offer h2 (specs/research/shoes-protocols.md §12).
 export const naiveproxy: ProtocolSpec = {
   type: 'naiveproxy',

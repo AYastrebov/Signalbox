@@ -1,6 +1,6 @@
 # Spec 28 — shoes 0.3.7
 
-**Status:** draft · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
+**Status:** stage A done, in review ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)); stage B to do · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
 
 The panel and the hub target shoes v0.3.7. What 0.3.7 accepts, with citations and the e2e run against the real binary: [research/shoes-0.3.7.md](research/shoes-0.3.7.md) (called "the research" below). Citations are `path:line` in shoes at tag `v0.3.7`. Never read shoes master for this spec.
 
@@ -186,7 +186,7 @@ Written by `exit-fixtures.spec.ts` and `stage4-fixtures.spec.ts`, as today, and 
   - Every exit fixture's groups use wrapped `client_chains`, and so do the stage 4 fixtures' exits (built with `oneServerExit`).
 - Replaced: `rule-group-mixed.json` and `source-group-in-rules.json` (0.3.7 accepts both) by `rule-group-bare-string.json` and `source-group-as-listener-rules.json`.
 - Added with Task 5: `stage4-refused/source-group-shares-name.json` (a `rule_group` and a `rule_source_group` with one name, with `hub`) and `stage4-refused/source-group-cycle.json`.
-- Added:
+- Added (`stage4/global-settings.json` is an entry written `global_limits` as the Global page saves it, beside `global-limits.json`, the page's full set of limits):
   - `exits/group-chains.json` (selector and URL test with wrapped members, a one-server exit, a selector whose default is a named chain, and a pool member);
   - `exits-refused/url-test-duplicate-members.json`, `exits-refused/selector-duplicate-members.json` (a wrapper and a bare name, or two wrappers, of one group) and `exits-refused/member-chain-direct-past-hop-0.json` (a member chain `[nl, direct]` in a group nothing routes through);
   - `stage4/dns-alternatives.json`, `stage4/global-settings.json`;
@@ -242,28 +242,30 @@ Unverified, to check before building: what shoes does at **startup** when a remo
 
 ### Stage A
 
-- [ ] `deploy/shoes-pins.env` pins v0.3.7 with the hashes above. The image and `install.sh` install the binary plus `LICENSE`, `THIRD_PARTY_NOTICES.md` and `licenses/` (`deploy/test-image.sh`, `deploy/test-install.sh`).
-- [ ] The schema is generated for 0.3.7:
-  - all 62 fixtures validate;
-  - the contract test's negative cases fail with the 0.3.7 `shoes check`;
+Each item says how it's checked.
+
+- [x] `deploy/shoes-pins.env` pins v0.3.7 with the hashes above. The image and `install.sh` install the binary plus `LICENSE`, `THIRD_PARTY_NOTICES.md` and `licenses/` (`deploy/test-image.sh`, `deploy/test-install.sh`). Checked by those two scripts' new assertions; they run in CI (sidecar / image, sidecar / install-script), not on the dev machine.
+- [x] The schema is generated for 0.3.7:
+  - all 62 fixtures validate (`schema.spec.ts`);
+  - the contract test's negative cases fail with the 0.3.7 `shoes check` (checked by hand with the pinned binary in Task 2);
   - `entry-validator.spec.ts` passes after `npm run gen:validator`.
-- [ ] `SHOES_BIN=<pinned 0.3.7> cargo test --test e2e_config` is green with the fixtures above. That's all six tests: `config_pipeline_with_real_shoes`, `presets_pass_shoes_check`, `exits_pass_shoes_check`, `exit_refusals_match_shoes`, `stage4_passes_shoes_check` and `stage4_refusals_match_shoes`.
-- [ ] Exits:
-  - no Fallback anywhere;
-  - every save writes wrapped `client_chains`;
-  - a `client_proxies` group opens in the form and saves as `client_chains` with the same members as alternatives.
-- [ ] Routing:
-  - writes `rule_source_group` and `{rule_source_group: x}`, and never a file item in a `rule_group`;
-  - refuses a `rule_group` and a `rule_source_group` with one name, both inline and with a 422 from the hub.
-- [ ] Global writes `global_settings` and never `global_limits`. A `global_settings` beside a `global_limits` anywhere is refused before `shoes check`.
-- [ ] DNS:
-  - the chain route writes `[a, b]` with stage 3's hop checks, and the form refuses direct at hop 1;
-  - **One of these exits** writes and reads `[{chain: [a]}, {chain: [b]}]`.
-- [ ] `impact.rs` reports a restart for a `rule_cache_dir` change and for managed-TUN spec keys with `auto_route`, with tests.
-- [ ] `/status` `shoes.version` is one line: `shoes 0.3.7`.
-- [ ] A `Servers ready` or reload rejection with no apply in flight doesn't change `last_error` or any revision's outcome (supervisor test with a fake shoes).
-- [ ] The mock hub runs the new kinds with `npm run dev`. en and ru are complete, and the changed pages work at 375 px.
-- [ ] These pass:
+- [x] `SHOES_BIN=<pinned 0.3.7> cargo test --test e2e_config` is green with the fixtures above. That's all six tests: `config_pipeline_with_real_shoes`, `presets_pass_shoes_check`, `exits_pass_shoes_check`, `exit_refusals_match_shoes`, `stage4_passes_shoes_check` and `stage4_refusals_match_shoes` (23 + 14 exit fixtures, 25 + 72 stage 4 fixtures).
+- [x] Exits:
+  - no Fallback anywhere (the registry, dialog, rules and locales; `coverage.spec.ts`);
+  - every save writes wrapped `client_chains` (`exit-fixtures.spec.ts` "writes every group with wrapped client_chains", `group-members.spec.ts`);
+  - a `client_proxies` group opens in the form and saves as `client_chains` with the same members as alternatives (`ExitsView.spec.ts`, and seen in the review diff in the design pass).
+- [x] Routing:
+  - writes `rule_source_group` and `{rule_source_group: x}`, and never a file item in a `rule_group` (`stage4-rules.spec.ts`, `RoutingView.spec.ts`, the `rule-set-files` fixture);
+  - refuses a `rule_group` and a `rule_source_group` with one name, both inline (`RoutingView.spec.ts` "one namespace") and from the hub (`names.rs`; `tests/config_managed.rs` `apply_refuses_a_rule_group_named_as_a_rule_set_group`, an `ApplyError::Invalid` the entries routes answer with 422; `tests/entries.rs` `check_reports_a_rule_set_group_named_as_a_rule_group`; the `source-group-shares-name` fixture).
+- [x] Global writes `global_settings` and never `global_limits` (`tests/entries.rs` `global_limits_key_is_422`, `adopt_renames_global_limits`; the `global-settings` fixture). A `global_settings` beside a `global_limits` anywhere is refused before `shoes check` (`names.rs` `global_limits_counts_as_global_settings`; the `global-settings-and-limits` fixture, through `name_clashes` and shoes).
+- [x] DNS:
+  - the chain route writes `[a, b]` with stage 3's hop checks, and the form refuses direct at hop 1 (`stage4-dns.spec.ts`, `routing-rules.spec.ts`; the `dns-chain-direct-hop1` fixture);
+  - **One of these exits** writes and reads `[{chain: [a]}, {chain: [b]}]` (`stage4-dns.spec.ts`; the `dns-alternatives` fixture).
+- [x] `impact.rs` reports a restart for a `rule_cache_dir` change and for managed-TUN spec keys with `auto_route`, with tests (`rule_cache_dir_added_changed_or_removed_is_restart`, `every_managed_tun_key_is_restart_with_auto_route`).
+- [x] `/status` `shoes.version` is one line: `shoes 0.3.7` (`tests/http_status.rs`, with the fake shoes' `-V`).
+- [x] A `Servers ready` or reload rejection with no apply in flight doesn't change `last_error` or any revision's outcome (supervisor test with a fake shoes: `tests/supervisor.rs` `unprompted_reload_answers_are_ignored`, `tests/pipeline.rs` `unprompted_reload_answers_settle_no_revision`).
+- [x] The mock hub runs the new kinds with `npm run dev`. en and ru are complete, and the changed pages work at 375 px (the locale lint and `coverage.spec.ts`; the design pass: Exits, Routing, Global, the DNS card, Proxies' Chains and the connection drawer at 375 and 1280 px, en and ru, light and dark, with no overflow, small touch targets, unlabelled fields or console errors).
+- [x] These pass:
   - `cd frontend && npm run lint && npm test && npm run build`
   - `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
 

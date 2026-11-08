@@ -1,10 +1,10 @@
 import { ANY_WRAPPER, alias, docs, main, more } from '../fields'
 import type { ProtocolSpec } from '../types'
 
-// The Reality client (src/config/types/client.rs:481-505 at v0.3.6). `sni_hostname` must be one
+// The Reality client (src/config/types/client.rs:505-529 at v0.3.7). `sni_hostname` must be one
 // of the server's reality_targets keys and `public_key` the server's; with no `short_id` shoes
-// only warns. Vision needs VLESS directly inside (validate.rs:1276-1300, 1318). UDP is the inner
-// protocol's (src/reality/reality_client_handler.rs:166-171).
+// only warns. Vision needs VLESS directly inside (validate.rs:1523-1547, 1596). UDP is the inner
+// protocol's (src/reality/reality_client_handler.rs:197-202).
 export const reality: ProtocolSpec = {
   type: 'reality',
   sides: ['client'],

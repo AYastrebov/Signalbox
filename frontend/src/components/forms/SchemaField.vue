@@ -159,7 +159,7 @@ function onGenerated(out: Record<string, string>) {
   emit('generated', out)
 }
 
-// A client CA list takes PEM names as the certificate fields do (src/config/pem.rs:235, :346, :409 at v0.3.6).
+// A client CA list takes PEM names as the certificate fields do (src/config/pem.rs:244, :361, :427 at v0.3.7).
 const pemList = computed(() => (props.spec.key === 'client_ca_certs' && form.pems.length ? `${id}-pems` : undefined))
 
 const boolValue = computed(() => {

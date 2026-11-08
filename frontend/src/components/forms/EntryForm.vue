@@ -199,7 +199,7 @@ watch(
 // Problems no field shows: listed at the bottom, once submitted or when the entry came with them.
 const others = computed(() => unclaimed(ctx).filter((p) => ctx.submitted.value || ctx.initial.has(problemId(p))))
 
-/** Every write goes through here. Hysteria2 and TUIC always carry `transport: quic` (shoes 0.3.6 requires it). */
+/** Every write goes through here. Hysteria2 and TUIC always carry `transport: quic` (shoes 0.3.7 requires it). */
 function update(next: Obj) {
   if (group.value) {
     emit('update:modelValue', onGroupType(next))

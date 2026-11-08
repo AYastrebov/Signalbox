@@ -50,6 +50,18 @@ const problems = (w: Wrapper) => w.emitted('problems')!.at(-1)![0] as { path: st
 const optionValues = (sel: { findAll(s: string): { attributes(n: string): string | undefined }[] }) => sel.findAll('option').map((o) => o.attributes('value'))
 
 describe('the rules form', () => {
+  it("a rule written with 0.3.7's conditions key opens as conditions and saves under that key", async () => {
+    const rules = [{ conditions: { domain: ['a.example'] }, action: 'block' }]
+    const w = mountGroup({ rule_group: 'c', rules })
+    expect(w.find('[data-match-yaml]').exists()).toBe(false)
+    expect(w.findAll('[data-rule="0"] [data-condition]')).toHaveLength(1)
+    // Not left in Other fields as an unknown key.
+    expect(w.findAll('[data-rule="0"] textarea').map((t) => (t.element as HTMLTextAreaElement).value).join('')).not.toContain('conditions')
+    await w.get('[data-rule="0"] [data-condition-value]').setValue('b.example')
+    expect(last(w)!.rules).toEqual([{ conditions: { domain: ['b.example'] }, action: 'block' }])
+    expect(problems(w)).toEqual([])
+  })
+
   it('a policy group with legacy masks opens as conditions and saves unchanged', async () => {
     const rules = [
       { mask: 'example.com', action: 'allow', client_chain: 'nl' },

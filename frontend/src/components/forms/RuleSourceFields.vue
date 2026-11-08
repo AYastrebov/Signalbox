@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// One rule-set file (`RuleSource`, src/rule_set/mod.rs:40-51 at v0.3.6): a path, written as a
+// One rule-set file (`RuleSource`, src/rule_set/mod.rs:43-61 at v0.3.7): a path, written as a
 // plain string, or `{path, format, behavior, code, attributes}`. A string stays a string until
 // an option is set. The format is Detect (no key) or one of RULE_SOURCE_FORMATS; `behavior`
 // shows for the Mihomo formats, `code` for DAT and `attributes` for geosite only
-// (mod.rs:257-309, rule_set/geodata.rs:106). A key the new format refuses waits in the card's
+// (mod.rs:798-863, rule_set/geodata.rs:106). A key the new format refuses waits in the card's
 // memory and comes back when a format takes it again. A relative path starts from the
-// directory of the file that declares it (mod.rs:153-163): for a panel row, the hub's config dir.
+// directory of the file that declares it (mod.rs:571-594): for a panel row, the hub's config dir.
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'

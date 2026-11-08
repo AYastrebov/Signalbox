@@ -539,7 +539,7 @@ async fn adopt(
             format!("Adopt {adopted}")
         },
     );
-    // Last among the panel rows: entry order doesn't change what shoes 0.3.6
+    // Last among the panel rows: entry order doesn't change what shoes 0.3.7
     // runs (spec 27, Adopt step 3).
     rows.push(ManagedEntry {
         id,

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { effectiveTransport, fieldRules, withSchema, type FieldProblem } from '../rules'
+import { effectiveTransport, fieldRules, tunRules, withSchema, type FieldProblem } from '../rules'
 import { SCHEMA_MESSAGE_KEYS } from '../validate'
 
 type E = Record<string, unknown>
@@ -67,7 +67,7 @@ describe('listener rules (shoes-config-model.md §8)', () => {
     expect(keys({ address: 'a:1', transport: 'quic', quic_settings: cert, protocol: { type: 'hysteria2' } })).not.toContain('transport:forms.problem.forcesQuic')
   })
 
-  it('a Hysteria2 or TUIC listener without a transport is flagged (it is not a default in 0.3.6)', () => {
+  it('a Hysteria2 or TUIC listener without a transport is flagged (it is not a default in 0.3.7)', () => {
     for (const type of ['hysteria2', 'tuic', 'tuicv5']) {
       has({ address: 'a:1', quic_settings: cert, protocol: { type } }, 'transport', 'transportRequiredQuic')
     }
@@ -256,6 +256,18 @@ describe('stage 2 protocols and wrappers', () => {
     })
     has(entry, 'protocol.shadowtls_targets.example.com', 'duplicateSni')
     has(tlsListener({ ...cert, protocol: trojan }, 'tls_targets', { reality_targets: { 'example.com': reality() } }), 'protocol.reality_targets.example.com', 'duplicateSni')
+  })
+})
+
+describe('TUN rules (resolve_tun_config, validate.rs:2559-2617 at v0.3.7)', () => {
+  const tunKeys = (entry: E) => tunRules(entry).map((p: FieldProblem) => `${p.path}:${p.messageKey}`)
+
+  it('needs a device name and an address unless a device_fd is handed over or auto_route is on', () => {
+    expect(tunKeys({})).toEqual(['device_name:forms.problem.tunDeviceRequired', 'address:forms.problem.tunDeviceRequired'])
+    expect(tunKeys({ device_name: 'tun0', address: '10.0.0.1/24' })).toEqual([])
+    expect(tunKeys({ device_fd: 3 })).toEqual([])
+    expect(tunKeys({ auto_route: true })).toEqual([])
+    expect(tunKeys({ auto_route: false })).toHaveLength(2)
   })
 })
 

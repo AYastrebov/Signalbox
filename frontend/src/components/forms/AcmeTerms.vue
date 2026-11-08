@@ -3,7 +3,7 @@
 // and "Stage 5", Certificates). shoes compares `terms_of_service` with the directory's
 // `meta.termsOfService`, as exact strings, when it orders: a mismatch, terms where the CA names
 // none, or none where the CA has terms, fails issuance rather than `shoes check`
-// (src/certificates/acme.rs:132-155 at v0.3.6). So this asks the hub for the directory's terms
+// (src/certificates/acme.rs:133-156 at v0.3.7). So this asks the hub for the directory's terms
 // (`POST generate/acme-terms`), shows them as a link, and writes the URL only once the operator
 // ticks "I accept these terms"; unticking takes it out. When the hub can't read the directory,
 // its message shows as it came, with a field to paste the terms URL instead. Only an absolute

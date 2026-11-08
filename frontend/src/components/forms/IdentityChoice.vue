@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // A TLS target's or a server `quic_settings`' identity (specs/27-protocol-forms.md, "Stage 4",
 // the certificate picker): a certificate source, or a certificate and its key. shoes refuses a
-// source with `cert`/`key`, and one of `cert` and `key` alone (certificates/mod.rs:645-694 at
-// v0.3.6), so a switch takes the other mode's keys out of the entry and holds them in memory:
+// source with `cert`/`key`, and one of `cert` and `key` alone (certificates/mod.rs:720-769 at
+// v0.3.7), so a switch takes the other mode's keys out of the entry and holds them in memory:
 // switching back brings them back. A fresh pair starts as two empty strings and a cleared one
 // stays empty, so the form never writes one without the other.
 //

@@ -2,7 +2,7 @@
 //!
 //! shoes compares a certificate source's `terms_of_service` with the
 //! directory's `meta.termsOfService` when it orders, and refuses to issue on a
-//! mismatch (src/certificates/acme.rs:135-152 at v0.3.6); `shoes check` never
+//! mismatch (src/certificates/acme.rs:136-153 at v0.3.7); `shoes check` never
 //! asks the CA. So the Certificates form fetches the URL through the hub and
 //! shows the operator exactly what they accept.
 //!

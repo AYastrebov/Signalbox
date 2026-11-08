@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // A `pem` entry's form (specs/27-protocol-forms.md, "Stage 4", A PEM): a name and exactly one of
-// `path` and `data` (NamedPem, src/config/types/groups.rs:501-577 at v0.3.6). The choice switches
+// `path` and `data` (NamedPem, src/config/types/groups.rs:560-636 at v0.3.7). The choice switches
 // between them and keeps the other in memory. A relative `path` is read from shoes' working
-// directory (src/config/pem.rs:514-519), the config dir since the hub runs shoes there, so the
+// directory (src/config/pem.rs:535-540), the config dir since the hub runs shoes there, so the
 // form shows where it resolves. `data` may hold a private key, so it's a secret: once entered
 // it folds to what it holds (PEM text · 1 certificate · a private key) behind Show, as the
 // other secret fields hide behind Show, and nothing here logs it.

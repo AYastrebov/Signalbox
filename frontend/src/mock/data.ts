@@ -120,6 +120,8 @@ const ROUTES: Array<{ host: string; port: string; target: string; criteria: stri
   { host: 'www.google.com', port: '443', target: 'proxy', criteria: ANY },
   { host: 'time.apple.com', port: '123', target: 'proxy', criteria: ANY },
   { host: '', port: '53', target: 'DIRECT', criteria: ANY },
+  // A UDP flow shoes 0.3.7 sniffs as STUN (sniffProtocol), for the connection drawer's row.
+  { host: 'stun.l.google.com', port: '19302', target: 'DIRECT', criteria: ANY },
 ]
 
 const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9']
@@ -217,7 +219,7 @@ function openConnection(ageSec = 0): Connection {
     id: uuid(),
     start: iso(Date.now() - ageSec * 1000),
     metadata: {
-      network: route.port === '53' || route.port === '123' ? 'udp' : inbound.network,
+      network: ['53', '123', '19302'].includes(route.port) ? 'udp' : inbound.network,
       type: inbound.type,
       sourceIP: inbound.name === 'local-socks' ? '127.0.0.1' : pick(CLIENTS),
       sourcePort: String(40000 + Math.floor(Math.random() * 25000)),
@@ -225,7 +227,7 @@ function openConnection(ageSec = 0): Connection {
       destinationPort: route.port,
       host,
       sniffHost: '',
-      sniffProtocol: '',
+      sniffProtocol: route.port === '19302' ? 'stun' : '',
       dnsMode: 'normal',
       inboundName: inbound.name,
       process: '',

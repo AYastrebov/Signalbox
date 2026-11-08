@@ -60,6 +60,11 @@ describe('readMasks and writeMasks round-trip (rules/config.rs:13-60)', () => {
     expect(resave(rule[masksKey(rule)])).toBe(rule.mask)
   })
 
+  it("shoes 0.3.7's conditions spelling is read and written back under its own key (types/rules.rs:266-268)", () => {
+    expect(masksKey({ conditions: { domain: ['a.example'] }, action: 'allow' })).toBe('conditions')
+    expect(masksKey({ masks: 'x', mask: 'y' })).toBe('masks')
+  })
+
   it('a top-level any of plain predicates opens as conditions, saves back unchanged, and a change writes a list', () => {
     // A list is shoes' any already (rules/config.rs:20-27), so the conditions can show it.
     const v = { any: [{ domain: ['a.example'] }, 'b.example'] }

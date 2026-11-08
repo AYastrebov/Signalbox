@@ -46,7 +46,7 @@ export const BOOT_PLACEHOLDER = 'udp://9.9.9.9'
 
 <script setup lang="ts">
 // One item of a DNS group's `dns_servers` (specs/27-protocol-forms.md, "Stage 4", the DNS form;
-// DnsServerSpec, src/config/types/dns.rs:35-93 at v0.3.6): another DNS group by name, whose
+// DnsServerSpec, src/config/types/dns.rs:34-92 at v0.3.7): another DNS group by name, whose
 // servers are spliced in, or a server.
 // - A server is a URL string, or an object with `url` and its options. One opened as a string
 //   (or new) is written as a string while nothing but the URL is set; an edit undone gives back

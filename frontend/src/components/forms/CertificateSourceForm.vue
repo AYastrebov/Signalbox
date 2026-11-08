@@ -1,16 +1,16 @@
 <script setup lang="ts">
 // A `certificate_source` entry's form (specs/27-protocol-forms.md, "Stage 4", Certificates):
-// Files (two paths) or ACME. Facts from shoes v0.3.6, under src/certificates/:
+// Files (two paths) or ACME. Facts from shoes v0.3.7, under src/certificates/:
 // - the type picks the keys (`SourceConfig`, mod.rs:32-37, `deny_unknown_fields`), so a switch
 //   takes the other type's keys out and holds them in memory, as a group type switch does;
 // - ACME's directory is Let's Encrypt, its staging (a new source's), or Other (acme.rs:30-55); contacts are
 //   `mailto:` URLs (mod.rs:462-468), so the form takes emails and writes the URL;
 // - HTTP-01 listens on addresses with nonzero ports, prefilled 0.0.0.0:80 (mod.rs:469-475);
-// - `terms_of_service` must equal the directory's when shoes orders (acme.rs:135-152): AcmeTerms
+// - `terms_of_service` must equal the directory's when shoes orders (acme.rs:136-153): AcmeTerms
 //   fetches it and writes it only once accepted, and a new directory drops the accepted one
 //   and says so (`termsCleared`, until terms are accepted again);
 // - `state_dir` holds the account and certificate, and `shoes check` refuses a source whose
-//   directory or domains differ from its state.json (acme.rs:466-468). A new source's follows its
+//   directory or domains differ from its state.json (acme.rs:474-476). A new source's follows its
 //   name (`<data dir>/acme/<name>`); an existing one's is swapped for a new directory, one no
 //   other source has, while the domains or the directory differ from what it opened with, and
 //   comes back when they're restored. A directory the operator typed stays theirs.

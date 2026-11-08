@@ -6,7 +6,7 @@ export const tls: ProtocolSpec = {
   type: 'tls',
   sides: ['server', 'client'],
   // The client is one TLS layer around one protocol; Reality and ShadowTLS are client types of
-  // their own (src/config/types/client.rs:187-265 at v0.3.6).
+  // their own (src/config/types/client.rs:187-265 at v0.3.7).
   clientTitleKey: 'forms.protocol.tlsClient',
   clientWrappers: ANY_WRAPPER,
   clientCarries: 'protocol',
@@ -38,8 +38,8 @@ export const tls: ProtocolSpec = {
 
 /**
  * A client's TLS settings, shared by the `tls` client and a QUIC client's `quic_settings`
- * (TlsClientConfig, src/config/types/client.rs:598-634, and ClientQuicConfig, transport.rs:96,
- * at v0.3.6). `cert` and `key` are the client's own, for mTLS.
+ * (TlsClientConfig, src/config/types/client.rs:643-680, and ClientQuicConfig, transport.rs:96,
+ * at v0.3.7). `cert` and `key` are the client's own, for mTLS.
  */
 export function clientTlsFields(): FieldSpec[] {
   return [
@@ -58,8 +58,8 @@ const nativeCrypto = (v: unknown) => typeof v === 'string' && v !== '' && v !== 
 
 /**
  * Whether a TLS or Reality layer shows its `vision` switch: only where shoes takes it, VLESS
- * directly inside without native decryption (server: validate.rs:1648-1667, pem.rs:286-306) or
- * encryption (client: validate.rs:1274-1300) at v0.3.6. A `vision: true` already there stays
+ * directly inside without native decryption (server: validate.rs:1929-1948, pem.rs:301-321) or
+ * encryption (client: validate.rs:1521-1547) at v0.3.7. A `vision: true` already there stays
  * shown wherever it is, so the rules' problem on it has a field to sit on.
  */
 export function showsVision(layer: Record<string, unknown>, side: 'server' | 'client'): boolean {
@@ -125,7 +125,7 @@ export const SHADOWTLS_TARGET_FIELDS: FieldSpec[] = [
 
 /**
  * A ShadowTLS handshake, in shoes' two forms: remote (a real TLS server's `address`) unless
- * `cert` or `key` is set, then local (server.rs:620-670 at v0.3.6).
+ * `cert` or `key` is set, then local (server.rs:639-690 at v0.3.7).
  */
 export const SHADOWTLS_REMOTE_FIELDS: FieldSpec[] = [
   main('address', { label: 'handshakeAddress', help: true }),

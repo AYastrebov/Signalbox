@@ -98,7 +98,7 @@ const custom = computed(() => {
 // side each wrapper is its own parent.
 const innerParent = computed<Parent>(() => (client && spec.value ? (spec.value.type as Parent) : 'xhttp'))
 // shoes only warns when a Reality client has no short_id: it sends the all-zero default
-// (src/config/validate.rs:1527-1534 at v0.3.6), so the form says so instead of flagging it.
+// (src/config/validate.rs:1801-1808 at v0.3.7), so the form says so instead of flagging it.
 const noShortId = computed(() => client && spec.value?.type === 'reality' && (typeof obj.value.short_id !== 'string' || obj.value.short_id === ''))
 
 // WireGuard: the interface's public key, which every client needs.

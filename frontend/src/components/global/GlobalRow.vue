@@ -2,8 +2,8 @@
 // One singleton entry on the Global page (specs/27-protocol-forms.md, "Stage 4", Global): the
 // limits or the selection cache, with its source and a one-line summary. A panel row shows Edit
 // and its More menu (row-menu.ts); a YAML editor row offers Adopt, and the page then offers no
-// form of its own, since shoes allows one across every file (src/config/validate.rs:138, :147
-// at v0.3.6); a main.yaml row is read-only. Unnamed, so it's labelled by kind; one of a kind, so no Up or Down.
+// form of its own, since shoes allows one across every file (src/config/validate.rs:157, :167
+// at v0.3.7); a main.yaml row is read-only. Unnamed, so it's labelled by kind; one of a kind, so no Up or Down.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
