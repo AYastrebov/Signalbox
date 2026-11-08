@@ -40,7 +40,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md), and milestone 3 ([27](specs/27-protocol-forms.md)) is merged; 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### M3.1. shoes 0.3.7 · **L** · [spec](specs/28-shoes-0.3.7.md) (stage A in review)
+#### M3.1. shoes 0.3.7 · **L** · [spec](specs/28-shoes-0.3.7.md) (stage A merged, stage B to do)
 The panel targets shoes 0.3.7 (research: [shoes-0.3.7](specs/research/shoes-0.3.7.md)). Stage A must land before any release that pins 0.3.7, and ships as the patch release 0.3.4. It covers the pins, the schema and fixtures, and the hub kinds (`rule_source_group`, `global_settings`). The forms write 0.3.7's shapes: no Fallback, wrapped `client_chains`, DNS chains as chains. Stage A is done and in review ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)); the e2e passes against the pinned 0.3.7 binary. Stage B adds forms for 0.3.7's new options: conditions, DNS hosts, NTP, the default DNS, Hysteria2 and TUIC exits, and remote rule sources.
 
 #### M4. Users · **XL** · spec to write
