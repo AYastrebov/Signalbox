@@ -12,6 +12,7 @@ import { sortKeys, type Schema } from '../../lib/schema-walk'
 import type { EntryRow } from '../../types/hub'
 import { acmeRules, certSourceRules, pemRules } from '../certificate-rules'
 import { DNS_PRESETS } from '../dns-presets'
+import { wrapHop } from '../group-members'
 import { ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
 import { cacheFileRules, globalLimitsRules } from '../global-rules'
@@ -66,6 +67,8 @@ const tlsListener = (source: string, sni: string, port = 20443): Obj => ({
 // chain RouteChoice writes (stage 3).
 const throughExit = (name: string) => routeThroughExit(name)[0].client_chain
 const throughChain = (hops: unknown[]) => routeThroughChain(hops as never)[0].client_chain
+// A DNS server's One of these exits, as DnsServerCard writes it: each exit its own `{chain: [x]}`.
+const throughOneOf = (names: string[]) => names.map(wrapHop)
 
 const srs = { path: 'files/ads.srs' }
 const geosite = { path: 'files/geosite.dat', format: 'geosite_dat', code: 'ads', attributes: ['tracker'] }
@@ -112,6 +115,15 @@ const ACCEPTED: Record<string, Obj[]> = {
   'dns-udp': [dns('plain', ['udp://9.9.9.9'])],
   'dns-tcp': [nl, dns('tcp', [{ url: 'tcp://1.1.1.1', client_chain: throughExit('nl'), timeout_secs: 3, attempts: 2 }])],
   'dns-tls': [nl, de, dns('dot', [{ url: 'tls://1.1.1.1', server_name: 'one.one.one.one', client_chain: throughChain(['nl', 'de']) }])],
+  // One of these exits (spec 28): alternatives shoes joins into one round-robin group, each its own hop 0.
+  'dns-alternatives': [
+    nl,
+    de,
+    dns('alts', [
+      { url: 'tls://1.1.1.1', server_name: 'one.one.one.one', client_chain: throughOneOf(['nl', 'de']) },
+      { url: 'tcp://9.9.9.9', client_chain: throughOneOf(['nl', 'direct']) },
+    ]),
+  ],
   'dns-https': [dns('doh', [{ url: 'https://1.1.1.1/dns-query', ip_strategy: 'ipv4_only', connect_timeout_secs: 3 }])],
   'dns-h3': [dns('doh3', [{ url: 'h3://1.1.1.1/dns-query', server_name: 'cloudflare-dns.com' }])],
   'dns-composition': [dns('cf', ['https://1.1.1.1/dns-query']), dns('quad9', ['https://9.9.9.9/dns-query']), dns('both', ['cf', 'quad9'])],
@@ -337,6 +349,11 @@ const REFUSED: Record<string, Refusal> = {
     entries: [nl, dns('sys', [{ url: 'system', client_chain: throughExit('nl') }])],
     expect: 'client_chain is not supported for system DNS resolver',
     panel: p('dns.systemChain'),
+  },
+  'dns-chain-direct-hop1': {
+    entries: [nl, dns('chained', [{ url: 'tcp://1.1.1.1', client_chain: throughChain(['nl', 'direct']) }])],
+    expect: 'Direct connectors can only be used at hop 0, not hop 1',
+    panel: p('exit.directHop0'),
   },
   'dns-udp-chain': {
     entries: [nl, dns('plain', [{ url: 'udp://9.9.9.9', client_chain: throughExit('nl') }])],
@@ -619,7 +636,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(23)
+    expect(Object.keys(ACCEPTED)).toHaveLength(24)
   })
 
   for (const [id, entries] of Object.entries(ACCEPTED)) {

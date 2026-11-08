@@ -508,7 +508,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     // Deferred.
     ...at('deferred', 'tunEntry', ['auto_route', 'auto_redirect', 'auto_dns', 'addresses', 'route_address', 'route_exclude_address', 'bootstrap_dns', 'linux', 'dns_hijack'], 'deferred (spec 28): managed TUN forms need a deploy with CAP_NET_ADMIN, nft and /run/shoes; impact.rs knows their restart keys.'),
     ...at('deferred', 'clientProtocol.pool', ['h2_receive_admission'], 'deferred (spec 28): XHTTP pool.h2_receive_admission.'),
-    ...at('deferred', 'dnsServerSpec', ['client_chains'], 'deferred (spec 28): the alias of a DNS server\'s client_chain (types/dns.rs:43), which the DNS server card writes.'),
   ]
 }
 

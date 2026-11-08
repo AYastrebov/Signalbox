@@ -23,7 +23,7 @@ const EXITS = new Map<string, Entry>([
   ['de', socks('de')],
 ])
 
-function mountGroup(entry: Entry, extra: Partial<{ dnsGroups: Map<string, Entry>; tuns: Map<string, Entry>; fresh: boolean }> = {}) {
+function mountGroup(entry: Entry, extra: Partial<{ dnsGroups: Map<string, Entry>; tuns: Map<string, Entry>; clientGroups: Map<string, Entry>; fresh: boolean }> = {}) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
@@ -105,7 +105,7 @@ describe('the DNS group form', () => {
 
     // TCP takes any route; switching back to UDP keeps the chain in memory, and TCP brings it back.
     await w.get('[data-dns-server="1"] [data-dns-protocol]').setValue('tcp')
-    expect(optionValues(w.get('[data-dns-server="1"] [data-dns-route]'))).toEqual(['direct', 'exit', 'chain'])
+    expect(optionValues(w.get('[data-dns-server="1"] [data-dns-route]'))).toEqual(['direct', 'exit', 'chain', 'one'])
     await w.get('[data-dns-server="1"] [data-dns-route]').setValue('exit')
     expect(servers(w)[1]).toEqual({ url: 'tcp://1.1.1.1', client_chain: 'nl' })
     await w.get('[data-dns-server="1"] [data-dns-route-exit]').setValue('de')
@@ -231,6 +231,91 @@ describe('the DNS group form', () => {
     expect((raw.element as HTMLInputElement).value).toBe('https://1.1.1.1/dns-query?ct=x')
     await raw.setValue('https://1.1.1.1/dns-query?ct=y')
     expect(servers(w)[1]).toBe('https://1.1.1.1/dns-query?ct=y')
+  })
+
+  describe('the route, as shoes 0.3.7 reads it (spec 28, Panel → DNS)', () => {
+    const tcp = (client_chain?: unknown, key = 'client_chain') => ({ dns_group: 'r', dns_servers: [{ url: 'tcp://1.1.1.1', ...(client_chain === undefined ? {} : { [key]: client_chain }) }] })
+    const route = (w: Wrapper) => valueOf(w, '[data-dns-server="0"] [data-dns-route]')
+    const help = (w: Wrapper) => w.get('[data-dns-server="0"] [data-dns-route]').attributes('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+    const DIRECT_EXIT = new Map<string, Entry>([...EXITS, ['dx', { client_group: 'dx', client_chains: [{ chain: [{ protocol: { type: 'direct' } }] }] }]])
+
+    it('reads each shape as its mode, and anything else as YAML', () => {
+      expect(route(mountGroup(tcp()))).toBe('direct')
+      expect(route(mountGroup(tcp('nl')))).toBe('exit')
+      expect(route(mountGroup(tcp(['nl', 'de'])))).toBe('chain')
+      expect(route(mountGroup(tcp([{ chain: ['nl'] }, { chain: ['de'] }])))).toBe('one')
+      expect(route(mountGroup(tcp([{ chain: 'nl' }])))).toBe('one')
+      expect(route(mountGroup(tcp([{ chain: ['nl'] }, { chain: ['de'] }], 'client_chains')))).toBe('one')
+      // A multi-hop or pooled alternative, a mix, a lone wrapper: as written, in YAML.
+      expect(route(mountGroup(tcp([{ chain: ['nl', 'de'] }, { chain: ['de'] }])))).toBe('yaml')
+      expect(route(mountGroup(tcp([{ chain: [{ pool: ['nl', 'de'] }] }])))).toBe('yaml')
+      expect(route(mountGroup(tcp(['nl', { chain: ['de'] }])))).toBe('yaml')
+      expect(route(mountGroup(tcp({ chain: ['nl'] })))).toBe('yaml')
+    })
+
+    it('Through a chain of exits writes one chain [a, b] and refuses direct past hop 0', async () => {
+      const w = mountGroup(tcp(), { clientGroups: DIRECT_EXIT })
+      expect(help(w)).toContain('Queries go from shoes straight to the server.')
+      await w.get('[data-dns-server="0"] [data-dns-route]').setValue('chain')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: ['nl'] })
+      expect(help(w)).toContain('through each exit in turn')
+      await w.get('[data-dns-server="0"] [data-chain-add-hop]').trigger('click')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: ['nl', 'de'] })
+      expect(problems(w)).toEqual([])
+      await w.findAll('[data-dns-server="0"] [data-hop-group]')[1].setValue('dx')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: ['nl', 'dx'] })
+      expect(problems(w)).toEqual([['dns_servers.0.client_chain.1', 'forms.problem.exit.directHop0']])
+      expect(w.get('[data-dns-server="0"] [data-hop="1"]').text()).toContain('Direct works only as the first hop of a chain.')
+      // At hop 0 it's fine.
+      await w.findAll('[data-dns-server="0"] [data-hop-down]')[0].trigger('click')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: ['dx', 'nl'] })
+      expect(problems(w)).toEqual([])
+    })
+
+    it('One of these exits writes and reads {chain} alternatives, and carries the pick across', async () => {
+      const w = mountGroup(tcp('de'))
+      expect(help(w)).toContain('Queries go through this exit.')
+      await w.get('[data-dns-server="0"] [data-dns-route]').setValue('one')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['de'] }] })
+      expect(help(w)).toContain('round robin')
+      await w.get('[data-dns-server="0"] [data-alternative-add]').trigger('click')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['de'] }, { chain: ['nl'] }] })
+      expect(w.findAll('[data-dns-server="0"] [data-alternative-exit]').map((s) => (s.element as HTMLSelectElement).value)).toEqual(['de', 'nl'])
+      await w.findAll('[data-dns-server="0"] [data-alternative-exit]')[0].setValue('nl')
+      await w.findAll('[data-dns-server="0"] [data-alternative-exit]')[1].setValue('de')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl'] }, { chain: ['de'] }] })
+      await w.findAll('[data-dns-server="0"] [data-alternative-remove]')[1].trigger('click')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl'] }] })
+      // The last one stays: an empty list would be Direct.
+      expect(w.get('[data-dns-server="0"] [data-alternative-remove]').attributes('disabled')).toBeDefined()
+      // To a chain and back: the first exit starts the chain, and the alternatives come back.
+      await w.get('[data-dns-server="0"] [data-dns-route]').setValue('chain')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: ['nl'] })
+      await w.get('[data-dns-server="0"] [data-dns-route]').setValue('one')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl'] }] })
+      expect(problems(w)).toEqual([])
+    })
+
+    it('reads the client_chains alias, and a change writes client_chain in its place', async () => {
+      const entry = { dns_group: 'r', dns_servers: [{ url: 'tcp://1.1.1.1', client_chains: [{ chain: ['nl'] }], timeout_secs: 2 }] }
+      const w = mountGroup(entry)
+      expect(w.findAll('[data-dns-server="0"] [data-alternative-exit]').map((s) => (s.element as HTMLSelectElement).value)).toEqual(['nl'])
+      // The alias is the route's key, so it never lands in Other fields.
+      expect(w.findAll('[data-dns-server="0"] [data-other]').map((o) => o.text()).join()).not.toContain('client_chains')
+      await w.get('[data-dns-server="0"] [data-alternative-add]').trigger('click')
+      expect(servers(w)[0]).toEqual({ url: 'tcp://1.1.1.1', client_chain: [{ chain: ['nl'] }, { chain: ['de'] }], timeout_secs: 2 })
+      expect(Object.keys(servers(w)[0] as Entry)).toEqual(['url', 'client_chain', 'timeout_secs'])
+    })
+
+    it('UDP offers Direct only, and flags adopted alternatives', async () => {
+      const w = mountGroup({ dns_group: 'u', dns_servers: [{ url: 'udp://9.9.9.9', client_chain: [{ chain: ['nl'] }, { chain: ['de'] }] }] })
+      expect(route(w)).toBe('one')
+      expect(optionValues(w.get('[data-dns-server="0"] [data-dns-route]'))).toEqual(['direct', 'one'])
+      expect(problems(w)).toEqual([['dns_servers.0.client_chain', 'forms.problem.dns.directOnly']])
+      await w.get('[data-dns-server="0"] [data-dns-route]').setValue('direct')
+      expect(servers(w)[0]).toEqual({ url: 'udp://9.9.9.9' })
+      expect(optionValues(w.get('[data-dns-server="0"] [data-dns-route]'))).toEqual(['direct'])
+    })
   })
 
   it('a new group needs a server', () => {
