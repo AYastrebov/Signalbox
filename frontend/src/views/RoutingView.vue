@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The Routing page (specs/27-protocol-forms.md, "Stage 4", Routing): every rule group and DNS
-// group from all three sources, in two sections, the group forms for panel rows, Adopt and Edit
-// as YAML. A row shows its kind, a one-line summary and the entries that use it (found by shape,
-// routing-info `usedBy`). Deleting, disabling or renaming a group in use warns with those
-// entries: shoes refuses the change while they name it. A rule-set files group offers Reload
-// shoes (`POST config/reload`): the hub runs shoes with --no-reload, so a replaced file waits
+// The Routing page (specs/27-protocol-forms.md, "Stage 4", Routing; specs/28-shoes-0.3.7.md,
+// "Panel"): every rule group, rule-set group and DNS group from all three sources, in two
+// sections (rule groups and rule-set groups share the first, one namespace in shoes, each row
+// with its kind), the group forms for panel rows, Adopt and Edit as YAML. A row shows its kind,
+// a one-line summary and the entries that use it (found by shape, routing-info `usedBy`).
+// Deleting, disabling or renaming a group in use warns with those entries: shoes refuses the
+// change while they name it. A rule-set group offers Reload shoes (`POST config/reload`): the hub runs shoes with --no-reload, so a replaced file waits
 // for one. Every change goes through the review dialog and the hub's pipeline.
 // Phone: the lists, then a full-screen form; desk (≥ 1024 px): lists and form side by side. The
 // form, drafts, review and row actions are the entries page's (useEntriesPage).
@@ -24,7 +25,7 @@ import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
-import { dnsGroups, isSourceRow, ruleGroupKind, ruleGroups, summary, usedBy } from '../components/routing/routing-info'
+import { dnsGroups, isSourceRow, ruleGroups, summary, usedBy, type GroupKind } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
 import type { RoutingAction, RoutingItem } from '../components/routing/RoutingRow.vue'
 import { useEntriesPage } from '../composables/useEntriesPage'
@@ -34,14 +35,13 @@ import { useSessionStore } from '../stores/session'
 import type { EntryRow } from '../types/hub'
 
 type Obj = Record<string, unknown>
-type GroupKind = 'rule_group' | 'dns_group'
 
 const { t } = useI18n()
 const session = useSessionStore()
 const desk = useMediaQuery('(min-width: 1024px)')
 
-const NOUNS: Record<GroupKind, string> = { rule_group: 'routing.noun.ruleGroup', dns_group: 'routing.noun.dnsGroup' }
-const groupKind = (k: string): GroupKind => (k === 'dns_group' ? 'dns_group' : 'rule_group')
+const NOUNS: Record<GroupKind, string> = { rule_group: 'routing.noun.ruleGroup', rule_source_group: 'routing.noun.sourceGroup', dns_group: 'routing.noun.dnsGroup' }
+const groupKind = (k: string): GroupKind => (k === 'dns_group' || k === 'rule_source_group' ? k : 'rule_group')
 
 const {
   entries,
@@ -80,7 +80,7 @@ const {
   rowAction,
   hasDraft,
   askReload,
-} = useEntriesPage({ page: 'routing', kinds: ['rule_group', 'dns_group'], noun: (kind) => t(NOUNS[groupKind(kind)]), label: labelFor })
+} = useEntriesPage({ page: 'routing', kinds: ['rule_group', 'rule_source_group', 'dns_group'], noun: (kind) => t(NOUNS[groupKind(kind)]), label: labelFor })
 
 /** A group's own name, or null. */
 function nameOf(r: EntryRow): string | null {
@@ -96,14 +96,14 @@ function labelFor(r: EntryRow): string {
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 
-const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
+const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', rule_source_group: 'sourceGroup', dns_group: 'dnsGroup' }
 
 /** Where to change it: a listener on the Listeners page, a group here, a custom entry in the editor; main.yaml is read-only. */
 function useLink(r: EntryRow): RouteLocationRaw | null {
   if (r.source === 'main') return null
   if (r.source === 'custom') return { name: 'config' }
   if (r.kind === 'server' || r.kind === 'tun') return { name: 'listeners' }
-  return r.kind === 'rule_group' || r.kind === 'dns_group' ? { name: 'routing' } : null
+  return r.kind === 'rule_group' || r.kind === 'rule_source_group' || r.kind === 'dns_group' ? { name: 'routing' } : null
 }
 
 const usesOf = (kind: GroupKind, name: string): UseRef[] =>
@@ -116,8 +116,7 @@ const usesOf = (kind: GroupKind, name: string): UseRef[] =>
 
 function kindLabel(r: EntryRow): string {
   if (r.kind === 'dns_group') return t('routing.kind.dns')
-  const k = ruleGroupKind(r.entry ?? undefined)
-  return t(k === 'source' ? 'routing.kind.files' : k === 'mixed' ? 'routing.kind.mixed' : 'routing.kind.rules')
+  return t(r.kind === 'rule_source_group' ? 'routing.kind.files' : 'routing.kind.rules')
 }
 
 const itemOf = (r: EntryRow): RoutingItem => {
@@ -136,7 +135,7 @@ const itemOf = (r: EntryRow): RoutingItem => {
 }
 
 const ordered = computed(() => renderOrder(rows.value))
-const ruleItems = computed(() => ordered.value.filter((r) => r.kind === 'rule_group').map(itemOf))
+const ruleItems = computed(() => ordered.value.filter((r) => r.kind === 'rule_group' || r.kind === 'rule_source_group').map(itemOf))
 const dnsItems = computed(() => ordered.value.filter((r) => r.kind === 'dns_group').map(itemOf))
 
 // ── Warnings: a group in use, before it's deleted, disabled or renamed ──
@@ -183,8 +182,8 @@ function onSave() {
 // ── The form ──
 /** Every row but the one being edited: the form looks across the rest, its previous version excluded. */
 const otherRows = computed(() => allRows.value.filter((r) => rowKey(r) !== editing.value?.key))
-/** The other groups' names of the edited kind: rule groups and DNS groups are separate namespaces. */
-const existingNames = computed(() => (editing.value ? kindNamesInUse(otherRows.value, editing.value.kind === 'dns_group' ? 'dns_group' : 'rule_group') : []))
+/** The other groups' names in the edited kind's namespace: rule groups and rule-set groups share one, DNS groups have their own. */
+const existingNames = computed(() => (editing.value ? kindNamesInUse(otherRows.value, groupKind(editing.value.kind)) : []))
 const formRuleGroups = computed(() => ruleGroups(otherRows.value))
 const formDnsGroups = computed(() => dnsGroups(otherRows.value))
 const formExits = computed(() => clientGroups(allRows.value))
@@ -193,7 +192,7 @@ const formTuns = computed(() => new Map(allRows.value.flatMap((r) => (r.kind ===
 const formTitle = computed(() => {
   const e = editing.value
   if (!e) return ''
-  if (e.id === null) return t(e.kind === 'dns_group' ? 'routing.form.newDns' : 'routing.form.newRules')
+  if (e.id === null) return t(e.kind === 'dns_group' ? 'routing.form.newDns' : e.kind === 'rule_source_group' ? 'routing.form.newFiles' : 'routing.form.newRules')
   return t('routing.form.edit', { name: editedName.value ?? labelOf(e.key) })
 })
 

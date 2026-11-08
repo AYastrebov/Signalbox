@@ -3,7 +3,8 @@
 
 /**
  * The entry kinds a form edits, named as the hub's entry kinds (managed.rs `entry_kind`):
- * a listener, a TUN, an exit (client group), and stage 4's rule group, DNS group,
+ * a listener, a TUN, an exit (client group), and stage 4's rule group, rule-set group
+ * (`rule_source_group`, shoes 0.3.7's group of rule-set files), DNS group,
  * certificate source, PEM, global settings (`global_settings`, which an old `global_limits` entry
  * is too) and selection cache (`cache_file`, an entry holding `cache_file_path`).
  */
@@ -11,6 +12,7 @@ export type EntryKind =
   | 'server'
   | 'tun'
   | 'client_group'
+  | 'rule_source_group'
   | 'rule_group'
   | 'dns_group'
   | 'certificate_source'
@@ -23,6 +25,7 @@ export const ENTRY_DEFS = {
   server: 'serverEntry',
   tun: 'tunEntry',
   client_group: 'clientGroupEntry',
+  rule_source_group: 'ruleSourceGroupEntry',
   rule_group: 'ruleGroupEntry',
   dns_group: 'dnsGroupEntry',
   certificate_source: 'certificateSourceEntry',

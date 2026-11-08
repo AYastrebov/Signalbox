@@ -28,6 +28,7 @@
       "tun": "TUN {name}",
       "clientGroup": "group {name}",
       "ruleGroup": "rule group {name}",
+      "sourceGroup": "rule-set group {name}",
       "dnsGroup": "DNS group {name}",
       "other": "entry {name}"
     },

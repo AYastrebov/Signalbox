@@ -1,9 +1,10 @@
 {
   "routing": {
     "title": "Routing",
-    "subtitle": "Rule groups decide where a listener's traffic goes; DNS groups resolve names. From the panel, the YAML editor and main.yaml.",
+    "subtitle": "Rule groups decide where a listener's traffic goes, and rule-set groups hold the lists their rules match; DNS groups resolve names. From the panel, the YAML editor and main.yaml.",
     "noun": {
       "ruleGroup": "rule group",
+      "sourceGroup": "rule-set group",
       "dnsGroup": "DNS group"
     },
     "add": "Add rule group",
@@ -11,12 +12,11 @@
     "loadError": "Couldn't load the groups: {message}",
     "ruleGroups": "Rule groups",
     "dnsGroups": "DNS groups",
-    "emptyRules": "No rule groups yet.",
+    "emptyRules": "No rule groups or rule-set groups yet.",
     "emptyDns": "No DNS groups yet.",
     "kind": {
       "rules": "Rules",
-      "files": "Rule-set files",
-      "mixed": "Rules and files",
+      "files": "Rule-set group",
       "dns": "DNS"
     },
     "summary": {
@@ -27,7 +27,9 @@
       "inline": "an inline server",
       "blocks": "1 blocked | {n} blocked",
       "empty": "No rules yet",
-      "mixed": "Mixes rules and files, which shoes refuses",
+      "emptyFiles": "No files yet",
+      "expressions": "1 expression | {n} expressions",
+      "bareString": "a file path outside a rule, which shoes refuses",
       "more": "{first} +{n}",
       "noServers": "No servers yet",
       "fakeIp": "fake IP"
@@ -44,6 +46,7 @@
     },
     "form": {
       "newRules": "New rule group",
+      "newFiles": "New rule-set group",
       "newDns": "New DNS group",
       "edit": "Edit {name}"
     },
@@ -70,7 +73,7 @@
       "rules": "Rules",
       "rulesHint": "Conditions and an action each, tried in order. A listener names the group in its routing.",
       "files": "Rule-set files",
-      "filesHint": "Domain and IP lists on the hub's disk. A rule's condition names the group.",
+      "filesHint": "Domain and IP lists on the hub's disk, in a rule-set group. A rule's condition names the group.",
       "dns": "DNS group",
       "dnsHint": "Servers to resolve names with. A listener names the group in its DNS.",
       "preset": "Servers",

@@ -1,5 +1,6 @@
 // Stage 4's rule group forms (specs/27-protocol-forms.md, "Stage 4", the rules form and the
-// rule-set files form): EntryForm with kind 'rule_group', its rule cards and source cards.
+// rule-set files form): EntryForm with kind 'rule_group' and its rule cards, and with kind
+// 'rule_source_group' (shoes 0.3.7's rule-set group, spec 28) and its source cards.
 import { toRaw } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
@@ -24,13 +25,14 @@ const EXITS = new Map<string, Entry>([
   ['de', socks('de')],
 ])
 
-function mountGroup(entry: Entry, extra: Partial<{ ruleGroups: Map<string, Entry>; dirs: { config: string; data: string }; fresh: boolean }> = {}) {
+type Extra = Partial<{ ruleGroups: Map<string, Entry>; dirs: { config: string; data: string }; fresh: boolean; kind: 'rule_group' | 'rule_source_group' }>
+function mountGroup(entry: Entry, extra: Extra = {}) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
       schema,
       side: 'server' as const,
-      kind: 'rule_group' as const,
+      kind: 'rule_source_group' in entry ? ('rule_source_group' as const) : ('rule_group' as const),
       existingNames: [],
       usedPorts: [],
       clientGroups: EXITS,
@@ -178,58 +180,48 @@ describe('the rules form', () => {
     expect(w.find('[data-rule="0"] [data-route-yaml]').exists()).toBe(true)
   })
 
-  it('the condition picker offers only policy-free rule-set groups for the rule-set condition', async () => {
+  it('the rule-set group condition writes {rule_source_group} and offers the rule-set groups only', async () => {
     const ruleGroups = new Map<string, Entry>([
-      ['geo', { rule_group: 'geo', rules: ['geosite.srs'] }],
-      ['ads', { rule_group: 'ads', rules: [{ path: 'ads.mrs', behavior: 'domain' }] }],
+      ['geo', { rule_source_group: 'geo', rules: ['geosite.srs'] }],
+      ['ads', { rule_source_group: 'ads', rules: [{ path: 'ads.mrs', behavior: 'domain' }] }],
       ['strict', { rule_group: 'strict', rules: [{ masks: 'example.com' }] }],
     ])
-    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { rule_group: 'geo' }, action: 'block' }] }, { ruleGroups })
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { rule_source_group: 'geo' }, action: 'block' }] }, { ruleGroups })
     expect(optionValues(w.get('[data-rule="0"] [data-condition-group]'))).toEqual(['geo', 'ads'])
-    // A new condition switched to Rule-set group starts on the first file group.
+    // A new condition switched to Rule-set group starts on the first rule-set group.
     await w.get('[data-rule="0"] [data-condition-add]').trigger('click')
-    await w.get('[data-rule="0"] [data-condition="1"] [data-condition-type]').setValue('rule_group')
-    expect((last(w)!.rules as Entry[])[0].masks).toEqual([{ rule_group: 'geo' }, { rule_group: 'geo' }])
-    // Without any file group the condition type is offered only when the rule already uses it.
+    await w.get('[data-rule="0"] [data-condition="1"] [data-condition-type]').setValue('rule_source_group')
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual([{ rule_source_group: 'geo' }, { rule_source_group: 'geo' }])
+    // Without any rule-set group the condition type is offered only when the rule already uses it.
     const w2 = mountGroup({ rule_group: 'r', rules: [{ masks: 'example.com' }] }, { ruleGroups: new Map([['strict', ruleGroups.get('strict')!]]) })
     const types = w2.get('[data-rule="0"] [data-condition-type]').findAll('option')
-    expect(types.find((o) => o.attributes('value') === 'rule_group')!.attributes('disabled')).toBeDefined()
+    expect(types.find((o) => o.attributes('value') === 'rule_source_group')!.attributes('disabled')).toBeDefined()
+    expect(types.find((o) => o.attributes('value') === 'rule_group')).toBeUndefined()
   })
 
-  it('switching Rules to Rule-set files with items asks first', async () => {
-    const entry = { rule_group: 'r', rules: [{ masks: 'example.com', action: 'block' }] }
-    const w = mountGroup(entry)
-    const type = w.get('[data-rule-group-type]')
-    expect((type.element as HTMLSelectElement).value).toBe('rules')
-    await type.setValue('files')
-    expect(w.emitted('update:modelValue')).toBeUndefined()
-    expect(w.find('[data-type-confirm]').exists()).toBe(true)
-    // Keep: nothing changes, and the select shows Rules again.
-    await w.get('[data-type-cancel]').trigger('click')
-    expect(w.find('[data-type-confirm]').exists()).toBe(false)
-    expect((w.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('rules')
-    expect(w.emitted('update:modelValue')).toBeUndefined()
-    await w.get('[data-rule-group-type]').setValue('files')
-    await w.get('[data-type-confirm]').trigger('click')
-    expect(last(w)).toEqual({ rule_group: 'r', rules: [] })
-    expect(w.find('[data-rule]').exists()).toBe(false)
-    expect(w.find('[data-source-add]').exists()).toBe(true)
-    // Back to Rules (no files yet, so no question): the rules come back.
-    await w.get('[data-rule-group-type]').setValue('rules')
-    expect(last(w)).toEqual(entry)
-    // A new group starts as Rules and switches without asking.
-    const fresh = mountGroup({ rule_group: '', rules: [] }, { fresh: true })
-    expect((fresh.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('rules')
-    await fresh.get('[data-rule-group-type]').setValue('files')
-    expect(fresh.find('[data-type-confirm]').exists()).toBe(false)
-    expect(fresh.find('[data-source-add]').exists()).toBe(true)
+  it('a rule group holds rules only: no type switch, and items the cards can’t show open as YAML', async () => {
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: 'example.com', action: 'block' }] })
+    expect(w.find('[data-rule-group-type]').exists()).toBe(false)
+    expect(w.find('[data-rule="0"]').exists()).toBe(true)
+    expect(w.find('[data-source-add]').exists()).toBe(false)
+    // A bare path (refused by shoes 0.3.7) or a flat source policy: the items as YAML, unchanged.
+    const bare = { rule_group: 'old', rules: ['geosite.srs', { masks: 'example.com' }] }
+    const w2 = mountGroup(bare)
+    expect(w2.find('[data-rule]').exists()).toBe(false)
+    expect(w2.find(field('rules')).exists()).toBe(true)
+    expect(w.find(field('rules')).exists()).toBe(false)
+    expect(problems(w2).map((p) => [p.path, p.messageKey])).toContainEqual(['rules.0', 'forms.problem.rule.bareString'])
+    const flat = mountGroup({ rule_group: 'flat', rules: [{ path: 'ads.srs', action: 'block' }] })
+    expect(flat.find('[data-rule]').exists()).toBe(false)
+    expect(problems(flat)).toEqual([])
   })
 })
 
 describe('the rule-set files form', () => {
   it('a rule-set source asks for a format for .dat and code for DAT', async () => {
-    const w = mountGroup({ rule_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' } })
-    expect((w.get('[data-rule-group-type]').element as HTMLSelectElement).value).toBe('files')
+    const w = mountGroup({ rule_source_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' } })
+    expect(w.find('[data-rule-group-type]').exists()).toBe(false)
+    expect(w.find('[data-rule]').exists()).toBe(false)
     expect(w.findAll('[data-source]')).toHaveLength(2)
     // A relative path resolves under the config dir; an absolute one is shown as it is.
     expect(w.get('[data-source="0"] [data-source-resolved]').text()).toContain('/etc/shoes/geosite.dat')
@@ -258,5 +250,21 @@ describe('the rule-set files form', () => {
     // A path-only source stays a string.
     await w.get('[data-source="1"] [data-source-path]').setValue('/srv/rules/ads.txt')
     expect((last(w)!.rules as unknown[])[1]).toBe('/srv/rules/ads.txt')
+  })
+
+  it('a rule-set group with an expression or a remote source opens its items as YAML, unchanged', async () => {
+    const entry = { rule_source_group: 'mix', rules: ['ads.srs', { rule_source_group: 'other' }] }
+    const w = mountGroup(entry, { ruleGroups: new Map([['other', { rule_source_group: 'other', rules: ['o.srs'] }]]) })
+    expect(w.find('[data-source]').exists()).toBe(false)
+    expect(w.find(field('rules')).exists()).toBe(true)
+    expect(problems(w)).toEqual([])
+    await w.get(`${field('rule_source_group')} input`).setValue('mixed')
+    expect(last(w)).toEqual({ ...entry, rule_source_group: 'mixed' })
+  })
+
+  it('names a rule-set group in the namespace it shares with the rule groups', async () => {
+    const w = mountGroup({ rule_source_group: 'lists', rules: ['a.srs'] }, {})
+    await w.setProps({ existingNames: ['lists'] })
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toContainEqual(['rule_source_group', 'forms.problem.nameTaken'])
   })
 })

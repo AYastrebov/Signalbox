@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "rule_group": "bare",
+      "rules": [
+        "files/ads.srs",
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "action-free file sources moved to rule_source_group; rule_group requires policy objects"
+}

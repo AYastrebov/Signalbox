@@ -28,6 +28,7 @@
       "tun": "TUN {name}",
       "clientGroup": "группа {name}",
       "ruleGroup": "группа правил {name}",
+      "sourceGroup": "группа наборов правил {name}",
       "dnsGroup": "группа DNS {name}",
       "other": "запись {name}"
     },

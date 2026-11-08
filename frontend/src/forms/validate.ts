@@ -13,6 +13,7 @@ import {
   validateGlobalSettingsEntry,
   validatePemEntry,
   validateRuleGroupEntry,
+  validateRuleSourceGroupEntry,
   validateServerEntry,
   validateTunEntry,
 } from './entry-validator.generated'
@@ -24,6 +25,7 @@ const VALIDATORS: Record<EntryKind, typeof validateServerEntry> = {
   server: validateServerEntry,
   tun: validateTunEntry,
   client_group: validateClientGroupEntry,
+  rule_source_group: validateRuleSourceGroupEntry,
   rule_group: validateRuleGroupEntry,
   dns_group: validateDnsGroupEntry,
   certificate_source: validateCertificateSourceEntry,

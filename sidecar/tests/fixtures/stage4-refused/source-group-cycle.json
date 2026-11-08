@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "rule_source_group": "a",
+      "rules": [
+        {
+          "path": "files/ads.srs"
+        },
+        {
+          "rule_source_group": "b"
+        }
+      ]
+    },
+    {
+      "rule_source_group": "b",
+      "rules": [
+        {
+          "rule_source_group": "a"
+        }
+      ]
+    }
+  ],
+  "expect": "cyclic rule source group"
+}

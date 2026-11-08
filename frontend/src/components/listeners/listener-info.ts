@@ -121,13 +121,13 @@ export function addressText(entry: Obj | null): string {
 
 /**
  * How a "used by" list names an entry that uses another: its own name (`name`, `client_group`,
- * `rule_group`, `dns_group`); an unnamed server by where it listens and its protocol layers
+ * `rule_source_group`, `rule_group`, `dns_group`); an unnamed server by where it listens and its protocol layers
  * (`0.0.0.0:443 · Trojan · TLS`) and an unnamed TUN by its device or address, so the operator
  * recognises it, not by the controller's internal `inbound-N`; else its position.
  */
 export function useLabel(r: EntryRow): string {
   const e = r.entry ?? {}
-  for (const k of ['name', 'client_group', 'rule_group', 'dns_group']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
+  for (const k of ['name', 'client_group', 'rule_source_group', 'rule_group', 'dns_group']) if (typeof e[k] === 'string' && e[k]) return e[k] as string
   if (r.kind === 'server') {
     const label = [addressText(e), layers(e)].filter(Boolean).join(' · ')
     if (label) return label
@@ -183,13 +183,16 @@ export function namesInUse(rows: EntryRow[], except?: string): string[] {
 /**
  * The names other entries of `kind` hold, from every source, a disabled panel row's included (the
  * hub's name check counts it, so re-enabling it can't clash), for a rule group's, DNS group's,
- * certificate source's or PEM's name check: each kind is its own namespace (names.rs `namespace`).
+ * certificate source's or PEM's name check: each kind is its own namespace (names.rs `namespace`),
+ * but rule groups and rule-set groups share one (rule_set/mod.rs:603-626 at shoes v0.3.7), so
+ * either kind gets both kinds' names.
  */
-export function kindNamesInUse(rows: EntryRow[], kind: 'rule_group' | 'dns_group' | 'certificate_source' | 'pem', except?: string): string[] {
+export function kindNamesInUse(rows: EntryRow[], kind: 'rule_group' | 'rule_source_group' | 'dns_group' | 'certificate_source' | 'pem', except?: string): string[] {
+  const kinds: string[] = kind === 'rule_group' || kind === 'rule_source_group' ? ['rule_group', 'rule_source_group'] : [kind]
   const out = new Set<string>()
   for (const r of rows) {
-    if (r.kind !== kind || (except && rowKey(r) === except)) continue
-    const name = r.entry?.[kind]
+    if (!kinds.includes(r.kind) || (except && rowKey(r) === except)) continue
+    const name = r.entry?.[r.kind]
     if (typeof name === 'string' && name) out.add(name)
   }
   return [...out]
@@ -207,13 +210,24 @@ export function portsInUse(rows: EntryRow[], except?: string): number[] {
  * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
  * `dnsGroups`, `clientGroups`, `certificateSources`).
  */
-export function entriesByName(rows: EntryRow[], kind: 'client_group' | 'rule_group' | 'dns_group' | 'certificate_source' | 'pem'): Map<string, Record<string, unknown>> {
+export function entriesByName(rows: EntryRow[], kind: 'client_group' | 'rule_group' | 'rule_source_group' | 'dns_group' | 'certificate_source' | 'pem'): Map<string, Record<string, unknown>> {
   const out = new Map<string, Record<string, unknown>>()
   for (const r of rows) {
     const name = r.entry?.[kind]
     if (r.kind !== kind || !r.entry || (r.source === 'panel' && r.enabled === false)) continue
     if (typeof name === 'string' && name && !out.has(name)) out.set(name, r.entry)
   }
+  return out
+}
+
+/**
+ * Every rule group and rule-set group by name, from every source: one namespace in shoes
+ * (rule_set/mod.rs:603-626 at v0.3.7). What a form's `ruleGroups` holds; `isSourceGroup` and
+ * `isPolicyGroup` (forms/routing-rules.ts) tell the kinds apart.
+ */
+export function ruleGroupsByName(rows: EntryRow[]): Map<string, Record<string, unknown>> {
+  const out = entriesByName(rows, 'rule_group')
+  for (const [name, entry] of entriesByName(rows, 'rule_source_group')) if (!out.has(name)) out.set(name, entry)
   return out
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One section's groups (rule groups or DNS groups) in render order, labelled by source.
+// One section's groups (rule groups and rule-set groups, or DNS groups) in render order, labelled by source.
 import RoutingRow, { type RoutingAction, type RoutingItem } from './RoutingRow.vue'
 
 defineProps<{ items: RoutingItem[]; label: string; empty: string; selected: string | null; adoptable: boolean; busy: boolean }>()
