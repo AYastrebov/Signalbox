@@ -3,9 +3,10 @@
 #
 #   install.sh [--upgrade | --uninstall [--purge]] [--listen ADDR] [--no-systemd]
 #
-# Installs shoes and shoes-admin to /usr/local/bin, creates the `shoes` system
-# user, initialises the config (printing the panel URL and one-time admin
-# password) and enables the shoes-admin systemd unit.
+# Installs shoes and shoes-admin to /usr/local/bin (with shoes' licence files
+# in /usr/local/share/licenses/shoes), creates the `shoes` system user,
+# initialises the config (printing the panel URL and one-time admin password)
+# and enables the shoes-admin systemd unit.
 #
 # Environment overrides (used by deploy/test-install.sh):
 #   SHOES_TARBALL, SHOES_ADMIN_TARBALL  local tarballs instead of downloads
@@ -22,9 +23,10 @@
 #
 # The installer records what it created in
 # /var/lib/shoes-admin-installer/installed (`user shoes`, `dir /etc/shoes`,
-# `bin /usr/local/bin/...`, `unit ...`), and --uninstall / --purge remove only
-# what that marker lists. The marker and its directory are root-owned, outside
-# anything the shoes user can write, and never followed through a symlink.
+# `bin /usr/local/bin/...`, `licenses /usr/local/share/licenses/shoes`,
+# `unit ...`), and --uninstall / --purge remove only what that marker lists.
+# The marker and its directory are root-owned, outside anything the shoes user
+# can write, and never followed through a symlink.
 set -eu
 
 SHOES_VERSION="@SHOES_VERSION@"
@@ -66,7 +68,14 @@ KNOWN_LINES="user shoes
 dir /etc/shoes
 bin /usr/local/bin/shoes
 bin /usr/local/bin/shoes-admin
+licenses /usr/local/share/licenses/shoes
 unit /etc/systemd/system/shoes-admin.service"
+
+# shoes' licence files (LICENSE, THIRD_PARTY_NOTICES.md, licenses/), which its
+# releases ask distributors to keep with the binary. The directory is recorded
+# as one marker line and replaced whole, so the marker never names the files
+# inside it.
+LIC_LINE="licenses /usr/local/share/licenses/shoes"
 
 owner_uid() { stat -c '%u' "$1"; }
 mode_of() { stat -c '%a' "$1"; }
@@ -187,6 +196,28 @@ refuse_foreign() { # path marker-line
 
 dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
+# Die unless the directory holding the shoes binary also holds its licences.
+check_licenses() { # dir tarball
+  for f in LICENSE THIRD_PARTY_NOTICES.md; do
+    [ -f "$1/$f" ] || die "no $f in $2"
+  done
+  [ -d "$1/licenses" ] || die "no licenses/ in $2"
+}
+
+# Replace $LIC_DIR with the licence files from <dir>. Only called once
+# refuse_foreign has passed, so whatever is there is ours.
+install_licenses() { # dir
+  [ ! -L "$LIC_DIR" ] || die "$LIC_DIR is a symlink; refusing to use it"
+  install -d -m 0755 "$WORK/lic"
+  install -m 0644 "$1/LICENSE" "$1/THIRD_PARTY_NOTICES.md" "$WORK/lic/"
+  cp -R "$1/licenses" "$WORK/lic/licenses"
+  install -d -m 0755 "$(dirname "$LIC_DIR")"
+  rm -rf "${LIC_DIR:?}"
+  cp -R "$WORK/lic" "$LIC_DIR"
+  chmod -R u+rwX,go+rX,go-w "$LIC_DIR"
+  record "$LIC_LINE"
+}
+
 # --- uninstall ---------------------------------------------------------------
 uninstall() {
   check_marker
@@ -202,6 +233,10 @@ uninstall() {
   fi
   if owns "bin /usr/local/bin/shoes"; then rm -f "${BIN_DIR:?}/shoes"; fi
   if owns "bin /usr/local/bin/shoes-admin"; then rm -f "${BIN_DIR:?}/shoes-admin"; fi
+  if owns "$LIC_LINE"; then
+    rm -rf "${LIC_DIR:?}"
+    rmdir "$(dirname "$LIC_DIR")" 2>/dev/null || true
+  fi
   if [ "$PURGE" = 0 ]; then
     say "Removed shoes-admin and binaries; kept $DATA_DIR and $CONF_DIR (use --purge to delete)"
     return
@@ -307,6 +342,7 @@ main() {
   DATA_DIR="$PREFIX/var/lib/shoes-admin"
   CONF_DIR="$PREFIX/etc/shoes"
   UNIT="$PREFIX/etc/systemd/system/shoes-admin.service"
+  LIC_DIR="$PREFIX/usr/local/share/licenses/shoes"
   MARKER_DIR="$PREFIX/var/lib/shoes-admin-installer"
   MARKER="$MARKER_DIR/installed"
   OLD_MARKER="$DATA_DIR/.installed-by-shoes-admin"
@@ -340,6 +376,7 @@ main() {
   check_marker
   refuse_foreign "$BIN_DIR/shoes" "bin /usr/local/bin/shoes"
   refuse_foreign "$BIN_DIR/shoes-admin" "bin /usr/local/bin/shoes-admin"
+  refuse_foreign "$LIC_DIR" "$LIC_LINE"
   refuse_foreign "$UNIT" "unit /etc/systemd/system/shoes-admin.service"
 
   eval "SHOES_SHA=\${SHOES_SHA256_${ARCH}_unknown_linux_musl}"
@@ -385,6 +422,7 @@ main() {
   admin_bin=$(find "$WORK/admin" -type f -name shoes-admin | head -n1)
   [ -n "$shoes_bin" ] || die "no shoes binary in $shoes_tgz"
   [ -n "$admin_bin" ] || die "no shoes-admin binary in $admin_tgz"
+  check_licenses "$(dirname "$shoes_bin")" "$shoes_tgz"
 
   # --- install ---------------------------------------------------------------
   created_user=0
@@ -409,6 +447,7 @@ main() {
   record "bin /usr/local/bin/shoes"
   install -m 0755 "$admin_bin" "$BIN_DIR/shoes-admin"
   record "bin /usr/local/bin/shoes-admin"
+  install_licenses "$(dirname "$shoes_bin")"
 
   # An --upgrade over a config dir this script did not set up leaves it as is.
   if [ ! -d "$CONF_DIR" ] || dir_is_empty "$CONF_DIR" || owns "dir /etc/shoes"; then
