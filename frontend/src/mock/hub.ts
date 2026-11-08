@@ -269,7 +269,7 @@ function view(): ConfigView {
     rendered_yaml: rendered(liveManaged(), state.customYaml),
     main_yaml: MAIN_YAML,
     drift: state.drift,
-    schema_version: '0.3.6',
+    schema_version: '0.3.7',
   }
 }
 
@@ -278,7 +278,7 @@ function status() {
   return {
     admin_version: 'mock',
     mode: 'hub',
-    shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.6', last_error: null },
+    shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.7', last_error: null },
     features: [
       'controller-proxy',
       'config-apply',

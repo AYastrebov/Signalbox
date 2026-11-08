@@ -5,6 +5,8 @@
     "loading": "Loading…",
     "groups": "Groups",
     "exits": "Exits",
+    "chains": "Chains",
+    "chainsNote": "A group's multi-hop member, tested over its whole path. Connections through one show its hops.",
     "showBuiltIns": "Show built-ins (DIRECT, REJECT)",
     "hideBuiltIns": "Hide built-ins (DIRECT, REJECT)",
     "noExits": "No exits besides DIRECT and REJECT.",
@@ -45,6 +47,9 @@
     },
     "exit": {
       "connectionsTitle": "Connections leaving through {name}"
+    },
+    "chain": {
+      "hops": "Hops:"
     },
     "delay": {
       "testing": "testing…",

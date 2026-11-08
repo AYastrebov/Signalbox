@@ -83,7 +83,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubEnv('VITE_MOCK', 'false')
   vi.resetModules()
-  fetchMock = vi.fn(async () => new Response(JSON.stringify({ version: 'shoes 0.3.6' }), { status: 200 }))
+  fetchMock = vi.fn(async () => new Response(JSON.stringify({ version: 'shoes 0.3.7' }), { status: 200 }))
   vi.stubGlobal('fetch', fetchMock)
   mod = await import('../useStream')
   streams = await import('../streams')

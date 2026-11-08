@@ -148,6 +148,22 @@ describe('ExitsView', () => {
     expect(rowNamed(w, 'pick').find('[data-test="exit-pick"]').exists()).toBe(false)
   })
 
+  it('shows a picked Relay (a multi-hop member, shoes 0.3.7) with its hops', async () => {
+    await hubWrite('/entries', 'POST', { entry: exit('nl') })
+    await hubWrite('/entries', 'POST', { entry: exit('de') })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'pick', type: 'selector', default: 'via-nl', client_chains: [{ name: 'via-nl', chain: ['nl', 'de'] }, { chain: ['direct'] }] } })
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'fast', type: 'url-test', url: PROBE, client_chains: [{ chain: ['nl', 'de'] }, { chain: ['de'] }] } })
+    proxies.value = {
+      pick: { name: 'pick', type: 'Selector', all: ['via-nl', 'DIRECT'], now: 'via-nl', udp: false, alive: true, history: [] },
+      fast: { name: 'fast', type: 'URLTest', all: ['chain-4-1', 'de'], now: 'chain-4-1', udp: false, alive: true, history: [] },
+      'via-nl': { name: 'via-nl', type: 'Relay', all: ['nl', 'de'], udp: false, alive: true, history: [] },
+      'chain-4-1': { name: 'chain-4-1', type: 'Relay', all: ['nl', 'de'], udp: false, alive: true, history: [{ time: '2026-11-08T16:45:48Z', delay: 62 }] },
+    } as Record<string, Proxy>
+    const w = await mountView()
+    expect(rowNamed(w, 'pick').get('[data-test="exit-pick"] .pick-name').text()).toBe('via-nl (nl → de)')
+    expect(rowNamed(w, 'fast').get('[data-test="exit-pick"] .pick-name').text()).toBe('chain-4-1 (nl → de), 62 ms')
+  })
+
   it('adds a one-server exit named <group>-1 and saves through the review dialog', async () => {
     const w = await mountView()
     await $(w, 'add-exit').trigger('click')

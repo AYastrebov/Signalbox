@@ -89,6 +89,7 @@
         "source": "Источник",
         "destination": "Назначение",
         "sniffedHost": "Хост из сниффинга",
+        "sniffedProtocol": "Протокол из сниффинга",
         "remote": "Удалённый адрес",
         "original": "Исходное назначение",
         "dnsMode": "Режим DNS",

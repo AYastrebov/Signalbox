@@ -246,13 +246,16 @@ replaced (late `onclose` after a server switch, token resolved after unmount).
 
 ### Mock controller
 
-`mock/data.ts` simulates one upstream shoes 0.3.6 instance: four named
+`mock/data.ts` simulates one upstream shoes 0.3.7 instance: four named
 listeners (`reality`, `hy2`, `trojan`, `local-socks`), leaves plus `DIRECT`
 and `REJECT`, a Selector (`proxy`), a URLTest (`auto`) and a LoadBalance
-(`asia`) group, per-inbound rules, and a connection table that churns.
+(`asia`) group, two Relay nodes (the selector's named two-hop member
+`via-home`, the URL test's unnamed `chain-3-3`), per-inbound rules printed
+as 0.3.7 does (`{"masks":…}`), and a connection table that churns.
 `tick()` mutates everything once a second on a single shared clock (started
 lazily by `ensureClock()`), so `/traffic` and `/connections` totals agree.
-Chains resolve through the groups' current choices, innermost first.
+Chains resolve through the groups' current choices, innermost first; a Relay
+adds its hops, never its own name.
 
 `mock/server.ts` follows upstream `src/clash_api/router.rs`:
 

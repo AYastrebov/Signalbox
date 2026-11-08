@@ -22,9 +22,9 @@ function run(url: string, fetchImpl: (input: string, init?: RequestInit) => Prom
 
 describe('testControllerConnection', () => {
   it('reports the version string as-is on success, sending the secret as a Bearer header', async () => {
-    const fetchImpl = vi.fn(async () => json({ version: 'shoes 0.3.6', meta: false }))
+    const fetchImpl = vi.fn(async () => json({ version: 'shoes 0.3.7', meta: false }))
     const r = await run('http://10.0.0.1:9090/', fetchImpl)
-    expect(r).toEqual({ ok: true, message: 'Connected — shoes 0.3.6' })
+    expect(r).toEqual({ ok: true, message: 'Connected — shoes 0.3.7' })
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://10.0.0.1:9090/version')
     expect(init.headers).toEqual({ Authorization: 'Bearer s3cret' })
@@ -99,6 +99,6 @@ describe('testControllerConnection in Russian', () => {
   it('words the result in the active locale, keeping the controller version verbatim', async () => {
     await setLocale('ru')
     expect(await run('http://c:9090', async () => json({}, 401))).toEqual({ ok: false, message: 'Неверный секрет.' })
-    expect((await run('http://c:9090', async () => json({ version: 'shoes 0.3.6' }))).message).toBe('Подключено — shoes 0.3.6')
+    expect((await run('http://c:9090', async () => json({ version: 'shoes 0.3.7' }))).message).toBe('Подключено — shoes 0.3.7')
   })
 })

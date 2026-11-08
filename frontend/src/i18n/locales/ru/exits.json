@@ -18,6 +18,7 @@
       "selector": "Выбран: {name}",
       "urlTest": "Самый быстрый: {name}",
       "delay": "{name}, {delay}",
+      "chain": "{name} ({hops})",
       "link": "Открыть {name} на странице «Прокси»"
     },
     "usedBy": {
