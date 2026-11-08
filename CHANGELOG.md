@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A tab left open across an upgrade (`install.sh --upgrade`, a new image, a swapped binary) no longer dies on the next page it opens: the old build's chunks are gone, so the panel now offers "shoes-admin was updated. Reload to use the new version." with a Reload button that opens the page asked for. It never reloads by itself. In hub mode the panel also re-reads `/status` every minute while the tab is visible (and when it comes back into view) and offers the reload when `admin_version` changes; a restart of the same version shows nothing.
+
+### Added
+- Hub: `/status` reports `instance_id`, a random id for each `serve` start.
+
 ## [0.3.4] — 2026-11-08
 
 The panel and the hub target shoes 0.3.7 (spec 28, stage A). There's no migration from 0.3.6: an entry in a 0.3.6 shape that 0.3.7 refuses is refused by `shoes check` like any other.

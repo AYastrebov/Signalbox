@@ -3,6 +3,7 @@ import { shallowRef } from 'vue'
 import { fetchHubStatus, hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { clearEntryDrafts } from '../composables/useEntryDraft'
+import { noteHubStatus } from '../lib/app-update'
 import type { HubDirs } from '../types/hub'
 
 /** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
@@ -30,6 +31,8 @@ export const useSessionStore = defineStore('session', () => {
   async function loadFeatures(): Promise<void> {
     try {
       const status = await fetchHubStatus()
+      // The first reply is this tab's baseline; a later sign-in or re-check compares against it.
+      noteHubStatus(status)
       features.value = status.features ?? []
       dirs.value = status.dirs ?? null
     } catch {
