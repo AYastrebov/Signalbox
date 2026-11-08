@@ -1,5 +1,6 @@
 // The entry kinds a form edits, and the schema def each validates against. Kept apart from
 // validate.ts so code that only needs the names doesn't pull in the generated validators.
+import { withWrappedMembers } from './group-members'
 
 /**
  * The entry kinds a form edits, named as the hub's entry kinds (managed.rs `entry_kind`):
@@ -46,6 +47,16 @@ type Obj = Record<string, unknown>
 export function withCurrentKeys(entry: Obj): Obj {
   if (!('global_limits' in entry)) return entry
   return Object.fromEntries(Object.entries(entry).map(([k, v]) => [k === 'global_limits' ? 'global_settings' : k, v]))
+}
+
+/**
+ * The entry as a form or a toggle writes it: withCurrentKeys, and a client group's members
+ * under `client_chains`, each its own `{chain: […]}` alternative (withWrappedMembers): shoes 0.3.7
+ * still reads `client_proxies` but the panel never writes it (spec 28, Exits). The review diff
+ * shows the respelling. Adopt only renames `global_limits`, as the hub does.
+ */
+export function asWritten(entry: Obj): Obj {
+  return withWrappedMembers(withCurrentKeys(entry))
 }
 
 /** A global settings entry's value, under either name: `null` or absent is shoes' defaults. */

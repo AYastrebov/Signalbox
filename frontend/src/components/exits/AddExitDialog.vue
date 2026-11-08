@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Adding an exit (specs/27-protocol-forms.md, "Stage 3", "Adding an exit"): one server, a
 // round-robin group of one inline client named after the exit; or a group of existing exits
-// (and `direct`) of a chosen type. It builds the entry and hands it to the page, whose form
-// does the rest.
+// (and `direct`) of a chosen type, each its own `{chain: [m]}` alternative (shoes 0.3.7,
+// spec 28). It builds the entry and hands it to the page, whose form does the rest.
 import { nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName } from '../../forms/presets'
+import { wrapHop } from '../../forms/group-members'
 import { CLIENT_PROTOCOLS, groupPrefill } from '../../forms/registry'
 import { oneServerExit } from './exit-info'
 
@@ -19,11 +20,10 @@ const props = defineProps<{
 const emit = defineEmits<{ create: [entry: Record<string, unknown>]; close: [] }>()
 const { t } = useI18n()
 
-/** The group types in the order the spec lists them, with their label keys. */
+/** The group types in the order the spec lists them, with their label keys (shoes 0.3.7 has no fallback). */
 const TYPES = [
   { type: 'selector', key: 'exits.type.selector' },
   { type: 'url-test', key: 'exits.type.urlTest' },
-  { type: 'fallback', key: 'exits.type.fallback' },
   { type: 'round-robin', key: 'exits.type.roundRobin' },
 ] as const
 
@@ -73,7 +73,7 @@ function next() {
     client_group: exit,
     // Round robin is shoes' default type: no key for it.
     ...(type.value === 'round-robin' ? {} : { type: type.value }),
-    client_proxies: picked,
+    client_chains: picked.map(wrapHop),
     ...groupPrefill(type.value),
   })
 }

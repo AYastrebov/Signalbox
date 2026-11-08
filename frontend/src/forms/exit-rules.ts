@@ -1,7 +1,9 @@
 // Cross-field rules for exits: inline clients, client groups and chains of exits
-// (specs/27-protocol-forms.md, "Stage 3"). Each rule cites where shoes v0.3.6 refuses the case.
-// Like rules.ts, these are the checks the JSON Schema can't express, and an alias counts as its
-// canonical key.
+// (specs/27-protocol-forms.md, "Stage 3"). Each rule cites where shoes refuses the case: the
+// client rules at v0.3.6, the client group and member rules at v0.3.7 (specs/28-shoes-0.3.7.md,
+// "Panel → Exits"), where a group's members are chains (forms/group-members.ts). Like rules.ts,
+// these are the checks the JSON Schema can't express, and an alias counts as its canonical key.
+import { apiGroup, CHAINS_KEYS, hasBothSpellings, isChainMember, isPool, MEMBER_KEYS, memberControlName, memberExplicitName, membersKey, PROXIES_KEYS, readMembers, type GroupMember } from './group-members'
 import { clientProtocolSpec } from './registry'
 import type { FieldProblem } from './rules'
 
@@ -9,7 +11,6 @@ type Obj = Record<string, unknown>
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const present = (v: unknown) => v !== undefined && v !== null
-const pick = (o: Obj, ...names: string[]) => names.find((n) => n in o)
 const join = (...parts: string[]) => parts.filter((p) => p !== '').join('.')
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
 const msg = (key: string) => `forms.problem.${key}`
@@ -37,13 +38,6 @@ function containsXhttp(p: unknown): boolean {
   const type = typeOf(p)
   if (type === 'xhttp') return true
   return isObj(p) && ['tls', 'reality', 'shadowtls', 'websocket'].includes(type) && containsXhttp(p.protocol)
-}
-
-/** contains_naive (src/config/health.rs:62-72). */
-function containsNaive(p: unknown): boolean {
-  const type = typeOf(p)
-  if (type === 'naiveproxy') return true
-  return isObj(p) && WRAPPERS.has(type) && containsNaive(p.protocol)
 }
 
 /** The host of `host:port`, or null when it is an IP literal (NetLocation::address().hostname()). */
@@ -180,22 +174,6 @@ export function takenNameRules(entry: Obj, key: string, taken: readonly string[]
   return typeof name === 'string' && name !== '' && taken.includes(name) ? [{ path: key, messageKey: msg('nameTaken'), params: { name } }] : []
 }
 
-/** api_group (src/control/catalog.rs:116-118): the built-in `direct` group's controller name. */
-const apiGroup = (name: string) => (name === 'direct' ? 'DIRECT' : name)
-
-/**
- * A member's controller name (catalog.rs:120-129, 244-256): a group by its name, an inline client
- * by its `name`, an unnamed plain direct client as DIRECT. Other unnamed clients get a
- * position-based name that never repeats, so they have none here.
- */
-function memberName(member: unknown): string | undefined {
-  if (typeof member === 'string') return apiGroup(member)
-  if (!isObj(member)) return undefined
-  if (typeof member.name === 'string') return member.name
-  if (typeOf(member.protocol) === 'direct' && !present(member.address) && !present(member.bind_interface)) return 'DIRECT'
-  return undefined
-}
-
 /** A reference to a group by name, and where it sits in the entry. */
 interface Ref {
   name: string
@@ -271,7 +249,7 @@ const serverProtocolRefs: Walk = (value, path, out) => {
  */
 function refsOf(entry: Obj): Ref[] {
   const out: Ref[] = []
-  if ('client_group' in entry) walkKeys(entry, ['client_proxies', 'client_proxy'], '', out, chainRefs)
+  if ('client_group' in entry) walkKeys(entry, [...MEMBER_KEYS], '', out, chainRefs)
   // A rule-set group's items are expressions, never chains (groups.rs:507-542 at v0.3.7); a
   // remote source's download.client_chain comes with stage B (spec 28 B11).
   else if ('rule_source_group' in entry) return out
@@ -293,10 +271,15 @@ export function groupReferences(entry: Obj): string[] {
 /** The keys whose values hold inline clients: chains, pools, group members, hops (names.rs `inline_client_names`). */
 const CLIENT_KEYS = new Set(['client_proxies', 'client_proxy', 'client_chains', 'client_chain', 'dest_client_chain', 'peer_client_chain', 'chain', 'pool'])
 
-function namedClients(value: unknown, path: string, inChain: boolean, out: Ref[]) {
-  if (Array.isArray(value)) value.forEach((v, i) => namedClients(v, join(path, String(i)), inChain, out))
+/** `members`: the value is a client group's members, where a `{name, chain}` names a chain. */
+function namedClients(value: unknown, path: string, inChain: boolean, out: Ref[], members = false) {
+  if (Array.isArray(value)) value.forEach((v, i) => namedClients(v, join(path, String(i)), inChain, out, members))
   else if (isObj(value) && value.action !== 'block') {
-    if (inChain && 'protocol' in value && !('chain' in value) && !('pool' in value)) {
+    if (members && 'chain' in value) {
+      // A named member chain claims a controller name (catalog.rs:237-243 at v0.3.7).
+      if (typeof value.name === 'string') out.push({ name: value.name, path: join(path, 'name') })
+      namedClients(value.chain, join(path, 'chain'), true, out)
+    } else if (inChain && 'protocol' in value && !('chain' in value) && !('pool' in value)) {
       if (typeof value.name === 'string') out.push({ name: value.name, path: join(path, 'name') })
       if (isObj(value.protocol)) namedClients(value.protocol.peer_client_chain, join(path, 'protocol', 'peer_client_chain'), true, out)
     } else {
@@ -309,42 +292,45 @@ function namedClients(value: unknown, path: string, inChain: boolean, out: Ref[]
  * The explicit `name` of every inline client in an entry, and where it sits: the walk shoes uses
  * for inline clients (src/config/client_visit.rs, mirrored by names.rs `inline_client_names`).
  * A client is an object with a `protocol` in a chain, pool or member position; a block rule's
- * chains are dropped (rules.rs:229-263).
+ * chains are dropped (rules.rs:229-263). A client group's named member chains are listed too,
+ * since they claim a controller name as well (names.rs `member_names`).
  */
 export function inlineClientNames(entry: Obj): Array<{ name: string; path: string }> {
   const out: Ref[] = []
-  namedClients(entry, '', false, out)
+  if (!('client_group' in entry)) {
+    namedClients(entry, '', false, out)
+    return out
+  }
+  for (const [k, v] of Object.entries(entry)) {
+    if ((CHAINS_KEYS as readonly string[]).includes(k)) namedClients(v, k, true, out, true)
+    else namedClients(v, k, CLIENT_KEYS.has(k), out)
+  }
   return out
-}
-
-/** An inline client a name reaches, and whether a fallback group lies on the way. */
-interface Reached {
-  client: Obj
-  fallback: boolean
 }
 
 const DIRECT_CLIENT: Obj = { protocol: { type: 'direct' } }
 
-/** resolve_client_groups_topologically (validate.rs:447-531): a group's clients, recursively. */
-function reach(name: string, groups: Map<string, Obj>, seen: Set<string>, fallback: boolean): Reached[] {
-  // validate.rs:98-101: `direct` is built in.
-  if (name === 'direct') return [{ client: DIRECT_CLIENT, fallback }]
+/**
+ * resolve_client_groups_topologically (validate.rs:699-757 at v0.3.7): every inline client a
+ * group reaches, through every hop of every member chain, recursively.
+ */
+function reach(name: string, groups: Map<string, Obj>, seen: Set<string>): Obj[] {
+  // validate.rs:115-123: `direct` is built in.
+  if (name === 'direct') return [DIRECT_CLIENT]
   const entry = groups.get(name)
   if (!entry || seen.has(name)) return []
   const next = new Set(seen).add(name)
-  const viaFallback = fallback || entry.type === 'fallback'
-  const key = pick(entry, 'client_proxies', 'client_proxy')
-  return asList(key ? entry[key] : undefined).flatMap((m) => selection(m, groups, next, viaFallback))
+  return readMembers(entry).flatMap((m) => m.hops.flatMap((hop) => hopClients(hop, groups, next)))
 }
 
-function selection(member: unknown, groups: Map<string, Obj>, seen: Set<string>, fallback: boolean): Reached[] {
-  if (typeof member === 'string') return reach(member, groups, seen, fallback)
-  return isObj(member) ? [{ client: member, fallback }] : []
+function selection(member: unknown, groups: Map<string, Obj>, seen: Set<string>): Obj[] {
+  if (typeof member === 'string') return reach(member, groups, seen)
+  return isObj(member) ? [member] : []
 }
 
 /** The inline clients a group name reaches, recursively; a cycle or an unknown name adds none. */
 export function expandGroup(name: string, groups: Map<string, Obj>): Obj[] {
-  return reach(name, groups, new Set(), false).map((r) => r.client)
+  return reach(name, groups, new Set())
 }
 
 /** Whether `from` reaches `to` through group references, WireGuard peer chains included. */
@@ -356,25 +342,10 @@ function reaches(from: string, to: string, groups: Map<string, Obj>, seen = new 
   return !!entry && groupReferences(entry).some((r) => reaches(r, to, groups, seen))
 }
 
-/** The clients one hop holds once its groups are expanded (expand_chain_hop, validate.rs:2408-2440). */
-function hopClients(hop: unknown, groups: Map<string, Obj>): Reached[] {
-  if (isObj(hop) && 'pool' in hop) return asList(hop.pool).flatMap((s) => selection(s, groups, new Set(), false))
-  return selection(hop, groups, new Set(), false)
-}
-
-/**
- * has_dynamic_carrier (src/config/health.rs:52-60): a WireGuard client whose peer_client_chain has
- * a hop of more than one client, at any depth.
- */
-function dynamicCarrier(client: Obj, groups: Map<string, Obj>, depth = 0): boolean {
-  const p = client.protocol
-  if (depth > 16 || typeOf(p) !== 'wireguard' || !isObj(p) || !present(p.peer_client_chain)) return false
-  const chain = p.peer_client_chain
-  const hops = isObj(chain) && 'chain' in chain ? asList(chain.chain) : asList(chain)
-  return hops.some((hop) => {
-    const clients = hopClients(hop, groups)
-    return clients.length > 1 || clients.some((c) => dynamicCarrier(c.client, groups, depth + 1))
-  })
+/** The clients one hop holds once its groups are expanded (compiler.rs expand at v0.3.7). */
+function hopClients(hop: unknown, groups: Map<string, Obj>, seen = new Set<string>()): Obj[] {
+  if (isPool(hop)) return asList(hop.pool).flatMap((s) => selection(s, groups, seen))
+  return selection(hop, groups, seen)
 }
 
 const PROBE_MAX_BYTES = 2048
@@ -440,27 +411,29 @@ const URL_TEST_KEYS = ['url', 'interval', 'timeout', 'tolerance', 'lazy']
  * The checks for one `client_group` entry. `groups` maps every client group name, from every
  * source, to its entry; the entry itself may be in it under its old or new name. `taken` holds
  * the controller names other entries claim (servers, TUNs, groups and their inline clients).
- * Inline members get clientRules too.
+ * Members are read as shoes 0.3.7 reads them (forms/group-members.ts): each member's hops are
+ * checked as a chain, and inline clients get clientRules too.
  */
 export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: string[] = []): FieldProblem[] {
   const out: FieldProblem[] = []
   const kind = typeof entry.type === 'string' ? entry.type : 'round-robin'
   const own = typeof entry.client_group === 'string' ? entry.client_group : ''
-  const key = pick(entry, 'client_proxies', 'client_proxy') ?? 'client_proxies'
-  const value = entry[key]
-  const members = asList(value)
-  const memberPath = (i: number) => (Array.isArray(value) ? join(key, String(i)) : key)
+  const key = membersKey(entry) ?? 'client_chains'
+  const members = readMembers(entry)
 
-  // config/types/groups.rs:100-117: each type's own fields, refused on the others.
+  // groups.rs:185-188 at v0.3.7: one spelling or the other.
+  if (hasBothSpellings(entry)) {
+    const proxies = PROXIES_KEYS.find((k) => k in entry)!
+    out.push({ path: proxies, messageKey: msg('exit.membersBothSpellings') })
+  }
+  // groups.rs:205-219: each type's own fields, refused on the others.
   if (present(entry.default) && kind !== 'selector') out.push({ path: 'default', messageKey: msg('exit.defaultSelectorOnly') })
   for (const k of URL_TEST_KEYS) {
     if (present(entry[k]) && kind !== 'url-test') out.push({ path: k, messageKey: msg('exit.urlTestOnly') })
   }
-  // groups.rs:87-91: health_check is parsed when present, so even null is refused elsewhere.
-  if ('health_check' in entry && kind !== 'fallback') out.push({ path: 'health_check', messageKey: msg('exit.healthCheckFallbackOnly') })
 
   if (kind === 'url-test') {
-    // groups.rs:126-136 (defaults) and UrlTestConfig::validate, groups.rs:147-166.
+    // groups.rs:220-229 (defaults) and UrlTestConfig::validate, groups.rs:244-262.
     if (!present(entry.url)) out.push({ path: 'url', messageKey: msg('exit.probeUrlRequired') })
     else if (!probeUrlOk(entry.url)) out.push({ path: 'url', messageKey: msg('exit.probeUrl') })
     const interval = entry.interval ?? 300
@@ -470,55 +443,37 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
       out.push({ path: 'timeout', messageKey: msg('exit.urlTestTimeout') })
     }
   }
-  if (kind === 'fallback') {
-    // groups.rs:118-122 and HealthCheckConfig::validate (src/control/health.rs:55-66).
-    const hc = entry.health_check
-    if (!isObj(hc)) out.push({ path: 'health_check', messageKey: msg('exit.healthCheckRequired') })
-    else {
-      if (!present(hc.url)) out.push({ path: 'health_check.url', messageKey: msg('exit.probeUrlRequired') })
-      else if (!probeUrlOk(hc.url)) out.push({ path: 'health_check.url', messageKey: msg('exit.probeUrl') })
-      if (!inRange(hc.interval_secs, 1, 86_400)) out.push({ path: 'health_check.interval_secs', messageKey: msg('exit.interval') })
-      if (!inRange(hc.timeout_ms ?? 5000, 1, 32_767)) out.push({ path: 'health_check.timeout_ms', messageKey: msg('exit.checkTimeout') })
-      if (!inRange(hc.expected_status ?? 204, 100, 599)) out.push({ path: 'health_check.expected_status', messageKey: msg('exit.expectedStatus') })
-    }
-  }
 
   if (kind === 'selector') {
-    // catalog.rs:301-306: inline selector members need a name.
-    members.forEach((m, i) => {
-      if (isObj(m) && typeof m.name !== 'string') out.push({ path: memberPath(i), messageKey: msg('exit.selectorMemberName') })
-    })
+    // catalog.rs:233-236: a selector member needs an explicit name (explicit_name,
+    // groups.rs:72-78): a group, a named inline client or a named chain.
+    for (const m of members) if (memberExplicitName(m) === undefined) out.push({ path: m.path, messageKey: msg('exit.selectorMemberName') })
   }
-  if (kind === 'selector' || kind === 'url-test' || kind === 'fallback') {
-    // Nonempty, distinct members: selector (control/selection.rs:170-190), URL test
-    // (control/url_test.rs:116-121) and fallback (catalog.rs:283-289). Round robin allows repeats.
+  if (kind === 'selector' || kind === 'url-test') {
+    // Nonempty, distinct members by controller name: selector (control/selection.rs:150-170)
+    // and URL test (control/url_test.rs:72-77). Round robin allows repeats.
     if (members.length === 0) out.push({ path: key, messageKey: msg('exit.membersEmpty') })
     const seen = new Set<string>()
-    members.forEach((m, i) => {
-      const name = memberName(m)
-      if (name === undefined) return
-      if (seen.has(name)) out.push({ path: memberPath(i), messageKey: msg('exit.membersDistinct'), params: { name } })
+    for (const m of members) {
+      const name = memberControlName(m)
+      if (name === undefined) continue
+      if (seen.has(name)) out.push({ path: m.path, messageKey: msg('exit.membersDistinct'), params: { name } })
       seen.add(name)
-    })
+    }
   }
   if (kind === 'selector' && typeof entry.default === 'string') {
-    // selection.rs:178-182, with catalog.rs:308-315 mapping `direct` to DIRECT.
-    const names = members.map(memberName)
+    // selection.rs:150-170, with catalog.rs:307-314 mapping `direct` to DIRECT.
+    const names = members.map(memberControlName)
     if (!names.includes(entry.default) && !names.includes(apiGroup(entry.default))) {
       out.push({ path: 'default', messageKey: msg('exit.defaultNotMember') })
     }
   }
 
-  // validate.rs:216-221 with health.rs:16-50: once a fallback lies on the way to any of the
-  // group's clients, none may be a WireGuard exit with more than one carrier path.
-  const reached = members.map((m) => selection(m, groups, new Set(own ? [own] : []), kind === 'fallback'))
-  if (reached.flat().some((r) => r.fallback)) {
-    reached.forEach((clients, i) => {
-      if (clients.some((c) => dynamicCarrier(c.client, groups))) out.push({ path: memberPath(i), messageKey: msg('exit.fallbackWireguard') })
-    })
-  }
+  // validate.rs:730-737: each member is compiled as a chain of its own, its hops checked by
+  // position (compiler.rs:211, composition.rs:63-85). A member's references are checked below.
+  for (const m of members) out.push(...memberHopRules(m, groups))
 
-  // validate.rs:447-476: unknown references, then cycles (Kahn's sort), self-references included.
+  // validate.rs:699-726 and :865: unknown references, then cycles (Kahn's sort), self-references included.
   for (const ref of refsOf(entry)) {
     if (ref.name === 'direct') continue
     if (ref.name === own) out.push({ path: ref.path, messageKey: msg('exit.selfReference') })
@@ -526,8 +481,8 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
     else if (own && reaches(ref.name, own, groups)) out.push({ path: ref.path, messageKey: msg('exit.cycle'), params: { name: ref.name } })
   }
 
-  // catalog.rs:205-265: the group's name, then each inline client's, claims a controller name,
-  // one namespace with servers, TUNs and other groups ("invalid or duplicate control name").
+  // catalog.rs:222-283: the group's name, then each named chain's and inline client's, claims a
+  // controller name, one namespace with servers, TUNs and other groups ("invalid or duplicate control name").
   const claimed = new Set([...taken, ...(own ? [own] : [])])
   for (const c of inlineClientNames(entry)) {
     if (RESERVED_NAMES.has(c.name)) out.push({ path: c.path, messageKey: msg('nameReserved'), params: { name: c.name } })
@@ -535,8 +490,42 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
     claimed.add(c.name)
   }
 
-  members.forEach((m, i) => {
-    if (isObj(m)) out.push(...clientRules(m, memberPath(i)))
+  for (const m of members) {
+    m.hops.forEach((hop, i) => {
+      if (isObj(hop) && !isPool(hop) && !isChainMember(hop)) out.push(...clientRules(hop, m.hopPath(i)))
+      if (isPool(hop)) asList(hop.pool).forEach((c, j) => isObj(c) && out.push(...clientRules(c, Array.isArray(hop.pool) ? join(m.hopPath(i), 'pool', String(j)) : join(m.hopPath(i), 'pool'))))
+    })
+  }
+  return out
+}
+
+/** One member's hops as a chain: empty, an empty pool, then each hop's position (no reference checks). */
+function memberHopRules(m: GroupMember, groups: Map<string, Obj>): FieldProblem[] {
+  const out: FieldProblem[] = []
+  // A wrapper's `chain: []` doesn't parse (OneOrSome of hops, groups.rs:95-99).
+  if (m.hops.length === 0) return [{ path: isChainMember(m.value) ? join(m.path, 'chain') : m.path, messageKey: msg('exit.chainEmpty') }]
+  m.hops.forEach((hop, i) => {
+    if (isPool(hop) && asList(hop.pool).length === 0) out.push({ path: join(m.hopPath(i), 'pool'), messageKey: msg('exit.chainEmpty') })
+  })
+  out.push(...positionRules(m.hops.map((hop) => hopClients(hop, groups)), m.hopPath))
+  return out
+}
+
+/**
+ * validate_position (composition.rs:51-85 at v0.3.7, and compiler.rs:237-253 before lowering):
+ * past hop 0, no direct, WireGuard or XHTTP over QUIC (H3), and no QUIC key_exchange_groups
+ * (client.rs:385-399). A hop's group counts with every client it reaches, every hop of its member
+ * chains included: all of them sit at hop 1 or later (plan_ops.rs walk_positions).
+ */
+function positionRules(expanded: Obj[][], at: (i: number) => string): FieldProblem[] {
+  const out: FieldProblem[] = []
+  expanded.forEach((clients, i) => {
+    if (i === 0) return
+    const path = at(i)
+    if (clients.some((c) => typeOf(c.protocol) === 'wireguard')) out.push({ path, messageKey: msg('exit.wireguardHop0') })
+    if (clients.some((c) => clientTransport(c) === 'quic' && containsXhttp(c.protocol))) out.push({ path, messageKey: msg('exit.xhttpH3Hop0') })
+    if (clients.some((c) => typeOf(c.protocol) === 'direct')) out.push({ path, messageKey: msg('exit.directHop0') })
+    if (clients.some((c) => isObj(c.quic_settings) && present(c.quic_settings.key_exchange_groups))) out.push({ path, messageKey: msg('exit.quicKexHop0') })
   })
   return out
 }
@@ -559,40 +548,14 @@ export function chainRules(hops: unknown[], groups: Map<string, Obj>, path: stri
   const expanded = hops.map((hop, i) => {
     const at = join(path, String(i))
     // validate.rs:2318-2346: a hop's group must exist.
-    const names = typeof hop === 'string' ? [{ name: hop, path: at }] : isObj(hop) && 'pool' in hop ? asList(hop.pool).flatMap((s, j) => (typeof s === 'string' ? [{ name: s, path: Array.isArray(hop.pool) ? join(at, 'pool', String(j)) : join(at, 'pool') }] : [])) : []
+    const names = typeof hop === 'string' ? [{ name: hop, path: at }] : isPool(hop) ? asList(hop.pool).flatMap((s, j) => (typeof s === 'string' ? [{ name: s, path: Array.isArray(hop.pool) ? join(at, 'pool', String(j)) : join(at, 'pool') }] : [])) : []
     for (const n of names) {
       if (n.name !== 'direct' && !groups.has(n.name)) out.push({ path: n.path, messageKey: msg('exit.unknownGroup'), params: { name: n.name } })
     }
     // The schema's pool has minItems 1; shoes can't parse an empty one.
-    if (isObj(hop) && 'pool' in hop && asList(hop.pool).length === 0) out.push({ path: join(at, 'pool'), messageKey: msg('exit.chainEmpty') })
+    if (isPool(hop) && asList(hop.pool).length === 0) out.push({ path: join(at, 'pool'), messageKey: msg('exit.chainEmpty') })
     return hopClients(hop, groups)
   })
-
-  expanded.forEach((clients, i) => {
-    if (i === 0) return
-    const at = join(path, String(i))
-    // validate_connector_positions (validate.rs:2234-2296): WireGuard, XHTTP over QUIC (H3) and
-    // direct only at hop 0.
-    if (clients.some((c) => typeOf(c.client.protocol) === 'wireguard')) out.push({ path: at, messageKey: msg('exit.wireguardHop0') })
-    if (clients.some((c) => clientTransport(c.client) === 'quic' && containsXhttp(c.client.protocol))) out.push({ path: at, messageKey: msg('exit.xhttpH3Hop0') })
-    if (clients.some((c) => typeOf(c.client.protocol) === 'direct')) out.push({ path: at, messageKey: msg('exit.directHop0') })
-    // expand_client_chain (validate.rs:2356-2366) with client.rs:385-399: QUIC
-    // key_exchange_groups only at hop 0.
-    if (clients.some((c) => isObj(c.client.quic_settings) && present(c.client.quic_settings.key_exchange_groups))) {
-      out.push({ path: at, messageKey: msg('exit.quicKexHop0') })
-    }
-  })
-
-  // health.rs:16-50 (validate.rs:2229): with a fallback anywhere in the chain, no WireGuard exit
-  // with several carrier paths, and no NaiveProxy after a hop of more than one client.
-  if (expanded.flat().some((c) => c.fallback)) {
-    let multiple = false
-    expanded.forEach((clients, i) => {
-      const at = join(path, String(i))
-      if (clients.some((c) => dynamicCarrier(c.client, groups))) out.push({ path: at, messageKey: msg('exit.fallbackWireguard') })
-      if (multiple && clients.some((c) => containsNaive(c.client.protocol))) out.push({ path: at, messageKey: msg('exit.fallbackNaive') })
-      multiple ||= clients.length > 1
-    })
-  }
+  out.push(...positionRules(expanded, (i) => join(path, String(i))))
   return out
 }

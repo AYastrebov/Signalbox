@@ -152,10 +152,13 @@ Ships in one PR with the pin bump.
   - Files: `GlobalView.vue`, `global-info.ts`, `forms/registry/global.ts`, `forms/global-rules.ts` (messages start `global_settings.`), `LimitsForm.vue`, `useEntriesPage.ts`.
 - **Exits:**
   - The group types are round robin, selector and URL test. Fallback and its `health_check` section go from `AddExitDialog.vue`, `forms/registry/client/group.ts`, `forms/exit-rules.ts`, `EntryForm.vue`, `ExitsView.vue:124` and `ExitRow.vue`. The `exits.type.fallback`, `exits.pick.fallback` and `exit.healthCheck*` keys go too.
-  - The form writes `client_chains: [{chain: [m1]}, {chain: [m2]}, …]`, each member wrapped, including a one-server exit's single inline client.
-  - It reads `client_proxies`/`client_proxy` too (0.3.7 still accepts them, and shoes logs a deprecation warning for them). It writes `client_chains` on save, and the review diff shows the respelling.
-  - A member the editor can't express as one hop (a multi-hop chain, a pool) shows as a YAML member card and is kept unchanged.
-  - `exit-rules.ts` checks members through the wrapper, with stage 3's hop rules inside each chain.
+  - The form writes `client_chains: [{chain: [m1]}, {chain: [m2]}, …]`, each member wrapped, including a one-server exit's single inline client. The Add dialog writes groups of existing exits the same way.
+  - Reading follows `OneOrSome<ClientGroupMember>` (`groups.rs:149-155`, tried as One first): a plain list of hops (`client_chains: [a, b]`, no `{chain}` item and no inner list) is one member, the chain a → b; a list with a `{chain}` or a list item is a list of members; `{name, chain}` is a named member.
+  - It reads `client_proxies`/`client_proxy` too (0.3.7 still accepts them, and shoes logs a deprecation warning for them), each item an alternative. A row opens respelled (`entry-kinds.ts` `asWritten`, through `group-members.ts` `withWrappedMembers`): each item becomes its own `{chain: [m]}`, and a plain list of hops becomes `[{chain: [a, b]}]`, its hops unchanged. Saving or toggling the row writes that, and the review diff shows the respelling. Adopt keeps a YAML entry as written, as the hub does. A group with both spellings is refused (`groups.rs:185-188`) and left as it is, with `client_proxies` in Other fields.
+  - A member the editor can't express as one hop (a multi-hop chain, a pool, a named chain) shows as a YAML member card and is kept unchanged until the operator types in it.
+  - `exit-rules.ts` checks members through the wrapper. Each member's hops get stage 3's position rules (direct, WireGuard and XHTTP over QUIC only at hop 0, QUIC key exchange groups only at hop 0), since shoes compiles each member as a chain and checks positions there, whether or not anything routes through the group (`validate.rs:730-737`, `compiler.rs:211`, `composition.rs:63-85`). A group reached at a later hop counts with every client of every hop of its members. Native QUIC clients (Hysteria2, TUIC) are refused past hop 0 too (`compiler.rs:242`), but the forms don't offer them until B5.
+  - Members are compared by controller name (`catalog.rs:142-156`): a wrapper and a bare name are one member, and an unnamed plain direct client is DIRECT. A selector (`selection.rs:150-170`) and a URL test (`url_test.rs:72-77`) refuse a repeat; a round robin allows it. A selector member needs an explicit name (`catalog.rs:233-236`), so an unnamed multi-hop or pooled member is refused there. A named member claims a controller name, like an inline client.
+  - The fallback-only rules go with Fallback: `config/health.rs` is gone at 0.3.7.
   - The round robin help text says each listed member gets one turn, and a nested group keeps its own policy.
 - **DNS** (`DnsServerCard.vue`, `forms/routing-rules.ts`):
   - **Through a chain of exits** writes `[a, b]`, a chain a → b, as a rule's `client_chain` is. Its hop checks are stage 3's: direct and WireGuard only at hop 0. `stage4/dns-tls.json`'s `["nl", "de"]` still passes.
@@ -176,11 +179,12 @@ Written by `exit-fixtures.spec.ts` and `stage4-fixtures.spec.ts`, as today, and 
 - Changed:
   - `stage4/rule-set-files.json` and the `source-*` fixtures use `rule_source_group`.
   - The `expect` substrings follow the research's "E2E evidence": `limits-grace-long`, `limits-window-small`, `masks-empty`, `policy-group-as-mask` (through `{rule_source_group: policy}`), `unknown-rule-group-mask` ("unknown rule source group: nope"). `limits-twice` too, if its substring names `global_limits`.
-  - Every exit fixture's groups use wrapped `client_chains`.
+  - Every exit fixture's groups use wrapped `client_chains`, and so do the stage 4 fixtures' exits (built with `oneServerExit`).
 - Replaced: `rule-group-mixed.json` and `source-group-in-rules.json` (0.3.7 accepts both) by `rule-group-bare-string.json` and `source-group-as-listener-rules.json`.
 - Added with Task 5: `stage4-refused/source-group-shares-name.json` (a `rule_group` and a `rule_source_group` with one name, with `hub`) and `stage4-refused/source-group-cycle.json`.
 - Added:
-  - `exits/group-chains.json` (selector and URL test with wrapped members, a one-server exit);
+  - `exits/group-chains.json` (selector and URL test with wrapped members, a one-server exit, a selector whose default is a named chain, and a pool member);
+  - `exits-refused/url-test-duplicate-members.json`, `exits-refused/selector-duplicate-members.json` (a wrapper and a bare name, or two wrappers, of one group) and `exits-refused/member-chain-direct-past-hop-0.json` (a member chain `[nl, direct]` in a group nothing routes through);
   - `stage4/dns-alternatives.json`, `stage4/global-settings.json`;
   - `stage4-refused/dns-chain-direct-hop1.json`;
   - `stage4-refused/global-settings-and-limits.json` (with `hub`, since `name_clashes` reports it too).

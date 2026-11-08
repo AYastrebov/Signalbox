@@ -25,7 +25,6 @@ import {
   DNS_GROUP_FIELDS,
   GROUP_TYPE_KEYS,
   groupPrefill,
-  HEALTH_CHECK_FIELDS,
   LISTENER_FIELDS,
   protocolSpec,
   QUIC_SETTINGS_FIELDS,
@@ -38,6 +37,7 @@ import {
 import { effectiveTransport, fieldRules, tunRules, withSchema, type FieldProblem } from '../../forms/rules'
 import { validateEntry } from '../../forms/validate'
 import { ENTRY_DEFS, type EntryKind } from '../../forms/entry-kinds'
+import { memberExplicitName, readMembers } from '../../forms/group-members'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import AddressField from './AddressField.vue'
 import CertificateSourceForm from './CertificateSourceForm.vue'
@@ -244,7 +244,7 @@ function onProtocol(p: Obj) {
 }
 
 // A group type switch keeps the members and drops the keys the new type refuses
-// (groups.rs:100-117), holding them in session memory so switching back restores them; a type
+// (groups.rs:205-219 at v0.3.7), holding them in session memory so switching back restores them; a type
 // that needs a key it doesn't have yet gets its starting value (groupPrefill).
 const groupMemory = new Map<string, unknown>()
 const typeKeyOf = (e: Obj) => (typeof e.type === 'string' ? e.type : 'round-robin')
@@ -268,15 +268,12 @@ function onGroupType(next: Obj): Obj {
   return out
 }
 
-// A selector's `default`: one of its members' names; unset, the first member is picked
-// (src/control/selection.rs:178-201).
-const membersKey = computed(() => (Object.hasOwn(entry.value, 'client_proxy') && !Object.hasOwn(entry.value, 'client_proxies') ? 'client_proxy' : 'client_proxies'))
+// A selector's `default`: one of its members' names (a group's, a named client's or a named
+// chain's, through the wrapper); unset, the first member is picked (src/control/selection.rs at v0.3.7).
 const memberNames = computed(() => {
-  const v = entry.value[membersKey.value]
-  const list = Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]
   const out: string[] = []
-  for (const m of list) {
-    const n = typeof m === 'string' ? m : isObj(m) && typeof m.name === 'string' ? m.name : ''
+  for (const m of readMembers(entry.value)) {
+    const n = memberExplicitName(m)
     if (n && !out.includes(n)) out.push(n)
   }
   return out
@@ -285,8 +282,6 @@ const defaultValue = computed(() => (typeof entry.value.default === 'string' ? e
 const defaultChoices = computed(() => (defaultValue.value && !memberNames.value.includes(defaultValue.value) ? [...memberNames.value, defaultValue.value] : memberNames.value))
 // Claimed only while the field shows; a stray `default` sits in Other fields, which claims it.
 const defaultProblems = useProblems(() => (group.value && groupType.value === 'selector' ? 'default' : []))
-const healthValue = computed<Obj>(() => (isObj(entry.value.health_check) ? entry.value.health_check : {}))
-const healthParts = computed(() => schemasOf('health_check').flatMap((s) => expand(s, siblingsOf(healthValue.value), root)))
 
 function onAddress(key: string, v: { address: string | string[] | undefined; path: string | undefined }) {
   update(withKey(withKey(entry.value, key, v.address), 'path', v.path))
@@ -361,10 +356,10 @@ defineExpose({ submit })
       :parts="parts"
       :segments="[]"
       name="root"
-      :custom="['client_proxies', 'default', 'health_check']"
+      :custom="['client_chains', 'default']"
       @update="update"
     >
-      <template #field-client_proxies="{ fieldKey }">
+      <template #field-client_chains="{ fieldKey }">
         <MembersSection :value="entry[fieldKey]" :segments="[fieldKey]" :selector="groupType === 'selector'" @update="update(withKey(entry, fieldKey, $event))" />
       </template>
       <template #field-default>
@@ -390,20 +385,6 @@ defineExpose({ submit })
             </select>
           </template>
         </FieldShell>
-      </template>
-      <template #field-health_check="{ fieldKey }">
-        <fieldset class="entry-section" data-section="health_check">
-          <legend class="entry-section-title">{{ t('forms.field.healthCheck') }}</legend>
-          <p class="entry-section-help">{{ t('forms.help.healthCheck') }}</p>
-          <FieldGroup
-            :value="healthValue"
-            :fields="HEALTH_CHECK_FIELDS"
-            :parts="healthParts"
-            :segments="[fieldKey]"
-            name="health_check"
-            @update="update(withKey(entry, fieldKey, $event))"
-          />
-        </fieldset>
       </template>
     </FieldGroup>
     <FieldGroup

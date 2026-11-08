@@ -2,8 +2,12 @@
   "entries": [
     {
       "client_group": "GLOBAL",
-      "client_proxies": [
-        "direct"
+      "client_chains": [
+        {
+          "chain": [
+            "direct"
+          ]
+        }
       ]
     }
   ],

@@ -8,7 +8,7 @@ const RouterLink = { props: ['to'], template: '<a class="link-stub"><slot /></a>
 
 const item = (usedBy: ExitItem['usedBy']): ExitItem => ({
   key: 'panel:1',
-  row: { source: 'panel', id: 1, enabled: true, kind: 'client_group', entry: { client_group: 'nl', client_proxies: ['direct'] } } as unknown as ExitItem['row'],
+  row: { source: 'panel', id: 1, enabled: true, kind: 'client_group', entry: { client_group: 'nl', client_chains: [{ chain: ['direct'] }] } } as unknown as ExitItem['row'],
   label: 'nl',
   named: true,
   typeLabel: 'Round robin',

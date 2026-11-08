@@ -1,18 +1,22 @@
 [
   {
     "client_group": "anytls-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "anytls-exit-1",
-        "address": "203.0.113.15:443",
-        "protocol": {
-          "type": "tls",
-          "sni_hostname": "www.example.com",
-          "protocol": {
-            "type": "anytls",
-            "password": "anytls-secret"
+        "chain": [
+          {
+            "name": "anytls-exit-1",
+            "address": "203.0.113.15:443",
+            "protocol": {
+              "type": "tls",
+              "sni_hostname": "www.example.com",
+              "protocol": {
+                "type": "anytls",
+                "password": "anytls-secret"
+              }
+            }
           }
-        }
+        ]
       }
     ]
   }

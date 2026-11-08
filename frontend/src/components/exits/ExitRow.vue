@@ -27,7 +27,7 @@ export interface ExitItem {
   draft?: boolean
   label: string
   named: boolean
-  /** Round robin, Selector, URL test or Fallback (an unknown type as written). */
+  /** Round robin, Selector or URL test (an unknown type as written). */
   typeLabel: string
   members: string[]
   /** The controller's current choice, where shoes has one. */
