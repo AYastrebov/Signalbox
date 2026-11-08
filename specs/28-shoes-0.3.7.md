@@ -118,10 +118,12 @@ Ships in one PR with the pin bump.
 ### Restart rules (`impact.rs`)
 
 - `rule_cache_dir` under `global_settings` (or the alias): adding, changing or removing it is a restart ("changing rule_cache_dir requires a restart", `src/process.rs:64-70`).
-- Managed TUN: when `auto_route` is true on the old or the new side of a TUN, a change to any key in the compared spec is a restart (`src/desktop/linux/spec.rs:15-27`, refused at `src/desktop/linux/mod.rs:184-190`). The keys are:
-  - `device_name`, `name`, `address`, `netmask`, `addresses`, `mtu`, `segmentation_offload`;
+- Managed TUN: when `auto_route` is true on the old or the new side of a TUN, a change to any key in the compared spec is a restart (`src/desktop/linux/spec.rs:15-27`, built at `:171-184`, refused at `src/desktop/linux/mod.rs:184-190`). The keys are:
+  - `device_name`, `addresses`, `mtu`, `segmentation_offload`;
   - `route_address`, `route_exclude_address`, `bootstrap_dns`;
   - `auto_redirect`, `auto_dns`, `dns_hijack`, `icmp_enabled`, `linux`.
+
+  The entry's `name` isn't in the spec (`Spec.name` is the `device_name`), and a managed TUN refuses `address` and `netmask` (`spec.rs:69-73`), so those three aren't compared.
 
   `auto_route` itself stays in `TUN_RESTART_KEYS`. Without `auto_route`, these keys keep today's reload behaviour.
 - The citation comments move to v0.3.7 lines.
@@ -129,7 +131,7 @@ Ships in one PR with the pin bump.
 ### Supervisor
 
 - `read_version` runs `shoes -V`, which prints one line (`shoes 0.3.7`). `--version` prints three (research §2.3).
-- **Reload results that no apply asked for.** shoes reloads itself when a remote rule source refreshes, under `--no-reload` too (research §2.1). A `Servers ready` or `Reload rejected; …` line that arrives while no apply is in flight is logged and otherwise ignored: info for `Servers ready`, warn with shoes' message for a rejection. It doesn't set `status.last_error` (today `supervisor.rs:370` sets it) and doesn't count as any apply's answer. The pipeline marks the window from its signal to the end of its confirm, and the supervisor reads that mark.
+- **Reload results that no apply asked for.** shoes reloads itself when a remote rule source refreshes, under `--no-reload` too (research §2.1). A `Servers ready` or `Reload rejected; …` line that arrives while no apply is in flight is logged and otherwise ignored: info for `Servers ready`, warn with shoes' message for a rejection. It doesn't set `status.last_error` (today `supervisor.rs:370` sets it) and doesn't count as any apply's answer. The pipeline marks the window from its signal to the end of its confirm, and the supervisor reads that mark: `Supervisor::apply_window()` returns a guard that holds an atomic count open until it's dropped. A silent run keeps its guard with its kept event stream, so its late answer still counts until the next run takes it. A `Servers ready` while shoes is starting is its startup, and always counts.
 - Inside that window the supervisor can't tell the two apart, and that's accepted. shoes reloads from the files on disk, which are the apply's files from the swap on, so a `Servers ready` there tells the truth about the file the apply wrote.
 
 ### Panel
