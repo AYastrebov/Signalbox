@@ -27,6 +27,7 @@ export const ENTRY_DEFS = {
   dns_group: 'dnsGroupEntry',
   certificate_source: 'certificateSourceEntry',
   pem: 'pemEntry',
-  global_limits: 'globalLimitsEntry',
+  // shoes 0.3.7 reads `global_limits` as an alias of `global_settings` (groups.rs:712-730).
+  global_limits: 'globalSettingsEntry',
   cache_file: 'cacheFileEntry',
 } as const satisfies Record<EntryKind, string>

@@ -10,7 +10,7 @@ import {
   validateCertificateSourceEntry,
   validateClientGroupEntry,
   validateDnsGroupEntry,
-  validateGlobalLimitsEntry,
+  validateGlobalSettingsEntry,
   validatePemEntry,
   validateRuleGroupEntry,
   validateServerEntry,
@@ -28,7 +28,7 @@ const VALIDATORS: Record<EntryKind, typeof validateServerEntry> = {
   dns_group: validateDnsGroupEntry,
   certificate_source: validateCertificateSourceEntry,
   pem: validatePemEntry,
-  global_limits: validateGlobalLimitsEntry,
+  global_limits: validateGlobalSettingsEntry,
   cache_file: validateCacheFileEntry,
 }
 

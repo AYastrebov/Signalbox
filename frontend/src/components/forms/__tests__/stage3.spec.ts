@@ -96,17 +96,8 @@ describe('the group form', () => {
     expect(last(wrapper)).toEqual({ client_group: 'g', type: 'selector', default: 'a', client_proxies: ['a', 'b'] })
     await type().setValue('url-test')
     expect(last(wrapper)).toMatchObject({ url: 'https://example.com/ping', interval: 300 })
-    await type().setValue('fallback')
-    const fallback = last(wrapper)!
-    expect(fallback.health_check).toEqual({ url: PROBE, interval_secs: 300 })
-    for (const k of ['url', 'interval', 'default']) expect(Object.hasOwn(fallback, k)).toBe(false)
-    await wrapper.get(`${field('health_check.interval_secs')} input`).setValue('60')
-    await type().setValue('url-test')
     const back = last(wrapper)!
-    expect(back).toMatchObject({ url: 'https://example.com/ping', interval: 300 })
-    expect(Object.hasOwn(back, 'health_check')).toBe(false)
-    await type().setValue('fallback')
-    expect(last(wrapper)!.health_check).toEqual({ url: PROBE, interval_secs: 60 })
+    expect(Object.hasOwn(back, 'default')).toBe(false)
   })
 
   it('reference picker lists groups from every source plus direct', () => {
@@ -178,12 +169,13 @@ describe('the group form', () => {
     expect(problems(wrapper)).toEqual([])
   })
 
-  it('fallback opens with health_check { url: generate_204, interval_secs: 300 }', async () => {
+  // shoes 0.3.7 removed the fallback type (groups.rs:212-227); the type picker reads the
+  // schema's enum, so it no longer offers it. Task 7 of spec 28 removes the rest of Fallback.
+  it('offers no fallback type', () => {
     const wrapper = mountGroup(oneServer())
-    await wrapper.get(`${field('type')} select`).setValue('fallback')
-    expect(last(wrapper)!.health_check).toEqual({ url: PROBE, interval_secs: 300 })
-    expect((wrapper.get(`${field('health_check.url')} input`).element as HTMLInputElement).value).toBe(PROBE)
-    expect(problems(wrapper)).toEqual([])
+    const values = wrapper.get(`${field('type')} select`).findAll('option').map((o) => o.attributes('value'))
+    expect(values).toContain('url-test')
+    expect(values).not.toContain('fallback')
   })
 
   it('selector default picks among the member names', async () => {

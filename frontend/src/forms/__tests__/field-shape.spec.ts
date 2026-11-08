@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.6.json'
+import shoes from '../../../../schema/shoes-config.v0.3.7.json'
 import { knownKeys, renameKey, shapeOf, sourceKey, withKey } from '../field-shape'
 import { LISTENER_FIELDS } from '../registry'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
@@ -10,7 +10,9 @@ const prop = (def: string, key: string, type?: string) =>
 
 describe('shapeOf', () => {
   it('reads the control from the schema', () => {
-    expect(shapeOf(prop('serverEntry', 'name'), root)).toMatchObject({ kind: 'string', nullable: true })
+    expect(shapeOf(prop('tunEntry', 'name'), root)).toMatchObject({ kind: 'string', nullable: true })
+    // A server's name is read as a String, so `name: null` fails (shoes 0.3.7 types/server.rs:335-339).
+    expect(shapeOf(prop('serverEntry', 'name'), root)).toMatchObject({ kind: 'string', nullable: false })
     expect(shapeOf(prop('serverEntry', 'sniff'), root)).toMatchObject({ kind: 'boolean', default: false })
     expect(shapeOf(prop('serverEntry', 'transport'), root)).toMatchObject({ kind: 'enum', values: ['tcp', 'quic', 'udp'] })
     expect(shapeOf(prop('serverQuicSettings', 'alpn_protocols'), root)).toMatchObject({ kind: 'string-list', single: true })
