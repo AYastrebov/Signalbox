@@ -107,6 +107,10 @@ Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443
 
 The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, creates the `shoes` system user, runs `init` (it prints the same block as above) and starts the `shoes-admin` service. shoes' licence files go to `/usr/local/share/licenses/shoes/`. It refuses to take over a non-empty `/etc/shoes`, or a `/usr/local/bin/shoes`, `/usr/local/bin/shoes-admin`, `/usr/local/share/licenses/shoes` or `shoes-admin.service` unit it did not install, and records what it created in the root-owned `/var/lib/shoes-admin-installer/installed` so uninstall removes only that. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
 
+### Upgrading and going back
+
+An upgrade that changes the hub's database schema first copies `admin.db` to `admin.db.pre-v<N>` (N is the schema version it upgrades from) next to it in `/var/lib/shoes-admin`, and keeps the newest three copies. A shoes-admin refuses to start, or to reset the password, on a database newer than it knows, and the error names both versions. To go back to an older release after such an upgrade, stop the service, put the old binary (or image tag) back, and restore the matching copy: `admin.db.pre-v<N>` becomes `admin.db`, and `admin.db-wal` and `admin.db-shm` are deleted. Changes made in the panel since the upgrade are lost.
+
 ### First sign-in
 
 Open the `Panel:` URL from the log, sign in as `admin` with the printed password, and change the password under Settings > Account. The path in the URL is random on purpose: any other path on that port returns an empty 404.

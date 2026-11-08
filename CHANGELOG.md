@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- shoes-admin refuses to open a database with a newer schema than it knows (after a downgrade, say) instead of running on it, and names both versions. Before migrating an existing database it writes a snapshot, `admin.db.pre-v<N>`, with SQLite's backup API (mode 0600, the newest three kept); if the snapshot fails, the migration doesn't run.
+
 ## [0.3.4] — 2026-11-08
 
 The panel and the hub target shoes 0.3.7 (spec 28, stage A). There's no migration from 0.3.6: an entry in a 0.3.6 shape that 0.3.7 refuses is refused by `shoes check` like any other.
