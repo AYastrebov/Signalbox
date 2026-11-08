@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -150,6 +150,9 @@ struct Shared {
     /// Set by `restart_now`: respawn after the next exit without backoff and
     /// without counting it as a failed run.
     skip_backoff: AtomicBool,
+    /// Open apply windows (see [`Supervisor::apply_window`]). While none is
+    /// open, a reload's answer is one no apply asked for.
+    apply_windows: AtomicUsize,
 }
 
 impl Shared {
@@ -169,12 +172,27 @@ impl Shared {
             events: broadcast::channel(EVENT_CAPACITY).0,
             kick: Notify::new(),
             skip_backoff: AtomicBool::new(false),
+            apply_windows: AtomicUsize::new(0),
         }
     }
 
     fn emit(&self, event: SupervisorEvent) {
         // No subscribers is fine.
         let _ = self.events.send(event);
+    }
+}
+
+/// An apply's window, from its signal (SIGHUP or restart) to the end of its
+/// confirm, a late answer's wait included. While one is open, shoes' reload
+/// answers are taken as today: they set the status and reach subscribers.
+/// Dropping the last one closes the window.
+pub struct ApplyWindow {
+    shared: Arc<Shared>,
+}
+
+impl Drop for ApplyWindow {
+    fn drop(&mut self) {
+        self.shared.apply_windows.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -214,6 +232,19 @@ impl Supervisor {
     /// A fresh receiver of output events and exits from now on.
     pub fn subscribe(&self) -> broadcast::Receiver<SupervisorEvent> {
         self.shared.events.subscribe()
+    }
+
+    /// Opens an apply window; take it before signalling shoes and keep it
+    /// until the answer is read. Outside every window, a `Servers ready`
+    /// from a running shoes or a `Reload rejected; …` is a reload no apply
+    /// asked for (shoes 0.3.7 reloads on its own when a remote rule source
+    /// refreshes): it's logged and otherwise ignored, so it neither touches
+    /// `last_error` nor reaches subscribers as an answer.
+    pub fn apply_window(&self) -> ApplyWindow {
+        self.shared.apply_windows.fetch_add(1, Ordering::SeqCst);
+        ApplyWindow {
+            shared: self.shared.clone(),
+        }
     }
 
     /// Asks the running shoes to reload its config (SIGHUP). The outcome
@@ -350,11 +381,33 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
     let _ = writeln!(out, "{line}");
     push_line(shared, line);
     let event = parse_line(line);
+    if let Some(note) = unprompted(shared, &event) {
+        let _ = writeln!(out, "{note}");
+        return;
+    }
     update_status(shared, line, &event, is_stderr);
     // After the status update (lock released), so subscribers never read a
     // status older than the event.
     if event != OutputEvent::Other {
         shared.emit(SupervisorEvent::Output(event));
+    }
+}
+
+/// The log note for a reload answer no apply asked for, or `None` when the
+/// line is to be taken as today. A `Servers ready` while starting is the
+/// child's startup, never a reload's.
+fn unprompted(shared: &Shared, event: &OutputEvent) -> Option<String> {
+    if shared.apply_windows.load(Ordering::SeqCst) > 0 {
+        return None;
+    }
+    match event {
+        OutputEvent::Ready if shared.status.lock().unwrap().state != ShoesState::Starting => {
+            Some("shoes-admin: info: shoes reloaded with no apply in flight; ignored".to_string())
+        }
+        OutputEvent::RejectedRetained(m) | OutputEvent::RejectedRestored(m) => Some(format!(
+            "shoes-admin: warn: shoes rejected a reload no apply asked for; ignored: {m}"
+        )),
+        _ => None,
     }
 }
 
@@ -380,7 +433,8 @@ fn update_status(shared: &Shared, line: &str, event: &OutputEvent, is_stderr: bo
 
 async fn read_version(bin: &PathBuf) -> Option<String> {
     let out = Command::new(bin)
-        .arg("--version")
+        // One line, `shoes 0.3.7`; `--version` prints three since 0.3.7.
+        .arg("-V")
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output()
@@ -614,6 +668,8 @@ mod tests {
     #[test]
     fn stderr_lines_wait_for_exit_but_rejections_report_at_once() {
         let shared = test_shared();
+        // An apply in flight.
+        shared.apply_windows.fetch_add(1, Ordering::SeqCst);
         handle_line_to(&shared, "INFO shoes: starting", true, &mut Vec::new());
         assert_eq!(shared.status.lock().unwrap().last_error, None);
         let rejected = "Reload rejected; current servers retained: bad yaml";
@@ -624,6 +680,86 @@ mod tests {
         );
         handle_line_to(&shared, "Servers ready", false, &mut Vec::new());
         assert_eq!(shared.status.lock().unwrap().last_error, None);
+    }
+
+    /// shoes 0.3.7 reloads on its own when a remote rule source refreshes.
+    /// With no apply in flight its answers are logged, and leave the status
+    /// and the event stream alone.
+    #[test]
+    fn unprompted_reload_answers_are_logged_and_ignored() {
+        let shared = test_shared();
+        let mut rx = shared.events.subscribe();
+        let mut log = Vec::new();
+        handle_line_to(&shared, "Servers ready", false, &mut log);
+        assert_eq!(shared.status.lock().unwrap().state, ShoesState::Ready);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(SupervisorEvent::Output(OutputEvent::Ready))
+        );
+        let exited = "shoes: earlier failure";
+        shared.status.lock().unwrap().last_error = Some(exited.to_string());
+
+        handle_line_to(&shared, "Servers ready", false, &mut log);
+        let rejected = "Reload rejected; current servers retained: remote rules";
+        handle_line_to(&shared, rejected, true, &mut log);
+        let restored = "Reload rejected; previous servers restored: remote rules";
+        handle_line_to(&shared, restored, true, &mut log);
+        assert_eq!(
+            shared.status.lock().unwrap().last_error.as_deref(),
+            Some(exited)
+        );
+        assert!(rx.try_recv().is_err(), "no event for an unprompted answer");
+        let log = String::from_utf8(log).unwrap();
+        assert!(
+            log.contains("shoes-admin: info: shoes reloaded with no apply in flight"),
+            "{log}"
+        );
+        assert!(
+            log.contains("rejected a reload no apply asked for; ignored: remote rules"),
+            "{log}"
+        );
+        // Still in the ring, for the panel's log view.
+        assert_eq!(
+            shared.lines.lock().unwrap().back().map(String::as_str),
+            Some(restored)
+        );
+    }
+
+    #[test]
+    fn answers_inside_an_apply_window_count() {
+        let sup = Supervisor {
+            shared: Arc::new(test_shared()),
+            timing: SupervisorTiming::production(),
+        };
+        let shared = &sup.shared;
+        handle_line_to(shared, "Servers ready", false, &mut Vec::new());
+        let mut rx = shared.events.subscribe();
+        let window = sup.apply_window();
+        let nested = sup.apply_window();
+        drop(nested);
+        let rejected = "Reload rejected; current servers retained: bad";
+        handle_line_to(shared, rejected, true, &mut Vec::new());
+        assert_eq!(
+            shared.status.lock().unwrap().last_error.as_deref(),
+            Some(rejected)
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(SupervisorEvent::Output(OutputEvent::RejectedRetained(
+                "bad".into()
+            )))
+        );
+        handle_line_to(shared, "Servers ready", false, &mut Vec::new());
+        assert_eq!(shared.status.lock().unwrap().last_error, None);
+        assert_eq!(
+            rx.try_recv(),
+            Ok(SupervisorEvent::Output(OutputEvent::Ready))
+        );
+        // The last guard dropped closes the window.
+        drop(window);
+        handle_line_to(shared, rejected, true, &mut Vec::new());
+        assert_eq!(shared.status.lock().unwrap().last_error, None);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

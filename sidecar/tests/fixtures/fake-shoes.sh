@@ -1,7 +1,14 @@
 #!/bin/sh
 # Stand-in for the shoes binary, driven by FAKE_SHOES_MODE.
+# As shoes 0.3.7: `-V` prints one line, `--version` three.
+if [ "$1" = "-V" ]; then
+  echo "shoes 0.3.7"
+  exit 0
+fi
 if [ "$1" = "--version" ]; then
-  echo "shoes 0.3.6"
+  echo "shoes 0.3.7"
+  echo "target: x86_64-unknown-linux-musl"
+  echo "compiler: rustc 1.99.1 (58cf8f9c3 2026-10-13)"
   exit 0
 fi
 # Tests that run in parallel pass the mode as $1 instead of the environment.
@@ -38,7 +45,7 @@ case "$mode" in
     done
     ;;
   readyinfo)
-    # shoes 0.3.6 logs everything, INFO included, to stderr.
+    # shoes logs everything, INFO included, to stderr.
     echo "INFO shoes: starting servers" >&2
     sleep 0.1
     echo "Servers ready"
@@ -80,6 +87,20 @@ case "$mode" in
     echo "$hups" > "$panel.hups"
     has() { grep -qx "# fake: $1" "$panel"; }
     late=
+    unprompted=
+    # `# fake: reload-unprompted <seconds>`: that much after starting and
+    # after each SIGHUP's answer, reload on its own as shoes 0.3.7 does when
+    # a remote rule source refreshes: a `Servers ready`, then a rejection.
+    reload_unprompted() {
+      after=$(sed -n 's/^# fake: reload-unprompted //p' "$panel" | head -n 1)
+      [ -n "$after" ] || return 0
+      (
+        sleep "$after" >/dev/null 2>&1
+        echo "Servers ready"
+        echo "Reload rejected; current servers retained: fake unprompted" >&2
+      ) &
+      unprompted=$!
+    }
     on_hup() {
       hups=$((hups + 1))
       echo "$hups" > "$panel.hups"
@@ -119,11 +140,13 @@ case "$mode" in
       else
         echo "Servers ready"
       fi
+      reload_unprompted
     }
     sleeper=
     on_term() {
       [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
       [ -n "$late" ] && kill "$late" 2>/dev/null
+      [ -n "$unprompted" ] && kill "$unprompted" 2>/dev/null
       exit 0
     }
     trap on_hup HUP
@@ -133,6 +156,7 @@ case "$mode" in
       exit 1
     fi
     echo "Servers ready"
+    reload_unprompted
     # One process that keeps handling HUP: `wait` returns when a trap fires.
     # The sleeper's output goes nowhere so it never holds our pipes open.
     while :; do

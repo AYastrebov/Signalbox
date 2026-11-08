@@ -1,5 +1,5 @@
 //! The apply pipeline against a real shoes. Needs `SHOES_BIN` (the pinned
-//! v0.3.6); without it the test skips, like `tests/init.rs`.
+//! v0.3.7); without it the test skips, like `tests/init.rs`.
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
