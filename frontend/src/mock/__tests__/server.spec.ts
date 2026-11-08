@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mockFetch } from '../server'
 
-// Status codes and bodies captured from shoes 0.3.6 (cfal/shoes).
+// Status codes and bodies captured from shoes 0.3.7 (cfal/shoes).
 
 async function call(path: string, init?: RequestInit) {
   const p = mockFetch(path, init)
@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe('mock controller', () => {
   it('reports the upstream version string', async () => {
-    expect((await call('/version')).body).toEqual({ version: 'shoes 0.3.6', meta: false })
+    expect((await call('/version')).body).toEqual({ version: 'shoes 0.3.7', meta: false })
   })
 
   it('switches a selector and rejects non-selectors and non-members', async () => {
@@ -50,6 +50,64 @@ describe('mock controller', () => {
     const direct = (await call('/proxies/DIRECT')).body
     expect(direct.history.at(-1).delay).toBe(body.delay)
     expect(direct.extra['https://www.gstatic.com/generate_204'].alive).toBe(true)
+  })
+
+  // shoes 0.3.7: dto.rs maps Selector, LoadBalance and URLTest only (no Fallback), and a group's
+  // multi-hop member is its own Relay node, captured as
+  // {"name":"via-hops","type":"Relay","all":["h1","h2"],"udp":false,"alive":true,"history":[]}.
+  it('lists Relay nodes for multi-hop members, and no Fallback', async () => {
+    const { proxies } = (await call('/proxies')).body
+    const types = new Set(Object.values(proxies).map((p) => (p as { type: string }).type))
+    expect(types.has('Fallback')).toBe(false)
+    expect(proxies['via-home']).toEqual({ name: 'via-home', type: 'Relay', all: ['home-wg', 'hk-reality'], udp: false, alive: true, history: [] })
+    expect(proxies['chain-3-3']).toMatchObject({ type: 'Relay', all: ['home-wg', 'eu-hy2'], udp: true })
+    expect(proxies.proxy.all).toContain('via-home')
+    expect(proxies.auto.all).toContain('chain-3-3')
+    // Not a group: /group leaves it out, and a PUT is refused as for any non-selector.
+    expect((await call('/group')).body.proxies.map((g: { name: string }) => g.name)).not.toContain('via-home')
+    expect(await call('/proxies/via-home', { method: 'PUT', body: JSON.stringify({ name: 'home-wg' }) })).toEqual({
+      status: 400,
+      body: { message: 'Must be a Selector' },
+    })
+  })
+
+  it('probes a Relay over its whole path and records the sample on it', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5) // no flaky hop
+    try {
+      const url = encodeURIComponent('https://www.gstatic.com/generate_204')
+      const { status, body } = await call(`/proxies/via-home/delay?url=${url}&timeout=5000`)
+      expect(status).toBe(200)
+      expect((await call('/proxies/via-home')).body.history.at(-1).delay).toBe(body.delay)
+    } finally {
+      vi.mocked(Math.random).mockRestore()
+    }
+  })
+
+  it('names the hops of a Relay in a connection\'s chains, never the Relay', async () => {
+    await call('/proxies/proxy', { method: 'PUT', body: JSON.stringify({ name: 'via-home' }) })
+    await vi.advanceTimersByTimeAsync(30_000)
+    const { connections } = (await call('/connections')).body as { connections: { chains: string[]; metadata: Record<string, string> }[] }
+    for (const c of connections) {
+      expect(c.chains).not.toContain('via-home')
+      expect(c.chains).not.toContain('chain-3-3')
+      // shoes 0.3.7 adds metadata.sniffProtocol: "", "stun" or "dtls".
+      expect(c.metadata.sniffProtocol).toBe('')
+    }
+    await call('/proxies/proxy', { method: 'PUT', body: JSON.stringify({ name: 'hk-reality' }) })
+  })
+
+  // shoes 0.3.7 prints a rule's expression as JSON with address leaves wrapped, captured as
+  // "inbound-9 (root): {\"masks\":[\"example.net\",\"10.0.0.0/8\"]}" and
+  // "inbound-9 (root): {\"all\":[{\"masks\":[\"127.0.0.4/32\"]},{\"network\":[\"tcp\"]}]}".
+  it('prints rule payloads as JSON with masks wrapped', async () => {
+    const { rules } = (await call('/rules')).body as { rules: { index: number; payload: string; proxy: string }[] }
+    expect(rules.find((r) => r.index === 2)?.payload).toBe('reality (root): {"masks":"10.0.0.0/8"}')
+    expect(rules.find((r) => r.index === 0)?.payload).toBe('reality (root): {"masks":["openai.com","chatgpt.com"]}')
+    expect(rules.find((r) => r.index === 7)?.payload).toBe('local-socks (root): {"all":[{"masks":["github.com"]},{"network":["tcp"]}]}')
+    for (const r of rules) {
+      const criteria = r.payload.slice(r.payload.indexOf('): ') + 3)
+      expect(() => JSON.parse(criteria)).not.toThrow()
+    }
   })
 
   it('answers unknown paths and wrong methods with 404, Mihomo-only controls with 501', async () => {

@@ -89,6 +89,7 @@
         "source": "Source",
         "destination": "Destination",
         "sniffedHost": "Sniffed host",
+        "sniffedProtocol": "Sniffed protocol",
         "remote": "Remote",
         "original": "Original",
         "dnsMode": "DNS mode",

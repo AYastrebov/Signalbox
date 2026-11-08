@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Proxy } from '../../types/api'
+import { isRelay } from '../../types/api'
 import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
 import { delayState } from '../../utils/delay'
@@ -34,6 +35,8 @@ const { t } = useI18n()
 const settings = useSettingsStore()
 
 const delay = computed(() => delayState(props.proxy, props.result))
+/** A Relay member (shoes 0.3.7) names its hops in the tooltip; the Chains section lists them. */
+const title = computed(() => (isRelay(props.proxy) ? `${props.name}: ${props.proxy.all.join(' → ')}` : props.name))
 const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.byteUnits) : ''))
 </script>
 
@@ -49,7 +52,7 @@ const rate = computed(() => (props.load ? formatRate(props.load.rate, settings.b
       @click="selectable && !current && !busy && emit('select')"
     >
       <span class="mark" aria-hidden="true">{{ current ? '●' : selectable ? '○' : '' }}</span>
-      <span class="name" :title="name">{{ name }}</span>
+      <span class="name" :title="title">{{ name }}</span>
       <span v-if="current" class="now">{{ selectable ? t('proxies.member.selected') : t('proxies.member.active') }}</span>
       <span v-if="tag" class="now muted">{{ tag }}</span>
     </component>

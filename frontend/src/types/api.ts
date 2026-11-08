@@ -14,7 +14,7 @@ export interface Hello {
   hello: string
 }
 
-/** GET /version — `version` is "shoes 0.3.6". */
+/** GET /version — `version` is "shoes 0.3.7". */
 export interface VersionInfo {
   version: string
   meta: boolean
@@ -56,7 +56,13 @@ export interface LeafProxy extends ProxyBase {
   type: LeafType
 }
 
-/** A whole-path chain: `all` lists its hops, outermost first. */
+/**
+ * A whole-path chain, a client group's multi-hop member (shoes 0.3.7,
+ * dto.rs:34-41): `all` lists its hops, first hop first. A named member keeps
+ * its name; an unnamed one is `chain-<entry>-<member>`, which shifts when
+ * entries move. `udp` follows the last hop. Its name never appears in a
+ * connection's `chains`: those list the hops instead.
+ */
 export interface RelayProxy extends ProxyBase {
   type: 'Relay'
   all: string[]
@@ -89,6 +95,10 @@ export function isGroup(p: Proxy): p is GroupProxy {
   return GROUP_TYPES.includes(p.type)
 }
 
+export function isRelay(p: Proxy | undefined): p is RelayProxy {
+  return p?.type === 'Relay' && Array.isArray((p as RelayProxy).all)
+}
+
 /** GET /proxies and GET /group (the latter holds groups only, as a list). */
 export interface ProxiesResponse {
   proxies: Record<string, Proxy>
@@ -111,7 +121,12 @@ export interface Rule {
   index: number
   /** Always "Shoes": the matcher lives in `payload`. */
   type: 'Shoes' | (string & {})
-  /** "<inbound> (<scope>): <criteria>" */
+  /**
+   * "<inbound> (<scope>): <criteria>". Since shoes 0.3.7 the criteria are the
+   * expression as JSON with address leaves wrapped, `{"masks":"example.com"}`
+   * or `{"all":[{"masks":[…]},{"network":["tcp"]}]}`; "match all" when the
+   * rule has none.
+   */
   payload: string
   /** Target: a group or chain name, "DIRECT" or "REJECT". */
   proxy: string
@@ -170,6 +185,8 @@ export interface ConnectionMetadata {
   /** Requested hostname, else "". */
   host: string
   sniffHost: string
+  /** shoes 0.3.7: the sniffed UDP protocol, "stun" or "dtls", else "". */
+  sniffProtocol?: '' | 'stun' | 'dtls' | (string & {})
   dnsMode: string
   /** Listener name (`name:` in config) or generated label. */
   inboundName: string

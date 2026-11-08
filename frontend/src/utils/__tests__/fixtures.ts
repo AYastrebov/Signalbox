@@ -26,6 +26,7 @@ export function conn(over: Partial<Omit<Connection, 'metadata'>> & { metadata?: 
       destinationPort: '443',
       host: 'chat.openai.com',
       sniffHost: '',
+      sniffProtocol: '',
       dnsMode: 'normal',
       inboundName: 'reality',
       process: '',

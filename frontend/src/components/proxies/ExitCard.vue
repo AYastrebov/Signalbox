@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Proxy } from '../../types/api'
+import { isRelay } from '../../types/api'
 import type { ManualResult } from '../../composables/useProxies'
 import type { Load } from '../../utils/proxyLoad'
 import { delayState } from '../../utils/delay'
@@ -22,26 +23,31 @@ const { t } = useI18n()
 const settings = useSettingsStore()
 
 const delay = computed(() => delayState(props.proxy, props.result))
-const hops = computed(() => (props.proxy.type === 'Relay' && 'all' in props.proxy ? props.proxy.all : []))
+// A Relay (a group's multi-hop member) lists its hops. Connections name the hops, never
+// the Relay, so it has no connections link and no live load of its own.
+const relay = computed(() => isRelay(props.proxy))
+const hops = computed(() => (isRelay(props.proxy) ? props.proxy.all : []))
 const testable = computed(() => props.proxy.type !== 'Reject')
 </script>
 
 <template>
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
-      <RouterLink :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: proxy.name })">
+      <span v-if="relay" class="name"><span class="name-text" :title="proxy.name">{{ proxy.name }}</span></span>
+      <RouterLink v-else :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: proxy.name })">
         <span class="name-text">{{ proxy.name }}</span>
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />
       <span v-if="proxy.udp" class="udp">UDP</span>
     </div>
-    <p v-if="hops.length" class="hops" :title="hops.join(' → ')">
+    <p v-if="hops.length" class="hops" :title="hops.join(' → ')" data-test="relay-hops">
+      <span class="visually-hidden">{{ `${t('proxies.chain.hops')} ` }}</span>
       <template v-for="(h, i) in hops" :key="h + i"><span v-if="i" aria-hidden="true"> → </span>{{ h }}</template>
     </p>
     <div class="row stats">
       <DelayBadge v-if="testable" :state="delay" :testing="testing" />
       <DelaySparkline v-if="testable" :history="proxy.history" />
-      <span class="live">{{ load ? t('proxies.live.open', { rate: formatRate(load.rate, settings.byteUnits), n: load.count }, load.count) : t('proxies.live.idle') }}</span>
+      <span v-if="!relay" class="live">{{ load ? t('proxies.live.open', { rate: formatRate(load.rate, settings.byteUnits), n: load.count }, load.count) : t('proxies.live.idle') }}</span>
     </div>
     <button v-if="testable" type="button" class="ui-btn ui-btn--small test" :disabled="testing" :aria-label="t('proxies.member.testLabel', { name: proxy.name })" @click="emit('test')">
       {{ t('proxies.member.test') }}
@@ -98,7 +104,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
   white-space: nowrap;
 }
 
-.name:hover {
+a.name:hover {
   color: var(--accent);
   text-decoration: underline;
 }

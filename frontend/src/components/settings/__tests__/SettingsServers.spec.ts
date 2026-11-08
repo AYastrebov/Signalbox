@@ -21,7 +21,7 @@ vi.mock('pinia', async (orig) => ({
 }))
 
 vi.mock('../../../composables/useApi', () => ({
-  testConnection: async () => ({ ok: true, message: 'Connected — shoes 0.3.6' }),
+  testConnection: async () => ({ ok: true, message: 'Connected — shoes 0.3.7' }),
 }))
 
 import SettingsServers from '../SettingsServers.vue'

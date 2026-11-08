@@ -3,7 +3,7 @@ import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { GroupProxy, Proxy } from '../types/api'
-import { isGroup } from '../types/api'
+import { isGroup, isRelay } from '../types/api'
 import { useProxies } from '../composables/useProxies'
 import { useConnections } from '../composables/streams'
 import { useConnectionRates } from '../composables/useConnectionRates'
@@ -24,7 +24,9 @@ const showBuiltIns = shallowRef(false)
 
 const all = computed<Proxy[]>(() => Object.values(proxies.value ?? {}))
 const groups = computed(() => all.value.filter(isGroup))
-const exits = computed(() => all.value.filter((p) => !isGroup(p) && !BUILT_INS.has(p.name)))
+// A group's multi-hop member is a Relay node (shoes 0.3.7): listed apart, with its hops.
+const chains = computed(() => all.value.filter(isRelay))
+const exits = computed(() => all.value.filter((p) => !isGroup(p) && !isRelay(p) && !BUILT_INS.has(p.name)))
 const builtIns = computed(() => all.value.filter((p) => BUILT_INS.has(p.name)))
 
 const open = computed(() => frame.value?.connections ?? [])
@@ -86,6 +88,22 @@ watch(
             @select="(m) => select(g.name, m)"
             @test="(m) => test(m, urlOf(g))"
             @test-group="testGroup(g.name, urlOf(g))"
+          />
+        </div>
+      </section>
+
+      <section v-if="chains.length" class="section" aria-labelledby="chains-title">
+        <h2 id="chains-title" class="section-title">{{ t('proxies.chains') }}</h2>
+        <p class="section-note">{{ t('proxies.chainsNote') }}</p>
+        <div class="exits">
+          <ExitCard
+            v-for="p in chains"
+            :key="p.name"
+            :proxy="p"
+            :load="undefined"
+            :testing="testing.has(p.name)"
+            :result="results.get(p.name)"
+            @test="test(p.name, settings.probeUrl)"
           />
         </div>
       </section>
@@ -157,5 +175,12 @@ watch(
 .empty {
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+.section-note {
+  max-width: 70ch;
+  margin: -4px 0 12px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 </style>

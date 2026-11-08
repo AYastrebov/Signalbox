@@ -37,4 +37,17 @@ describe('RulesView', () => {
     expect(w.find('.error-banner').exists()).toBe(false)
     expect(w.find('.rules-section').text()).toContain('reality')
   })
+
+  it("shows a shoes 0.3.7 rule's masks unwrapped, and a compound expression as printed", async () => {
+    const r = (index: number, criteria: string, proxy: string) => ({ index, type: 'Shoes', payload: `inbound-9 (root): ${criteria}`, proxy, size: -1, shoes: { inbound: 'inbound-9', scope: 'root' } })
+    api.fetchRules.mockResolvedValueOnce([
+      r(0, '{"masks":["example.net","10.0.0.0/8"]}', 'REJECT'),
+      r(1, '{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}', 'fastest'),
+    ])
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: RulesView }, { path: '/c', name: 'connections', component: { render: () => null } }, { path: '/p', name: 'proxies', component: { render: () => null } }] })
+    await router.push('/')
+    const w = mount(RulesView, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(w.findAll('.criteria').map((c) => c.text())).toEqual(['["example.net","10.0.0.0/8"]', '{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}'])
+  })
 })
