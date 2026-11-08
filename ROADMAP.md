@@ -43,11 +43,19 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 #### M3.1. shoes 0.3.7 · **L** · [spec](specs/28-shoes-0.3.7.md) (stage A merged, stage B to do)
 The panel targets shoes 0.3.7 (research: [shoes-0.3.7](specs/research/shoes-0.3.7.md)). Stage A must land before any release that pins 0.3.7, and ships as the patch release 0.3.4. It covers the pins, the schema and fixtures, and the hub kinds (`rule_source_group`, `global_settings`). The forms write 0.3.7's shapes: no Fallback, wrapped `client_chains`, DNS chains as chains. Stage A is done and in review ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)); the e2e passes against the pinned 0.3.7 binary. Stage B adds forms for 0.3.7's new options: conditions, DNS hosts, NTP, the default DNS, Hysteria2 and TUIC exits, and remote rule sources.
 
+#### Ops. Backups, diagnostics and hub health · **L** · spec to write
+What an operator needs to run the hub without SSH, with patterns from awg-manager. None of it depends on M4.
+- **Hub health in the panel:** shoes' state, restarts and last error from `/status` in a banner, and the supervisor's output ring (the last lines shoes printed, crashes included) beside the controller's live Logs.
+- **Safe migrations:** `admin.db` is copied with SQLite's backup API before a migration (the last three kept), and a database newer than the binary refuses to start, naming both versions.
+- **Backup and restore:** `shoes-admin backup` and `restore`, then Settings → Backup. The archive is encrypted with a passphrase ([24](specs/24-deep-integration.md) §9). It holds the database, `shoes-admin.toml` and shoes' config dir, without shoes' ACME state. A restore is staged, checked with `shoes check` and applied through the pipeline, and it keeps the target's TLS certificate and listen address.
+- **Diagnostics:** checks streamed as they run (the shoes binary against the pin, `shoes check` on the live files, the controller, bound ports, disk, clock skew, the expiry of file and PEM certificates), and a report with secrets removed and hosts replaced by stable aliases, ready to attach to an issue.
+- **Hub journal:** the audit log made readable, plus hub events (supervisor restarts, reloads shoes did on its own, drift, backups, token use), deduplicated by state change. Every apply links to its revision.
+
 #### M4. Users · **XL** · spec to write
 A spike first, then user templates and placements, limits and their enforcement, and traffic history.
 
 #### M5. Sharing · **L** · spec to write
-Share links in all four formats with golden tests, QR codes, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).
+Share links in all four formats with golden tests, plus a cross-format equivalence test (one listener per scenario, every format, one canonical result) whose file of known divergences can only shrink. QR codes, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).
 
 #### M6. Fleet · **XL** · spec to write
 Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
@@ -55,7 +63,7 @@ Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled
 #### M7. Panel API and MCP · **L** · spec to write
 A public API and an MCP server in shoes-admin, so scripts and AI agents can manage the hub without the browser, modelled on awg-manager's (`~/VibeProjects/awg-manager`: `openapi.md`, `internal/mcp/`).
 - **API tokens:** named, created in Settings and shown once. Only a hash is stored. Each token can be read-only, records when it was last used, and can be revoked. Tokens are separate from the session cookie, and the cookie never authenticates a token client.
-- **The HTTP API:** the hub's existing `/api/v1` routes, documented by an OpenAPI file that the hub serves. The panel's types are generated from it, and CI fails when they drift. Writes keep the pipeline's rules: `entries/check` before apply, `If-Match` revisions, and audit entries that name the token.
+- **The HTTP API:** the hub's existing `/api/v1` routes, documented by an OpenAPI file that the hub serves. The panel's types are generated from it, and CI fails when they drift. Writes keep the pipeline's rules: `entries/check` before apply, `If-Match` revisions, and audit entries that name the token. An authenticated event stream (`/api/v1/events`) tells open tabs which hub resource changed. A test keeps the Rust and TypeScript key sets equal.
 - **The MCP server:** off by default. It uses Streamable HTTP at `/<panel_path>/mcp` (with `/mcp/` too, so the SPA fallback never answers) and token auth. Its tools are grouped by page: status and logs; listeners, exits, routing, certificates and global settings (list, check, add, change, enable, delete); reload; revisions. Each tool is annotated read-only, safe write or destructive. Read-only tokens are enforced on the server. The tools call the same service layer as the routes, not the HTTP API.
 - **Secrets:** the API and MCP never return the controller secret. Passwords, keys and PEM text are left out unless a token is allowed to read them, using the rule in `forms/secrets.ts`, ported to the hub. Error text that comes from providers or files is treated as data.
 - **awg-manager's lessons to carry over:**
@@ -64,6 +72,13 @@ A public API and an MCP server in shoes-admin, so scripts and AI agents can mana
   - MCP has its own failure throttle, apart from the login throttle, because a reverse proxy makes every client look the same;
   - a fake used in tests copies the real behaviour and cites it;
   - a token's scope is versioned when it's stored, so a downgrade can't widen it.
+  - a read-only tool that returns credentials (PEMs, keys, passwords, share links) is still refused on a read-only token, through a named list that a test checks against the annotations;
+  - a write returns the record read back, and says `stateKnown: false` when it can't read it; writes take explicit values (`enabled: false`), never toggles;
+  - errors cross as a closed vocabulary; shoes' `check` text goes only to a token that may read secrets;
+  - an unknown id is an error, and a refusal says why (for example, a custom YAML entry that has to be edited with the config tools);
+  - a tool that edits custom YAML is a destructive write, admin only;
+  - MCP writes publish the same invalidation event and journal entry as the route they mirror;
+  - Settings shows client snippets (`claude mcp add …`) next to the key, while it's shown that one time.
 - **Depends on:** spec 26 (the pipeline) and spec 27 (the entry kinds). M4 (Users) later adds per-user tokens and scopes. Until then, every token belongs to the single admin.
 
 ## Phase 4 — Polish (P3, to be specced)
@@ -71,7 +86,10 @@ A public API and an MCP server in shoes-admin, so scripts and AI agents can mana
 Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to be re-specced against shoes:
 
 - **Metrics export:** Prometheus metrics from shoes-admin (traffic history itself is part of M4).
-- **Health badge and browser notifications:** server unreachable, reload failed, URL-test group dead.
+- **Browser notifications:** server unreachable, reload failed, URL-test group dead. The hub-side health banner is part of Ops.
+- **Update notice:** opt-in in Settings, off by default: the hub checks the latest GitHub release (its second outbound request, capped like the ACME terms fetch) and shows the changelog sections in between, embedded in the build, with the upgrade command for the install mode.
+- **Pending changes:** an opt-in tray for form saves, with one combined diff and reload impact and one reload, so several edits to QUIC, WireGuard or TUN listeners drop their clients once.
+- **Explain route:** which listener rule and exit a host or IP would take, with the entry that matched, and the rule sets it couldn't evaluate listed rather than read as no match. Checked against real shoes in the e2e. Also an M7 tool.
 - **Telegram bot:** read-only alerts first, then user management through shoes-admin.
 - **Geolocation** of connection sources and destinations.
 
