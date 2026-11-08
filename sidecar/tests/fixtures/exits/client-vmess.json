@@ -1,15 +1,19 @@
 [
   {
     "client_group": "vmess-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "vmess-exit-1",
-        "address": "203.0.113.11:8443",
-        "protocol": {
-          "type": "vmess",
-          "cipher": "aes-128-gcm",
-          "user_id": "00000000-0000-4000-8000-000000000002"
-        }
+        "chain": [
+          {
+            "name": "vmess-exit-1",
+            "address": "203.0.113.11:8443",
+            "protocol": {
+              "type": "vmess",
+              "cipher": "aes-128-gcm",
+              "user_id": "00000000-0000-4000-8000-000000000002"
+            }
+          }
+        ]
       }
     ]
   }

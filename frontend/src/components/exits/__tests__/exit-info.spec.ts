@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { clientGroups, inSelector, memberLine, oneServerExit, usedBy } from '../exit-info'
+import { clientGroups, inSelector, memberLine, membersOf, oneServerExit, usedBy } from '../exit-info'
 
 const row = (source: EntryRow['source'], index: number, kind: string, entry: Record<string, unknown>, extra: Partial<EntryRow> = {}): EntryRow => ({ source, index, kind, entry, ...extra })
 
@@ -12,8 +12,16 @@ describe('exit-info', () => {
     expect(memberLine('auto')).toBe('auto')
   })
 
+  it('reads members through the wrapper, a chain as its hops in order, a pool and a name as written', () => {
+    const lines = (entry: Record<string, unknown>) => membersOf(entry).map(memberLine)
+    expect(lines({ client_group: 'g', client_chains: [{ chain: ['nl'] }, { chain: [{ name: 's', address: 'h:1', protocol: { type: 'socks' } }] }] })).toEqual(['nl', 's · SOCKS5 · h:1'])
+    expect(lines({ client_group: 'g', client_chains: ['nl', 'de'] })).toEqual(['nl → de'])
+    expect(lines({ client_group: 'g', client_chains: [{ name: 'via', chain: ['nl', { pool: ['de', 'fr'] }] }] })).toEqual(['via: nl → de | fr'])
+    expect(lines({ client_group: 'g', client_proxies: ['nl', 'de'] })).toEqual(['nl', 'de'])
+  })
+
   it('names the one server after its group', () => {
-    expect(oneServerExit('nl', { address: 'h:1', protocol: { type: 'socks' } })).toEqual({ client_group: 'nl', client_proxies: [{ name: 'nl-1', address: 'h:1', protocol: { type: 'socks' } }] })
+    expect(oneServerExit('nl', { address: 'h:1', protocol: { type: 'socks' } })).toEqual({ client_group: 'nl', client_chains: [{ chain: [{ name: 'nl-1', address: 'h:1', protocol: { type: 'socks' } }] }] })
   })
 
   it('maps every rendered group by name, a disabled panel row left out', () => {
@@ -36,7 +44,7 @@ describe('exit-info', () => {
   })
 
   it('knows a selector or a selector member', () => {
-    const groups = new Map([['sel', { client_group: 'sel', type: 'selector', client_proxies: ['nl'] }]])
+    const groups = new Map([['sel', { client_group: 'sel', type: 'selector', client_chains: [{ chain: ['nl'] }] }]])
     expect(inSelector(groups, 'nl', { client_group: 'nl' })).toBe(true)
     expect(inSelector(groups, 'de', { client_group: 'de' })).toBe(false)
     expect(inSelector(new Map(), 'sel', { client_group: 'sel', type: 'selector' })).toBe(true)

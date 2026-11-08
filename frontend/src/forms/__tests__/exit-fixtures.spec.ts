@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import shoes from '../../../../schema/shoes-config.v0.3.7.json'
 import { clientGroups, oneServerExit } from '../../components/exits/exit-info'
+import { wrapHop } from '../group-members'
 import { routeProblems, routeThroughChain, routeThroughExit } from '../../components/forms/RouteChoice.vue'
 import { namesInUse, rowKey } from '../../components/listeners/listener-info'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
@@ -42,7 +43,7 @@ const wireguard = (): Obj => ({ type: 'wireguard', private_key: KEY_32, public_k
 /** An inline client as the client card writes it, at 203.0.113.<host>. */
 const server = (host: number, port: number, protocol: Obj, extra: Obj = {}): Obj => ({ address: `203.0.113.${host}:${port}`, ...extra, protocol })
 
-/** One working sample per client protocol of shoes 0.3.6, wrapped the way the server side runs it. */
+/** One working sample per client protocol the forms offer, wrapped the way the server side runs it. */
 const CLIENT_SAMPLES: Record<string, Obj> = {
   direct: { protocol: { type: 'direct' } },
   vless: server(10, 8443, vless()),
@@ -71,15 +72,27 @@ const nl = exit('nl', 7)
 const de = exit('de', 8)
 const fr = exit('fr', 9)
 const socksExit = oneServerExit('socks-exit', server(17, 1080, { type: 'socks' }))
+/** A group's members as the form writes them (shoes 0.3.7): each its own `{chain: [m]}` alternative. */
+const wrap = (...members: unknown[]) => members.map(wrapHop)
 const h3Exit = oneServerExit('h3', server(26, 443, { type: 'xhttp', path: '/x', protocol: vless() }, { transport: 'quic', quic_settings: { sni_hostname: SNI } }))
 
 const ACCEPTED: Record<string, Obj[]> = {
   'group-round-robin': [socksExit],
   'group-selector': [
-    { client_group: 'pick', type: 'selector', default: 'nl', client_proxies: [{ name: 'nl', ...server(7, 443, realityVision(7)) }, { name: 'de', ...server(8, 443, realityVision(8)) }] },
+    { client_group: 'pick', type: 'selector', default: 'nl', client_chains: wrap({ name: 'nl', ...server(7, 443, realityVision(7)) }, { name: 'de', ...server(8, 443, realityVision(8)) }) },
   ],
-  'group-url-test': [nl, de, { client_group: 'auto', type: 'url-test', url: PROBE, client_proxies: ['nl', 'de'] }],
-  'group-fallback': [nl, { client_group: 'safe', type: 'fallback', health_check: { url: PROBE, interval_secs: 300 }, client_proxies: ['nl', 'direct'] }],
+  'group-url-test': [nl, de, { client_group: 'auto', type: 'url-test', url: PROBE, client_chains: wrap('nl', 'de') }],
+  // Spec 28, "Verified for this spec": a selector's default and a URL test over wrapped members,
+  // direct among them, a one-server exit, and the members the editor keeps as YAML (a named
+  // chain, which a selector can pick, and a pool).
+  'group-chains': [
+    nl,
+    de,
+    oneServerExit('solo', server(17, 1080, { type: 'socks' })),
+    { client_group: 'pick', type: 'selector', default: 'via-nl', client_chains: [...wrap('solo', 'direct'), { name: 'via-nl', chain: ['nl', 'de'] }] },
+    { client_group: 'fast', type: 'url-test', url: PROBE, client_chains: wrap('nl', 'de', 'direct') },
+    { client_group: 'spread', client_chains: [...wrap('fast'), { chain: [{ pool: ['nl', 'de'] }] }] },
+  ],
   'route-exit': [nl, listener(routeThroughExit('nl'))],
   'route-chain': [nl, de, fr, listener(routeThroughChain(['nl', { pool: ['de', 'fr'] }]))],
   ...Object.fromEntries(Object.entries(CLIENT_SAMPLES).map(([type, client]) => [`client-${type}`, [oneServerExit(`${type}-exit`, client)]])),
@@ -96,25 +109,39 @@ interface Refusal {
 const exitKey = (k: string) => `forms.problem.exit.${k}`
 const REFUSED: Record<string, Refusal> = {
   'selector-unnamed-member': {
-    entries: [{ client_group: 'pick', type: 'selector', client_proxies: [server(7, 443, realityVision(7)), 'direct'] }],
+    entries: [{ client_group: 'pick', type: 'selector', client_chains: wrap(server(7, 443, realityVision(7)), 'direct') }],
     expect: 'inline selector members require explicit names',
     messageKey: exitKey('selectorMemberName'),
   },
-  'fallback-duplicate-members': {
-    entries: [nl, { client_group: 'safe', type: 'fallback', health_check: { url: PROBE, interval_secs: 300 }, client_proxies: ['nl', 'nl'] }],
-    expect: 'fallback members must be nonempty and distinct',
+  // control/url_test.rs:72-77 and control/selection.rs:150-170 at v0.3.7: a wrapper and a bare
+  // name are one member (groups.rs:46-62), so these repeat nl.
+  'url-test-duplicate-members': {
+    entries: [nl, { client_group: 'auto', type: 'url-test', url: PROBE, client_chains: [...wrap('nl'), 'nl'] }],
+    expect: 'url-test requires nonempty, distinct members',
     messageKey: exitKey('membersDistinct'),
+  },
+  'selector-duplicate-members': {
+    entries: [nl, { client_group: 'pick', type: 'selector', client_chains: wrap('nl', 'nl') }],
+    expect: 'invalid selector name, membership, or default',
+    messageKey: exitKey('membersDistinct'),
+  },
+  // compiler.rs:211 with composition.rs:63-85: a member chain's hops are checked by position,
+  // whether or not anything routes through the group.
+  'member-chain-direct-past-hop-0': {
+    entries: [nl, { client_group: 'via', client_chains: [{ chain: ['nl', 'direct'] }] }],
+    expect: 'Direct connectors can only be used at hop 0',
+    messageKey: exitKey('directHop0'),
   },
   cycle: {
     entries: [
-      { client_group: 'a', client_proxies: ['b'] },
-      { client_group: 'b', client_proxies: ['a'] },
+      { client_group: 'a', client_chains: wrap('b') },
+      { client_group: 'b', client_chains: wrap('a') },
     ],
     expect: 'Circular dependency detected in client groups',
     messageKey: exitKey('cycle'),
   },
   'unknown-reference': {
-    entries: [{ client_group: 'auto', client_proxies: ['nl', 'nope'] }, nl],
+    entries: [{ client_group: 'auto', client_chains: wrap('nl', 'nope') }, nl],
     expect: "references unknown group 'nope'",
     messageKey: exitKey('unknownGroup'),
   },
@@ -135,13 +162,13 @@ const REFUSED: Record<string, Refusal> = {
   },
   'inline-client-name-clash': {
     // A listener named like an exit's inline client (renamed on its card): one controller name, claimed twice.
-    entries: [{ client_group: 'nl', client_proxies: [{ name: 'edge', ...server(7, 443, realityVision(7)) }] }, listener(routeThroughExit('nl'))],
+    entries: [{ client_group: 'nl', client_chains: wrap({ name: 'edge', ...server(7, 443, realityVision(7)) }) }, listener(routeThroughExit('nl'))],
     expect: 'invalid or duplicate control name: edge',
     messageKey: exitKey('clientNameTaken'),
   },
   // catalog.rs:205-216: DIRECT, REJECT and GLOBAL are the controller's own names.
   'reserved-group-name': {
-    entries: [{ client_group: 'GLOBAL', client_proxies: ['direct'] }],
+    entries: [{ client_group: 'GLOBAL', client_chains: wrap('direct') }],
     expect: 'invalid or duplicate control name: GLOBAL',
     messageKey: 'forms.problem.nameReserved',
   },
@@ -151,7 +178,7 @@ const REFUSED: Record<string, Refusal> = {
     messageKey: 'forms.problem.nameReserved',
   },
   'reserved-inline-name': {
-    entries: [{ client_group: 'nl', client_proxies: [{ name: 'DIRECT', ...server(7, 443, realityVision(7)) }] }],
+    entries: [{ client_group: 'nl', client_chains: wrap({ name: 'DIRECT', ...server(7, 443, realityVision(7)) }) }],
     expect: 'invalid or duplicate control name: DIRECT',
     messageKey: 'forms.problem.nameReserved',
   },
@@ -184,32 +211,27 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
 
 const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$defs/${'client_group' in e ? 'clientGroupEntry' : 'serverEntry'}` }, schema))
 
-// shoes 0.3.7 refuses these 0.3.6 shapes (fallback groups, health_check), and so does the 0.3.7
-// schema. Spec 28 drops both fixtures; their committed files stay as they are until Task 10
-// (spec 28) regenerates the fixtures and the counts e2e_config.rs asserts.
-const UNTIL_TASK_10 = new Set(['group-fallback', 'fallback-duplicate-members'])
-
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
     expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(17)
     expect(Object.keys(ACCEPTED)).toHaveLength(23)
   })
 
-  for (const [id, entries] of Object.entries(ACCEPTED)) {
-    if (UNTIL_TASK_10.has(id)) {
-      it.todo(`${id}: the schema and the panel's rules accept it (until Task 10, spec 28)`)
-      continue
+  it('writes every group with wrapped client_chains, never client_proxies', () => {
+    const groups = [...Object.values(ACCEPTED), ...Object.values(REFUSED).map((r) => r.entries)].flat().filter((e) => 'client_group' in e)
+    for (const g of groups) {
+      expect(g, g.client_group).not.toHaveProperty('client_proxies')
+      expect(Array.isArray(g.client_chains), g.client_group).toBe(true)
     }
+  })
+
+  for (const [id, entries] of Object.entries(ACCEPTED)) {
     it(`${id}: the schema and the panel's rules accept it`, () => {
       expect(panelProblems(entries)).toEqual([])
     })
   }
 
   for (const [id, refusal] of Object.entries(REFUSED)) {
-    if (UNTIL_TASK_10.has(id)) {
-      it.todo(`${id}: the panel flags it for shoes' reason, and only that (until Task 10, spec 28)`)
-      continue
-    }
     it(`${id}: the panel flags it for shoes' reason, and only that`, () => {
       const keys = new Set(panelProblems(refusal.entries).map((p) => p.messageKey))
       keys.delete('forms.problem.nameTaken') // the name clash also flags the listener's own name
@@ -229,13 +251,12 @@ describe('exit fixtures', () => {
       if (update && !existsSync(dir)) mkdirSync(dir, { recursive: true })
       for (const name of existsSync(dir) ? readdirSync(dir) : []) {
         const file = join(dir, name)
-        if (files.has(file) || UNTIL_TASK_10.has(name.replace(/\.json$/, ''))) continue
+        if (files.has(file)) continue
         if (update) rmSync(file)
         else stale.push(file)
       }
     }
     for (const [file, text] of files) {
-      if (UNTIL_TASK_10.has(basename(file, '.json'))) continue
       if (existsSync(file) && readFileSync(file, 'utf8') === text) continue
       if (update) writeFileSync(file, text)
       else stale.push(file)

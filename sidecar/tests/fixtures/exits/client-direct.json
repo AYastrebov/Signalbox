@@ -1,12 +1,16 @@
 [
   {
     "client_group": "direct-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "direct-exit-1",
-        "protocol": {
-          "type": "direct"
-        }
+        "chain": [
+          {
+            "name": "direct-exit-1",
+            "protocol": {
+              "type": "direct"
+            }
+          }
+        ]
       }
     ]
   }

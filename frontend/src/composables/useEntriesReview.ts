@@ -5,7 +5,7 @@ import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
 import { customItems, cutItem } from '../forms/custom-items'
-import { ENTRY_DEFS, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
+import { ENTRY_DEFS, asWritten, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
 import type { ApplyResponse, useHubConfig } from './useHubConfig'
@@ -223,9 +223,9 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     switch (action) {
       case 'toggle': {
         const enabled = r.enabled === false
-        // A row stored under an old key name (`global_limits`) is written under the current one:
-        // the hub refuses the old name.
-        const entry = withCurrentKeys(r.entry)
+        // A row stored under an old key name (`global_limits`) is written under the current one
+        // (the hub refuses the old name), and a group's members as client_chains (asWritten).
+        const entry = asWritten(r.entry)
         const after = before.map((m) => (m.id === id ? { ...m, enabled, entry } : m))
         // Recorded first: the row's buttons disable themselves while the hub checks.
         const from = focused()

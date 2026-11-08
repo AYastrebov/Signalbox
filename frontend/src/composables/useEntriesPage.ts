@@ -12,7 +12,7 @@ import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from
 import { useI18n } from 'vue-i18n'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { renderManaged, rowKey } from '../components/listeners/listener-info'
-import { withCurrentKeys } from '../forms/entry-kinds'
+import { asWritten } from '../forms/entry-kinds'
 import type { EntryKind } from '../forms/validate'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow, ManagedEntry } from '../types/hub'
@@ -200,7 +200,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     if (!e || conflict.value) return
     const d = draftFor(draftKeyOf(e))
     // Opened under its current keys, an old row's form is still unchanged until the operator edits it.
-    const same = !!e.original && JSON.stringify(v) === JSON.stringify(withCurrentKeys(e.original))
+    const same = !!e.original && JSON.stringify(v) === JSON.stringify(asWritten(e.original))
     if (same) d.clear()
     else d.save({ base: e.base, entry: v } satisfies StoredDraft)
     if (e.id === null) newDraft.value = v
@@ -265,11 +265,11 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     draftRestored.value = same
     // Someone changed the row since the draft was made: offer it, don't apply it.
     conflict.value = saved && !same ? saved : null
-    // An entry with a key under its old name opens under the current one (withCurrentKeys), so a
-    // save writes it; `original` and `base` stay the row as the hub holds it.
+    // An entry with a key under its old name, or a group with its members in an old spelling,
+    // opens as the panel writes it (asWritten), so a save writes that; `original` and `base` stay the row as the hub holds it.
     void openForm(
       { key: rowKey(r), id: r.id, fresh: false, original: r.entry, base: { live: live.value, entry: r.entry }, certificate: false, kind: kindOfRow(r) },
-      same ? withCurrentKeys(saved.entry) : withCurrentKeys(r.entry),
+      same ? asWritten(saved.entry) : asWritten(r.entry),
     )
   }
 

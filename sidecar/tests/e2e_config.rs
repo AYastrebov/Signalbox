@@ -348,7 +348,7 @@ fn exits_pass_shoes_check() {
     assert_eq!(
         files.len(),
         23,
-        "expected four group types, two routing modes and 17 client protocols"
+        "expected three group types, the wrapped members (group-chains), two routing modes and 17 client protocols"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());
@@ -381,8 +381,8 @@ fn exit_refusals_match_shoes() {
     let files = fixture_files("exits-refused");
     assert_eq!(
         files.len(),
-        12,
-        "expected the twelve refused cases of stage 3 (the reserved names among them)"
+        14,
+        "expected the 14 refused exit cases (the reserved names and shoes 0.3.7's member rules among them)"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());

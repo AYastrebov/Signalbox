@@ -1,15 +1,19 @@
 [
   {
     "client_group": "socks-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "socks-exit-1",
-        "address": "203.0.113.17:1080",
-        "protocol": {
-          "type": "socks",
-          "username": "user",
-          "password": "socks-secret"
-        }
+        "chain": [
+          {
+            "name": "socks-exit-1",
+            "address": "203.0.113.17:1080",
+            "protocol": {
+              "type": "socks",
+              "username": "user",
+              "password": "socks-secret"
+            }
+          }
+        ]
       }
     ]
   }

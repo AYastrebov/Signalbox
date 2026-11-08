@@ -2,14 +2,22 @@
   "entries": [
     {
       "client_group": "a",
-      "client_proxies": [
-        "b"
+      "client_chains": [
+        {
+          "chain": [
+            "b"
+          ]
+        }
       ]
     },
     {
       "client_group": "b",
-      "client_proxies": [
-        "a"
+      "client_chains": [
+        {
+          "chain": [
+            "a"
+          ]
+        }
       ]
     }
   ],

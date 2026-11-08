@@ -1,14 +1,18 @@
 [
   {
     "client_group": "vless-exit",
-    "client_proxies": [
+    "client_chains": [
       {
-        "name": "vless-exit-1",
-        "address": "203.0.113.10:8443",
-        "protocol": {
-          "type": "vless",
-          "user_id": "00000000-0000-4000-8000-000000000001"
-        }
+        "chain": [
+          {
+            "name": "vless-exit-1",
+            "address": "203.0.113.10:8443",
+            "protocol": {
+              "type": "vless",
+              "user_id": "00000000-0000-4000-8000-000000000001"
+            }
+          }
+        ]
       }
     ]
   }
