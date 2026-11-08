@@ -52,6 +52,20 @@ Share links in all four formats with golden tests, QR codes, subscriptions and a
 #### M6. Fleet · **XL** · spec to write
 Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
 
+#### M7. Panel API and MCP · **L** · spec to write
+A public API and an MCP server in shoes-admin, so scripts and AI agents can manage the hub without the browser, modelled on awg-manager's (`~/VibeProjects/awg-manager`: `openapi.md`, `internal/mcp/`).
+- **API tokens:** named, created in Settings and shown once. Only a hash is stored. Each token can be read-only, records when it was last used, and can be revoked. Tokens are separate from the session cookie, and the cookie never authenticates a token client.
+- **The HTTP API:** the hub's existing `/api/v1` routes, documented by an OpenAPI file that the hub serves. The panel's types are generated from it, and CI fails when they drift. Writes keep the pipeline's rules: `entries/check` before apply, `If-Match` revisions, and audit entries that name the token.
+- **The MCP server:** off by default. It uses Streamable HTTP at `/<panel_path>/mcp` (with `/mcp/` too, so the SPA fallback never answers) and token auth. Its tools are grouped by page: status and logs; listeners, exits, routing, certificates and global settings (list, check, add, change, enable, delete); reload; revisions. Each tool is annotated read-only, safe write or destructive. Read-only tokens are enforced on the server. The tools call the same service layer as the routes, not the HTTP API.
+- **Secrets:** the API and MCP never return the controller secret. Passwords, keys and PEM text are left out unless a token is allowed to read them, using the rule in `forms/secrets.ts`, ported to the hub. Error text that comes from providers or files is treated as data.
+- **awg-manager's lessons to carry over:**
+  - a list that was cut short says so (`total`, `truncated`);
+  - a staged change says so in words;
+  - MCP has its own failure throttle, apart from the login throttle, because a reverse proxy makes every client look the same;
+  - a fake used in tests copies the real behaviour and cites it;
+  - a token's scope is versioned when it's stored, so a downgrade can't widen it.
+- **Depends on:** spec 26 (the pipeline) and spec 27 (the entry kinds). M4 (Users) later adds per-user tokens and scopes. Until then, every token belongs to the single admin.
+
 ## Phase 4 — Polish (P3, to be specced)
 
 Ideas carried over from the AWG era (see [specs/archive/](specs/archive/)), to be re-specced against shoes:
