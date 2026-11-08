@@ -7,6 +7,7 @@
 import { isObj } from './field-shape'
 import { samePath } from '../lib/paths'
 import { chainRules, expandGroup } from './exit-rules'
+import { readChains } from './group-members'
 import { DNS_PROTOCOLS, RULE_SOURCE_FORMATS } from './registry'
 import type { DnsProtocol } from './registry/types'
 import type { FieldProblem } from './rules'
@@ -240,19 +241,23 @@ function hostPort(s: unknown): boolean {
   return /^[A-Za-z0-9._-]+$/.test(host) && portOk(port)
 }
 
-/** The hops of one chain value: a name, a list of hops, `{chain: [...]}` or an inline client. */
-function chainHops(value: unknown): { hops: unknown[]; base: string } {
-  if (Array.isArray(value)) return { hops: value, base: '' }
-  if (isObj(value) && 'chain' in value) return { hops: asList(value.chain), base: 'chain' }
-  return { hops: [value], base: '' }
-}
-
-/** chainRules for a chain value at `path`; a lone name's or client's problems sit on the value itself. */
+/**
+ * chainRules for a chain value at `path`, read as shoes 0.3.7 reads it (readChains): a plain list
+ * of hops is one chain, `[{chain: [a]}, {chain: [b]}]` alternatives, each checked as a chain of
+ * its own (validate.rs:1101-1108 compiles each). A lone name's or client's problems sit on the
+ * value itself, and an alternative's on its hop (`client_chain.1.chain.0`).
+ */
 function chainProblems(value: unknown, groups: Map<string, Obj>, path: string): FieldProblem[] {
-  const { hops, base } = chainHops(value)
-  const at = join(path, base)
-  const single = !Array.isArray(value) && base === ''
-  return chainRules(hops, groups, at).map((p) => (single && (p.path === `${at}.0` || p.path.startsWith(`${at}.0.`)) ? { ...p, path: path + p.path.slice(`${at}.0`.length) } : p))
+  // An empty list is no chain to shoes; the form flags it (chainRules).
+  if (Array.isArray(value) && value.length === 0) return chainRules([], groups, path)
+  const BASE = '\u0000'
+  return readChains(value, path).flatMap((m) =>
+    chainRules(m.hops, groups, BASE).map((p) => {
+      if (p.path === BASE) return { ...p, path: m.path }
+      const hop = /^\u0000\.(\d+)(.*)$/.exec(p.path)
+      return hop ? { ...p, path: m.hopPath(Number(hop[1])) + hop[2] } : p
+    }),
+  )
 }
 
 /** The checks for one rule object (src/config/types/rules.rs:228-330). */
@@ -509,14 +514,17 @@ function hopClients(hop: unknown, groups: Map<string, Obj>): Obj[] {
 
 const protocolIs = (c: Obj, type: string) => isObj(c.protocol) && c.protocol.type === type
 
-/** is_chain_direct_only (validate.rs:974-993): one hop, every client in it direct. */
+/**
+ * Every chain direct only (validate.rs:1122-1125 at v0.3.7, composition.rs:87-97 direct_only):
+ * each alternative one hop, every client in it direct.
+ */
 function directOnly(value: unknown, groups: Map<string, Obj>): boolean {
-  const { hops } = chainHops(value)
-  return hops.length === 1 && hopClients(hops[0], groups).every((c) => protocolIs(c, 'direct'))
+  return readChains(value, '').every((m) => m.hops.length === 1 && hopClients(m.hops[0], groups).every((c) => protocolIs(c, 'direct')))
 }
 
-/** chain_uses_wireguard (validate.rs:955-972), after the groups expand. */
-const usesWireguard = (value: unknown, groups: Map<string, Obj>) => chainHops(value).hops.some((h) => hopClients(h, groups).some((c) => protocolIs(c, 'wireguard')))
+/** chain_uses_wireguard (validate.rs:1187-1193 at v0.3.7), for any chain, after the groups expand. */
+const usesWireguard = (value: unknown, groups: Map<string, Obj>) =>
+  readChains(value, '').some((m) => m.hops.some((h) => hopClients(h, groups).some((c) => protocolIs(c, 'wireguard'))))
 
 const serversOf = (group: Obj | undefined) => {
   if (!group) return []
@@ -648,19 +656,23 @@ function serverRules(s: Obj, path: string, groups: Map<string, Obj>, ctx: Routin
     // validate.rs:862-867: "native_cache_secs is only supported for system DNS resolver".
     else if (url && url.scheme !== 'system') out.push({ path: join(path, 'native_cache_secs'), messageKey: msg('dns.nativeCacheSystem') })
   }
-  const chain = s.client_chain
+  // types/dns.rs:43-44 at v0.3.7: `client_chain`, alias `client_chains`.
+  const chainKey = pick(s, 'client_chain', 'client_chains') ?? 'client_chain'
+  const chain = s[chainKey]
   const routed = present(chain) && !(Array.isArray(chain) && chain.length === 0)
-  const chainAt = join(path, 'client_chain')
+  const chainAt = join(path, chainKey)
   if (routed && url) {
     const proto = DNS_PROTOCOLS.find((p) => p.scheme === url.scheme)
-    // validate.rs:886-892: "client_chain is not supported for system DNS resolver".
+    // validate.rs:1113-1120 at v0.3.7: "client_chain is not supported for system DNS resolver".
     if (proto?.route === 'none') out.push({ path: chainAt, messageKey: msg('dns.systemChain') })
-    // validate.rs:894-909: "UDP DNS only supports direct client_chain", and H3 the same.
+    // validate.rs:1122-1140: "UDP DNS only supports direct client_chain", and H3 the same, for
+    // any chain that isn't direct, alternatives included.
+    // Otherwise each chain's hops by position (validate.rs:1101-1108 compiles each chain).
     else if (proto?.route === 'direct' && !directOnly(chain, ctx.clientGroups)) out.push({ path: chainAt, messageKey: msg('dns.directOnly'), params: { protocol: url.scheme } })
     else out.push(...chainProblems(chain, ctx.clientGroups, chainAt))
   }
   const bootstrap = typeof s.bootstrap_url === 'string' ? s.bootstrap_url : undefined
-  // validate.rs:910-916: "WireGuard DNS requires a literal upstream IP and no bootstrap_url".
+  // validate.rs:1143-1149: "WireGuard DNS requires a literal upstream IP and no bootstrap_url".
   if (routed && url && usesWireguard(chain, ctx.clientGroups) && ((url.scheme !== 'system' && !url.ip) || bootstrap !== undefined)) {
     out.push({ path: join(path, 'url'), messageKey: msg('dns.wireguardLiteral') })
   }
@@ -668,7 +680,7 @@ function serverRules(s: Obj, path: string, groups: Map<string, Obj>, ctx: Routin
   const at = join(path, 'bootstrap_url')
   if (groups.has(bootstrap)) {
     // validate.rs:410-433: "DNS bootstrap cannot depend on a WireGuard-routed group".
-    const tunnel = expandServers(bootstrap, groups).some((x) => isObj(x) && present(x.client_chain) && usesWireguard(x.client_chain, ctx.clientGroups))
+    const tunnel = expandServers(bootstrap, groups).some((x) => isObj(x) && usesWireguard(x[pick(x, 'client_chain', 'client_chains') ?? 'client_chain'], ctx.clientGroups))
     if (tunnel) out.push({ path: at, messageKey: msg('dns.bootstrapWireguard'), params: { name: bootstrap } })
     return
   }

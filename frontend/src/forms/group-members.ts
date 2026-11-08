@@ -82,9 +82,21 @@ export function readMembers(entry: Obj): GroupMember[] {
     if (Array.isArray(value)) return value.map((v, i) => ({ value: v, path: join(key, String(i)), hops: [v], hopPath: () => join(key, String(i)) }))
     return value === undefined || value === null ? [] : [{ value, path: key, hops: [value], hopPath: () => key }]
   }
-  if (!Array.isArray(value)) return value === undefined || value === null ? [] : [memberOf(value, key)]
-  if (isSequence(value)) return [{ value, path: key, hops: value, hopPath: (i) => join(key, String(i)) }]
-  return value.map((v, i) => memberOf(v, join(key, String(i))))
+  return readChains(value, key)
+}
+
+/**
+ * A chain value as shoes reads it, at `path`: one chain or a list of alternatives. A group's
+ * `client_chains` (`OneOrSome<ClientGroupMember>`) and a rule's or DNS server's `client_chain`
+ * (`NoneOrSome<ClientChain>`, types/rules.rs:120-190 and option_util.rs:32-41 at v0.3.7) read
+ * alike: untagged, One is tried first, so a plain list of hops is one chain a → b, and a list
+ * holding a `{chain}` object or a list is a list of chains, each its own alternative. A lone
+ * name, client, pool or `{chain}` is one chain. None (or an empty list) is no chain.
+ */
+export function readChains(value: unknown, path: string): GroupMember[] {
+  if (!Array.isArray(value)) return value === undefined || value === null ? [] : [memberOf(value, path)]
+  if (isSequence(value)) return [{ value, path, hops: value, hopPath: (i) => join(path, String(i)) }]
+  return value.map((v, i) => memberOf(v, join(path, String(i))))
 }
 
 /** The members as the form writes them: each its own `{chain: [...]}` alternative. */

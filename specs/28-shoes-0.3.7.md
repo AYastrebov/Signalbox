@@ -160,10 +160,12 @@ Ships in one PR with the pin bump.
   - Members are compared by controller name (`catalog.rs:142-156`): a wrapper and a bare name are one member, and an unnamed plain direct client is DIRECT. A selector (`selection.rs:150-170`) and a URL test (`url_test.rs:72-77`) refuse a repeat; a round robin allows it. A selector member needs an explicit name (`catalog.rs:233-236`), so an unnamed multi-hop or pooled member is refused there. A named member claims a controller name, like an inline client.
   - The fallback-only rules go with Fallback: `config/health.rs` is gone at 0.3.7.
   - The round robin help text says each listed member gets one turn, and a nested group keeps its own policy.
-- **DNS** (`DnsServerCard.vue`, `forms/routing-rules.ts`):
-  - **Through a chain of exits** writes `[a, b]`, a chain a → b, as a rule's `client_chain` is. Its hop checks are stage 3's: direct and WireGuard only at hop 0. `stage4/dns-tls.json`'s `["nl", "de"]` still passes.
-  - A new route, **One of these exits**, writes the alternatives form (`[{chain: [a]}, {chain: [b]}]`) and reads it back. **Through an exit** (a group name) stays.
-  - The help text under each choice says what shoes does with it.
+- **DNS** (`DnsServerCard.vue`, `ExitAlternatives.vue`, `forms/routing-rules.ts`):
+  - **Through a chain of exits** writes `[a, b]`, a chain a → b, as a rule's `client_chain` is. Its hop checks are stage 3's: direct, WireGuard and XHTTP over H3 only at hop 0. `stage4/dns-tls.json`'s `["nl", "de"]` still passes.
+  - A new route, **One of these exits**, writes the alternatives form (`[{chain: [a]}, {chain: [b]}]`, each alternative one exit) and reads it back. **Through an exit** (a group name) stays. Any other shape (an inline client, a multi-hop or pooled alternative, a lone `{chain}`, a mix of names and wrappers) opens as **Route as YAML**, kept as written.
+  - The route is written under `client_chain`, the key the schema treats as canonical. The `client_chains` alias (`dns.rs:43`) is read, and a change writes `client_chain` in its place.
+  - The help text under each choice says what shoes does with it. Alternatives become one `ClientChainGroup` (`dns/builder.rs:1083-1091`), which takes the next chain for each new connection, with no failover (`client_proxy_chain.rs:804-805`).
+  - `dnsGroupRules` reads the value through `group-members.ts` `readChains` and checks each chain's hops by position. UDP and H3 still need every chain direct (`validate.rs:1122-1140`), and WireGuard in any chain needs a literal upstream IP (`:1143-1149`). A rule's `client_chain` is the same type (`rules.rs:279-282`), so the listener rules' chain check reads alternatives the same way.
 - **Mock and types:**
   - `mock/hub.ts`: the new kinds, `global_settings`, the version `0.3.7`.
   - `mock/data.ts`: rule payloads wrapped in `{"masks": …}`, `Relay` nodes, no `Fallback`.

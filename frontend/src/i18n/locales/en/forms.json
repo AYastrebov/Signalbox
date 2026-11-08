@@ -1052,7 +1052,20 @@
         "direct": "Direct",
         "exit": "Through an exit",
         "chain": "Through a chain of exits",
+        "one": "One of these exits",
         "yaml": "Route as YAML"
+      },
+      "routeHelp": {
+        "direct": "Queries go from shoes straight to the server.",
+        "exit": "Queries go through this exit.",
+        "chain": "Queries go through each exit in turn: shoes connects to the first, through it to the second, and on to the server. Direct and WireGuard work only as the first hop.",
+        "one": "shoes takes these exits in turn, one per new connection to the server (round robin). An exit that is down isn’t skipped."
+      },
+      "alternatives": {
+        "title": "Exits",
+        "exitLabel": "Exit {n}",
+        "removeLabelled": "Remove exit {n}",
+        "add": "Add exit"
       }
     },
     "fakeIp": {
