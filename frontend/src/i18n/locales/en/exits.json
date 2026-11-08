@@ -18,6 +18,7 @@
       "selector": "Picked {name}",
       "urlTest": "Fastest {name}",
       "delay": "{name}, {delay}",
+      "chain": "{name} ({hops})",
       "link": "Open {name} on the Proxies page"
     },
     "usedBy": {

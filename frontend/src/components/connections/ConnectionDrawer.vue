@@ -48,6 +48,7 @@ const rows = computed(() => {
     [t('connections.drawer.rows.destination'), destinationLabel(c.value)],
   ]
   if (meta.sniffHost) list.push([t('connections.drawer.rows.sniffedHost'), meta.sniffHost])
+  if (meta.sniffProtocol) list.push([t('connections.drawer.rows.sniffedProtocol'), meta.sniffProtocol.toUpperCase()])
   if (meta.remoteDestination) list.push([t('connections.drawer.rows.remote'), meta.remoteDestination])
   if (meta.shoesOriginalDestination && meta.shoesOriginalDestination !== meta.remoteDestination) {
     list.push([t('connections.drawer.rows.original'), meta.shoesOriginalDestination])

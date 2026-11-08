@@ -69,7 +69,7 @@ function liveView(): HubConfigView {
     rendered_yaml: MAIN_YAML + LIVE_TEXT,
     main_yaml: MAIN_YAML,
     drift: false,
-    schema_version: '0.3.6',
+    schema_version: '0.3.7',
   }
 }
 

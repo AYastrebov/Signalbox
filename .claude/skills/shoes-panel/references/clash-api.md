@@ -1,6 +1,6 @@
 # shoes controller (Clash API) reference
 
-What the panel talks to: the Clash-compatible controller in **upstream shoes** ([cfal/shoes](https://github.com/cfal/shoes), docs at [shoes-rs.github.io](https://shoes-rs.github.io/routing/clash-controller/)). Source of truth: `src/clash_api/{router,dto,streams,probes,auth,listener}.rs` and `src/control/{flows,rules,catalog,logs,probes}.rs`. Every shape below was captured from a running **shoes 0.3.6** (`79cfce6`). TypeScript types live in `frontend/src/types/api.ts`.
+What the panel talks to: the Clash-compatible controller in **upstream shoes** ([cfal/shoes](https://github.com/cfal/shoes), docs at [shoes-rs.github.io](https://shoes-rs.github.io/routing/clash-controller/)). Source of truth: `src/clash_api/{router,dto,streams,probes,auth,listener}.rs` and `src/control/{flows,rules,catalog,logs,probes}.rs`. Every shape below was captured from a running **shoes 0.3.7** (`ee44a39`). TypeScript types live in `frontend/src/types/api.ts`.
 
 The controller is in every CLI build; there is no Cargo feature. The FFI/mobile builds reject controller entries. You turn it on with a top-level config entry:
 
@@ -66,15 +66,15 @@ Every error is JSON `{"message": "..."}`.
 | Method | Path | Response |
 |---|---|---|
 | GET | `/` | `{"hello":"shoes"}` |
-| GET | `/version` | `{"version":"shoes 0.3.6","meta":false}` |
+| GET | `/version` | `{"version":"shoes 0.3.7","meta":false}` |
 | GET | `/configs` | `{"mode":"rule","mode-list":["rule"],"log-level":"error"}`. Read-only; `log-level` is the process default. |
 | GET | `/proxies` | `{"proxies": {name: Proxy}}`: every catalog node, including `DIRECT` and `REJECT` |
 | GET | `/proxies/:name` | `Proxy` |
-| PUT | `/proxies/:name` | body `{"name": member}` → 204. Selectors only. Saved to `cache_file_path` before it takes effect; new flows only. |
+| PUT | `/proxies/:name` | body `{"name": member}` → 204. Selectors only (anything else is 400 `Must be a Selector`). Saved to `cache_file_path` before it takes effect; new flows only. |
 | DELETE | `/proxies/:name` | always 400, because selector reset isn't supported |
 | GET | `/group` | `{"proxies": [GroupProxy]}`. **Note: an array**, unlike `/proxies`. |
 | GET | `/group/:name` | `GroupProxy` (404 if not a group) |
-| GET | `/proxies/:name/delay?url=&timeout=` | `{"delay": ms}`, or 503/504 |
+| GET | `/proxies/:name/delay?url=&timeout=` | `{"delay": ms}`, or 503/504. Since 0.3.7 it probes the node's whole route, a Relay's every hop. |
 | GET | `/group/:name/delay?url=&timeout=` | `{member: ms}`, successes only |
 | GET | `/rules` | `{"rules": [Rule]}` |
 | GET | `/providers/proxies`, `/providers/rules` | `{"providers":{}}` |
@@ -119,10 +119,28 @@ Every proxy has `name`, `type`, `udp`, `alive` and `history: [{time, delay}]` (d
 |---|---|
 | Leaf protocol: `Direct`, `Socks5`, `VLESS`, `Vmess`, otherwise the protocol name (`shadowsocks`, `hysteria2`, `tuic`, `wireguard`, …). Wrappers report their inner protocol. | — |
 | `Reject` | — |
-| `Relay` | `all`: the chain's hops |
+| `Relay` | `all`: the chain's hops, first hop first |
 | `Selector` | `all`, `now` |
 | `LoadBalance` (round-robin group) | `all` |
 | `URLTest` | `all`, `now` (TCP), `udpNow`, `testUrl`, `health` (`unprobed`/`healthy`/`dead`/`stale`). `alive` is true only for fresh healthy results. |
+
+There is no `Fallback` type since 0.3.7 (`dto.rs:46-51`), and no `GLOBAL` node. An unnamed leaf is listed as `client-<entry>-<n>` (`"client-2-1":{"type":"Socks5",…}`), and a one-server group is a `LoadBalance` over it.
+
+**Relay nodes** (0.3.7, `dto.rs:34-41`): a group's multi-hop member is its own node, captured from `{name: via-hops, chain: [h1, h2]}` in a selector and an unnamed `{chain: [h1, h2]}` in a URL test:
+
+```json
+"via-hops":{"name":"via-hops","type":"Relay","all":["h1","h2"],"udp":false,"alive":true,"history":[]},
+"chain-6-1":{"name":"chain-6-1","type":"Relay","all":["h1","h2"],"udp":false,"alive":true,
+  "history":[{"time":"2026-11-08T16:45:48.761012655+00:00","delay":62}],"extra":{"https://www.gstatic.com/generate_204":{…}}},
+"picker":{"name":"picker","type":"Selector","all":["via-hops","h1","DIRECT"],"udp":false,"now":"via-hops",…},
+"fastest":{"name":"fastest","type":"URLTest","all":["chain-6-1","h2"],"now":"h2","udpNow":null,
+  "testUrl":"https://www.gstatic.com/generate_204","health":"healthy",…}
+```
+
+- A named member keeps its name. An unnamed one is `chain-<entryIndex+1>-<memberOrdinal+1>` (`control/catalog.rs:236-241`), so the name shifts when entries move. A one-hop member collapses to its hop.
+- A Relay's `udp` follows its last hop. A pool inside one shows as `"pool[a | b]"`, which is not a node.
+- A connection through a Relay never names it: `chains` lists the hops' own paths, then the group (below).
+- A rule's own inline chain (`client_chain: [h1, h2]`) is no node either. The rule's `proxy` and the connection's last `chains` entry read `"chain[h1 -> h2]"`.
 
 Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connections` by `chains[0]`.
 
@@ -131,12 +149,13 @@ Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connectio
 ### Rule
 
 ```json
-{"index":0,"type":"Shoes","payload":"local-socks (root): [\"github.com\"]",
- "proxy":"fastest","size":-1,"shoes":{"inbound":"local-socks","scope":"root"}}
+{"index":2,"type":"Shoes","payload":"inbound-9 (root): {\"masks\":[\"example.net\",\"10.0.0.0/8\"]}",
+ "proxy":"REJECT","size":-1,"shoes":{"inbound":"inbound-9","scope":"root"}}
 ```
 
 - Rules are projected per inbound and scope. `shoes.inherited: true` marks rules inherited from an outer protocol layer.
-- `type` is always `"Shoes"`. The matcher text is in `payload`, after `"<inbound> (<scope>): "`.
+- `type` is always `"Shoes"`. The matcher text is in `payload`, after `"<inbound> (<scope>): "`: since 0.3.7 the expression as JSON with address leaves wrapped (`control/catalog.rs:359-377`). Captured: `{"masks":"0.0.0.0/0"}`, `{"masks":"127.0.0.2/32"}` (a bare IP gains its prefix), `{"masks":["example.net","10.0.0.0/8"]}`, `{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}`. In 0.3.6 it was the bare value, `"0.0.0.0/0"`. A rule with no description prints `match all`. A remote source's `url` and `download` are left out. The panel shows a masks-only rule's masks unwrapped (`utils/rules.ts` `criteriaLabel`).
+- A listener with no rules still gets one, `{"masks":"0.0.0.0/0"}` to its own direct client (`client-7-1`).
 - `shoes.inbound` is the only way to list every listener, idle ones included.
 
 ### Connection
@@ -144,16 +163,17 @@ Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connectio
 ```json
 {"id":"30ba4d9b-…","start":"2026-11-04T09:18:52.957260+00:00",
  "metadata":{"network":"tcp","type":"Socks5","sourceIP":"127.0.0.1","sourcePort":"53875",
-   "destinationIP":"","destinationPort":"443","host":"speed.cloudflare.com","sniffHost":"",
+   "destinationIP":"","destinationPort":"443","host":"speed.cloudflare.com","sniffHost":"","sniffProtocol":"",
    "dnsMode":"normal","inboundName":"plain-socks","process":"","processPath":"",
    "remoteDestination":"speed.cloudflare.com:443","shoesOriginalDestination":"speed.cloudflare.com:443"},
  "chains":["via-plain","outbound"],"providerChains":[],"rule":"Shoes",
- "rulePayload":"local-socks (root): \"0.0.0.0/0\"","upload":519,"download":1726414,
+ "rulePayload":"local-socks (root): {\"masks\":\"0.0.0.0/0\"}","upload":519,"download":1726414,
  "shoesGeneration":1,"notes":[{"elapsedUs":0,"phase":"prepare","text":"…"}]}
 ```
 
 - `id` is a UUID string.
-- `chains` is innermost first: `[exit, group, outer group…]`, or `["DIRECT"]`.
+- `chains` is innermost first: `[exit, group, outer group…]`, or `["DIRECT"]`. Through a chain, each hop adds its own path, last hop first. Captured in 0.3.7 for the selector `picker` on the Relay `via-hops` (`h1` → `h2`, groups over `client-2-1` and `client-3-1`): `["client-3-1","h2","client-2-1","h1","picker"]`. The Relay's name isn't in it, and for a rule's inline chain the last entry is `"chain[h1 -> h2]"`.
+- `metadata.sniffProtocol` (0.3.7): `""`, `"stun"` or `"dtls"` (`control/flows.rs:68`). The drawer shows it when set.
 - `inboundName` is the server's `name:` if set, otherwise a generated label.
 - `shoesGeneration` is the config generation the flow was opened under. It increases on every successful reload.
 - `notes` appears only with `connection_notes: true`.

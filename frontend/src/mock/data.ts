@@ -9,18 +9,19 @@ import type {
   MemoryFrame,
   Proxy,
   RejectProxy,
+  RelayProxy,
   Rule,
   TrafficFrame,
   VersionInfo,
 } from '../types/api'
 
 // A simulated upstream shoes instance: four named listeners, a selector, a
-// url-test group and a load-balance group over four exits, and a connection
-// table that churns over time. Everything mutates in place on `tick()` so
-// snapshots and streams agree with each other. Shapes were captured from
-// shoes 0.3.6 (cfal/shoes).
+// url-test group and a load-balance group over four exits, a two-hop chain
+// (a Relay node), and a connection table that churns over time. Everything
+// mutates in place on `tick()` so snapshots and streams agree with each other.
+// Shapes were captured from shoes 0.3.7 (cfal/shoes).
 
-export const mockVersion: VersionInfo = { version: 'shoes 0.3.6', meta: false }
+export const mockVersion: VersionInfo = { version: 'shoes 0.3.7', meta: false }
 
 // The mock "process" logs at debug: the Logs view's debug level has lines,
 // and trace shows the "shoes is logging at debug" note.
@@ -49,12 +50,21 @@ const leaves: LeafProxy[] = [
 
 const reject: RejectProxy = { name: 'REJECT', type: 'Reject', udp: false, alive: true, history: [] }
 
+// A group's multi-hop member is its own Relay node (shoes 0.3.7): `via-home`
+// is the selector member `{name: via-home, chain: [home-wg, hk-reality]}`, and
+// `chain-3-3` an unnamed one in the URL-test group, named after its entry and
+// position. `udp` follows the last hop.
+const relays: RelayProxy[] = [
+  { name: 'via-home', type: 'Relay', all: ['home-wg', 'hk-reality'], udp: false, alive: true, history: [] },
+  { name: 'chain-3-3', type: 'Relay', all: ['home-wg', 'eu-hy2'], udp: true, alive: true, history: [] },
+]
+
 const groups: GroupProxy[] = [
-  { name: 'proxy', type: 'Selector', all: ['hk-reality', 'jp-tuic', 'auto'], now: 'hk-reality', udp: false, alive: true, history: [] },
+  { name: 'proxy', type: 'Selector', all: ['hk-reality', 'jp-tuic', 'via-home', 'auto'], now: 'hk-reality', udp: false, alive: true, history: [] },
   {
     name: 'auto',
     type: 'URLTest',
-    all: ['eu-hy2', 'home-wg'],
+    all: ['eu-hy2', 'home-wg', 'chain-3-3'],
     now: 'eu-hy2',
     udpNow: 'eu-hy2',
     testUrl: PROBE_URL,
@@ -77,32 +87,39 @@ function rule(index: number, inbound: string, criteria: string, proxy: string): 
   }
 }
 
+/** A rule's criteria as shoes 0.3.7 prints them: the expression as JSON, address leaves wrapped. */
+const masks = (m: string | string[]) => JSON.stringify({ masks: m })
+const AI = masks(['openai.com', 'chatgpt.com'])
+const VIDEO = masks(['netflix.com', 'nflxvideo.net'])
+const ANY = masks('0.0.0.0/0')
+const GITHUB_TCP = JSON.stringify({ all: [{ masks: ['github.com'] }, { network: ['tcp'] }] })
+
 export const mockRules: Rule[] = [
-  rule(0, 'reality', '["openai.com","chatgpt.com"]', 'auto'),
-  rule(1, 'reality', '["netflix.com","nflxvideo.net"]', 'asia'),
-  rule(2, 'reality', '"10.0.0.0/8"', 'REJECT'),
-  rule(3, 'reality', 'match all', 'proxy'),
-  rule(4, 'hy2', '["openai.com","chatgpt.com"]', 'auto'),
-  rule(5, 'hy2', 'match all', 'proxy'),
-  rule(6, 'trojan', 'match all', 'proxy'),
-  rule(7, 'local-socks', '["github.com"]', 'proxy'),
-  rule(8, 'local-socks', 'match all', 'DIRECT'),
+  rule(0, 'reality', AI, 'auto'),
+  rule(1, 'reality', VIDEO, 'asia'),
+  rule(2, 'reality', masks('10.0.0.0/8'), 'REJECT'),
+  rule(3, 'reality', ANY, 'proxy'),
+  rule(4, 'hy2', AI, 'auto'),
+  rule(5, 'hy2', ANY, 'proxy'),
+  rule(6, 'trojan', ANY, 'proxy'),
+  rule(7, 'local-socks', GITHUB_TCP, 'proxy'),
+  rule(8, 'local-socks', ANY, 'DIRECT'),
   // A listener with no traffic: the route flow draws it hollow.
-  rule(9, 'ss-legacy', 'match all', 'proxy'),
+  rule(9, 'ss-legacy', ANY, 'proxy'),
 ]
 
 // Where a connection to a given host ends up. `target` is the rule's proxy;
 // the chain is resolved through the groups at open time.
 const ROUTES: Array<{ host: string; port: string; target: string; criteria: string }> = [
-  { host: 'chat.openai.com', port: '443', target: 'auto', criteria: '["openai.com","chatgpt.com"]' },
-  { host: 'api.openai.com', port: '443', target: 'auto', criteria: '["openai.com","chatgpt.com"]' },
-  { host: 'www.netflix.com', port: '443', target: 'asia', criteria: '["netflix.com","nflxvideo.net"]' },
-  { host: 'ipv4-c001.nflxvideo.net', port: '443', target: 'asia', criteria: '["netflix.com","nflxvideo.net"]' },
-  { host: 'github.com', port: '443', target: 'proxy', criteria: 'match all' },
-  { host: 'objects.githubusercontent.com', port: '443', target: 'proxy', criteria: 'match all' },
-  { host: 'www.google.com', port: '443', target: 'proxy', criteria: 'match all' },
-  { host: 'time.apple.com', port: '123', target: 'proxy', criteria: 'match all' },
-  { host: '', port: '53', target: 'DIRECT', criteria: 'match all' },
+  { host: 'chat.openai.com', port: '443', target: 'auto', criteria: AI },
+  { host: 'api.openai.com', port: '443', target: 'auto', criteria: AI },
+  { host: 'www.netflix.com', port: '443', target: 'asia', criteria: VIDEO },
+  { host: 'ipv4-c001.nflxvideo.net', port: '443', target: 'asia', criteria: VIDEO },
+  { host: 'github.com', port: '443', target: 'proxy', criteria: ANY },
+  { host: 'objects.githubusercontent.com', port: '443', target: 'proxy', criteria: ANY },
+  { host: 'www.google.com', port: '443', target: 'proxy', criteria: ANY },
+  { host: 'time.apple.com', port: '123', target: 'proxy', criteria: ANY },
+  { host: '', port: '53', target: 'DIRECT', criteria: ANY },
 ]
 
 const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9']
@@ -141,11 +158,24 @@ function groupByName(name: string) {
   return groups.find((g) => g.name === name)
 }
 
-/** Resolve a rule target to a chain, innermost (exit) first, like shoes. */
+function relayByName(name: string) {
+  return relays.find((r) => r.name === name)
+}
+
+/**
+ * Resolve a rule target to a chain, innermost (exit) first, like shoes. A
+ * Relay member contributes its hops, last hop first, and not its own name:
+ * a selector on `via-home` gives `[hk-reality, home-wg, proxy]`.
+ */
 function resolveChain(target: string): string[] {
   const path: string[] = []
   let name = target
   for (let depth = 0; depth < 8; depth++) {
+    const relay = relayByName(name)
+    if (relay) {
+      path.unshift(...[...relay.all].reverse())
+      break
+    }
     path.unshift(name)
     const g = groupByName(name)
     if (!g) break
@@ -178,8 +208,8 @@ function openConnection(ageSec = 0): Connection {
   // local-socks only proxies github; everything else from it goes direct.
   if (inbound.name === 'local-socks' && route.target !== 'DIRECT') {
     route = route.host.includes('github')
-      ? { ...route, criteria: '["github.com"]' }
-      : { ...route, target: 'DIRECT', criteria: 'match all' }
+      ? { ...route, criteria: GITHUB_TCP }
+      : { ...route, target: 'DIRECT', criteria: ANY }
   }
   const destination = route.port === '53' ? '1.1.1.1' : ''
   const host = route.host
@@ -195,6 +225,7 @@ function openConnection(ageSec = 0): Connection {
       destinationPort: route.port,
       host,
       sniffHost: '',
+      sniffProtocol: '',
       dnsMode: 'normal',
       inboundName: inbound.name,
       process: '',
@@ -301,6 +332,7 @@ export function mockProxies(): Record<string, Proxy> {
   for (const l of leaves) all[l.name] = cloneProxy(l)
   all.REJECT = { ...reject, history: [] }
   for (const g of groups) all[g.name] = cloneProxy(g)
+  for (const r of relays) all[r.name] = cloneProxy(r)
   return all
 }
 
@@ -319,7 +351,7 @@ export function findMockProxy(name: string): Proxy | undefined {
 /** PUT /proxies/:name. Returns an error message, or null on success. */
 export function selectMockProxy(group: string, name: string): { status: number; message: string } | null {
   const g = groupByName(group)
-  if (!g && !leaves.some((l) => l.name === group) && group !== 'REJECT') return { status: 404, message: 'Not found' }
+  if (!g && !leaves.some((l) => l.name === group) && !relayByName(group) && group !== 'REJECT') return { status: 404, message: 'Not found' }
   if (!g || g.type !== 'Selector') return { status: 400, message: 'Must be a Selector' }
   if (!g.all.includes(name)) return { status: 400, message: 'member does not belong to selector' }
   g.now = name
@@ -336,7 +368,7 @@ const BASE_DELAY: Record<string, number> = {
   'home-wg': 120,
 }
 
-function recordSample(p: LeafProxy | GroupProxy, url: string, delay: number) {
+function recordSample(p: LeafProxy | GroupProxy | RelayProxy, url: string, delay: number) {
   const sample: DelaySample = { time: iso(Date.now()), delay }
   p.history = [...p.history, sample].slice(-10)
   p.alive = delay > 0
@@ -351,6 +383,21 @@ export type MockProbe = number | 'failed' | 'timeout'
 
 /** One node probe: a delay, or how it went wrong (503 failed, 504 timeout). */
 export function probeMockLeaf(name: string, url: string): MockProbe {
+  const relay = relayByName(name)
+  // shoes 0.3.7 probes a Relay's whole path: here, each hop in turn.
+  if (relay) {
+    let total = 0
+    for (const hop of relay.all) {
+      const r = probeMockLeaf(hop, url)
+      if (typeof r !== 'number') {
+        recordSample(relay, url, 0)
+        return r
+      }
+      total += r
+    }
+    recordSample(relay, url, total)
+    return total
+  }
   const l = leaves.find((x) => x.name === name)
   if (!l || BASE_DELAY[name] === undefined) return 'failed'
   const failed = name === 'home-wg' && Math.random() < 0.3

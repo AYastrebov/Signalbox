@@ -345,7 +345,7 @@ NTP changes reload; they do not need a restart.
   - A `sudoku_mask` server reports its inner protocol, with scope `…/sudoku_mask` (`control/rules.rs:155-160`, `:186`).
 - **`/connections`:**
   - `rulePayload` is the same string (`client_proxy_chain.rs:909-921`).
-  - The rule's target is appended to `chains` when it isn't there already (`:917-919`). The release notes say duplicated group ancestry is fixed. Whether Relay names appear in `chains` is **(unverified)**.
+  - The rule's target is appended to `chains` when it isn't there already (`:917-919`). The release notes say duplicated group ancestry is fixed. Relay names don't appear in `chains` (checked live): a selector on the Relay `via-hops` (`h1` → `h2`) gives `["client-3-1","h2","client-2-1","h1","picker"]`, and a rule's inline chain ends with `"chain[h1 -> h2]"`.
   - New `metadata.sniffProtocol`: `""`, `"stun"` or `"dtls"` (`control/flows.rs:68`, `:179`).
 - **Delay:**
   - Same routes. `GET /proxies/:name/delay` now probes the whole route (`catalog.route(name)`); the leaf expansion `expand()` in `control/probes.rs` is gone.

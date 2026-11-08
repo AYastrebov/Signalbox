@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Proxy, Rule } from '../../types/api'
-import { matchesRule, ruleCriteria, sectionsByListener, targetKind } from '../rules'
+import { criteriaLabel, matchesRule, ruleCriteria, sectionsByListener, targetKind } from '../rules'
 import { delayState } from '../delay'
 
 const rule = (index: number, inbound: string, criteria: string, proxy: string, scope = 'root'): Rule => ({
@@ -24,6 +24,18 @@ describe('rules', () => {
 
   it('strips the payload prefix, scope included', () => {
     expect(ruleCriteria(rule(0, 'tls', '["a.com"]', 'x', 'sni:example'))).toBe('["a.com"]')
+  })
+
+  // Captured from shoes 0.3.7's /rules.
+  it("unwraps shoes 0.3.7's masks-only criteria and keeps any other expression as printed", () => {
+    expect(ruleCriteria(rule(0, 'inbound-9', '{"masks":["example.net","10.0.0.0/8"]}', 'REJECT'))).toBe('["example.net","10.0.0.0/8"]')
+    expect(ruleCriteria(rule(1, 'inbound-9', '{"masks":"127.0.0.2/32"}', 'picker'))).toBe('"127.0.0.2/32"')
+    const compound = '{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}'
+    expect(ruleCriteria(rule(2, 'inbound-9', compound, 'fastest'))).toBe(compound)
+    expect(criteriaLabel('{"masks":{"rule_source_group":"ads"}}')).toBe('{"masks":{"rule_source_group":"ads"}}')
+    expect(criteriaLabel('{"masks": broken')).toBe('{"masks": broken')
+    expect(criteriaLabel('match all')).toBe('match all')
+    expect(matchesRule(rule(3, 'r', '{"masks":["github.com"]}', 'proxy'), 'github')).toBe(true)
   })
 
   it('classifies targets', () => {

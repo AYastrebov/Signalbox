@@ -31,6 +31,7 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { useProxies } from '../composables/useProxies'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow } from '../types/hub'
+import { isRelay } from '../types/api'
 import { formatMs } from '../utils/format'
 
 type Obj = Record<string, unknown>
@@ -119,13 +120,16 @@ function pickOf(name: string): ExitItem['pick'] {
   const p = proxies.value?.[name] as (Obj & { type?: string; now?: unknown; history?: { delay: number }[] }) | undefined
   if (!p || typeof p.now !== 'string' || !p.now) return null
   const now = p.now
+  // A multi-hop member is a Relay node (shoes 0.3.7): show its hops after its name.
+  const picked = proxies.value?.[now]
+  const label = isRelay(picked) ? t('exits.pick.chain', { name: now, hops: picked.all.join(' → ') }) : now
   let keypath: string
-  let shown = now
+  let shown = label
   if (p.type === 'Selector') keypath = 'exits.pick.selector'
   else if (p.type === 'URLTest') {
     keypath = 'exits.pick.urlTest'
-    const delay = proxies.value?.[now]?.history.at(-1)?.delay ?? p.history?.at(-1)?.delay
-    if (delay) shown = t('exits.pick.delay', { name: now, delay: formatMs(delay) })
+    const delay = picked?.history.at(-1)?.delay ?? p.history?.at(-1)?.delay
+    if (delay) shown = t('exits.pick.delay', { name: label, delay: formatMs(delay) })
   } else return null
   return { keypath, name: shown, link: `/proxies#proxy-${encodeURIComponent(name)}`, linkLabel: t('exits.pick.link', { name }) }
 }
