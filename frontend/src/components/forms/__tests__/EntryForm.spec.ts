@@ -414,7 +414,7 @@ describe('EntryForm, review round 2', () => {
   const options = (wrapper: ReturnType<typeof mountForm>) => wrapper.get(`${field('protocol.type')} select`).findAll('option').map((o) => o.attributes('value'))
 
   it('keeps a type without a form in the picker, so its body comes back', async () => {
-    // A type from a newer shoes (sudoku_mask is on master, not in 0.3.6).
+    // A type without a form (shoes 0.3.7 has sudoku_mask; spec 28 leaves its form for later).
     const mask = { type: 'sudoku_mask', password: 'p', protocol: { type: 'vless', user_id: 'u' } }
     const wrapper = mountForm({ address: '0.0.0.0:80', protocol: mask })
     expect(wrapper.get(`${field('protocol.type')} option[value="sudoku_mask"]`).text()).toContain('YAML')

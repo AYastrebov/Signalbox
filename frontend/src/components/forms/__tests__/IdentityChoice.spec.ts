@@ -1,6 +1,6 @@
 // The TLS and QUIC identity (specs/27-protocol-forms.md, "Stage 4", the certificate picker):
 // a certificate source or a certificate and key, never both and never one of the pair
-// (certificates/mod.rs:645-694 at v0.3.6).
+// (certificates/mod.rs:720-769 at v0.3.7).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import EntryForm from '../EntryForm.vue'

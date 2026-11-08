@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The panel and the hub target shoes 0.3.7 (spec 28, stage A). There's no migration from 0.3.6: an entry in a 0.3.6 shape that 0.3.7 refuses is refused by `shoes check` like any other.
+
+### Changed
+- shoes is pinned to v0.3.7 in the image, `install.sh`, CI and the e2e. `/status` reads its version with `shoes -V` (`shoes 0.3.7`).
+- The YAML editor's schema is for shoes 0.3.7 and covers every 0.3.7 key, including those the forms don't place yet (`ntp`, `default_dns`, `rule_cache_dir`, DNS `hosts`, the `network` and `protocol` conditions, Hysteria2, TUIC and `sudoku_mask` clients, managed TUN, remote rule sources). It's tested against the 62 examples of v0.3.7.
+- The Global page writes `global_settings`. An entry written `global_limits` opens in the form and saves as `global_settings`, Adopt renames it and says so, and the hub refuses to write `global_limits` (422). A `global_settings` beside a `global_limits` is refused as a second one.
+- Rule-set files are `rule_source_group` entries, and a rule group holds rules only. The Routing page lists both in one section, each with its kind, and the Add dialog's Rule-set files starts a rule-set group. The rule-set group condition writes `{rule_source_group: x}`. The two kinds share one set of names, and the form flags 0.3.7's refusals: a bare path in a rule group, a rule-set group named in a listener's rules, an unknown or circular rule-set group, and a rule group named in a rule-set group condition.
+- Exits write their members as `client_chains`, each member its own `{chain: [m]}` alternative, a one-server exit included. A group written with `client_proxies` opens in the form, and saving or toggling it writes `client_chains` with the same members as alternatives; the review diff shows the respelling. A member that isn't one hop (a chain, a pool, a named chain) shows as a YAML card and is kept as written. Members are checked hop by hop and compared by their controller names, as 0.3.7 does.
+- The round robin help says each listed member gets one turn and a nested group keeps its own policy (0.3.7's behaviour).
+- DNS routes follow 0.3.7: **Through a chain of exits** writes `[a, b]`, a chain a → b with the hop checks (direct and WireGuard only first), and the new **One of these exits** writes `[{chain: [a]}, {chain: [b]}]`, alternatives shoes takes in turn for each new connection. Each route says what shoes does with it.
+- A rule written with 0.3.7's `conditions` key (the canonical spelling of `masks`) opens in the rule card and is saved under that key. A managed TUN (`auto_route: true`) adopted from YAML isn't flagged for its missing device name and address.
+- The Rules page and the route breadcrumbs show a rule's masks without the `{"masks": …}` wrapper that 0.3.7's controller prints.
+- Hub: changing `rule_cache_dir`, or a managed TUN's routing keys while `auto_route` is on, restarts shoes. A reload shoes does on its own (0.3.7 reloads when a remote rule source refreshes) outside an apply is logged and leaves the status and the revisions alone.
+
+### Added
+- The Proxies page lists 0.3.7's Relay nodes (a group's multi-hop member) under Chains with their hops, and the Exits page names a picked Relay's hops.
+- The connection drawer shows the sniffed protocol (STUN or DTLS) when shoes reports one.
+- shoes' `LICENSE`, `THIRD_PARTY_NOTICES.md` and `licenses/` ship with it: in the image under `/usr/share/licenses/shoes/`, and from `install.sh` under `/usr/local/share/licenses/shoes/`, removed with the binary on uninstall.
+
+### Removed
+- Fallback exit groups and their health check: shoes 0.3.7 has neither.
+
+### Fixed
+- The schema's hover text for an alias key without a description of its own read "undefined".
+
 ## [0.3.3] — 2026-11-07
 
 0.3.2 was tagged but never published, so this release also carries its fixes: the Config editor's schema autocomplete for first keys and values, and Enter indenting under a bare `key:` (see 0.3.2 below).

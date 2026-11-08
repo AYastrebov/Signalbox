@@ -1,8 +1,8 @@
 // Cross-field rules for exits: inline clients, client groups and chains of exits
-// (specs/27-protocol-forms.md, "Stage 3"). Each rule cites where shoes refuses the case: the
-// client rules at v0.3.6, the client group and member rules at v0.3.7 (specs/28-shoes-0.3.7.md,
-// "Panel → Exits"), where a group's members are chains (forms/group-members.ts). Like rules.ts,
-// these are the checks the JSON Schema can't express, and an alias counts as its canonical key.
+// (specs/27-protocol-forms.md, "Stage 3"). Each rule cites where shoes v0.3.7 refuses the case;
+// for the client group and member rules see specs/28-shoes-0.3.7.md, "Panel → Exits", where a
+// group's members are chains (forms/group-members.ts). Like rules.ts, these are the checks the
+// JSON Schema can't express, and an alias counts as its canonical key.
 import { apiGroup, CHAINS_KEYS, hasBothSpellings, isChainMember, isPool, MEMBER_KEYS, memberControlName, memberExplicitName, membersKey, PROXIES_KEYS, readMembers, type GroupMember } from './group-members'
 import { clientProtocolSpec } from './registry'
 import type { FieldProblem } from './rules'
@@ -27,13 +27,14 @@ const hybridOnly = (groups: unknown) => Array.isArray(groups) && groups.length >
 /** VlessEncryptionSetting::is_disabled (src/config/types/vless.rs:28-30): empty or `none`. */
 const nativeEncryption = (v: unknown) => typeof v === 'string' && v !== '' && v !== 'none'
 
-/** The transport shoes gives a client: explicit, else udp for WireGuard, else tcp (client.rs:347-354). */
+/** The transport shoes gives a client: explicit, else udp for WireGuard, quic for Hysteria2 and TUIC, else tcp (client.rs:351-359). */
 function clientTransport(client: Obj): string {
   if (typeof client.transport === 'string') return client.transport
-  return typeOf(client.protocol) === 'wireguard' ? 'udp' : 'tcp'
+  const type = typeOf(client.protocol)
+  return type === 'wireguard' ? 'udp' : ['hysteria2', 'hy2', 'tuic', 'tuicv5'].includes(type) ? 'quic' : 'tcp'
 }
 
-/** xhttp::connector::contains (src/xhttp/connector.rs:73-82): XHTTP itself or inside a wrapper. */
+/** xhttp::connector::contains (src/xhttp/connector.rs:73-83): XHTTP itself or inside a wrapper. */
 function containsXhttp(p: unknown): boolean {
   const type = typeOf(p)
   if (type === 'xhttp') return true
@@ -50,7 +51,7 @@ function hostname(address: unknown): string | null {
   return host
 }
 
-/** Vision on a TLS or Reality client (validate.rs:1275-1300). */
+/** Vision on a TLS or Reality client (validate.rs:1522-1547). */
 function vision(p: Obj, base: string, out: FieldProblem[]) {
   if (p.vision !== true) return
   const inner = p.protocol
@@ -58,7 +59,7 @@ function vision(p: Obj, base: string, out: FieldProblem[]) {
   else if (isObj(inner) && nativeEncryption(inner.encryption)) out.push({ path: join(base, 'vision'), messageKey: msg('exit.visionWithEncryption') })
 }
 
-/** A client TLS `cert` and `key` go together (validate.rs:1394-1402 for QUIC, 1550-1556 for TLS). */
+/** A client TLS `cert` and `key` go together (validate.rs:1681-1689 for QUIC, 1824-1830 for TLS). */
 function certKey(o: Obj, base: string, out: FieldProblem[]) {
   const cert = present(o.cert) && o.cert !== ''
   const key = present(o.key) && o.key !== ''
@@ -70,17 +71,17 @@ function clientProtocol(p: unknown, base: string, out: FieldProblem[], top: bool
   if (!isObj(p)) return
   const type = typeOf(p)
   if (type === 'vless' && p.vision === true) {
-    // validate.rs:1496-1513: VLESS-level vision needs native encryption, and then refuses H2MUX.
+    // validate.rs:1770-1787: VLESS-level vision needs native encryption, and then refuses H2MUX.
     if (!nativeEncryption(p.encryption)) out.push({ path: join(base, 'vision'), messageKey: msg('exit.vlessVisionNeedsEncryption') })
     else if (present(p.h2mux)) out.push({ path: join(base, 'h2mux'), messageKey: msg('exit.vlessVisionH2mux') })
   }
-  // validate.rs:1516-1524: Snell refuses the Shadowsocks 2022 ciphers.
+  // validate.rs:1790-1798: Snell refuses the Shadowsocks 2022 ciphers.
   if (type === 'snell' && typeof p.cipher === 'string' && p.cipher.startsWith('2022-')) {
     out.push({ path: join(base, 'cipher'), messageKey: msg('exit.snell2022') })
   }
   if (type === 'tls') {
     vision(p, base, out)
-    // TlsKeyExchangeGroups::validate_vision (config/types/tls.rs:66-75, validate.rs:1308-1311).
+    // TlsKeyExchangeGroups::validate_vision (config/types/tls.rs:66-75, validate.rs:1586-1589).
     if (p.vision === true && hybridOnly(p.key_exchange_groups)) out.push({ path: join(base, 'key_exchange_groups'), messageKey: msg('exit.hybridVision') })
     // client.rs:231-237: key_exchange_groups need ordinary TLS, not the deprecated shadowtls_password.
     if (present(p.shadowtls_password) && present(p.key_exchange_groups)) {
@@ -90,7 +91,7 @@ function clientProtocol(p: unknown, base: string, out: FieldProblem[], top: bool
   }
   if (type === 'reality') {
     vision(p, base, out)
-    // validate.rs:1534-1539: sni_hostname, else the client address's hostname, which only the
+    // validate.rs:1808-1813: sni_hostname, else the client address's hostname, which only the
     // client's own protocol gets (inner protocols are validated with no default).
     const sni = typeof p.sni_hostname === 'string' && p.sni_hostname !== ''
     if (!sni && !(top && hostname(address))) out.push({ path: join(base, 'sni_hostname'), messageKey: msg('exit.realitySni') })
@@ -98,7 +99,7 @@ function clientProtocol(p: unknown, base: string, out: FieldProblem[], top: bool
   if (WRAPPERS.has(type)) {
     const inner = p.protocol
     const innerType = typeOf(inner)
-    // validate.rs:1329-1342: direct and WireGuard can't be an inner protocol.
+    // validate.rs:1607-1626: direct and WireGuard can't be an inner protocol.
     if (innerType === 'direct' || innerType === 'wireguard') {
       out.push({ path: join(base, 'protocol', 'type'), messageKey: msg('exit.wrapTopLevel'), params: { protocol: innerType } })
       return
@@ -117,22 +118,22 @@ export function clientRules(client: Obj, path: string): FieldProblem[] {
   // but nothing can connect to. Direct dials the destination itself and needs none.
   if (type !== 'direct' && (!present(client.address) || client.address === '')) out.push({ path: at('address'), messageKey: msg('exit.addressRequired') })
   if (type === 'wireguard') {
-    // validate.rs:1353-1363: WireGuard runs over UDP, without TCP or QUIC settings.
+    // validate.rs:1643-1653: WireGuard runs over UDP, without TCP or QUIC settings.
     if (transport !== 'udp') out.push({ path: at('transport'), messageKey: msg('exit.wireguardUdp') })
     for (const k of ['tcp_settings', 'quic_settings']) if (present(client[k])) out.push({ path: at(k), messageKey: msg('exit.wireguardUdp') })
   } else {
-    // xhttp/connector.rs:103-105: XHTTP refuses udp. Any other client reads udp as tcp
-    // (tcp/socket_connector_impl.rs:171), so shoes accepts it and so does the panel.
+    // xhttp/connector.rs:105-107: XHTTP refuses udp. Any other client reads udp as tcp
+    // (tcp/socket_connector_impl.rs:246), so shoes accepts it and so does the panel.
     if (transport === 'udp' && containsXhttp(client.protocol)) out.push({ path: at('transport'), messageKey: msg('exit.xhttpUdp') })
-    // validate.rs:1385-1390.
+    // validate.rs:1672-1677.
     if (present(client.tcp_settings) && transport !== 'tcp') out.push({ path: at('tcp_settings'), messageKey: msg('exit.tcpSettingsTcpOnly') })
-    // validate.rs:1392-1400.
+    // validate.rs:1679-1687.
     if (present(client.quic_settings) && transport !== 'quic') out.push({ path: at('quic_settings'), messageKey: msg('exit.quicSettingsNeedQuic') })
   }
   const quic = client.quic_settings
   if (isObj(quic) && type !== 'wireguard') {
     certKey(quic, at('quic_settings'), out)
-    // client.rs:385-399 (validate.rs:1352): QUIC key_exchange_groups need a non-direct QUIC
+    // client.rs:389-417 (validate.rs:1640): QUIC key_exchange_groups need a non-direct QUIC
     // client. A non-QUIC one already has the quic_settings problem above.
     if (present(quic.key_exchange_groups) && type === 'direct' && transport === 'quic') {
       out.push({ path: at('quic_settings.key_exchange_groups'), messageKey: msg('exit.quicKexHop0') })
@@ -143,7 +144,7 @@ export function clientRules(client: Obj, path: string): FieldProblem[] {
 }
 
 /**
- * The controller names shoes keeps for itself (src/control/catalog.rs:205-216): no server, TUN,
+ * The controller names shoes keeps for itself (src/control/catalog.rs:214-225): no server, TUN,
  * group or inline client may take one ("invalid or duplicate control name: GLOBAL"). The hub
  * always has a controller, so the set always applies.
  */
@@ -151,8 +152,8 @@ const RESERVED_NAMES: ReadonlySet<string> = new Set(['DIRECT', 'REJECT', 'GLOBAL
 
 /**
  * The name check every entry form runs on a server's or TUN's `name` or a group's `client_group`:
- * shoes' reserved names first, then the names `taken` by other entries. validate.rs:98-101 and
- * :153-160 make `direct` a built-in client group ("client group already exists: direct").
+ * shoes' reserved names first, then the names `taken` by other entries. validate.rs:112-120 and
+ * :177-190 make `direct` a built-in client group ("client group already exists: direct").
  */
 export function nameRules(entry: Obj, group: boolean, taken: readonly string[]): FieldProblem[] {
   const key = group ? 'client_group' : 'name'
@@ -195,7 +196,7 @@ const chainRefs: Walk = (value, path, out) => {
   else if (isObj(value) && isObj(value.protocol)) walkKeys(value.protocol, ['peer_client_chain'], join(path, 'protocol'), out, chainRefs)
 }
 
-/** Rules: an allow rule's chains; a block rule's are parsed and dropped (rules.rs:229-263). */
+/** Rules: an allow rule's chains; a block rule's are parsed and dropped (rules.rs:264-336). */
 const ruleRefs: Walk = (value, path, out) => {
   if (Array.isArray(value)) value.forEach((v, i) => ruleRefs(v, join(path, String(i)), out))
   else if (isObj(value) && value.action !== 'block') {
@@ -292,7 +293,7 @@ function namedClients(value: unknown, path: string, inChain: boolean, out: Ref[]
  * The explicit `name` of every inline client in an entry, and where it sits: the walk shoes uses
  * for inline clients (src/config/client_visit.rs, mirrored by names.rs `inline_client_names`).
  * A client is an object with a `protocol` in a chain, pool or member position; a block rule's
- * chains are dropped (rules.rs:229-263). A client group's named member chains are listed too,
+ * chains are dropped (rules.rs:264-336). A client group's named member chains are listed too,
  * since they claim a controller name as well (names.rs `member_names`).
  */
 export function inlineClientNames(entry: Obj): Array<{ name: string; path: string }> {
@@ -350,7 +351,7 @@ function hopClients(hop: unknown, groups: Map<string, Obj>, seen = new Set<strin
 
 const PROBE_MAX_BYTES = 2048
 
-/** The probe destination policy's IPv4 half (src/control/probes.rs:889-898). */
+/** The probe destination policy's IPv4 half (src/control/probes.rs:819-828). */
 function forbiddenV4(o: number[]): boolean {
   const [a, b] = o
   return a === 127 || (a === 169 && b === 254) || o.every((x) => x === 0) || (a >= 224 && a <= 239) || o.every((x) => x === 255) || (a === 198 && (b === 18 || b === 19))
@@ -374,7 +375,7 @@ function ipv6Groups(s: string): number[] | null {
   return [...head, ...Array(fill).fill(0), ...tail]
 }
 
-/** probes.rs:889-905, with an IPv4-mapped address read as IPv4 (`to_canonical`). */
+/** probes.rs:819-835, with an IPv4-mapped address read as IPv4 (`to_canonical`). */
 function forbiddenHost(host: string): boolean {
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
   if (v4) return forbiddenV4(v4.slice(1).map(Number))
@@ -388,7 +389,7 @@ function forbiddenHost(host: string): boolean {
 
 /**
  * A probe URL shoes accepts (ProbeQuery::parse and validate_automatic_target,
- * src/control/probes.rs:249-277): http(s) with a host, no credentials or fragment, at most
+ * src/control/probes.rs:196-224): http(s) with a host, no credentials or fragment, at most
  * 2048 bytes, and no IP literal in loopback, link-local, 198.18.0.0/15, unspecified, multicast
  * or broadcast. A hostname is only checked when shoes resolves it.
  */
@@ -462,7 +463,7 @@ export function clientGroupRules(entry: Obj, groups: Map<string, Obj>, taken: st
     }
   }
   if (kind === 'selector' && typeof entry.default === 'string') {
-    // selection.rs:150-170, with catalog.rs:307-314 mapping `direct` to DIRECT.
+    // selection.rs:150-170, with catalog.rs:322-327 mapping `direct` to DIRECT.
     const names = members.map(memberControlName)
     if (!names.includes(entry.default) && !names.includes(apiGroup(entry.default))) {
       out.push({ path: 'default', messageKey: msg('exit.defaultNotMember') })
@@ -538,8 +539,8 @@ function positionRules(expanded: Obj[][], at: (i: number) => string): FieldProbl
 export function chainRules(hops: unknown[], groups: Map<string, Obj>, path: string): FieldProblem[] {
   const out: FieldProblem[] = []
   // The panel is stricter than shoes here. A rule's `client_chain: []` (or null) reads as no
-  // chain at all, which is direct (rules.rs:278-310 turns an empty value into the unspecified
-  // default), so `shoes check` accepts it; validate.rs:2200's "client_chains cannot be empty" is
+  // chain at all, which is direct (rules.rs:229-238 turns an empty value into the unspecified
+  // default), so `shoes check` accepts it; validate.rs:2673's "client_chains cannot be empty" is
   // never reached from a rule. An empty chain editor never means direct, so it is flagged.
   if (hops.length === 0) {
     out.push({ path, messageKey: msg('exit.chainEmpty') })
@@ -547,7 +548,7 @@ export function chainRules(hops: unknown[], groups: Map<string, Obj>, path: stri
   }
   const expanded = hops.map((hop, i) => {
     const at = join(path, String(i))
-    // validate.rs:2318-2346: a hop's group must exist.
+    // config/compiler.rs:154-159: a hop's group must exist.
     const names = typeof hop === 'string' ? [{ name: hop, path: at }] : isPool(hop) ? asList(hop.pool).flatMap((s, j) => (typeof s === 'string' ? [{ name: s, path: Array.isArray(hop.pool) ? join(at, 'pool', String(j)) : join(at, 'pool') }] : [])) : []
     for (const n of names) {
       if (n.name !== 'direct' && !groups.has(n.name)) out.push({ path: n.path, messageKey: msg('exit.unknownGroup'), params: { name: n.name } })

@@ -4,6 +4,8 @@
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
 
+The pin moved to shoes 0.3.7 in [spec 28](28-shoes-0.3.7.md), which changes what these forms write (rule-set groups, `global_settings`, wrapped `client_chains`, no Fallback, DNS chains). The text below records stage 1 to 5 as built for 0.3.6.
+
 ## Goal
 
 An operator configures shoes from forms instead of YAML. They can:

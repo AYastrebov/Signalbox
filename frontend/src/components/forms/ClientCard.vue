@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One inline client inside an exit (src/config/types/client.rs:304-360 at v0.3.6): its name,
+// One inline client inside an exit (src/config/types/client.rs:304-364 at v0.3.7): its name,
 // the server it connects to, the protocol it speaks (a client-side ProtocolSection), and its
 // transport and socket settings under "More options". Keys the overlay doesn't know go to the
 // card's Other fields, as on a target card. Its problems come from clientGroupRules, which runs
@@ -42,7 +42,7 @@ const quicValue = computed<Obj>(() => (isObj(props.value.quic_settings) ? props.
 const quicParts = computed(() => expand({ $ref: '#/$defs/clientQuicSettings' }, siblingsOf(quicValue.value), form.root))
 
 // The protocol that finally carries the traffic, through the wrappers, which pass on their
-// inner protocol's UDP. SOCKS, HTTP, NaiveProxy, Port forward and Trojan have no UDP in 0.3.6
+// inner protocol's UDP. SOCKS, HTTP, NaiveProxy, Port forward and Trojan have no UDP in 0.3.7
 // (ProtocolSpec.noUdp); Trojan gets it back with H2mux on top
 // (src/h2mux/h2mux_client_handler.rs:79).
 const noUdp = computed(() => {

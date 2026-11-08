@@ -3,8 +3,8 @@ import type { FieldSpec, ProtocolSpec } from '../types'
 import { RESOURCE_LIMITS_FIELDS } from '../nested'
 
 // Top level only, over UDP (the default transport for WireGuard), with a literal ip:port, or no
-// address with peer_client_chain, and explicit rules (server.rs:237-283, validate.rs:1002-1035
-// at v0.3.6). Peers are a hand-written editor (WireguardPeers.vue).
+// address with peer_client_chain, and explicit rules (server.rs:239-285, validate.rs:1203-1242
+// at v0.3.7). Peers are a hand-written editor (WireguardPeers.vue).
 export const wireguard: ProtocolSpec = {
   type: 'wireguard',
   sides: ['server', 'client'],

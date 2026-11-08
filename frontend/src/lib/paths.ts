@@ -5,7 +5,7 @@ import type { HubDirs } from '../types/hub'
 
 /**
  * `path` with `.`, `..`, repeated and trailing slashes folded, a relative one resolved against
- * `dir` (control/store.rs absolute_path at shoes v0.3.6, which canonicalizes the parent; symlinks
+ * `dir` (control/store.rs absolute_path at shoes v0.3.7, which canonicalizes the parent; symlinks
  * aside, the same file). Without a `dir` a relative path stays relative, still folded, so
  * `./x` and `x/` compare equal to `x`.
  */

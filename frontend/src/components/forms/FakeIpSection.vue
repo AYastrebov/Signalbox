@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A DNS group's fake IP (specs/27-protocol-forms.md, "Stage 4", the DNS form; FakeIpConfig,
-// src/dns/fake_ip/options.rs:6-63 at v0.3.6): Off (no key; an adopted `false` stays `false`),
+// src/dns/fake_ip/options.rs:6-63 at v0.3.7): Off (no key; an adopted `false` stays `false`),
 // On (`true`, shoes' defaults) or Custom (the options). The values switched away from wait in
 // memory, so Custom comes back as the operator left it. The pool checks and the TUN overlap are
 // dnsGroupRules' (forms/routing-rules.ts); the ones on the whole value show on the mode.

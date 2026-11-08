@@ -44,7 +44,7 @@ The product name is "shoes panel" (wordmark "shoes · Control Panel"), with an e
 
 ## Evidence on Hand
 
-- A real deployment: the maintainer's test VPS in hub mode, running upstream shoes 0.3.6.
+- A real deployment: the maintainer's test VPS in hub mode, running the upstream shoes the hub pins (0.3.7 from release 0.3.4).
 - A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos and screenshots.
 - Upstream source and captured controller responses (`.claude/skills/shoes-panel/references/clash-api.md`).
 - No users, testimonials, benchmarks or adoption numbers exist. Future work must not invent them.

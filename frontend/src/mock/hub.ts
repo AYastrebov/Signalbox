@@ -573,9 +573,9 @@ function managedShoesProblems(managed: ManagedEntry[], custom: string): Problem[
 
 /**
  * A reference to a client group that no rendered entry defines, as the real `shoes check`
- * refuses it in 0.3.6: a group's member in validate.rs:460-470 ("Client group 'auto' references
- * unknown group 'nl'"), any other entry's chain in validate.rs:2329-2335 ("Unknown client_group
- * in chain: nl"). A disabled row isn't rendered, so it neither defines nor refers. The real
+ * refuses it in 0.3.7: a group's member in validate.rs:717-723 ("Client group 'auto' references
+ * unknown group 'nl'"), any other entry's chain in config/compiler.rs:154-159 ("Unknown client
+ * group: nl"). A disabled row isn't rendered, so it neither defines nor refers. The real
  * check stops at the first; the mock reports one per entry.
  */
 function unknownGroupProblems(managed: ManagedEntry[], custom: string): Problem[] {
@@ -583,13 +583,13 @@ function unknownGroupProblems(managed: ManagedEntry[], custom: string): Problem[
     ...managed.filter((r) => r.enabled).map((r) => r.entry),
     ...[...customItems(custom), ...customItems(MAIN_YAML)].flatMap((i) => (i.entry ? [i.entry] : [])),
   ]
-  // validate.rs:98-101: `direct` is built in.
+  // validate.rs:112-120: `direct` is built in.
   const known = new Set(['direct', ...entries.flatMap((e) => (typeof e.client_group === 'string' ? [e.client_group] : []))])
   return entries.flatMap((e) => {
     const unknown = groupReferences(e).find((name) => !known.has(name))
     if (unknown === undefined) return []
     const message =
-      typeof e.client_group === 'string' ? `Client group '${e.client_group}' references unknown group '${unknown}'` : `Unknown client_group in chain: ${unknown}`
+      typeof e.client_group === 'string' ? `Client group '${e.client_group}' references unknown group '${unknown}'` : `Unknown client group: ${unknown}`
     return [problem('shoes', null, message)]
   })
 }
@@ -819,7 +819,7 @@ function cachePath(managed: ManagedEntry[], custom: string): string | null {
 /**
  * What applying the candidate would do to the running shoes. The mock knows one restart
  * (impact.rs): adding, changing or removing `cache_file_path`, which shoes refuses to
- * reload (src/control/runtime.rs:195-200 at v0.3.6). Everything else is a reload.
+ * reload (src/control/runtime.rs:196-201 at v0.3.7). Everything else is a reload.
  */
 function impact(managed: ManagedEntry[], custom: string): CheckResult['impact'] {
   const restart = cachePath(managed, custom) !== cachePath(liveManaged(), state.customYaml)
@@ -869,7 +869,7 @@ function lifetimeMax(raw: string): number | null {
   return a === null || b === null || a > b ? null : b
 }
 
-/** shoes' rules for `generate-vless-encryption` at v0.3.6, as generate.rs mirrors them. */
+/** shoes' rules for `generate-vless-encryption` at v0.3.7, as generate.rs mirrors them. */
 function vlessEncryptionError(auth: unknown, mode: string, rtt: string, lifetime: string): string | null {
   const list = Array.isArray(auth) ? auth : []
   if (list.length > 8) return 'at most 8 auth methods'

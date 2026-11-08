@@ -2,7 +2,7 @@
 // H2mux, the XHTTP limits and pool, the userspace stack's limits, VLESS encryption limits, the
 // Shadowsocks layer inside Trojan, and the AnyTLS and NaiveProxy user lists. Each is a field
 // whose `fields` FieldGroup renders as a nested group (SubgroupField.vue), so the coverage test
-// can check every key under it. Facts from shoes v0.3.6, paths under src/.
+// can check every key under it. Facts from shoes v0.3.7, paths under src/.
 import { main } from './fields'
 import type { FieldSpec } from './types'
 
@@ -22,9 +22,9 @@ export const H2MUX_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * XHTTP `limits`, both sides (XhttpLimits, config/types/xhttp.rs:148-186): every count positive,
+ * XHTTP `limits`, both sides (XhttpLimits, config/types/xhttp.rs:149-188): every count positive,
  * the optional ones unlimited when absent; `max_requests_per_session` at least 2 and the
- * connection window at least 65535 (`validate`, xhttp.rs:222-262).
+ * connection window at least 65535 (`validate`, xhttp.rs:234-274).
  */
 export const XHTTP_LIMITS_FIELDS: FieldSpec[] = [
   main('max_sessions', { label: 'xhttpMaxSessions', help: true }),
@@ -41,7 +41,7 @@ export const XHTTP_LIMITS_FIELDS: FieldSpec[] = [
   main('response_header_timeout_secs', { label: 'xhttpResponseHeaderTimeout', help: true }),
 ]
 
-/** The XHTTP client's `pool` (XhttpPool, xhttp.rs:268-286): 3, 64 and 60 s, all positive (:345-350). */
+/** The XHTTP client's `pool` (XhttpPool, xhttp.rs:280-300): 3, 64 and 60 s, all positive (:361-366). */
 export const XHTTP_POOL_FIELDS: FieldSpec[] = [
   main('max_connections', { label: 'xhttpPoolConnections', help: true }),
   main('max_h1_connections', { label: 'xhttpPoolH1Connections', help: true }),
@@ -50,8 +50,8 @@ export const XHTTP_POOL_FIELDS: FieldSpec[] = [
 
 /**
  * `resource_limits` on a TUN and on a WireGuard server or client (TunResourceLimits,
- * config/types/tun.rs:27-70). TUN is unlimited by default; WireGuard fills in its own caps
- * (`limits`, config/types/wireguard.rs:247-256).
+ * config/types/tun.rs:50-92). TUN is unlimited by default; WireGuard fills in its own caps
+ * (`device_limits`, config/types/wireguard.rs:429-438).
  */
 export const RESOURCE_LIMITS_FIELDS: FieldSpec[] = [
   main('tcp_buffer_size', { label: 'resourceTcpBuffer', help: true }),

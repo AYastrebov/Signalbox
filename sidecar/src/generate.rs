@@ -22,7 +22,7 @@ use crate::accounts::random_bytes;
 pub const GENERATE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The Shadowsocks 2022 ciphers `shoes generate-shadowsocks-2022-password`
-/// accepts at v0.3.6 (`chacha20-ietf-poly1305` is an alias of the chacha one).
+/// accepts at v0.3.7 (`chacha20-ietf-poly1305` is an alias of the chacha one).
 pub const SS2022_CIPHERS: &[&str] = &[
     "2022-blake3-aes-128-gcm",
     "2022-blake3-aes-256-gcm",
@@ -180,7 +180,7 @@ pub async fn generate_with(
 }
 
 /// X25519 base-point multiplication, as `shoes generate-reality-keypair` does
-/// (`compute_public_key`, src/reality/reality_config.rs:113-131 at v0.3.6);
+/// (`compute_public_key`, src/reality/reality_config.rs:113-131 at v0.3.7);
 /// both keys are base64url without padding. The error never echoes the input.
 fn reality_public_key(private_key: &str) -> Result<Generated, GenerateError> {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -236,7 +236,7 @@ fn wireguard_from_bytes(mut raw: [u8; 32]) -> Generated {
     }
 }
 
-/// shoes' rules for `generate-vless-encryption` at v0.3.6 (`src/vless/encryption/generator.rs`).
+/// shoes' rules for `generate-vless-encryption` at v0.3.7 (`src/vless/encryption/generator.rs`).
 fn check_vless_encryption(
     auth: &[String],
     mode: &str,
@@ -418,7 +418,7 @@ fn parse_reality(out: &str) -> Result<Generated, GenerateError> {
 fn parse_mldsa65(out: &str) -> Result<Generated, GenerateError> {
     let mut v = fields(out, &["mldsa65_seed", "mldsa65_verify"], is_b64url)?.into_iter();
     let (private_key, public_key) = (v.next().unwrap_or_default(), v.next().unwrap_or_default());
-    // A 32-byte seed and a 1952-byte verification key (`VERIFY_KEY_LEN` in shoes v0.3.6).
+    // A 32-byte seed and a 1952-byte verification key (`VERIFY_KEY_LEN` in shoes v0.3.7).
     if !b64url_len(&private_key, 32) || !b64url_len(&public_key, 1952) {
         return Err(unparsable(out));
     }
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn parses_vless_encryption_in_shoes_order() {
-        // v0.3.6 prints the client string first.
+        // v0.3.7 prints the client string first.
         let out = "encryption: mlkem768x25519plus.native.0rtt.PUB\ndecryption: mlkem768x25519plus.native.600s.PRIV\n";
         assert_eq!(
             parse_vless_encryption(out).unwrap(),

@@ -1,7 +1,7 @@
 // Stage 4's DNS group presets (specs/27-protocol-forms.md, "Stage 4", Presets): complete
 // `dns_group` entries for the Add DNS group dialog. Each server is DNS over HTTPS on the
 // resolver's own IP address, so no bootstrap is needed (a hostname would need another resolver,
-// src/config/types/dns.rs:39 at v0.3.6). shoes takes the URL's path as the DoH path and the host
+// src/config/types/dns.rs:38 at v0.3.7). shoes takes the URL's path as the DoH path and the host
 // as the TLS name (src/dns/parsed.rs:176-250); all three resolvers' certificates carry their IP
 // and answer RFC 8484 queries at /dns-query (checked by hand, 2026-11). Each satisfies
 // dnsGroupRules and the schema (dns-presets.spec.ts).

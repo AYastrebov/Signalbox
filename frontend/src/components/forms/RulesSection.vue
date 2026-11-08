@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // A policy rule group's rules (specs/27-protocol-forms.md, "Stage 4", the rules form): one card
 // per rule, in order. Order matters: shoes takes the first rule that matches
-// (client_proxy_selector.rs:670-698 at v0.3.6), so the cards move up and down with buttons that
+// (client_proxy_selector.rs:726-759 at v0.3.7), so the cards move up and down with buttons that
 // keep the keyboard focus on the moved card. Traffic no rule matches is blocked
-// (client_proxy_selector.rs:583-608), as the help says. A single rule written as one value stays one
+// (client_proxy_selector.rs:638-664), as the help says. A single rule written as one value stays one
 // value until a second is added.
 import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'

@@ -1,7 +1,7 @@
 // Field rules for the singletons: `global_settings` and `cache_file_path`
-// (specs/27-protocol-forms.md, "Stage 4", Global; spec 28). The limits' rules cite where shoes
-// v0.3.7 refuses the case, by path under src/; the cache's, v0.3.6, unchanged in 0.3.7. The ranges come from GLOBAL_LIMIT_FIELDS, the registry's copy of the
-// schema's.
+// (specs/27-protocol-forms.md, "Stage 4", Global; spec 28). Each rule cites where shoes v0.3.7
+// refuses the case, by path under src/. The ranges come from GLOBAL_LIMIT_FIELDS, the registry's
+// copy of the schema's.
 import { globalSettingsOf } from './entry-kinds'
 import { isObj } from './field-shape'
 import { resolvePath } from '../lib/paths'

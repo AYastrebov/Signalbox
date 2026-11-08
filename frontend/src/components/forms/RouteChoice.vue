@@ -9,7 +9,7 @@ type Obj = Record<string, unknown>
 export type RulesMode = 'direct' | 'block' | 'group' | 'exit' | 'chain' | 'custom'
 export type DnsMode = 'system' | 'group' | 'custom'
 
-/** shoes' built-in rule groups (src/rule_set/mod.rs at v0.3.6). */
+/** shoes' built-in rule groups (src/rule_set/mod.rs at v0.3.7). */
 export const ALLOW_ALL = 'allow-all-direct'
 export const BLOCK_ALL = 'block-all'
 
@@ -43,7 +43,7 @@ export function routeThrough(v: unknown): { mode: 'exit'; name: string } | { mod
   if (!Array.isArray(v) || v.length !== 1 || !isObj(v[0])) return null
   const rule = v[0]
   const keys = Object.keys(rule)
-  const masks = keys.filter((k) => k === 'mask' || k === 'masks')
+  const masks = keys.filter((k) => k === 'mask' || k === 'masks' || k === 'conditions')
   if (masks.length !== 1 || rule[masks[0]] !== MATCH_ALL) return null
   if ('action' in rule && rule.action !== 'allow') return null
   if (!keys.every((k) => k === masks[0] || k === 'action' || k === 'client_chain')) return null
@@ -105,8 +105,8 @@ export function dnsMode(v: unknown, groups: string[]): DnsMode {
 // everything direct (no key, which shoes reads as allow-all-direct), block everything, one
 // policy rule group, through an exit or a chain of exits (one match-all rule, spec 27 "Routing a
 // listener through exits"), or custom rules in YAML; for DNS, the system resolver (no key), one DNS
-// group, or custom YAML. A WireGuard listener has no implicit default (validate.rs:1022-1027 at
-// v0.3.6), so its direct choice is written as `allow-all-direct`.
+// group, or custom YAML. A WireGuard listener has no implicit default (validate.rs:1229-1234 at
+// v0.3.7), so its direct choice is written as `allow-all-direct`.
 import { getActivePinia } from 'pinia'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'

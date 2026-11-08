@@ -2,7 +2,7 @@
 // Global): a global settings entry (`global_settings`, or the old `global_limits`) as the limits it sets, sizes in KiB or MiB, and the selection cache as
 // its file, with where a relative one resolves. shoes runs in the config dir (the hub starts it
 // there), so a relative `cache_file_path` is read from under it (src/control/store.rs:47-59 at
-// v0.3.6 makes it absolute against the working directory).
+// v0.3.7 makes it absolute against the working directory).
 import { globalSettingsOf } from '../../forms/entry-kinds'
 import { isObj } from '../../forms/field-shape'
 import { t } from '../../i18n'

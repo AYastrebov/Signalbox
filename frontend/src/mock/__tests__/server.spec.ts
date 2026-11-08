@@ -90,8 +90,9 @@ describe('mock controller', () => {
     for (const c of connections) {
       expect(c.chains).not.toContain('via-home')
       expect(c.chains).not.toContain('chain-3-3')
-      // shoes 0.3.7 adds metadata.sniffProtocol: "", "stun" or "dtls".
-      expect(c.metadata.sniffProtocol).toBe('')
+      // shoes 0.3.7 adds metadata.sniffProtocol: "", "stun" or "dtls". The mock's STUN flow
+      // (UDP to port 19302) is sniffed as STUN, for the connection drawer's row.
+      expect(c.metadata.sniffProtocol).toBe(c.metadata.destinationPort === '19302' ? 'stun' : '')
     }
     await call('/proxies/proxy', { method: 'PUT', body: JSON.stringify({ name: 'hk-reality' }) })
   })

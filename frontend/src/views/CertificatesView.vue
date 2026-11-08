@@ -4,7 +4,7 @@
 // Edit as YAML. A row shows its kind (Files, ACME, PEM), its domains or paths (never a PEM's
 // text) and the entries that use it (certificate-info `usedBy`, by shape). Deleting, disabling
 // or renaming one in use warns with those entries: shoes refuses an unknown certificate_source
-// and reads a missing PEM name as a path (certificates/mod.rs:638-677 at v0.3.6). shoes'
+// and reads a missing PEM name as a path (certificates/mod.rs:713-752 at v0.3.7). shoes'
 // controller has no certificate status, so an ACME row links to Logs instead. A PEM file offers
 // Reload shoes (`POST config/reload`), as a rule-set file does on the Routing page.
 // Phone: the lists, then a full-screen form; desk (≥ 1024 px): lists and form side by side. The

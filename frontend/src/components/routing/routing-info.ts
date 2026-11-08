@@ -1,14 +1,14 @@
 // What the Routing page derives from `GET entries` rows (specs/27-protocol-forms.md, "Stage 4",
 // Routing; specs/28-shoes-0.3.7.md, "Panel"): every rule group, rule-set group and DNS group by
 // name, a group's kind and one-line summary, and the entries that use a group, found by shape
-// as the Exits page finds an exit's. Facts from shoes v0.3.6, and v0.3.7 for rule-set groups:
+// as the Exits page finds an exit's. Facts from shoes v0.3.7:
 // a listener's `rules` (alias `rule`) and a target's `override_rules` (alias `override_rule`)
-// name policy groups (src/config/types/server.rs:183, :400, :453, :463, :679); a
+// name policy groups (src/config/types/server.rs:183, :403, :460, :473, :703); a
 // `{rule_source_group: <name>}` mask names a rule-set group (src/rules/config.rs:117 at v0.3.7),
 // in a rule or in another rule-set group; a listener's
 // `dns: {servers}` (alias `server`) and a DNS group's `dns_servers` (alias `dns_server`) hold
 // server specs, where a plain string may name a group, and `bootstrap_url` may too
-// (src/config/types/dns.rs:35-93, :189-211).
+// (src/config/types/dns.rs:34-92, :188-214).
 import { isObj } from '../../forms/field-shape'
 import { entriesByName, ruleGroupsByName } from '../listeners/listener-info'
 import { t } from '../../i18n'

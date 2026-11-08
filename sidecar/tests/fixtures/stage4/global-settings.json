@@ -1,0 +1,8 @@
+[
+  {
+    "global_settings": {
+      "max_connections": 512,
+      "reload_grace_secs": 30
+    }
+  }
+]

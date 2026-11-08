@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One rule of a policy group (specs/27-protocol-forms.md, "Stage 4", the rules form; shoes'
-// RuleConfig, src/config/types/rules.rs:228-330 at v0.3.6):
+// RuleConfig, src/config/types/rules.rs:263-372 at v0.3.7):
 // - Match: the conditions (ConditionList), or Match as YAML when forms/masks.ts can't read the
 //   mask (`all`, `not`, a nested `any`). Which one is decided when the card opens, so a value
 //   typed half-way never flips the card. An unchanged Match is written back as it came.
@@ -9,10 +9,10 @@
 //   can't show, opens the action as YAML, as the listener's routing choice does.
 // - More options: override_address, no_resolve, the deprecated client_proxies, Other fields.
 //
-// shoes never parses `client_chains` or `override_address` on a block rule (rules.rs:259-263),
+// shoes never parses `client_chains` or `override_address` on a block rule (rules.rs:332-336),
 // so Block drops both from the entry and keeps them in the card's memory; switching back to an
 // allow mode brings them back, in their places. `client_chains` and `client_chain` read the
-// same (rules.rs:242-247): the card keeps the spelling the rule has and writes `client_chain`
+// same (rules.rs:277-282): the card keeps the spelling the rule has and writes `client_chain`
 // for a new chain, as RouteChoice does.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "max_connections": 10
+      }
+    },
+    {
+      "global_limits": {
+        "max_connections": 20
+      }
+    }
+  ],
+  "expect": "global_settings may only be specified once across all config files",
+  "hub": "global_settings is already defined"
+}

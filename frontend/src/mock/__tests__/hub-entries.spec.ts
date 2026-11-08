@@ -261,7 +261,7 @@ describe('mock hub entries: mutations', () => {
     expect(quiet.status).toBe(200)
     const hop2 = await add({ ...server('s3', 10), rules: [{ masks: '0.0.0.0/0', action: 'allow', client_chain: ['edge'] }] })
     expect(hop2.status).toBe(409)
-    expect(hop2.body.shoes_message).toBe('Unknown client_group in chain: edge')
+    expect(hop2.body.shoes_message).toBe('Unknown client group: edge')
   })
 
   it("refuses shoes' reserved names with the hub wording (names.rs `reserved`)", async () => {

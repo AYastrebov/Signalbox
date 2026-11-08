@@ -1,6 +1,6 @@
 // Cross-field rules for stage 4's certificate kinds: certificate sources (files and ACME), PEMs,
 // and a TLS target's or `quic_settings`' identity (specs/27-protocol-forms.md, "Stage 4",
-// Certificates). Each rule cites where shoes v0.3.6 refuses the case, by path under src/.
+// Certificates). Each rule cites where shoes v0.3.7 refuses the case, by path under src/.
 import { isObj } from './field-shape'
 import { samePath } from '../lib/paths'
 import { protocolSpec } from './registry'
@@ -69,7 +69,7 @@ function socket(v: unknown): Socket | null {
 const unspecified = (ip: Ip) => ip.n === 0n
 const sameIp = (a: Ip, b: Ip) => a.v6 === b.v6 && a.n === b.n
 
-/** addresses_overlap (mod.rs:755-757). */
+/** addresses_overlap (mod.rs:816-818). */
 const overlap = (a: Socket, b: Socket) => a.port === b.port && (sameIp(a.ip, b.ip) || unspecified(a.ip) || unspecified(b.ip))
 
 /** A server's listen addresses: `host:port` or `host:from-to`; a hostname may be any IP. */
@@ -103,7 +103,7 @@ function tlsTargets(p: Obj): { named: Map<string, Obj>; fallback?: Obj } {
   return { named, fallback: def }
 }
 
-/** Every TLS target in a server protocol and its SNI (none for a default one), at any depth (visit_proxy, mod.rs:484-525). */
+/** Every TLS target in a server protocol and its SNI (none for a default one), at any depth (visit_proxy, mod.rs:484-526). */
 function visitTargets(p: unknown, out: Array<{ sni?: string; target: Obj }>) {
   if (!isObj(p)) return
   const type = p.type
@@ -128,21 +128,21 @@ function visitTargets(p: unknown, out: Array<{ sni?: string; target: Obj }>) {
 /**
  * The checks for one `certificate_source` entry on its own: the name, a files source's paths, an
  * ACME source's domains, directory, contacts, challenge and state_dir (NamedSource and AcmeConfig,
- * certificates/mod.rs:27-86, validated at :426-480 and :571-592). `ctx.pems` names every PEM.
+ * certificates/mod.rs:27-86, validated at :426-480 and :646-667). `ctx.pems` names every PEM.
  */
 export function certSourceRules(entry: Obj, ctx: Pick<CertificateContext, 'pems'> = { pems: [] }): FieldProblem[] {
   const out: FieldProblem[] = []
   const name = entry.certificate_source
-  // mod.rs:571-583: "invalid or duplicate certificate_source name"; the hub refuses a duplicate.
+  // mod.rs:646-658: "invalid or duplicate certificate_source name"; the hub refuses a duplicate.
   if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(name)) out.push({ path: 'certificate_source', messageKey: msg('cert.name') })
   if (entry.type === 'files') {
     for (const k of ['cert', 'key']) {
       const v = entry[k]
-      // mod.rs:587-592: "file source requires cert/key paths".
+      // mod.rs:662-667: "file source requires cert/key paths".
       if (!filled(v)) out.push({ path: k, messageKey: msg('required') })
       // mod.rs:40-52: "requires a file path, not inline material".
       else if (inline(v)) out.push({ path: k, messageKey: msg('cert.inline') })
-      // A files source reads its paths as is (mod.rs:589-597), so a PEM's name is a missing file.
+      // A files source reads its paths as is (mod.rs:664-672), so a PEM's name is a missing file.
       else if (typeof v === 'string' && ctx.pems.includes(v)) out.push({ path: k, messageKey: msg('cert.pemName'), params: { name: v } })
     }
     return out
@@ -187,14 +187,14 @@ export function certSourceRules(entry: Obj, ctx: Pick<CertificateContext, 'pems'
  * The checks an ACME source needs the other entries for, using every source: a state_dir another
  * source has, HTTP-01 addresses that overlap another source's or a TCP listener's, TLS targets
  * bound to it with a server name outside its domains, and TLS-ALPN-01 without a TCP TLS target
- * for every domain (certificates/mod.rs:600-736). A files source has none.
+ * for every domain (certificates/mod.rs:675-811). A files source has none.
  */
 export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
   const out: FieldProblem[] = []
   if (entry.type !== 'acme') return out
   const own = entry.certificate_source
   const others = [...ctx.sources].filter(([n]) => n !== own).map(([, s]) => s)
-  // mod.rs:600-603: "ACME sources must have distinct state_dir paths", and runtime.rs:165-170
+  // mod.rs:675-678: "ACME sources must have distinct state_dir paths", and runtime.rs:168-173
   // canonicalizes them: "ACME sources must not alias the same state_dir". So they compare resolved.
   const dir = entry.state_dir
   const shared =
@@ -209,9 +209,9 @@ export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
       if (!s) return
       const at = `challenge.listen.${i}`
       const before = asList(ch.listen).slice(0, i).map(socket)
-      // mod.rs:617-624: "HTTP-01 listen addresses overlap".
+      // mod.rs:692-699: "HTTP-01 listen addresses overlap".
       if ([...taken, ...before].some((t) => t && overlap(s, t))) out.push({ path: at, messageKey: msg('cert.listenOverlap') })
-      // mod.rs:625-636 with address.rs:344-359: "HTTP-01 address conflicts with a TCP listener".
+      // mod.rs:700-711 with address.rs:344-359: "HTTP-01 address conflicts with a TCP listener".
       const listener = ctx.servers.find(
         (srv) => tcpAddressed(srv) && serverBinds(srv).some((b) => s.port >= b.from && s.port <= b.to && (!b.ip || unspecified(b.ip) || unspecified(s.ip) || sameIp(b.ip, s.ip))),
       )
@@ -224,7 +224,7 @@ export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
     const targets: Array<{ sni?: string; target: Obj }> = []
     visitTargets(server.protocol, targets)
     for (const { sni, target } of targets) {
-      // mod.rs:684-694: "TLS target SNI is not in certificate_source ACME domains".
+      // mod.rs:759-769: "TLS target SNI is not in certificate_source ACME domains".
       if (sni !== undefined && target.certificate_source === own && !domains.includes(sni)) {
         out.push({ path: 'domains', messageKey: msg('cert.sniUsed'), params: { sni, name: serverName(server) } })
       }
@@ -232,7 +232,7 @@ export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
   }
 
   if (ch.type === 'tls_alpn01') {
-    // mod.rs:697-736: an outer TCP TLS target bound to this source for every domain.
+    // mod.rs:772-811: an outer TCP TLS target bound to this source for every domain.
     const covered = (domain: string) =>
       ctx.servers.some((s) => {
         const p = s.protocol
@@ -248,13 +248,13 @@ export function acmeRules(entry: Obj, ctx: CertificateContext): FieldProblem[] {
   return out
 }
 
-/** The checks for one `pem` entry: a name and exactly one of `path` and `data` (config/types/groups.rs:501-577). */
+/** The checks for one `pem` entry: a name and exactly one of `path` and `data` (config/types/groups.rs:560-636). */
 export function pemRules(entry: Obj): FieldProblem[] {
   const out: FieldProblem[] = []
   if (entry.pem === '') out.push({ path: 'pem', messageKey: msg('required') })
   const path = 'path' in entry
   const data = 'data' in entry
-  // groups.rs:566-577: "NamedPem cannot have both 'path' and 'data' fields", or neither.
+  // groups.rs:625-636: "NamedPem cannot have both 'path' and 'data' fields", or neither.
   if (path && data) out.push({ path: 'data', messageKey: msg('cert.pemOne') })
   else if (!path && !data) out.push({ path: 'path', messageKey: msg('cert.pemOne') })
   else if (entry[path ? 'path' : 'data'] === '') out.push({ path: path ? 'path' : 'data', messageKey: msg('required') })
@@ -263,7 +263,7 @@ export function pemRules(entry: Obj): FieldProblem[] {
 
 /**
  * A TLS target's or `quic_settings`' identity at `base`: a certificate source, or a certificate
- * and its key, never both and never one of the pair (certificates/mod.rs:660-694). With
+ * and its key, never both and never one of the pair (certificates/mod.rs:735-769). With
  * `sources`, an unknown source is flagged too, and with `sni` (a named TLS target's server name;
  * none for the default target) a name outside an ACME source's domains.
  */
@@ -272,17 +272,17 @@ export function identityRules(target: Obj, base = '', opts: { sources?: Map<stri
   const cert = filled(target.cert)
   const key = filled(target.key)
   const at = join(base, 'certificate_source')
-  // mod.rs:665-670: "certificate_source cannot be combined with cert/key".
+  // mod.rs:740-745: "certificate_source cannot be combined with cert/key".
   if (source && (cert || key)) return [{ path: at, messageKey: msg('identityBoth') }]
-  // mod.rs:678-683: "TLS/QUIC requires both cert and key, or certificate_source".
+  // mod.rs:753-758: "TLS/QUIC requires both cert and key, or certificate_source".
   if (!source && !cert && !key) return [{ path: at, messageKey: msg('identityMissing') }]
   if (!source && cert !== key) return [{ path: join(base, cert ? 'key' : 'cert'), messageKey: msg('identityPartial') }]
   if (!source || !opts.sources) return []
   const name = String(target.certificate_source)
   const s = opts.sources.get(name)
-  // mod.rs:671-677: "unknown certificate_source reference".
+  // mod.rs:746-752: "unknown certificate_source reference".
   if (!s) return [{ path: at, messageKey: msg('cert.unknownSource'), params: { name } }]
-  // mod.rs:684-694: "TLS target SNI is not in certificate_source ACME domains".
+  // mod.rs:759-769: "TLS target SNI is not in certificate_source ACME domains".
   if (opts.sni !== undefined && s.type === 'acme' && !asList(s.domains).includes(opts.sni)) {
     return [{ path: at, messageKey: msg('cert.sniOutside'), params: { sni: opts.sni, name } }]
   }
