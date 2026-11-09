@@ -67,8 +67,9 @@ frontend/src/
 │   ├── focus-return.ts              Records a control that disables itself while it works, and puts focus back after its dialog
 │   ├── paths.ts                     The one resolver for entry paths (resolvePath, samePath, resolvedPath)
 │   ├── schema-walk.ts               JSON Schema walker: deref, expand (allOf/oneOf/if), propertiesOf, sortKeys
-│   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub)
-│   ├── api-error.ts                 ApiRequestError
+│   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub); concurrent calls share one check
+│   ├── safe-redirect.ts             safeRedirect(): the sign-in `redirect` query, only when it's a path in this app
+│   ├── api-error.ts                 ApiRequestError, isUnreachableError() (network error, 502/503/504)
 │   ├── connection-test.ts           testControllerConnection(): "Test connection" diagnostics
 │   ├── runtime-config.ts            Fetches /config.json (prod only); env fallbacks
 │   ├── vault.ts                     localStorage vault, PBKDF2 + AES-GCM sealing, canary

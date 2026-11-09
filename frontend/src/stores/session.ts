@@ -26,6 +26,8 @@ export const useSessionStore = defineStore('session', () => {
   const features = shallowRef<string[]>([])
   /** Where the hub keeps shoes' config and its data (`/status` `dirs`): the forms resolve relative paths against it. */
   const dirs = shallowRef<HubDirs | null>(null)
+  /** The last session check couldn't tell (a network error, or an answer other than 200 or 401): the login view says so. */
+  const unreachable = shallowRef(false)
 
   /** Feature flags and dirs from /status. A failure leaves them empty: gated UI stays hidden. */
   async function loadFeatures(): Promise<void> {
@@ -45,20 +47,36 @@ export const useSessionStore = defineStore('session', () => {
    * Ask the sidecar who we are. Resolves true when signed in, false on 401.
    * Rejects on network failure or other errors, leaving state untouched, so
    * callers can tell "signed out" from "hub unreachable".
+   *
+   * Concurrent callers (several 401s or dropped sockets at once) share one
+   * in-flight check instead of each asking `/auth/me`.
    */
-  async function refresh(): Promise<boolean> {
+  let refreshing: Promise<boolean> | null = null
+  function refresh(): Promise<boolean> {
+    if (!refreshing) {
+      refreshing = checkSession().finally(() => {
+        refreshing = null
+      })
+    }
+    return refreshing
+  }
+
+  async function checkSession(): Promise<boolean> {
     try {
       const res = await authFetch('/auth/me')
       username.value = ((await res.json()) as { username: string }).username
       checked.value = true
+      unreachable.value = false
       await loadFeatures()
       return true
     } catch (e) {
       if (e instanceof ApiRequestError && e.status === 401) {
         username.value = null
         checked.value = true
+        unreachable.value = false
         return false
       }
+      unreachable.value = true
       throw e
     }
   }
@@ -70,17 +88,29 @@ export const useSessionStore = defineStore('session', () => {
     })
     username.value = user
     checked.value = true
+    unreachable.value = false
     await loadFeatures()
   }
 
-  async function logout(): Promise<void> {
-    // Unsaved entry forms hold passwords and keys in plain text: they go even if the hub
-    // doesn't answer, since the operator is leaving this browser.
+  /**
+   * Sign out. Never rejects: this tab's session state goes even if the hub doesn't
+   * answer, since the operator is leaving, and the guard must not bounce them back.
+   * Resolves false when the hub didn't confirm (its cookie may outlive the tab's state).
+   */
+  async function logout(): Promise<boolean> {
+    // Unsaved entry forms hold passwords and keys in plain text: they go too.
     clearEntryDrafts()
-    await authFetch('/auth/logout', { method: 'POST' })
-    username.value = null
-    features.value = []
-    dirs.value = null
+    try {
+      await authFetch('/auth/logout', { method: 'POST' })
+      return true
+    } catch (e) {
+      console.warn('Sign-out request failed; signed out in this tab only', e)
+      return false
+    } finally {
+      username.value = null
+      features.value = []
+      dirs.value = null
+    }
   }
 
   async function changePassword(current: string, next: string): Promise<void> {
@@ -90,5 +120,5 @@ export const useSessionStore = defineStore('session', () => {
     })
   }
 
-  return { username, checked, features, dirs, refresh, login, logout, changePassword }
+  return { username, checked, features, dirs, unreachable, refresh, login, logout, changePassword }
 })

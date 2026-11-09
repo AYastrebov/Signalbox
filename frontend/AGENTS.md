@@ -37,9 +37,9 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 
 | | Direct | Hub |
 |---|---|---|
-| Sign-in | optional passphrase vault (`stores/auth`), `/welcome`, `/unlock` | cookie session (`stores/session`), `/login` |
+| Sign-in | optional passphrase vault (`stores/auth`), `/welcome`, `/unlock` | cookie session (`stores/session`), `/login`; the `redirect` back goes through `lib/safe-redirect.ts`; a check with no answer sets `session.unreachable`, which `/login` shows with Try again; `logout()` never rejects and clears the tab's session even when the hub fails |
 | Controller | server registry (`stores/server`), URL + secret in the browser | `<base href>` + `api/v1/hosts/local/controller` on the hub, no secret in the browser |
-| 401 / dropped socket | — | `lib/session-expiry.ts` → `confirmSignedOut()` re-checks `/auth/me` before redirecting |
+| 401 / dropped socket | — | `lib/session-expiry.ts` → `confirmSignedOut()` re-checks `/auth/me` before redirecting; concurrent callers share one check (`refresh()` too) |
 | Status | — | `lib/hub-api.ts` → `fetchHubStatus()` (`/api/v1/status`) |
 | Update banner | chunk failures only | chunk failures, and `/status` `admin_version` polled |
 
