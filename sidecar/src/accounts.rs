@@ -376,10 +376,28 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+        // Expired at exactly created + 604800 s, both session kinds.
         assert_eq!(
-            session_account(&db, &token, 1000 + 604_801).await.unwrap(),
+            session_account(&db, &token, 1000 + 604_800).await.unwrap(),
             None
         );
+        let login = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        create_session_if_unchanged(&db, &login, 2000)
+            .await
+            .unwrap()
+            .unwrap();
+        let expiries: Vec<(i64, i64)> = db
+            .call(|c| {
+                let mut st =
+                    c.prepare("SELECT created_at, expires_at FROM sessions ORDER BY created_at")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+            })
+            .await
+            .unwrap();
+        assert_eq!(expiries, [(1000, 1000 + 604_800), (2000, 2000 + 604_800)]);
         assert_eq!(session_account(&db, "bogus", 1000).await.unwrap(), None);
     }
 

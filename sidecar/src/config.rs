@@ -44,19 +44,44 @@ impl AdminConfig {
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
+    /// Writes the config whole or not at all: a 0600 temporary file in the
+    /// same directory, synced, then renamed over `path`. A crash mid-write
+    /// leaves the old file (and the controller secret in it) intact.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
         let text = toml::to_string_pretty(self).context("serializing config")?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .with_context(|| format!("writing {}", path.display()))?;
-        // `mode` only applies on creation; tighten a pre-existing file too.
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(text.as_bytes())?;
-        Ok(())
+        let dir = match path.parent() {
+            Some(d) if !d.as_os_str().is_empty() => d,
+            _ => Path::new("."),
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "shoes-admin.toml".into());
+        let suffix = hex::encode(crate::accounts::random_bytes(4));
+        let tmp = dir.join(format!(".{name}.tmp-{suffix}"));
+        let result = (|| -> anyhow::Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+                .with_context(|| format!("writing {}", tmp.display()))?;
+            // `mode` is filtered by the umask; make sure of 0600.
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            std::fs::rename(&tmp, path)
+                .with_context(|| format!("renaming {} to {}", tmp.display(), path.display()))?;
+            // The rename itself, durable: best effort.
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result.with_context(|| format!("writing {}", path.display()))
     }
 
     /// TLS is used unless the listen IP is loopback or plain HTTP was requested.
@@ -151,5 +176,43 @@ mod tests {
         assert!(!c("127.0.0.1:8443", false).uses_tls());
         assert!(c("0.0.0.0:8443", false).uses_tls());
         assert!(!c("0.0.0.0:8443", true).uses_tls());
+        assert!(!c("[::1]:8443", false).uses_tls());
+        assert!(c("[::]:8443", false).uses_tls());
+    }
+
+    /// The old file is replaced, never truncated in place: a reader holding
+    /// it still sees the old text, and no temporary file is left behind.
+    #[test]
+    fn save_replaces_the_file_atomically() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = AdminConfig::path_in(dir.path());
+        std::fs::write(&path, "old = true\n").unwrap();
+        let old = std::fs::File::open(&path).unwrap();
+        let old_ino = old.metadata().unwrap().ino();
+        sample().save(&path).unwrap();
+        assert_ne!(std::fs::metadata(&path).unwrap().ino(), old_ino);
+        let mut held = String::new();
+        std::io::Read::read_to_string(&mut &old, &mut held).unwrap();
+        assert_eq!(held, "old = true\n");
+        assert_eq!(AdminConfig::load(&path).unwrap(), sample());
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, ["shoes-admin.toml"]);
+    }
+
+    /// A failed save leaves the old file as it was and no temporary file.
+    #[test]
+    fn failed_save_leaves_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory at the path: the rename onto it fails.
+        let path = dir.path().join("c.toml");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep"), "x").unwrap();
+        assert!(sample().save(&path).is_err());
+        assert!(path.join("keep").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

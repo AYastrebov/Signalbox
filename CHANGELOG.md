@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- shoes-admin writes `shoes-admin.toml` to a temporary 0600 file next to it, syncs it and renames it into place, so a crash or full disk mid-write no longer leaves a truncated config (and loses the controller secret).
+- On start, shoes-admin sets `admin.db`, and the `admin.db-wal` and `admin.db-shm` next to it, to mode 0600 when an older release or an operator left them readable to others.
+- A database call that panicked no longer makes every later sign-in and page fail with "database lock poisoned" until shoes-admin restarts: the next call reuses the connection and logs a warning.
+- shoes runs in its own process group, and stopping or restarting it signals the whole group, so nothing shoes started outlives it. Its output is still read during the 10 s stop grace, so a shoes that logs a lot on its way out isn't stuck on a full pipe until it's killed.
+- A process left holding shoes' output after shoes exited no longer keeps the hub from noticing the exit and restarting shoes: the output is read for 2 more seconds, then that process is killed.
+- The `shoes -V` version probe gives up after 5 s (killing it) instead of holding up shoes' start forever.
+- An output line from shoes longer than 64 KiB is cut there and marked ` [truncated]` instead of growing the hub's memory without bound; a line ending in `\r\r\n` keeps one `\r`.
+- Stopping or restarting shoes on purpose (shutdown, a restart-needing apply) no longer reports its last log line as the last error in the status.
 - Hub: the same-origin guard now sees a request body sent without Content-Length (as HTTP/2 allows), so such a body must be JSON too, and it refuses any change request a browser marks `Sec-Fetch-Site: cross-site`, even with a matching Origin. Requests without the header work as before.
 - Hub: the login audit keeps at most the first 64 characters of a submitted username.
 - Hub: `/<panel path>/index.html` is served like `/<panel path>/`, with its `<base href>` pointing at the panel path, instead of as a raw file whose links break.

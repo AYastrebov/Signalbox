@@ -545,3 +545,151 @@ fn fake_check_mode() {
         format!("shoes: {}: config[0]: bad port\n", panel.display())
     );
 }
+
+/// The pid a fake printed as `grandchild=<pid>`.
+fn grandchild(sup: &Supervisor) -> Option<i32> {
+    sup.recent_lines()
+        .iter()
+        .find_map(|l| l.strip_prefix("grandchild=")?.parse().ok())
+}
+
+/// Gone, or a zombie waiting for init to reap it.
+fn gone(pid: i32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Err(_) => true,
+        // `pid (comm) S ...`: the state follows the last `)`.
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
+    }
+}
+
+async fn wait_gone(pid: i32) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !gone(pid) {
+        assert!(Instant::now() < deadline, "{pid} still running");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// A grandchild holding the pipes after the child exited no longer keeps the
+/// run from ending: reading stops after a bound and the grandchild is killed.
+#[tokio::test]
+async fn exit_is_reported_when_a_grandchild_holds_the_pipes() {
+    let sup = start("orphan-pipes", 200);
+    let mut rx = sup.subscribe();
+    loop {
+        if let SupervisorEvent::Exited { code } = recv_within(&mut rx, 10).await {
+            assert_eq!(code, Some(3));
+            break;
+        }
+    }
+    let pid = grandchild(&sup).expect("grandchild pid");
+    wait_gone(pid).await;
+    assert_eq!(sup.status().last_error.as_deref(), Some("shoes: fake exit"));
+    sup.shutdown().await;
+}
+
+async fn recv_within(rx: &mut broadcast::Receiver<SupervisorEvent>, secs: u64) -> SupervisorEvent {
+    tokio::time::timeout(Duration::from_secs(secs), rx.recv())
+        .await
+        .expect("timed out waiting for a supervisor event")
+        .expect("event stream closed or lagged")
+}
+
+/// Shutdown signals the child's whole process group.
+#[tokio::test]
+async fn shutdown_stops_what_the_child_started() {
+    let sup = start("group", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let pid = grandchild(&sup).expect("grandchild pid");
+    sup.shutdown().await;
+    wait_gone(pid).await;
+}
+
+/// So does restart_now.
+#[tokio::test]
+async fn restart_now_stops_what_the_child_started() {
+    let sup = start("group", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let pid = grandchild(&sup).expect("grandchild pid");
+    let mut rx = sup.subscribe();
+    sup.restart_now();
+    until_spawned(&mut rx).await;
+    wait_gone(pid).await;
+    sup.shutdown().await;
+}
+
+/// Output is read during the TERM grace, so a child that prints a lot on
+/// its way out isn't stuck on a full pipe until SIGKILL.
+#[tokio::test]
+async fn output_is_read_while_the_child_stops() {
+    // A 2 s grace, far more than the flood takes.
+    let sup = start("term-flood", 200);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let mut rx = sup.subscribe();
+    sup.shutdown().await;
+    assert_eq!(
+        recv(&mut rx).await,
+        SupervisorEvent::Exited { code: Some(0) }
+    );
+    assert_eq!(sup.recent_lines().last().map(String::as_str), Some("bye"));
+}
+
+/// A clean stop doesn't turn shoes' last INFO line into an error, whether
+/// shutdown or restart_now asked for it.
+#[tokio::test]
+async fn requested_stops_leave_last_error_alone() {
+    let sup = start("readyinfo", 50);
+    let info = |s: &Supervisor| s.recent_lines().iter().any(|l| l.contains("listening on"));
+    wait_for(&sup, "trailing INFO line", info).await;
+    let old = sup.status().pid.expect("pid");
+    let mut rx = sup.subscribe();
+    assert_eq!(sup.restart_now(), Some(old));
+    loop {
+        if let SupervisorEvent::Exited { .. } = recv(&mut rx).await {
+            break;
+        }
+    }
+    assert_eq!(sup.status().last_error, None);
+    until_spawned(&mut rx).await;
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    sup.shutdown().await;
+    assert_eq!(sup.status().last_error, None);
+}
+
+/// A `-V` probe that never answers is killed after `version_timeout`, and
+/// shoes still starts.
+#[tokio::test]
+async fn version_probe_times_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("shoes-version-hang");
+    std::os::unix::fs::symlink(fake_bin(), &bin).unwrap();
+    let timing = SupervisorTiming {
+        version_timeout: Duration::from_millis(300),
+        ..SupervisorTiming::scaled(Duration::from_millis(50))
+    };
+    let sup = Supervisor::start_with_timing(
+        bin,
+        vec![OsString::from("ready")],
+        dir.path().to_path_buf(),
+        timing,
+    );
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    assert_eq!(sup.status().version, None);
+    sup.shutdown().await;
+}
+
+/// Dropping every handle stops the child, without a shutdown call.
+#[tokio::test]
+async fn dropping_the_last_handle_stops_shoes() {
+    let sup = start("ready", 50);
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+    let pid = sup.status().pid.expect("pid") as i32;
+    let other = sup.clone();
+    drop(sup);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!gone(pid), "a clone still holds it");
+    drop(other);
+    wait_gone(pid).await;
+}
