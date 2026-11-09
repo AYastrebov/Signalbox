@@ -13,7 +13,7 @@ enableAutoUnmount(afterEach)
 
 type Entry = Record<string, unknown>
 
-function mountForm(entry: Entry, props: Partial<{ ruleGroups: Map<string, Entry>; dnsGroups: Map<string, Entry> }> = {}) {
+function mountForm(entry: Entry, props: Partial<{ ruleGroups: Map<string, Entry>; dnsGroups: Map<string, Entry>; defaultDns: unknown }> = {}) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
@@ -101,6 +101,35 @@ describe('routing and DNS choices', () => {
     expect(last(wrapper)!.dns).toEqual({ servers: 'resolvers' })
     await wrapper.get('[data-route="dns"] [data-route-mode]').setValue('system')
     expect('dns' in last(wrapper)!).toBe(false)
+  })
+})
+
+describe('a listener under a global default DNS (spec 28 B4)', () => {
+  const dnsGroups = new Map([['lan', { dns_group: 'lan', dns_servers: ['udp://192.168.1.1'] }]])
+  const modes = (w: ReturnType<typeof mountForm>) =>
+    w.get('[data-route="dns"] [data-route-mode]').findAll('option').map((o) => [o.attributes('value'), o.text()])
+
+  it('no dns reads as the default, and the system resolver is written out', async () => {
+    const w = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { dnsGroups, defaultDns: { servers: 'lan' } })
+    expect(modes(w)).toEqual([
+      ['system', 'Global default (lan)'],
+      ['resolver', 'System resolver'],
+      ['group', 'A DNS group'],
+      ['custom', 'Custom DNS (YAML)'],
+    ])
+    expect(w.get('[data-route="dns"]').text()).toContain('Pick System resolver to keep this listener off it.')
+    await w.get('[data-route="dns"] [data-route-mode]').setValue('resolver')
+    expect(last(w)!.dns).toEqual({ servers: 'system' })
+    await w.get('[data-route="dns"] [data-route-mode]').setValue('system')
+    expect('dns' in last(w)!).toBe(false)
+  })
+
+  it('a custom default reads as such; without one, servers: system still opens as the resolver', () => {
+    const custom = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' } }, { dnsGroups, defaultDns: { servers: ['udp://9.9.9.9'] } })
+    expect(modes(custom)[0]).toEqual(['system', 'Global default (custom DNS)'])
+    const plain = mountForm({ address: '0.0.0.0:1', protocol: { type: 'socks' }, dns: { servers: 'system' } }, { dnsGroups })
+    expect((plain.get('[data-route="dns"] [data-route-mode]').element as HTMLSelectElement).value).toBe('resolver')
+    expect(modes(plain)[0]).toEqual(['system', 'System resolver (default)'])
   })
 })
 

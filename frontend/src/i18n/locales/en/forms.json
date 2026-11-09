@@ -282,7 +282,8 @@
       "ntp": "NTP server",
       "ntpServer": "Server",
       "ntpInterval": "Check every (seconds)",
-      "ntpTimeout": "Timeout (seconds)"
+      "ntpTimeout": "Timeout (seconds)",
+      "defaultDns": "Default DNS"
     },
     "help": {
       "address": "An ip:port, a port range such as 0.0.0.0:20000-20010, or a list of them.",
@@ -541,7 +542,8 @@
       "ntp": "shoes measures this server's clock for protocols that depend on the time. It never changes the system clock.",
       "ntpServer": "host:port, such as time.cloudflare.com:123. An IP must be a unicast address.",
       "ntpInterval": "60 to 86400. Default 1800.",
-      "ntpTimeout": "1 to 30. Default 5."
+      "ntpTimeout": "1 to 30. Default 5.",
+      "defaultDns": "The DNS every listener and TUN uses when it has none of its own. A listener that sets its DNS, the system resolver included, keeps it."
     },
     "problem": {
       "addressRequired": "A listener needs a listen address or a Unix socket path.",
@@ -893,6 +895,11 @@
       },
       "dns": {
         "system": "System resolver (default)",
+        "resolver": "System resolver",
+        "noDefault": "No default (system resolver)",
+        "inherit": "Global default (custom DNS)",
+        "inheritNamed": "Global default ({name})",
+        "inheritHelp": "The Global page sets this. Pick System resolver to keep this listener off it.",
         "group": "A DNS group",
         "custom": "Custom DNS (YAML)",
         "yaml": "DNS (YAML)",

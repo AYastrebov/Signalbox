@@ -203,6 +203,13 @@ const ACCEPTED: Record<string, Obj[]> = {
   'global-settings': [asWritten({ global_limits: { max_connections: 512, reload_grace_secs: 30 } })],
   // spec 28 B3: the NTP server and the rule cache folder (relative: anchored to the config dir).
   'global-ntp-rule-cache': [{ global_settings: { rule_cache_dir: 'rule-cache', ntp: { server: '127.0.0.1:123', interval_secs: 600, timeout_secs: 3 } } }],
+  // spec 28 B4: a global default DNS that a listener without dns inherits, and one that opts out.
+  'global-default-dns': [
+    dns('lan', ['udp://192.168.1.1']),
+    { global_settings: { default_dns: { servers: 'lan' } } },
+    listener(),
+    listener({ dns: { servers: 'system' } }, 20001),
+  ],
   'selection-cache': [{ cache_file_path: 'selections.json' }],
 }
 
@@ -637,6 +644,11 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'rule_cache_dir must be an absolute directory without parent traversal',
     panel: p('global.ruleCacheDir'),
   },
+  'default-dns-unknown-group': {
+    entries: [{ global_settings: { default_dns: { servers: 'nope' } } }],
+    expect: "unknown dns_group in global_settings.default_dns: 'nope'",
+    panel: p('dns.unknownGroup'),
+  },
   'limits-twice': {
     entries: [{ global_settings: { max_connections: 10 } }, { global_settings: { max_connections: 20 } }],
     expect: 'may only be specified once across all config files',
@@ -731,7 +743,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(28)
+    expect(Object.keys(ACCEPTED)).toHaveLength(29)
   })
 
   it('writes an entry read as global_limits under global_settings', () => {

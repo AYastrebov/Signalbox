@@ -7,7 +7,7 @@ import type { FieldProblem } from '../../forms/rules'
 type Obj = Record<string, unknown>
 
 export type RulesMode = 'direct' | 'block' | 'group' | 'exit' | 'chain' | 'custom'
-export type DnsMode = 'system' | 'group' | 'custom'
+export type DnsMode = 'system' | 'resolver' | 'group' | 'custom'
 
 /** shoes' built-in rule groups (src/rule_set/mod.rs at v0.3.7). */
 export const ALLOW_ALL = 'allow-all-direct'
@@ -88,15 +88,26 @@ export function rulesMode(v: unknown, groups: string[]): RulesMode {
   return 'custom'
 }
 
-/** How a listener's `dns` reads: no key is the system resolver; `servers: <dns_group>` is that group. */
+/**
+ * How a listener's `dns` reads: no key is shoes' default (the system resolver, or the global
+ * default when one is set: validate.rs:315-321 at v0.3.7); `servers: system` the system resolver
+ * written out, which a global default doesn't replace; `servers: <dns_group>` that group.
+ */
 export function dnsMode(v: unknown, groups: string[]): DnsMode {
   if (v === undefined || v === null) return 'system'
   if (!isObj(v)) return 'custom'
   const keys = Object.keys(v)
   const key = keys.find((k) => k === 'servers' || k === 'server')
   const name = key ? v[key] : undefined
+  if (keys.length === 1 && name === 'system' && !groups.includes(name)) return 'resolver'
   if (keys.length === 1 && typeof name === 'string' && groups.includes(name)) return 'group'
   return 'custom'
+}
+
+/** A `dns` value in a few words: its group's name, `system`, or null for anything else. */
+export function dnsName(v: unknown): string | null {
+  const name = isObj(v) && Object.keys(v).length === 1 ? (v.servers ?? v.server) : undefined
+  return typeof name === 'string' ? name : null
 }
 </script>
 
@@ -105,7 +116,9 @@ export function dnsMode(v: unknown, groups: string[]): DnsMode {
 // everything direct (no key, which shoes reads as allow-all-direct), block everything, one
 // policy rule group, through an exit or a chain of exits (one match-all rule, spec 27 "Routing a
 // listener through exits"), or custom rules in YAML; for DNS, the system resolver (no key), one DNS
-// group, or custom YAML. A WireGuard listener has no implicit default (validate.rs:1229-1234 at
+// group, or custom YAML. With a global default DNS (spec 28 B4), no key means that default, and
+// the system resolver is written out (`servers: system`). In the Global form itself (`global`),
+// no key is "no default". A WireGuard listener has no implicit default (validate.rs:1229-1234 at
 // v0.3.7), so its direct choice is written as `allow-all-direct`.
 import { getActivePinia } from 'pinia'
 import { computed, shallowRef } from 'vue'
@@ -130,6 +143,8 @@ const props = defineProps<{
   segments: string[]
   /** Direct must be written out (WireGuard). */
   explicit?: boolean
+  /** The DNS choice is `global_settings.default_dns` itself: no key is no default. */
+  global?: boolean
 }>()
 const emit = defineEmits<{ update: [unknown] }>()
 const { t } = useI18n()
@@ -152,8 +167,14 @@ const groupName = computed(() => {
   return typeof v === 'string' ? v : ''
 })
 
-const MODES = computed(() =>
-  props.kind === 'rules' ? (['direct', 'block', 'group', 'exit', 'chain', 'custom'] as const) : (['system', 'group', 'custom'] as const),
+// The system resolver gets its own choice once a global default would take the no-key one.
+const inherits = computed(() => props.kind === 'dns' && !props.global && form.defaultDns !== undefined && form.defaultDns !== null)
+const MODES = computed<readonly string[]>(() =>
+  props.kind === 'rules'
+    ? (['direct', 'block', 'group', 'exit', 'chain', 'custom'] as const)
+    : inherits.value || detected.value === 'resolver'
+      ? (['system', 'resolver', 'group', 'custom'] as const)
+      : (['system', 'group', 'custom'] as const),
 )
 const exits = computed(() => [...form.clientGroups.keys()])
 const through = computed(() => (props.kind === 'rules' ? routeThrough(props.value) : null))
@@ -169,7 +190,16 @@ function withChain(chain: unknown): unknown {
   const rule = Array.isArray(props.value) && isObj(props.value[0]) ? props.value[0] : null
   return rule && through.value ? [{ ...rule, client_chain: chain }] : null
 }
-const label = (m: string) => t(`forms.route.${props.kind}.${m}`)
+function label(m: string) {
+  if (props.kind === 'dns' && m === 'system') {
+    if (props.global) return t('forms.route.dns.noDefault')
+    if (inherits.value) {
+      const name = dnsName(form.defaultDns)
+      return name ? t('forms.route.dns.inheritNamed', { name }) : t('forms.route.dns.inherit')
+    }
+  }
+  return t(`forms.route.${props.kind}.${m}`)
+}
 
 // The last custom value, so switching to a preset mode and back loses nothing.
 let customMemory: unknown
@@ -189,6 +219,7 @@ function pick(next: string) {
     else if (customMemory !== undefined) emit('update', customMemory)
   } else {
     if (next === 'system') emit('update', undefined)
+    else if (next === 'resolver') emit('update', { servers: 'system' })
     else if (next === 'group') emit('update', groups.value.length ? { servers: groups.value[0] } : undefined)
     else if (customMemory !== undefined) emit('update', customMemory)
   }
@@ -209,7 +240,12 @@ const shownProblems = () =>
   problems.shown().filter((p) => mode.value !== 'chain' || (p.path !== chainPath.value && !p.path.startsWith(`${chainPath.value}.`)))
 const help = computed(() => {
   const noGroups = `forms.route.${props.kind}.${routingPage ? 'noGroupsLinked' : 'noGroups'}`
-  if (props.kind === 'dns') return mode.value === 'group' && !groups.value.length ? t(noGroups) : t('forms.help.dns')
+  if (props.kind === 'dns') {
+    if (mode.value === 'group' && !groups.value.length) return t(noGroups)
+    if (props.global) return t('forms.help.defaultDns')
+    if (inherits.value && mode.value === 'system') return t('forms.route.dns.inheritHelp')
+    return t('forms.help.dns')
+  }
   if (mode.value === 'group' && !groups.value.length) return t(noGroups)
   if ((mode.value === 'exit' || mode.value === 'chain') && !exits.value.length) return t('forms.route.rules.noExits')
   if (mode.value === 'exit') return t('forms.route.rules.exitHelp')

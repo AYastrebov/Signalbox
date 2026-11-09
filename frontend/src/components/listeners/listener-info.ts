@@ -206,6 +206,18 @@ export function portsInUse(rows: EntryRow[], except?: string): number[] {
 }
 
 /**
+ * `global_settings.default_dns` from whichever source holds the settings (one across all of
+ * them; a disabled panel row doesn't count): what a listener or TUN without `dns` inherits
+ * (spec 28 B4; validate.rs:315-321 at v0.3.7). Undefined when unset.
+ */
+export function globalDefaultDns(rows: EntryRow[]): unknown {
+  const row = rows.find((r) => r.kind === 'global_settings' && r.entry && !(r.source === 'panel' && r.enabled === false))
+  const settings = row?.entry ? (row.entry.global_settings ?? row.entry.global_limits) : undefined
+  const dns = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).default_dns : undefined
+  return dns === null ? undefined : dns
+}
+
+/**
  * Every entry of `kind` by its name key, from every source, first one winning; a disabled panel
  * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
  * `dnsGroups`, `clientGroups`, `certificateSources`).
