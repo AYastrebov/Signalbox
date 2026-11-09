@@ -3,6 +3,7 @@ import { useAuthStore } from '../stores/auth'
 import { useServerStore } from '../stores/server'
 import { appBasePath, getAppMode } from '../lib/app-mode'
 import { useSessionStore } from '../stores/session'
+import { safeRedirect } from '../lib/safe-redirect'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
 import { loadAreas, t, type LazyArea } from '../i18n'
 import { isChunkLoadError, offerReload } from '../lib/app-update'
@@ -130,8 +131,7 @@ router.beforeEach(async (to) => {
       return
     }
     if (to.name === 'login') {
-      const redirect = to.query.redirect
-      return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
+      return safeRedirect(to.query.redirect)
     }
     if (to.name === 'welcome' || to.name === 'unlock') return { path: '/' }
     // Feature-gated routes: an older hub doesn't offer them.

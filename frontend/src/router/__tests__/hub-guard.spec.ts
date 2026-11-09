@@ -65,6 +65,16 @@ describe('hub guard', () => {
     expect(router.currentRoute.value.name).toBe('dashboard')
   })
 
+  it('a signed-in user sent to login with an unsafe redirect lands on the dashboard', async () => {
+    fetchMock.mockResolvedValue(meOk())
+    const router = await load()
+    for (const redirect of ['//evil.example', '/\\evil.example', 'https://evil.example/', 'javascript:alert(1)']) {
+      await router.push('/settings')
+      await router.push({ name: 'login', query: { redirect } })
+      expect(router.currentRoute.value.name).toBe('dashboard')
+    }
+  })
+
   it('refreshes once per page load', async () => {
     fetchMock.mockResolvedValue(meOk())
     const router = await load()

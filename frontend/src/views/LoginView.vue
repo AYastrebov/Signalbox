@@ -4,6 +4,7 @@ import { onMounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session'
+import { safeRedirect } from '../lib/safe-redirect'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,9 +25,7 @@ async function onSubmit() {
   pending.value = true
   try {
     await session.login(username.value, password.value)
-    const redirect = route.query.redirect
-    const safe = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
-    await router.push(safe ? redirect : '/')
+    await router.push(safeRedirect(route.query.redirect))
   } catch (e) {
     error.value = (e as Error).message
   } finally {

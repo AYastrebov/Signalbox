@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Hub mode: when several requests get a 401 or several streams drop at once, the panel asks shoes-admin who is signed in once (`/auth/me`), not once per failure, and redirects to sign-in once.
+- Hub mode: the page sign-in returns to is checked in one place, and a `redirect` with a backslash or a control character (`/\evil.example`, which browsers read as `//evil.example`) now goes to the dashboard, as `//evil`, absolute URLs and `javascript:` already did.
 
 ## [0.3.5] — 2026-11-09
 
