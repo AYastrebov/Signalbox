@@ -44,7 +44,7 @@ The frontend gains a hub mode, read from `config.json`: the browser vault, welco
 - [x] It installs with Docker Compose and with `install.sh` (systemd). Image smoke test and `test-install.sh` pass locally; the install-script and multi-arch image jobs run in CI (`sidecar.yml`), and the release jobs (`sidecar-binary`, `package-sidecar`, `sidecar-image`) ran for v0.1.0.
 - [x] The proxy strips `Origin`, `Cookie`, any client `Authorization` header and the `token` query parameter, then adds `Authorization: Bearer <secret>`; shoes never sees browser headers (tested).
 - [x] A shoes that fails at startup (port taken, bad operator file) does not cause a tight restart loop: status shows `state: "exited"`, the restart count and the last stderr line, and the backoff caps at 30 s (tested).
-- [x] `GET /<p>/settings` returns index.html with `<base href="/<p>/">`; `GET /<p>` redirects 308 to `/<p>/`; static assets never fall back to index.html (tested). Nothing is served outside `/<p>/`.
+- [x] `GET /<p>/settings` (and `GET /<p>/index.html`) returns index.html with `<base href="/<p>/">`; `GET /<p>` redirects 308 to `/<p>/`; static assets never fall back to index.html, and hidden files (any path component starting with `.`) are never served (tested). Nothing is served outside `/<p>/`.
 - [x] Changing the password ends every other session; logout ends the current one; a cookie used afterwards gets a 401 (tested).
 - [x] In hub mode a REST 401 sends the user to the login view with a `redirect` back; a WebSocket closed by session expiry stops reconnecting once `/auth/me` returns 401, and redirects too (tested).
 - [x] Direct mode is unchanged; `npm test` and `npm run build` pass.

@@ -117,6 +117,14 @@ async fn missing_slash_redirects() {
     let r = get(&app(&dir).await, "/abc123").await;
     assert_eq!(r.status(), StatusCode::PERMANENT_REDIRECT);
     assert_eq!(r.headers()["location"], "/abc123/");
+    // The hub's security headers go on every response, redirects included.
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(r.headers()["referrer-policy"], "no-referrer");
+    assert_eq!(
+        r.headers()["content-security-policy"],
+        "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
+         style-src 'self' 'unsafe-inline'; font-src 'self'"
+    );
 }
 
 #[tokio::test]
@@ -169,7 +177,51 @@ async fn asset_path_traversal_is_rejected() {
     let r = get(&app, "/abc123/assets/..%2f..%2fadmin.toml").await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     let r = get(&app, "/abc123/assets/../index.html").await;
-    assert_ne!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert!(text(r).await.is_empty());
+}
+
+#[tokio::test]
+async fn index_html_gets_the_rewritten_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir).await;
+    let r = get(&app, "/abc123/index.html").await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "text/html; charset=utf-8");
+    assert_eq!(r.headers()["cache-control"], "no-cache");
+    assert_eq!(text(r).await, text(get(&app, "/abc123/").await).await);
+}
+
+#[tokio::test]
+async fn hidden_files_are_not_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir).await;
+    std::fs::write(dir.path().join(".env"), "SECRET=1").unwrap();
+    std::fs::write(dir.path().join("assets/.hidden.js"), "x").unwrap();
+    for uri in ["/abc123/.env", "/abc123/assets/.hidden.js"] {
+        let r = get(&app, uri).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "{uri}");
+        assert!(text(r).await.is_empty(), "{uri}");
+    }
+}
+
+/// A first segment that merely starts with the panel path is an app route,
+/// not a path with the panel path stripped twice.
+#[tokio::test]
+async fn panel_path_is_stripped_once_at_a_segment_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(&dir).await;
+    // "abc123favicon.svg" is not favicon.svg.
+    assert_eq!(
+        get(&app, "/abc123/abc123favicon.svg").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // "abc123api/x" is an app route, not the API namespace.
+    let r = get(&app, "/abc123/abc123api/x").await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(text(r).await.contains(r#"<base href="/abc123/">"#));
+    let r = get(&app, "/abc123/abc123foo").await;
+    assert_eq!(r.status(), StatusCode::OK);
 }
 
 #[tokio::test]

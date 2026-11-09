@@ -14,7 +14,7 @@ use axum::http::{Request, Response, StatusCode};
 use shoes_admin::accounts;
 use shoes_admin::config::AdminConfig;
 use shoes_admin::db::Db;
-use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
+use shoes_admin::http::{AppState, Assets, HttpClient, LoginLimiter, router};
 use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
 use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
 use tower::ServiceExt;
@@ -29,6 +29,8 @@ pub struct Ctx {
     pub db: Db,
     pub supervisor: Supervisor,
     pub pipeline: Pipeline,
+    /// The state behind `app`, for tests that serve it themselves.
+    pub state: AppState,
     pub _dir: tempfile::TempDir,
 }
 
@@ -70,6 +72,7 @@ pub async fn ctx_gen(
         generate_bin,
         generate_timeout,
         shoes_admin::acme_terms::AcmeFetch::new(),
+        shoes_admin::http::controller_client(),
     )
     .await
 }
@@ -83,6 +86,22 @@ pub async fn ctx_acme(acme: shoes_admin::acme_terms::AcmeFetch) -> Ctx {
         None,
         Duration::from_secs(5),
         acme,
+        shoes_admin::http::controller_client(),
+    )
+    .await
+}
+
+/// Like `ctx_with`, talking to the controller through `http` (a client with
+/// short proxy timeouts).
+pub async fn ctx_http(controller_addr: SocketAddr, http: HttpClient) -> Ctx {
+    ctx_full(
+        false,
+        controller_addr,
+        shoes_admin::http::SESSION_RECHECK,
+        None,
+        Duration::from_secs(5),
+        shoes_admin::acme_terms::AcmeFetch::new(),
+        http,
     )
     .await
 }
@@ -94,6 +113,7 @@ async fn ctx_full(
     generate_bin: Option<PathBuf>,
     generate_timeout: Duration,
     acme: shoes_admin::acme_terms::AcmeFetch,
+    http: HttpClient,
 ) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
@@ -156,14 +176,15 @@ async fn ctx_full(
         supervisor: supervisor.clone(),
         pipeline: pipeline.clone(),
         login_limiter: Arc::new(LoginLimiter::default()),
-        http: shoes_admin::http::controller_client(),
+        http,
         session_recheck: recheck,
         generate_timeout,
         acme,
         instance_id: shoes_admin::http::new_instance_id(),
     };
     Ctx {
-        app: router(state, Assets::Dir(dir.path().to_path_buf())),
+        app: router(state.clone(), Assets::Dir(dir.path().to_path_buf())),
+        state,
         db,
         supervisor,
         pipeline,
