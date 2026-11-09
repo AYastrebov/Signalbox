@@ -55,7 +55,8 @@ const CLIENT_SAMPLES: Record<string, Obj> = {
   trojan: server(12, 443, inTls({ type: 'trojan', password: 'trojan-secret' })),
   shadowsocks: server(13, 8388, ss2022()),
   snell: server(14, 8388, { type: 'snell', cipher: 'chacha20-ietf-poly1305', password: 'snell-secret' }),
-  anytls: server(15, 443, inTls({ type: 'anytls', password: 'anytls-secret' })),
+  // Session reuse (spec 28 B7) with values other than the defaults.
+  anytls: server(15, 443, inTls({ type: 'anytls', password: 'anytls-secret', idle_session_check_interval_secs: 15, idle_session_timeout_secs: 60, min_idle_session: 2, disable_reuse: false })),
   naiveproxy: server(16, 443, inTls({ type: 'naiveproxy', username: 'naive', password: 'naive-secret' }, { alpn_protocols: ['h2'] })),
   socks: server(17, 1080, { type: 'socks', username: 'user', password: 'socks-secret' }),
   http: server(18, 8080, { type: 'http', username: 'user', password: 'http-secret' }),
