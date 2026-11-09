@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `install.sh` removes its download folder when it is interrupted (Ctrl-C, a closed SSH session, `kill`), not only when it finishes, and exits with the signal's status.
 - `install.sh` no longer fails when a `shoes` group exists without a `shoes` user: it creates the user in that group, and `--uninstall --purge` leaves the group in place.
 - `install.sh` checks each tarball's listing before it unpacks it and refuses an absolute path, a `..` component, or a link whose target is absolute or has a `..`. It unpacks with `--no-same-owner`, so files never take the owners recorded in the archive. This works with GNU tar, busybox tar and bsdtar.
+- Running `install.sh` again without `--upgrade` restarts a running `shoes-admin` when a binary or the unit changed. Before, it ran `systemctl enable --now`, which left the old binaries running.
+- `install.sh --listen` warns when it can't apply: on `--upgrade`, or when `shoes-admin.toml` already exists. Before, it was ignored without a word. The warning says to set `listen` in `shoes-admin.toml` and restart; the installer still never edits that file.
 
 ## [0.3.5] — 2026-11-09
 

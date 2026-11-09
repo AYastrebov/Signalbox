@@ -399,4 +399,51 @@ set -e
 [ ! -e "$tmp/sig/usr/local/bin/shoes" ] || fail "installed despite TERM"
 ok "TERM cleans up and exits 143"
 
+# 7. with systemd (a fake systemctl that logs its calls): a plain re-install
+# over a running service restarts it only when a binary changed, and
+# --listen over an existing config warns instead of being dropped silently
+R="$tmp/rerun"
+mkdir -p "$R" "$tmp/sysbin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n[ "$1" != is-active ] || exit "$(cat "%s/active")"\n' \
+  "$tmp" "$tmp" >"$tmp/sysbin/systemctl"
+chmod +x "$tmp/sysbin/systemctl"
+run_sys() { # admin-tarball [args...]
+  sys_tgz=$1
+  shift
+  : >"$tmp/systemctl.log"
+  PATH="$tmp/sysbin:$PATH" PREFIX="$R" SHOES_TARBALL="$SHOES_TARBALL" SHOES_ADMIN_TARBALL="$sys_tgz" \
+    SHOES_ADMIN_VERSION=0.0.0-test sh "$INSTALL" "$@"
+}
+# A second shoes-admin tarball with a different binary.
+mkdir "$tmp/admin2"
+tar -xzf "$SHOES_ADMIN_TARBALL" -C "$tmp/admin2"
+printf '\n' >>"$tmp/admin2/shoes-admin"
+tar -czf "$tmp/admin2.tar.gz" -C "$tmp/admin2" shoes-admin
+(cd "$tmp" && sha256sum admin2.tar.gz >admin2.tar.gz.sha256)
+
+echo 3 >"$tmp/active"
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "systemd install failed"; }
+grep -qx 'enable --now shoes-admin' "$tmp/systemctl.log" || { cat "$tmp/systemctl.log"; fail "first install did not enable --now"; }
+! grep -q '^restart' "$tmp/systemctl.log" || fail "first install restarted the service"
+toml_before=$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")
+
+echo 0 >"$tmp/active"
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --listen 127.0.0.1:9443 2>&1) || { echo "$out"; fail "same-binary re-install failed"; }
+! grep -q '^restart' "$tmp/systemctl.log" || fail "re-install with the same binaries restarted the service"
+case "$out" in *"--listen 127.0.0.1:9443 is ignored"*) ;; *) echo "$out"; fail "no warning for an ignored --listen" ;; esac
+[ "$toml_before" = "$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")" ] || fail "re-install changed the toml"
+ok "re-install with the same binaries does not restart; --listen warns"
+
+out=$(run_sys "$tmp/admin2.tar.gz" 2>&1) || { echo "$out"; fail "new-binary re-install failed"; }
+grep -qx 'restart shoes-admin' "$tmp/systemctl.log" || { cat "$tmp/systemctl.log"; fail "re-install with a new binary did not restart"; }
+cmp -s "$R/usr/local/bin/shoes-admin" "$tmp/admin2/shoes-admin" || fail "new binary not installed"
+ok "re-install with a new binary restarts the running service"
+
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --upgrade --listen 127.0.0.1:9443 2>&1) || { echo "$out"; fail "upgrade failed"; }
+case "$out" in *"--listen 127.0.0.1:9443 is ignored"*) ;; *) echo "$out"; fail "no warning for --upgrade --listen" ;; esac
+[ "$toml_before" = "$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")" ] || fail "upgrade changed the toml"
+ok "--upgrade --listen warns and keeps the toml"
+run_sys "$SHOES_ADMIN_TARBALL" --uninstall --purge >/dev/null 2>&1 || fail "purge after the systemd test failed"
+
 echo "PASS: install.sh"

@@ -99,13 +99,13 @@ Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443
 
 | Flag | Effect |
 |---|---|
-| `--listen ADDR` | Panel address, first install only. Default `0.0.0.0:8443`. |
+| `--listen ADDR` | Panel address, first install only. Default `0.0.0.0:8443`. Once a config exists it is ignored with a warning; to move the panel later, set `listen` in `/var/lib/shoes-admin/shoes-admin.toml` and restart `shoes-admin`. |
 | `--upgrade` | Replace the binaries and restart the service; keeps your data and config. |
 | `--uninstall` | Remove the service and binaries; keeps `/var/lib/shoes-admin` and `/etc/shoes`. |
 | `--uninstall --purge` | Also delete the data, the config files it wrote and the `shoes` user if it created it. |
 | `--no-systemd` | Install the unit but do not enable or start it. |
 
-The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, refuses a tarball with an absolute path, a `..` path or a link out of its folder, creates the `shoes` system user (in an existing `shoes` group if there is one, which `--purge` then keeps), runs `init` (it prints the same block as above) and starts the `shoes-admin` service. shoes' licence files go to `/usr/local/share/licenses/shoes/`. It refuses to take over a non-empty `/etc/shoes`, or a `/usr/local/bin/shoes`, `/usr/local/bin/shoes-admin`, `/usr/local/share/licenses/shoes` or `shoes-admin.service` unit it did not install, and records what it created in the root-owned `/var/lib/shoes-admin-installer/installed` so uninstall removes only that. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
+The script verifies the pinned shoes release and the shoes-admin tarball against their SHA-256 checksums, refuses a tarball with an absolute path, a `..` path or a link out of its folder, creates the `shoes` system user (in an existing `shoes` group if there is one, which `--purge` then keeps), runs `init` (it prints the same block as above) and starts the `shoes-admin` service. Running it again without `--upgrade` restarts a running service only if a binary or the unit changed. shoes' licence files go to `/usr/local/share/licenses/shoes/`. It refuses to take over a non-empty `/etc/shoes`, or a `/usr/local/bin/shoes`, `/usr/local/bin/shoes-admin`, `/usr/local/share/licenses/shoes` or `shoes-admin.service` unit it did not install, and records what it created in the root-owned `/var/lib/shoes-admin-installer/installed` so uninstall removes only that. Logs: `journalctl -u shoes-admin`. Lost the password? Run `sudo -u shoes shoes-admin reset-password`.
 
 ### Upgrading and going back
 

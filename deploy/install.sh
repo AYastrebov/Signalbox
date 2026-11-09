@@ -41,6 +41,7 @@ SVC_USER=shoes
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
+warn() { echo "install.sh: warning: $*" >&2; }
 
 usage() {
   cat <<'USAGE_EOF'
@@ -52,7 +53,8 @@ Bare-metal installer for the shoes-admin sidecar (panel hub + shoes supervisor).
   --uninstall    remove the service and the binaries this script installed
   --purge        with --uninstall: also delete the data, the config files it
                  wrote and the shoes user if this script created it
-  --listen ADDR  panel listen address for the first install (default 0.0.0.0:8443)
+  --listen ADDR  panel listen address for the first install (default
+                 0.0.0.0:8443); ignored, with a warning, once a config exists
   --no-systemd   install the unit but do not enable or start it
 USAGE_EOF
 }
@@ -196,6 +198,13 @@ refuse_foreign() { # path marker-line
 }
 
 dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
+
+# One line per file the service runs from: its SHA-256, or "none".
+installed_state() {
+  for f in "$BIN_DIR/shoes" "$BIN_DIR/shoes-admin" "$UNIT"; do
+    if [ -f "$f" ]; then sha256_of "$f"; else echo none; fi
+  done
+}
 
 group_gid() { # name; prints the gid when the group exists
   if command -v getent >/dev/null 2>&1; then
@@ -495,6 +504,7 @@ main() {
   check_licenses "$(dirname "$shoes_bin")" "$shoes_tgz"
 
   # --- install ---------------------------------------------------------------
+  state_before=$(installed_state)
   created_user=0
   kept_group=0
   if ! id "$SVC_USER" >/dev/null 2>&1; then
@@ -540,18 +550,25 @@ main() {
   fi
 
   # --- init (first install only) ---------------------------------------------
-  if [ "$MODE" = install ]; then
-    if [ -f "$DATA_DIR/shoes-admin.toml" ]; then
-      say "Existing configuration found in $DATA_DIR; skipping init"
+  if [ "$MODE" = install ] && [ ! -f "$DATA_DIR/shoes-admin.toml" ]; then
+    say "Initialising"
+    if [ -n "$LISTEN" ]; then
+      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+        --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes" --listen "$LISTEN"
     else
-      say "Initialising"
-      if [ -n "$LISTEN" ]; then
-        run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
-          --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes" --listen "$LISTEN"
-      else
-        run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
-          --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes"
-      fi
+      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+        --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes"
+    fi
+  else
+    if [ "$MODE" = install ]; then
+      say "Existing configuration found in $DATA_DIR; skipping init"
+    fi
+    # The address lives in shoes-admin.toml, which only init writes; the
+    # installer never edits it.
+    if [ -n "$LISTEN" ]; then
+      warn "--listen $LISTEN is ignored: it only applies to a first install," \
+        "and the installer does not edit $DATA_DIR/shoes-admin.toml. To move" \
+        "the panel, set listen in that file and restart shoes-admin."
     fi
   fi
 
@@ -564,6 +581,16 @@ main() {
     if [ "$MODE" = upgrade ]; then
       systemctl restart shoes-admin
       say "Upgraded and restarted shoes-admin"
+    elif systemctl is-active --quiet shoes-admin; then
+      # A plain re-install over a running service: `enable --now` would leave
+      # the old binaries running, so restart when anything it runs changed.
+      systemctl enable shoes-admin
+      if [ "$(installed_state)" != "$state_before" ]; then
+        systemctl restart shoes-admin
+        say "Restarted shoes-admin on the new binaries (journalctl -u shoes-admin)"
+      else
+        say "shoes-admin is running; nothing changed, so it was not restarted"
+      fi
     else
       systemctl enable --now shoes-admin
       say "shoes-admin is running (journalctl -u shoes-admin)"
