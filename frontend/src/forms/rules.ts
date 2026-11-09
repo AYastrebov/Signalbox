@@ -287,7 +287,7 @@ export function fieldRules(entry: Obj, opts: { sources?: Map<string, Obj> } = {}
   const wireguard = type === 'wireguard'
   const transport = effectiveTransport(entry)
 
-  // shoes-config-model.md §8 row 1 (config/types/server.rs:237-270): a server needs address, addresses or path.
+  // shoes-config-model.md §8 row 1 (config/types/server.rs:241-273 at v0.3.7): a server needs address, addresses or path.
   if (wireguard) wireguardRules(entry, out)
   else if (!['address', 'addresses', 'path'].some((k) => present(entry[k]))) {
     out.push({ path: 'address', messageKey: msg('addressRequired') })
