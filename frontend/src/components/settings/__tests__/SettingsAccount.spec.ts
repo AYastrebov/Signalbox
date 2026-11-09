@@ -105,6 +105,28 @@ describe('SettingsAccount', () => {
     expect((wrapper.find('[data-test=current]').element as HTMLInputElement).value).toBe('')
   })
 
+  it('clears the success line once the user types again', async () => {
+    const { wrapper } = setup()
+    await fill(wrapper, 'old', 'a-long-new-password', 'a-long-new-password')
+    expect(wrapper.find('[role=status]').exists()).toBe(true)
+    await wrapper.find('[data-test=current]').setValue('a')
+    expect(wrapper.find('[role=status]').exists()).toBe(false)
+  })
+
+  it('a second submit while the first is in flight sends nothing', async () => {
+    const { wrapper, changePassword } = setup()
+    let finish!: () => void
+    changePassword.mockReturnValueOnce(new Promise<void>((r) => (finish = r)))
+    await wrapper.find('[data-test=current]').setValue('old')
+    await wrapper.find('[data-test=new]').setValue('a-long-new-password')
+    await wrapper.find('[data-test=confirm]').setValue('a-long-new-password')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit') // Enter again in a field
+    finish()
+    await flushPromises()
+    expect(changePassword).toHaveBeenCalledTimes(1)
+  })
+
   it('ties each password input to its label', () => {
     const { wrapper } = setup()
     for (const [dt, text] of [

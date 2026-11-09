@@ -21,7 +21,14 @@ const error = shallowRef<string | null>(null)
 const success = shallowRef(false)
 const busy = shallowRef(false)
 
+/** The success line is about the last change: typing again clears it. */
+function onEdit() {
+  success.value = false
+}
+
 async function submit() {
+  // The button is disabled while busy, but Enter in a field still submits the form.
+  if (busy.value) return
   success.value = false
   error.value = null
   if (next.value.length < MIN_LENGTH) {
@@ -65,7 +72,7 @@ async function signOut() {
         <span class="account-value">{{ session.username }}</span>
       </div>
 
-      <form class="password-form" @submit.prevent="submit">
+      <form class="password-form" @submit.prevent="submit" @input="onEdit">
         <SettingsField :label="t('settings.account.current')" for="account-current">
           <input
             v-model="current"
