@@ -256,7 +256,10 @@ function disconnect(ch: Channel) {
 // Retarget every live stream when the active server changes: drop the old
 // server's state so its numbers never render under the new server's name.
 function installServerWatch() {
-  if (serverWatchInstalled || useMock) return
+  // Only direct mode has a server registry to retarget on. Hub mode always talks to the
+  // hub's controller proxy (no server store, no secret in the browser), and never sets
+  // an auth stop for an entry change to clear.
+  if (serverWatchInstalled || useMock || getAppMode() === 'hub') return
   serverWatchInstalled = true
   const serverStore = useServerStore()
   // Detached scope: the watch must outlive whichever component happened to
