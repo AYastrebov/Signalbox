@@ -168,6 +168,44 @@ set -e
 case "$bad_out" in *"checksum mismatch for shoes-admin"*) ok "shoes-admin checksum mismatch rejected" ;; *) echo "$bad_out"; fail "no shoes-admin 'checksum mismatch'" ;; esac
 [ ! -e "$tmp/badsum/usr/local/bin/shoes-admin" ] || fail "shoes-admin installed despite mismatch"
 
+# 3c. a shoes-admin tarball (with a matching .sha256) holding an absolute
+# path, a `..` path or a link out of the extract dir is refused before tar
+# writes anything. GNU tar's -P keeps such names as they are.
+ev="$tmp/evil-src"
+mkdir -p "$ev/in"
+tar -xzf "$SHOES_ADMIN_TARBALL" -C "$ev/in"
+printf 'escaped\n' >"$ev/escape"
+for kind in absolute dotdot link-abs link-dotdot; do
+  t="$tmp/evil-$kind.tar.gz"
+  case "$kind" in
+    absolute) tar -czPf "$t" -C "$ev/in" shoes-admin "$ev/escape" ;;
+    dotdot) tar -czPf "$t" -C "$ev/in" shoes-admin ../escape ;;
+    link-abs)
+      ln -s /etc "$ev/in/out"
+      tar -czf "$t" -C "$ev/in" shoes-admin out
+      rm "$ev/in/out"
+      ;;
+    link-dotdot)
+      ln -s ../.. "$ev/in/out"
+      tar -czf "$t" -C "$ev/in" shoes-admin out
+      rm "$ev/in/out"
+      ;;
+  esac
+  (cd "$tmp" && sha256sum "evil-$kind.tar.gz" >"evil-$kind.tar.gz.sha256")
+  rm -f "$ev/escape"
+  set +e
+  ev_out=$(PREFIX="$tmp/evil-$kind" SHOES_TARBALL="$SHOES_TARBALL" SHOES_ADMIN_TARBALL="$t" \
+    SHOES_ADMIN_VERSION=0.0.0-test sh "$INSTALL" --no-systemd 2>&1)
+  rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "shoes-admin tarball with a $kind entry was accepted"
+  case "$ev_out" in *"refusing to extract it"*) ;; *) echo "$ev_out"; fail "wrong $kind refusal message" ;; esac
+  [ ! -e "$ev/escape" ] || fail "$kind entry was extracted"
+  [ ! -e "$tmp/evil-$kind/usr/local/bin/shoes-admin" ] || fail "installed despite a $kind entry"
+  printf 'escaped\n' >"$ev/escape"
+  ok "shoes-admin tarball refused: $kind entry"
+done
+
 # 4. uninstall --purge
 run_install --uninstall --purge >/dev/null 2>&1 || fail "uninstall exited non-zero"
 left=$(find "$P" ! -type d)

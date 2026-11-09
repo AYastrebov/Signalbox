@@ -227,6 +227,41 @@ install_licenses() { # dir
   record "$LIC_LINE"
 }
 
+# Refuse a path that is absolute or has a `..` component.
+check_member_path() { # path tarball what
+  case "$1" in
+    /*) die "$2 has an absolute $3 ($1); refusing to extract it" ;;
+    .. | ../* | */.. | */../*) die "$2 has a $3 with '..' ($1); refusing to extract it" ;;
+  esac
+}
+
+# Extract <tarball> into the empty <dir> after checking its listing: no
+# absolute paths, no `..` components, and no link whose target is absolute or
+# has a `..` (a relative target without one stays inside <dir>). The checks
+# read the plain and the verbose listing, which GNU tar, busybox tar and
+# bsdtar all print the same way for this; --no-same-owner keeps root from
+# restoring the archive's owners.
+safe_extract() { # tarball dir
+  names=$(tar -tzf "$1") || die "cannot list $1"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    check_member_path "$name" "$1" "path"
+  done <<NAMES_EOF
+$names
+NAMES_EOF
+  long=$(tar -tvzf "$1") || die "cannot list $1"
+  while IFS= read -r line; do
+    case "$line" in
+      *" -> "*) check_member_path "${line##* -> }" "$1" "link target" ;;
+      *" link to "*) check_member_path "${line##* link to }" "$1" "link target" ;;
+      [lh]*) die "$1 has a link this script cannot check ($line); refusing to extract it" ;;
+    esac
+  done <<LONG_EOF
+$long
+LONG_EOF
+  tar --no-same-owner -xzf "$1" -C "$2"
+}
+
 # Remove the download/extract dir. Runs at most once: it clears $WORK.
 cleanup_work() {
   if [ -n "${WORK:-}" ]; then rm -rf "$WORK"; fi
@@ -451,8 +486,8 @@ main() {
   fi
 
   mkdir "$WORK/shoes" "$WORK/admin"
-  tar -xzf "$shoes_tgz" -C "$WORK/shoes"
-  tar -xzf "$admin_tgz" -C "$WORK/admin"
+  safe_extract "$shoes_tgz" "$WORK/shoes"
+  safe_extract "$admin_tgz" "$WORK/admin"
   shoes_bin=$(find "$WORK/shoes" -type f -name shoes | head -n1)
   admin_bin=$(find "$WORK/admin" -type f -name shoes-admin | head -n1)
   [ -n "$shoes_bin" ] || die "no shoes binary in $shoes_tgz"
