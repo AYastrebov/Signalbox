@@ -31,4 +31,19 @@ describe('confirmSignedOut', () => {
     expect(await confirmSignedOut()).toBe(false)
     expect(useEntryDraft('new', 'admin').load()).not.toBeNull()
   })
+
+  it('concurrent callers share one session check and one redirect', async () => {
+    let resolve!: (v: boolean) => void
+    session.refresh.mockReturnValue(new Promise<boolean>((r) => (resolve = r)))
+    const all = Promise.all([confirmSignedOut(), confirmSignedOut(), confirmSignedOut()])
+    resolve(false)
+    expect(await all).toEqual([true, true, true])
+    expect(session.refresh).toHaveBeenCalledTimes(1)
+    expect(router.push).toHaveBeenCalledTimes(1)
+
+    // Once settled, the next call checks again.
+    session.refresh.mockResolvedValue(true)
+    expect(await confirmSignedOut()).toBe(false)
+    expect(session.refresh).toHaveBeenCalledTimes(2)
+  })
 })
