@@ -1,0 +1,86 @@
+[
+  {
+    "name": "ws-in",
+    "address": "0.0.0.0:20001",
+    "protocol": {
+      "type": "websocket",
+      "targets": [
+        {
+          "matching_path": "/ed",
+          "max_early_data": 2048,
+          "protocol": {
+            "type": "socks"
+          }
+        },
+        {
+          "matching_path": "/hd",
+          "max_early_data": 1024,
+          "early_data_header_name": "X-Early",
+          "protocol": {
+            "type": "socks"
+          }
+        }
+      ]
+    },
+    "rules": [
+      {
+        "masks": "0.0.0.0/0",
+        "action": "allow"
+      }
+    ]
+  },
+  {
+    "client_group": "ws-ed",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "ws-ed-1",
+            "address": "203.0.113.24:80",
+            "protocol": {
+              "type": "websocket",
+              "matching_path": "/ws",
+              "matching_headers": {
+                "Host": "cdn.example.com"
+              },
+              "max_early_data": 2048,
+              "early_data_header_name": "Sec-WebSocket-Protocol",
+              "protocol": {
+                "type": "vmess",
+                "cipher": "aes-128-gcm",
+                "user_id": "00000000-0000-4000-8000-000000000002"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "client_group": "ws-ed-max",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "ws-ed-max-1",
+            "address": "203.0.113.27:80",
+            "protocol": {
+              "type": "websocket",
+              "matching_path": "/ws",
+              "matching_headers": {
+                "Host": "cdn.example.com"
+              },
+              "max_early_data": 3053,
+              "early_data_header_name": "Sec-WebSocket-Protocol",
+              "protocol": {
+                "type": "vmess",
+                "cipher": "aes-128-gcm",
+                "user_id": "00000000-0000-4000-8000-000000000002"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

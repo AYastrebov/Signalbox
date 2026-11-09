@@ -4,6 +4,7 @@
 // group's members are chains (forms/group-members.ts). Like rules.ts, these are the checks the
 // JSON Schema can't express, and an alias counts as its canonical key.
 import { apiGroup, CHAINS_KEYS, hasBothSpellings, isChainMember, isPool, MEMBER_KEYS, memberControlName, memberExplicitName, membersKey, PROXIES_KEYS, readMembers, type GroupMember } from './group-members'
+import { earlyDataRules } from './early-data'
 import { clientProtocolSpec } from './registry'
 import type { FieldProblem } from './rules'
 
@@ -145,6 +146,8 @@ function clientProtocol(p: unknown, base: string, out: FieldProblem[], top: bool
     const sni = typeof p.sni_hostname === 'string' && p.sni_hostname !== ''
     if (!sni && !(top && hostname(address))) out.push({ path: join(base, 'sni_hostname'), messageKey: msg('exit.realitySni') })
   }
+  // websocket/early_data.rs:76-170 (validate.rs:1847-1855).
+  if (type === 'websocket') earlyDataRules(p, base, false, out)
   if (WRAPPERS.has(type)) {
     const inner = p.protocol
     const innerType = typeOf(inner)

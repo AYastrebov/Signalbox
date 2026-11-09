@@ -502,8 +502,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
     ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
     ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
-    ...at('B6', 'clientProtocol', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on the client side.'),
-    ...at('B6', 'websocketServerTarget', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on a server target, with the 2048-byte default in the help text.'),
     ...at('B7', 'clientProtocol', ['idle_session_check_interval_secs', 'idle_session_timeout_secs', 'min_idle_session', 'disable_reuse'], 'stage B (spec 28 B7): the AnyTLS client\'s session reuse fields under More options.'),
     // Deferred.
     ...at('deferred', 'tunEntry', ['auto_route', 'auto_redirect', 'auto_dns', 'addresses', 'route_address', 'route_exclude_address', 'bootstrap_dns', 'linux', 'dns_hijack'], 'deferred (spec 28): managed TUN forms need a deploy with CAP_NET_ADMIN, nft and /run/shoes; impact.rs knows their restart keys.'),
