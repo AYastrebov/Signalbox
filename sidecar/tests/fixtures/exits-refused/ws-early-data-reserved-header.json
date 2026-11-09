@@ -1,0 +1,32 @@
+{
+  "entries": [
+    {
+      "client_group": "ws-ed",
+      "client_chains": [
+        {
+          "chain": [
+            {
+              "name": "ws-ed-1",
+              "address": "203.0.113.24:80",
+              "protocol": {
+                "type": "websocket",
+                "matching_path": "/ws",
+                "matching_headers": {
+                  "Host": "cdn.example.com"
+                },
+                "max_early_data": 2048,
+                "early_data_header_name": "Upgrade",
+                "protocol": {
+                  "type": "vmess",
+                  "cipher": "aes-128-gcm",
+                  "user_id": "00000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": "reserved WebSocket early data header"
+}

@@ -1,6 +1,7 @@
 // Cross-field rules a form enforces up front, from specs/research/shoes-config-model.md §8
 // (the table is cited per rule) and shoes-protocols.md. The JSON Schema covers shapes; these
 // are the checks it can't express. Every rule treats an alias as its canonical key.
+import { earlyDataRules } from './early-data'
 import { identityRules } from './certificate-rules'
 import { protocolSpec } from './registry'
 
@@ -164,6 +165,7 @@ function protocol(p: unknown, base: string, out: FieldProblem[], where: Where) {
     list.forEach((t, i) => {
       if (!isObj(t)) return
       const at = Array.isArray(value) ? join(base, key, String(i)) : join(base, key)
+      earlyDataRules(t, at, true, out)
       protocol(t.protocol, join(at, 'protocol'), out, { parent: 'websocket', transport: where.transport, sources: where.sources })
     })
     return

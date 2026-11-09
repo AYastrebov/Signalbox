@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- WebSocket listeners and exits can send **early data**, the first bytes with the handshake, saving a round trip (under More options: the size, and the header that carries it, or the end of the path). The form checks what shoes 0.3.7 refuses, such as a size too large for one header line (it names the largest that fits) or an exit with no Host header. The listener's help explains that shoes now decodes Sec-WebSocket-Protocol tokens as early data unless a target requires that header.
 - Exits can be **Hysteria2** or **TUIC** servers, the client side of those listeners. Hysteria2 has Salamander obfuscation and port hopping under More options, and TUIC its UDP relay mode and heartbeat. They run over QUIC only, so the form offers no other transport, and it flags one used past the first hop of a chain or inside another protocol, as shoes 0.3.7 refuses both.
 - The Global page sets a **Default DNS** (a DNS group, or custom) that every listener and TUN without DNS of its own uses. Listener forms then show "Global default (…)" for no DNS, and offer **System resolver** to opt a listener out.
 - The Global page sets shoes 0.3.7's **NTP server** (host:port, how often, and the timeout) and **Rule cache folder** (where downloaded rule sets survive a restart; it offers the hub's data folder) under More options. Changing the folder restarts shoes; the row's summary names both.

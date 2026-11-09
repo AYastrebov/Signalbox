@@ -1,0 +1,27 @@
+{
+  "entries": [
+    {
+      "name": "ws-in",
+      "address": "0.0.0.0:20001",
+      "protocol": {
+        "type": "websocket",
+        "targets": [
+          {
+            "matching_path": "/ed?x=1",
+            "max_early_data": 2048,
+            "protocol": {
+              "type": "socks"
+            }
+          }
+        ]
+      },
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "WebSocket path early data does not support query strings"
+}
