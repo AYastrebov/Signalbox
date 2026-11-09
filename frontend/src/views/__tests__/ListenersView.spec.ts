@@ -147,6 +147,16 @@ describe('ListenersView', () => {
     expect(useEntryDraft('new').load()).toBeNull()
   })
 
+  it('a listener form reads the global default DNS from whichever source holds the settings (spec 28 B4)', async () => {
+    const yaml = `- dns_group: lan\n  dns_servers: udp://192.168.1.1\n- global_settings:\n    default_dns:\n      servers: lan\n`
+    await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: yaml }) })
+    const w = await mountView()
+    await addFromPreset(w, 'http')
+    const system = w.get('[data-route="dns"] [data-route-mode] option[value="system"]')
+    expect(system.text()).toBe('Global default (lan)')
+    expect(w.find('[data-route="dns"] [data-route-mode] option[value="resolver"]').exists()).toBe(true)
+  })
+
   it('offers existing policy rule groups from GET entries as routing', async () => {
     const yaml = `- rule_group: streaming\n  rules:\n    - masks: example.com\n      action: allow\n- rule_source_group: files\n  rules:\n    - geo.srs\n`
     await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: yaml }) })

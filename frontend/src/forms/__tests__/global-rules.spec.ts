@@ -84,6 +84,18 @@ describe('globalSettingsRules: NTP and the rule cache directory (spec 28 B3)', (
   })
 })
 
+describe('globalSettingsRules: the default DNS (spec 28 B4)', () => {
+  const dnsGroups = new Map([['lan', { dns_group: 'lan', dns_servers: 'udp://192.168.1.1' }]])
+  const keys = (dns: unknown) => globalSettingsRules({ global_settings: { default_dns: dns } }, { dnsGroups }).map((p) => `${p.path}:${p.messageKey}`)
+
+  it('a group, URLs and system pass; an unknown group is flagged (validate.rs:1050-1060)', () => {
+    expect(keys({ servers: 'lan' })).toEqual([])
+    expect(keys({ servers: ['system', 'udp://9.9.9.9', 'lan'] })).toEqual([])
+    expect(keys({ servers: 'nope' })).toEqual(['global_settings.default_dns.servers:forms.problem.dns.unknownGroup'])
+    expect(keys({ server: ['lan', 'nope'] })).toEqual(['global_settings.default_dns.server.1:forms.problem.dns.unknownGroup'])
+  })
+})
+
 describe('cacheFileRules', () => {
   const dnsGroups = (state_file: string) => new Map<string, E>([['fake', { dns_group: 'fake', fake_ip: { state_file }, dns_servers: 'udp://1.1.1.1' }]])
   const keys = (path: unknown, groups = new Map<string, E>(), configDir = '/etc/shoes-admin') => show(cacheFileRules({ cache_file_path: path }, { dnsGroups: groups, configDir }))

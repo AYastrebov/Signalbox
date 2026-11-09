@@ -7,7 +7,8 @@
 // (groups.rs:712-730) and opens as an empty form; the first edit writes a mapping. Keys shoes
 // doesn't know (it denies them) sit in Other fields, flagged. Under More options, before the
 // QUIC sizes: the rule cache directory (RuleCacheDirField) and the NTP server, a group switched
-// on and off (spec 28 B3). `default_dns` comes with B4.
+// on and off (spec 28 B3), and before them the default DNS (B4): the listener's DNS choice
+// (RouteChoice) where no key is "no default".
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { globalSettingsOf, withCurrentKeys } from '../../forms/entry-kinds'
@@ -17,6 +18,7 @@ import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import { useForm } from './context'
 import FieldGroup from './FieldGroup.vue'
 import LimitField from './LimitField.vue'
+import RouteChoice from './RouteChoice.vue'
 import RuleCacheDirField from './RuleCacheDirField.vue'
 
 const props = defineProps<{ value: Obj; parts: Schema[] }>()
@@ -33,6 +35,8 @@ const limits = computed<Obj>(() => {
 const limitParts = computed(() => (propertiesOf(props.parts).get(KEY) ?? []).flatMap((s) => expand(s, siblingsOf(limits.value), form.root)))
 const specOf = (key: string) => GLOBAL_LIMIT_FIELDS.find((f) => f.key === key)!
 const cacheDirSpec = GLOBAL_SETTINGS_FIELDS.find((f) => f.key === 'rule_cache_dir')!
+const dnsSpec = GLOBAL_SETTINGS_FIELDS.find((f) => f.key === 'default_dns')!
+const dnsSchemas = computed(() => propertiesOf(limitParts.value).get('default_dns') ?? [])
 const write = (next: Obj) => emit('update', withKey(withCurrentKeys(props.value), KEY, next))
 </script>
 
@@ -44,11 +48,24 @@ const write = (next: Obj) => emit('update', withKey(withCurrentKeys(props.value)
     :parts="limitParts"
     :segments="[KEY]"
     :name="KEY"
-    :custom="[...KEYS, 'rule_cache_dir']"
+    :custom="[...KEYS, 'rule_cache_dir', 'default_dns']"
     @update="write($event)"
   >
     <template v-for="key in KEYS" :key="key" #[`field-${key}`]="{ fieldKey }">
       <LimitField :spec="specOf(key)" :value="limits[fieldKey]" :segments="[KEY, fieldKey]" @update="write(withKey(limits, fieldKey, $event))" />
+    </template>
+    <template #field-default_dns="{ fieldKey }">
+      <RouteChoice
+        kind="dns"
+        global
+        :spec="dnsSpec"
+        :field-key="fieldKey"
+        :value="limits[fieldKey]"
+        :schemas="dnsSchemas"
+        :siblings="limits"
+        :segments="[KEY, fieldKey]"
+        @update="write(withKey(limits, fieldKey, $event))"
+      />
     </template>
     <template #field-rule_cache_dir="{ fieldKey }">
       <RuleCacheDirField :spec="cacheDirSpec" :value="limits[fieldKey]" :segments="[KEY, fieldKey]" @update="write(withKey(limits, fieldKey, $event))" />

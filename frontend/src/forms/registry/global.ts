@@ -1,7 +1,7 @@
 // The singletons: `global_settings` and `cache_file_path`, one each across every config file
 // (src/config/validate.rs:157, :167 at v0.3.7; specs/27-protocol-forms.md, "Stage 4", Global;
 // spec 28). Ranges and defaults are the schema's; the facts beside them from shoes v0.3.7.
-// `ntp` and `rule_cache_dir` are spec 28 B3's; `default_dns` comes with B4.
+// `ntp` and `rule_cache_dir` are spec 28 B3's, `default_dns` B4's.
 import type { FieldSpec, LimitField } from './types'
 import { main, more } from './fields'
 
@@ -53,13 +53,15 @@ export const NTP_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * Every key of `global_settings` the form places: the limits, then (spec 28 B3) the rule cache
- * directory and the NTP server under More options, before the QUIC sizes. `rule_cache_dir` is
- * anchored to the config dir when relative, and must end up absolute with no `..`
- * (rule_set/mod.rs:544-586); a change restarts shoes (impact.rs). `default_dns` is B4's.
+ * Every key of `global_settings` the form places: the limits, then under More options, before
+ * the QUIC sizes, the default DNS (spec 28 B4: a listener's DNS shape, which every listener and
+ * TUN without `dns` inherits, validate.rs:305-321), the rule cache directory and the NTP server
+ * (B3). `rule_cache_dir` is anchored to the config dir when relative, and must end up absolute
+ * with no `..` (rule_set/mod.rs:544-586); a change restarts shoes (impact.rs).
  */
 export const GLOBAL_SETTINGS_FIELDS: FieldSpec[] = [
   ...GLOBAL_LIMIT_FIELDS.filter((f) => f.section === 'main'),
+  more('default_dns', { help: true }),
   more('rule_cache_dir', { help: true }),
   more('ntp', { help: true, fields: NTP_FIELDS, presence: true }),
   ...GLOBAL_LIMIT_FIELDS.filter((f) => f.section === 'more'),
