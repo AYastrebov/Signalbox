@@ -26,7 +26,7 @@ The schema follows the serde types in shoes' `src/config/` at tag `v0.3.7`:
 
 It covers every 0.3.7 key, including the ones the forms don't place yet (spec 28's stage B and its deferred items: `sudoku_mask`, managed TUN, `ntp`, `default_dns`, remote rule sources and the rest), so the YAML editor completes them. The forms' coverage test lists those under `COVERAGE_EXCEPTIONS`.
 
-`specs/research/shoes-config-model.md` was written for v0.3.6 and upstream master at the time; `specs/research/shoes-0.3.7.md` has what 0.3.7 changed. Where either differs from the v0.3.7 source, the source wins. At the time of the bump, upstream master and `v0.3.7` were the same commit, so the schema matches master too. In 0.3.7, compared with 0.3.6:
+`specs/research/shoes-config-model.md` describes v0.3.7, and `specs/research/shoes-0.3.7.md` has what 0.3.7 changed from 0.3.6. Where either differs from the v0.3.7 source, the source wins. At the time of the bump, upstream master and `v0.3.7` were the same commit, so the schema matches master too. In 0.3.7, compared with 0.3.6:
 
 - the process-wide entry is `global_settings`; `global_limits` is an alias that shoes still reads, with a warning;
 - rule-set files live in a `rule_source_group`, which shares one namespace with `rule_group`; a `rule_group` holds policies only, and masks name a source group as `{rule_source_group: name}` (the `{rule_group}` predicate is gone);

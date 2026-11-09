@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Rollup } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -30,8 +30,32 @@ function hubCsp(): string {
   return m[1].replace(/\\\n\s*/g, '')
 }
 
+// Two of codemirror-json-schema's modules pull in far more than the YAML editor uses
+// (#59), so they're swapped for small stand-ins:
+// - `utils/markdown.js` renders hover docs and schema warnings with markdown-it, and
+//   starts shiki at load (a JavaScript grammar and two themes, fetched as soon as the
+//   editor opens) to highlight fenced code, which the shoes schema never has.
+//   src/lib/schema-markdown.ts renders what that text uses: code spans and line breaks.
+// - `parsers/index.js` brings the JSON and JSON5 parsers; src/lib/schema-parsers.ts
+//   keeps the YAML one.
+// The dependency optimizer (dev) bundles the library without Vite's plugins, so it
+// gets the same swap. The library is pinned; check these files when it moves.
+const SCHEMA_SWAPS: [RegExp, string][] = [
+  [/codemirror-json-schema[\\/]dist[\\/]utils[\\/]markdown\.js$/, resolve(__dirname, 'src/lib/schema-markdown.ts')],
+  [/codemirror-json-schema[\\/]dist[\\/]parsers[\\/]index\.js$/, resolve(__dirname, 'src/lib/schema-parsers.ts')],
+]
+const schemaSwaps = {
+  name: 'codemirror-json-schema-swaps',
+  async resolveId(this: Rollup.PluginContext, source: string, importer: string | undefined) {
+    if (!importer || !/codemirror-json-schema[\\/]dist[\\/]/.test(importer) || !source.startsWith('.')) return null
+    const found = await this.resolve(source, importer, { skipSelf: true })
+    return (found && SCHEMA_SWAPS.find(([from]) => from.test(found.id))?.[1]) ?? null
+  },
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [{ ...schemaSwaps, enforce: 'pre' }, vue()],
+  optimizeDeps: { rolldownOptions: { plugins: [schemaSwaps] } },
   base: './',
   preview: process.env.PREVIEW_CSP ? { headers: { 'Content-Security-Policy': hubCsp() } } : {},
   server: {
@@ -61,7 +85,7 @@ export default defineConfig({
               test: /[\\/]node_modules[\\/](?:codemirror|codemirror-json-schema|@codemirror[\\/][^\\/]+|@lezer[\\/][^\\/]+)[\\/]/,
               priority: 1,
               // Take their dependencies too (loglevel, json-schema-library,
-              // shiki, …). Leaving those behind split CommonJS wrappers into
+              // yaml, …). Leaving those behind split CommonJS wrappers into
               // the YamlEditor chunk, which imports this chunk back: a cycle
               // that left `require_loglevel` undefined at load time (v0.3.0's
               // "Couldn't load the editor").

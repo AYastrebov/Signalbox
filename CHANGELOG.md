@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The Config page's YAML editor downloads about 110 KB less (gzip): its chunk drops from about 297 KB to 207 KB, and it no longer fetches a code highlighter's grammar and themes when it opens. Hover docs and schema warnings render with a small built-in renderer (code spans and line breaks, all their text uses) instead of markdown-it and shiki, and the unused JSON and JSON5 parsers are gone. Completion, warnings and hover docs work as before.
+
 ### Fixed
 - `install.sh` removes its download folder when it is interrupted (Ctrl-C, a closed SSH session, `kill`), not only when it finishes, and exits with the signal's status.
 - `install.sh` no longer fails when a `shoes` group exists without a `shoes` user: it creates the user in that group, and `--uninstall --purge` leaves the group in place.
