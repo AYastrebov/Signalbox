@@ -8,8 +8,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use axum::body::Body;
 use axum::body::HttpBody as _;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{self, CloseFrame, WebSocket, WebSocketUpgrade};
 use axum::extract::{OriginalUri, Request, State};
@@ -33,6 +33,15 @@ use crate::error::ApiError;
 pub struct HttpClient {
     client: Client<HttpConnector, Body>,
     response_timeout: Duration,
+    ws_keepalive: Duration,
+}
+
+impl HttpClient {
+    /// Ping both sides of a WebSocket relay this often (tests shorten it).
+    pub fn with_ws_keepalive(mut self, every: Duration) -> Self {
+        self.ws_keepalive = every;
+        self
+    }
 }
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -49,6 +58,13 @@ const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// WebSocket close code for a relay ended by sign-out / expiry (policy violation).
 const SESSION_ENDED_CODE: u16 = 1008;
 const SESSION_ENDED: &str = "session ended";
+/// Close code for a relay whose controller side failed (internal error).
+const UPSTREAM_FAILED_CODE: u16 = 1011;
+const UPSTREAM_FAILED: &str = "shoes controller stream failed";
+/// How often an open relay pings the browser and the controller, so idle
+/// streams survive NAT and proxy idle timeouts and a dead peer surfaces as a
+/// failed write.
+pub const WS_KEEPALIVE: Duration = Duration::from_secs(30);
 
 /// Build the controller client: 5 s to connect, [`RESPONSE_TIMEOUT`] for
 /// the response headers, and no overall timeout so streaming responses can
@@ -64,6 +80,7 @@ pub fn controller_client_with(response_timeout: Duration) -> HttpClient {
     HttpClient {
         client: Client::builder(TokioExecutor::new()).build(connector),
         response_timeout,
+        ws_keepalive: WS_KEEPALIVE,
     }
 }
 
@@ -276,7 +293,8 @@ async fn websocket(
         Ok(u) => u,
         Err(reason) => return json_error(StatusCode::BAD_GATEWAY, reason),
     };
-    ws.on_upgrade(move |browser| relay(browser, upstream, ended))
+    let every = state.http.ws_keepalive;
+    ws.on_upgrade(move |browser| relay(browser, upstream, ended, every))
 }
 
 type Upstream =
@@ -294,68 +312,149 @@ async fn dial(url: &str, bearer: HeaderValue) -> Result<Upstream, &'static str> 
     }
 }
 
-fn to_upstream(m: ws::Message) -> tungstenite::Message {
-    use tungstenite::protocol::CloseFrame as TFrame;
-    match m {
-        ws::Message::Text(t) => tungstenite::Message::Text(t.as_str().into()),
-        ws::Message::Binary(b) => tungstenite::Message::Binary(b),
-        ws::Message::Ping(b) => tungstenite::Message::Ping(b),
-        ws::Message::Pong(b) => tungstenite::Message::Pong(b),
-        ws::Message::Close(f) => tungstenite::Message::Close(f.map(|f| TFrame {
-            code: f.code.into(),
-            reason: f.reason.as_str().into(),
-        })),
-    }
+// axum's and tungstenite's `Utf8Bytes` wrap the same `Bytes` (axum 0.8 uses
+// tungstenite 0.29, as tokio-tungstenite does here). Going through `Bytes`
+// hands the buffer over without copying; `try_from` still scans it for UTF-8
+// (it can't fail, the text was valid on the other side). Only tungstenite's
+// unsafe `from_bytes_unchecked` would skip the scan, and axum has no such
+// constructor.
+
+fn text_up(t: ws::Utf8Bytes) -> tungstenite::Utf8Bytes {
+    tungstenite::Utf8Bytes::try_from(Bytes::from(t)).unwrap_or_default()
 }
 
-fn to_browser(m: tungstenite::Message) -> Option<ws::Message> {
+fn text_down(t: tungstenite::Utf8Bytes) -> ws::Utf8Bytes {
+    ws::Utf8Bytes::try_from(Bytes::from(t)).unwrap_or_default()
+}
+
+/// A browser frame for the controller; `None` for a pong, since each side
+/// answers pings itself (the relay's keepalive pongs stay with the relay).
+fn to_upstream(m: ws::Message) -> Option<tungstenite::Message> {
+    use tungstenite::protocol::CloseFrame as TFrame;
     Some(match m {
-        tungstenite::Message::Text(t) => ws::Message::Text(t.as_str().into()),
-        tungstenite::Message::Binary(b) => ws::Message::Binary(b),
-        tungstenite::Message::Ping(b) => ws::Message::Ping(b),
-        tungstenite::Message::Pong(b) => ws::Message::Pong(b),
-        tungstenite::Message::Close(f) => ws::Message::Close(f.map(|f| CloseFrame {
+        ws::Message::Text(t) => tungstenite::Message::Text(text_up(t)),
+        ws::Message::Binary(b) => tungstenite::Message::Binary(b),
+        ws::Message::Ping(b) => tungstenite::Message::Ping(b),
+        ws::Message::Pong(_) => return None,
+        ws::Message::Close(f) => tungstenite::Message::Close(f.map(|f| TFrame {
             code: f.code.into(),
-            reason: f.reason.as_str().into(),
+            reason: text_up(f.reason),
         })),
-        tungstenite::Message::Frame(_) => return None,
     })
 }
 
+/// A controller frame for the browser; `None` for pongs and raw frames.
+fn to_browser(m: tungstenite::Message) -> Option<ws::Message> {
+    Some(match m {
+        tungstenite::Message::Text(t) => ws::Message::Text(text_down(t)),
+        tungstenite::Message::Binary(b) => ws::Message::Binary(b),
+        tungstenite::Message::Ping(b) => ws::Message::Ping(b),
+        tungstenite::Message::Pong(_) | tungstenite::Message::Frame(_) => return None,
+        tungstenite::Message::Close(f) => ws::Message::Close(f.map(|f| CloseFrame {
+            code: f.code.into(),
+            reason: text_down(f.reason),
+        })),
+    })
+}
+
+/// A keepalive interval whose first tick is one period away.
+fn keepalive(every: Duration) -> tokio::time::Interval {
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick
+}
+
+/// Why a relay ended.
+enum End {
+    /// The browser closed, went away, or failed.
+    Browser,
+    /// The controller closed with a close frame (already passed on).
+    UpstreamClosed,
+    /// The controller's side ended without a close frame, or failed.
+    UpstreamFailed,
+    /// The session is gone.
+    Session,
+}
+
 /// Relay frames both ways until either side closes or errors, or the session
-/// ends (the browser then gets close 1008 "session ended"), then close what is
-/// still open. Runs inside the upgrade task and spawns nothing, so both
-/// sockets are dropped when it returns.
-async fn relay(browser: WebSocket, upstream: Upstream, ended: impl Future<Output = ()>) {
+/// ends, then close what is still open. A browser's close is passed on to the
+/// controller and answered with the same code and reason (tungstenite echoes
+/// it). The browser gets close 1008 "session ended" when the session ends,
+/// and 1011 when the controller's side fails or ends without a close frame.
+/// Both sides are pinged every `every`. Runs inside the upgrade task and
+/// spawns nothing, so both sockets are dropped when it returns.
+async fn relay(
+    browser: WebSocket,
+    upstream: Upstream,
+    ended: impl Future<Output = ()>,
+    every: Duration,
+) {
     let (mut b_tx, mut b_rx) = browser.split();
     let (mut u_tx, mut u_rx) = upstream.split();
 
+    // Each direction owns the sink it writes to, and pings that side.
     let browser_to_upstream = async {
-        while let Some(Ok(m)) = b_rx.next().await {
-            let close = matches!(m, ws::Message::Close(_));
-            if u_tx.send(to_upstream(m)).await.is_err() || close {
-                break;
+        let mut ping = keepalive(every);
+        loop {
+            tokio::select! {
+                m = b_rx.next() => {
+                    let Some(Ok(m)) = m else { return End::Browser };
+                    let close = matches!(m, ws::Message::Close(_));
+                    if let Some(m) = to_upstream(m)
+                        && u_tx.send(m).await.is_err()
+                    {
+                        return End::UpstreamFailed;
+                    }
+                    if close {
+                        return End::Browser;
+                    }
+                }
+                _ = ping.tick() => {
+                    if u_tx.send(tungstenite::Message::Ping(Bytes::new())).await.is_err() {
+                        return End::UpstreamFailed;
+                    }
+                }
             }
         }
     };
     let upstream_to_browser = async {
-        while let Some(Ok(m)) = u_rx.next().await {
-            let close = m.is_close();
-            let Some(m) = to_browser(m) else { continue };
-            if b_tx.send(m).await.is_err() || close {
-                break;
+        let mut ping = keepalive(every);
+        loop {
+            tokio::select! {
+                m = u_rx.next() => {
+                    let Some(Ok(m)) = m else { return End::UpstreamFailed };
+                    let close = m.is_close();
+                    if let Some(m) = to_browser(m)
+                        && b_tx.send(m).await.is_err()
+                    {
+                        return End::Browser;
+                    }
+                    if close {
+                        return End::UpstreamClosed;
+                    }
+                }
+                _ = ping.tick() => {
+                    if b_tx.send(ws::Message::Ping(Bytes::new())).await.is_err() {
+                        return End::Browser;
+                    }
+                }
             }
         }
     };
-    let session_gone = tokio::select! {
-        _ = browser_to_upstream => false,
-        _ = upstream_to_browser => false,
-        _ = ended => true,
+    let end = tokio::select! {
+        e = browser_to_upstream => e,
+        e = upstream_to_browser => e,
+        _ = ended => End::Session,
     };
-    if session_gone {
+    let close_browser = match end {
+        End::Session => Some((SESSION_ENDED_CODE, SESSION_ENDED)),
+        End::UpstreamFailed => Some((UPSTREAM_FAILED_CODE, UPSTREAM_FAILED)),
+        End::Browser | End::UpstreamClosed => None,
+    };
+    if let Some((code, reason)) = close_browser {
         let frame = CloseFrame {
-            code: SESSION_ENDED_CODE,
-            reason: SESSION_ENDED.into(),
+            code,
+            reason: reason.into(),
         };
         let _ = tokio::time::timeout(CLOSE_GRACE, b_tx.send(ws::Message::Close(Some(frame)))).await;
     }
@@ -383,6 +482,25 @@ mod tests {
             strip_token(Some("tokens=1&level=debug")),
             "?tokens=1&level=debug"
         );
+    }
+
+    #[test]
+    fn text_frames_cross_without_a_copy() {
+        let t = ws::Utf8Bytes::from(String::from("{\"up\":1}"));
+        let ptr = t.as_str().as_ptr();
+        let up = text_up(t);
+        assert_eq!(up.as_str(), "{\"up\":1}");
+        assert_eq!(up.as_str().as_ptr(), ptr);
+        let down = text_down(up);
+        assert_eq!(down.as_str(), "{\"up\":1}");
+        assert_eq!(down.as_str().as_ptr(), ptr);
+    }
+
+    #[test]
+    fn pongs_are_not_relayed() {
+        assert!(to_upstream(ws::Message::Pong(Bytes::new())).is_none());
+        assert!(to_browser(tungstenite::Message::Pong(Bytes::new())).is_none());
+        assert!(to_upstream(ws::Message::Ping(Bytes::new())).is_some());
     }
 
     #[test]

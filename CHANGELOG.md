@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hub: the first sign-in with an unknown username is no longer slower than the rest; the hash it is checked against is built when the hub starts.
 - Hub: a controller request that gets no response headers within 30 seconds ends with a 504 instead of hanging; streams that have started (logs, connections, traffic) are not cut.
 - Hub: the controller's root (`GET …/hosts/local/controller/`, its hello) is proxied instead of a 404.
+- Hub: when the controller's side of a live stream (traffic, logs, connections) breaks without closing properly, the panel's stream is closed with code 1011 instead of a bare close. The hub also pings both sides of every stream every 30 seconds, so a quiet stream isn't dropped by an idle timeout along the way.
 
 ## [0.3.5] — 2026-11-09
 
