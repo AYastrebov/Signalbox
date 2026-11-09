@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import en from '../../i18n/locales/en/forms.json'
 import ru from '../../i18n/locales/ru/forms.json'
-import { cacheFileRules, globalLimitsRules } from '../global-rules'
+import { cacheFileRules, globalLimitsRules, globalSettingsRules } from '../global-rules'
 import type { FieldProblem } from '../rules'
 
 type E = Record<string, unknown>
@@ -41,6 +41,46 @@ describe('globalLimitsRules', () => {
     // shoes 0.3.7 says "global_settings.max_connections must be in 1..=…" under either name.
     expect(show(globalLimitsRules({ global_limits: { max_connections: 0 } }))).toEqual([`global_settings.max_connections:${g('unlimited')}`])
     expect(globalLimitsRules({ global_limits: null })).toEqual([])
+  })
+})
+
+describe('globalSettingsRules: NTP and the rule cache directory (spec 28 B3)', () => {
+  const keys = (settings: Record<string, unknown>, ctx?: Parameters<typeof globalSettingsRules>[1]) =>
+    globalSettingsRules({ global_settings: settings }, ctx).map((p) => `${p.path}:${p.messageKey}`)
+  const g = (k: string) => `forms.problem.global.${k}`
+
+  it('sound values pass: a host:port, an IPv4 and a bracketed IPv6 server, an absolute or relative folder', () => {
+    for (const server of ['time.cloudflare.com:123', '162.159.200.1:123', '[2606:4700:f1::1]:123']) expect(keys({ ntp: { server } })).toEqual([])
+    for (const dir of ['/var/lib/shoes-admin/rule-cache', 'rule-cache', './cache']) expect(keys({ rule_cache_dir: dir })).toEqual([])
+    expect(keys({ ntp: null, rule_cache_dir: null })).toEqual([])
+  })
+
+  it('the server is host:port with a port that isn\'t 0 (address.rs:120-140, ntp.rs:27-32)', () => {
+    const at = 'global_settings.ntp.server'
+    expect(keys({ ntp: { server: 'time.example' } })).toEqual([`${at}:${g('ntpServer')}`])
+    expect(keys({ ntp: { server: '2606:4700:f1::1' } })).toEqual([`${at}:${g('ntpServer')}`])
+    expect(keys({ ntp: { server: 'time.example:0' } })).toEqual([`${at}:${g('ntpPort')}`])
+    expect(keys({ ntp: { server: '' } })).toEqual([`${at}:forms.problem.required`])
+  })
+
+  it('"server must be a unicast address" (ntp.rs:46-53)', () => {
+    for (const server of ['0.0.0.0:123', '224.0.1.1:123', '255.255.255.255:123', '[ff02::101]:123', '[::]:123', '[::ffff:224.0.0.1]:123']) {
+      expect(keys({ ntp: { server } }), server).toEqual([`global_settings.ntp.server:${g('ntpUnicast')}`])
+    }
+  })
+
+  it('a server in a fake IP pool, or on a guarded TUN endpoint (config/fake_dns.rs:182-189)', () => {
+    const dnsGroups = new Map([['fake', { dns_group: 'fake', dns_servers: 'system', fake_ip: true }]])
+    expect(keys({ ntp: { server: '198.18.0.9:123' } }, { dnsGroups })).toEqual([`global_settings.ntp.server:${g('ntpReserved')}`])
+    const tuns = new Map([['tun0', { device_name: 'tun0', address: '10.233.0.1', dns_hijack: true }]])
+    expect(keys({ ntp: { server: '10.233.0.1:123' } }, { dnsGroups: new Map(), tuns })).toEqual([`global_settings.ntp.server:${g('ntpReserved')}`])
+    expect(keys({ ntp: { server: '10.233.0.1:123' } }, { dnsGroups: new Map(), tuns: new Map([['tun0', { device_name: 'tun0', address: '10.233.0.1' }]]) })).toEqual([])
+  })
+
+  it('"rule_cache_dir must not be empty" and "an absolute directory without parent traversal" (rule_set/mod.rs:544-586)', () => {
+    const at = 'global_settings.rule_cache_dir'
+    expect(keys({ rule_cache_dir: '' })).toEqual([`${at}:forms.problem.required`])
+    for (const dir of ['/var/lib/../etc', '../cache', '/']) expect(keys({ rule_cache_dir: dir }), dir).toEqual([`${at}:${g('ruleCacheDir')}`])
   })
 })
 

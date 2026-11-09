@@ -16,6 +16,7 @@ import {
   DNS_SERVER_FIELDS,
   FAKE_IP_FIELDS,
   GLOBAL_LIMIT_FIELDS,
+  GLOBAL_SETTINGS_FIELDS,
   MATCH_YAML_PREDICATES,
   PEM_FIELDS,
   RULE_FIELDS,
@@ -301,7 +302,7 @@ const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['certificateSourceEntry (acme)', CERT_SOURCE_FIELDS.acme, () => branchKeys('certificateSourceEntry', 'acme')],
   ['certificateSourceEntry.challenge', ACME_CHALLENGE_FIELDS, () => nestedKeys('certificateSourceEntry', 'challenge')],
   ['pemEntry', PEM_FIELDS, () => schemaKeys('pemEntry')],
-  ['globalSettingsEntry.global_settings', GLOBAL_LIMIT_FIELDS, () => nestedKeys('globalSettingsEntry', 'global_settings'), 'globalSettings'],
+  ['globalSettingsEntry.global_settings', GLOBAL_SETTINGS_FIELDS, () => nestedKeys('globalSettingsEntry', 'global_settings'), 'globalSettings'],
   ['cacheFileEntry', CACHE_FIELDS, () => schemaKeys('cacheFileEntry')],
 ]
 
@@ -501,7 +502,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
     ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
     ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
-    ...at('B3', 'globalSettings', ['ntp', 'rule_cache_dir'], 'stage B (spec 28 B3): the Global page\'s NTP server and rule cache directory.'),
     ...at('B4', 'globalSettings', ['default_dns'], 'stage B (spec 28 B4): the global default DNS, reusing the listener DNS choice.'),
     ...at('B6', 'clientProtocol', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on the client side.'),
     ...at('B6', 'websocketServerTarget', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on a server target, with the 2048-byte default in the help text.'),
@@ -581,8 +581,8 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   pemEntry: () => one('pemEntry', PEM_FIELDS),
   // LimitsForm writes global_settings and opens an entry written global_limits, its old name.
   globalSettingsEntry: () => own('globalSettingsEntry', 'LimitsForm', ['global_settings', 'global_limits']),
-  'globalSettingsEntry.global_settings': () => one('globalSettingsEntry.global_settings', GLOBAL_LIMIT_FIELDS),
-  'globalSettingsEntry.global_limits': () => one('globalSettingsEntry.global_limits', GLOBAL_LIMIT_FIELDS),
+  'globalSettingsEntry.global_settings': () => one('globalSettingsEntry.global_settings', GLOBAL_SETTINGS_FIELDS),
+  'globalSettingsEntry.global_limits': () => one('globalSettingsEntry.global_limits', GLOBAL_SETTINGS_FIELDS),
   cacheFileEntry: () => one('cacheFileEntry', CACHE_FIELDS),
 }
 
@@ -753,13 +753,14 @@ describe('every kind against the shoes 0.3.7 schema', () => {
 
   it('gives every nested group a frame of its own fields, shown by default', () => {
     const nested = walked.placed.filter((f) => f.fields)
-    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users']))
+    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp']))
     for (const f of nested) {
       expect(f.fields!.every((x) => x.section === 'main'), f.key).toBe(true)
       expect(f.fields!.some((x) => x.fields), `${f.key} nests no deeper`).toBe(false)
     }
-    // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192).
-    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks']))
+    // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192);
+    // NTP is on when the key is there, with its required server (ntp.rs:8-16).
+    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp']))
     expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
   })
 

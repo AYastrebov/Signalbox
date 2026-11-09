@@ -140,6 +140,35 @@ describe('GlobalView', () => {
     expect(valueOf(w, `${field('quic_stream_window')} select`)).toBe('kib')
   })
 
+  it('the rule cache folder and the NTP server, under More options (spec 28 B3)', async () => {
+    const w = await mountView()
+    await $(w, 'limits-add').trigger('click')
+    await settle()
+    // The folder offers the hub's data dir while it's empty, and says where a relative one lands.
+    expect(w.get('[data-rule-cache-dir]').attributes('placeholder')).toBe('/var/lib/shoes-admin/rule-cache')
+    await w.get('[data-rule-cache-use]').trigger('click')
+    expect(valueOf(w, '[data-rule-cache-dir]')).toBe('/var/lib/shoes-admin/rule-cache')
+    expect(w.find('[data-rule-cache-use]').exists()).toBe(false)
+    await type(w, '[data-rule-cache-dir]', 'cache/rules')
+    expect(w.get('[data-rule-cache-resolved]').text()).toBe('Resolves to /etc/shoes/cache/rules')
+    await type(w, '[data-rule-cache-dir]', '../rules')
+    expect(w.get(field('rule_cache_dir')).text()).toContain('Use a folder path without ..')
+    await type(w, '[data-rule-cache-dir]', '/var/lib/shoes-admin/rule-cache')
+    // NTP is off until switched on; on, it asks for a server with its port.
+    const ntp = '[data-subgroup="global_settings.ntp"]'
+    await w.get(`${ntp} input[type="checkbox"]`).setValue(true)
+    await type(w, `${field('ntp.server')} input`, 'time.cloudflare.com')
+    expect(w.get(field('ntp.server')).text()).toContain('Write host:port, with the port.')
+    await type(w, `${field('ntp.server')} input`, 'time.cloudflare.com:123')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    // A new cache folder restarts shoes.
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
+    await confirmReview(w)
+    expect(posted()).toEqual([{ global_settings: { rule_cache_dir: '/var/lib/shoes-admin/rule-cache', ntp: { server: 'time.cloudflare.com:123' } } }])
+    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toBe('NTP server time.cloudflare.com:123 · Rule cache folder /var/lib/shoes-admin/rule-cache')
+  })
+
   it('an empty limit removes the key', async () => {
     await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100, quic_send_window: 1024 * 1024 } } })
     const w = await mountView()

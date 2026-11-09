@@ -15,7 +15,7 @@ import { DNS_PRESETS } from '../dns-presets'
 import { wrapHop } from '../group-members'
 import { asWritten, ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
-import { cacheFileRules, globalLimitsRules } from '../global-rules'
+import { cacheFileRules, globalSettingsRules } from '../global-rules'
 import { dnsGroupRules, listenerRuleGroupRules, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
 import { fieldRules, tunRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
@@ -201,6 +201,8 @@ const ACCEPTED: Record<string, Obj[]> = {
   // An entry written `global_limits` (shoes 0.3.7's alias, groups.rs:712-730) as the Global page
   // saves it: renamed `global_settings`, its values kept.
   'global-settings': [asWritten({ global_limits: { max_connections: 512, reload_grace_secs: 30 } })],
+  // spec 28 B3: the NTP server and the rule cache folder (relative: anchored to the config dir).
+  'global-ntp-rule-cache': [{ global_settings: { rule_cache_dir: 'rule-cache', ntp: { server: '127.0.0.1:123', interval_secs: 600, timeout_secs: 3 } } }],
   'selection-cache': [{ cache_file_path: 'selections.json' }],
 }
 
@@ -218,7 +220,7 @@ interface Refusal {
 
 const p = (...keys: string[]) => keys.map((k) => `forms.problem.${k}`)
 /** REFUSED entries the schema alone flags in the form (an enum shoes decodes). */
-const SCHEMA_ONLY = ['network-unknown', 'protocol-unknown']
+const SCHEMA_ONLY = ['network-unknown', 'protocol-unknown', 'ntp-interval-short']
 const tun = (address: string): Obj => ({ device_name: 'tun0', address, netmask: '255.255.255.0' })
 
 const REFUSED: Record<string, Refusal> = {
@@ -604,6 +606,37 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'global_settings.reload_grace_secs must be at most 86400',
     panel: p('global.range'),
   },
+  // spec 28 B3 (types/ntp.rs, config/fake_dns.rs, rule_set/mod.rs at v0.3.7).
+  'ntp-no-port': {
+    entries: [{ global_settings: { ntp: { server: 'time.example' } } }],
+    expect: 'invalid net location',
+    panel: p('global.ntpServer'),
+  },
+  'ntp-port-zero': {
+    entries: [{ global_settings: { ntp: { server: 'time.example:0' } } }],
+    expect: 'global_settings.ntp: server port must be nonzero',
+    panel: p('global.ntpPort'),
+  },
+  'ntp-multicast': {
+    entries: [{ global_settings: { ntp: { server: '224.0.1.1:123' } } }],
+    expect: 'global_settings.ntp: server must be a unicast address',
+    panel: p('global.ntpUnicast'),
+  },
+  'ntp-in-fake-pool': {
+    entries: [dns('fake', ['udp://9.9.9.9'], { fake_ip: true }), { global_settings: { ntp: { server: '198.18.0.9:123' } } }],
+    expect: 'NTP server overlaps an active fake IP range or TUN endpoint: 198.18.0.9',
+    panel: p('global.ntpReserved'),
+  },
+  'ntp-interval-short': {
+    entries: [{ global_settings: { ntp: { server: 'time.example:123', interval_secs: 30 } } }],
+    expect: 'global_settings.ntp: interval_secs must be in 60..=86400',
+    panel: [],
+  },
+  'rule-cache-dir-traversal': {
+    entries: [{ global_settings: { rule_cache_dir: '/var/lib/../cache' } }],
+    expect: 'rule_cache_dir must be an absolute directory without parent traversal',
+    panel: p('global.ruleCacheDir'),
+  },
   'limits-twice': {
     entries: [{ global_settings: { max_connections: 10 } }, { global_settings: { max_connections: 20 } }],
     expect: 'may only be specified once across all config files',
@@ -680,7 +713,7 @@ function panelProblems(entries: Obj[]): FieldProblem[] {
       case 'pem':
         return [...pemRules(e), ...schemaProblems]
       case 'global_settings':
-        return [...globalLimitsRules(e), ...schemaProblems]
+        return [...globalSettingsRules(e, { dnsGroups: routing.dnsGroups, tuns: routing.tuns }), ...schemaProblems]
       case 'cache_file':
         return [...cacheFileRules(e, { dnsGroups: routing.dnsGroups }), ...schemaProblems]
       case 'client_group':
@@ -698,7 +731,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(27)
+    expect(Object.keys(ACCEPTED)).toHaveLength(28)
   })
 
   it('writes an entry read as global_limits under global_settings', () => {

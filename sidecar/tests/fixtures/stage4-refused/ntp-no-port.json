@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "ntp": {
+          "server": "time.example"
+        }
+      }
+    }
+  ],
+  "expect": "invalid net location"
+}

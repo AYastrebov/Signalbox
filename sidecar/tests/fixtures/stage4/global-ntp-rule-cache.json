@@ -1,0 +1,12 @@
+[
+  {
+    "global_settings": {
+      "rule_cache_dir": "rule-cache",
+      "ntp": {
+        "server": "127.0.0.1:123",
+        "interval_secs": 600,
+        "timeout_secs": 3
+      }
+    }
+  }
+]
