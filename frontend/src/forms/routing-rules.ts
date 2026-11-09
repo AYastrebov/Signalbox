@@ -730,6 +730,19 @@ function reservedForHosts(pools: Net[], tuns: Map<string, Obj>): Net[] {
   return guarded ? endpoints : []
 }
 
+/**
+ * Whether shoes reserves `ip` (an IP literal) given every DNS group and TUN: in a fake IP pool, or
+ * a TUN endpoint while one is guarded (reservedForHosts). For the NTP server, which shoes checks
+ * the same way (config/fake_dns.rs:182-189, :222-224 at v0.3.7). False for anything not an IP.
+ */
+export function reservedAddress(ip: string, dnsGroups: Map<string, Obj>, tuns: Map<string, Obj>): boolean {
+  const parsed = parseIp(ip)
+  if (!parsed) return false
+  const pools = [...dnsGroups.values()].flatMap((g) => poolRanges(g))
+  const c = canonical(parsed)
+  return reservedForHosts(pools, tuns).some((r) => contains(r, c))
+}
+
 /** A group's fake IP pools as shoes would build them, for the hosts overlap (lenient: no checks). */
 function poolRanges(g: Obj | undefined): Net[] {
   const v = g?.fake_ip

@@ -103,6 +103,8 @@ const cacheRows = computed(() => ordered.value.filter((r) => r.kind === 'cache_f
 const cachePanel = computed(() => cacheRows.value.find((r) => r.source === 'panel') ?? null)
 const cacheOthers = computed(() => cacheRows.value.filter((r) => r.source !== 'panel').map(itemOf))
 const dnsGroups = computed(() => entriesByName(allRows.value, 'dns_group'))
+// The NTP server may not sit in a fake IP pool or on a TUN endpoint (config/fake_dns.rs).
+const tuns = computed(() => new Map(allRows.value.flatMap((r) => (r.kind === 'tun' && r.entry ? [[rowKey(r), r.entry] as [string, Obj]] : []))))
 
 function onRowAction(action: EntryAction, item: GlobalItem) {
   void rowAction(action, item)
@@ -275,6 +277,8 @@ const showList = computed(() => desk.value || !editing.value)
             :kind="editing.kind"
             :existing-names="[]"
             :used-ports="[]"
+            :dns-groups="dnsGroups"
+            :tuns="tuns"
             :dirs="session.dirs"
             :fresh="editing.fresh"
           />

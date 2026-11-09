@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "ntp": {
+          "server": "time.example:123",
+          "interval_secs": 30
+        }
+      }
+    }
+  ],
+  "expect": "global_settings.ntp: interval_secs must be in 60..=86400"
+}

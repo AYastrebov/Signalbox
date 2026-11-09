@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "fake_ip": true,
+      "dns_servers": [
+        "udp://9.9.9.9"
+      ]
+    },
+    {
+      "global_settings": {
+        "ntp": {
+          "server": "198.18.0.9:123"
+        }
+      }
+    }
+  ],
+  "expect": "NTP server overlaps an active fake IP range or TUN endpoint: 198.18.0.9"
+}

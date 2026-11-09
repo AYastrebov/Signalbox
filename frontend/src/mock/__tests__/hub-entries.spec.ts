@@ -229,6 +229,14 @@ describe('mock hub entries: mutations', () => {
     expect(editor.body.impact).toEqual({ kind: 'restart', dropped: [] })
   })
 
+  it('a rule_cache_dir change is a restart; an NTP change reloads (spec 28 B3)', async () => {
+    const check = (entry: object, id?: number) => send('POST', '/entries/check', { entry, id }, null)
+    const settings = (extra: object) => ({ global_settings: { max_connections: 10, ...extra } })
+    expect((await add(settings({}))).status).toBe(200)
+    expect((await check(settings({ ntp: { server: 'time.example:123' } }), 1)).body.impact).toEqual({ kind: 'reload', dropped: [] })
+    expect((await check(settings({ rule_cache_dir: '/var/lib/shoes-admin/rule-cache' }), 1)).body.impact).toEqual({ kind: 'restart', dropped: [] })
+  })
+
   it('accepts client groups and names their revisions', async () => {
     const status = await call('/status')
     expect(status.body.features).toContain('forms-exits')

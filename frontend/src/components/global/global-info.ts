@@ -44,8 +44,13 @@ export function limitsSummary(entry: Obj | null): string {
   const value = globalSettingsOf(entry)
   const limits = isObj(value) ? value : {}
   const set = GLOBAL_LIMIT_FIELDS.filter((f) => limits[f.key] !== undefined && limits[f.key] !== null)
-  if (!set.length) return t('global.limits.defaults')
-  return set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) })).join(' · ')
+  const parts = set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) }))
+  // spec 28 B3: the NTP server and the rule cache folder, as written.
+  const ntp = isObj(limits.ntp) && typeof limits.ntp.server === 'string' ? limits.ntp.server : ''
+  if (ntp) parts.push(t('global.summary.limit', { label: t('forms.field.ntp'), value: ntp }))
+  if (typeof limits.rule_cache_dir === 'string' && limits.rule_cache_dir) parts.push(t('global.summary.limit', { label: t('forms.field.ruleCacheDir'), value: limits.rule_cache_dir }))
+  if (!parts.length) return t('global.limits.defaults')
+  return parts.join(' · ')
 }
 
 /** A cache entry's file, with where a relative one resolves. */

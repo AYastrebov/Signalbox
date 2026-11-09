@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "ntp": {
+          "server": "time.example:0"
+        }
+      }
+    }
+  ],
+  "expect": "global_settings.ntp: server port must be nonzero"
+}
