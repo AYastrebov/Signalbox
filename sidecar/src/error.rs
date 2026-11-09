@@ -16,6 +16,8 @@ pub enum ApiError {
     TooManyRequests,
     BadRequest(String),
     Upstream(String),
+    /// 504 `{message}`: the upstream did not answer in time.
+    GatewayTimeout(String),
     /// 409 with a caller-built JSON body (an `ApplyResult`, `{message}`).
     Conflict(serde_json::Value),
     /// 412 with a JSON body.
@@ -64,6 +66,7 @@ impl IntoResponse for ApiError {
             ),
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             ApiError::Upstream(m) => (StatusCode::BAD_GATEWAY, m),
+            ApiError::GatewayTimeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
             ApiError::Internal(e) => {
                 eprintln!("internal error: {e:#}");
                 (
@@ -138,6 +141,10 @@ mod tests {
         );
         assert_eq!(parts(ApiError::PayloadTooLarge).await.0, 413);
         assert_eq!(parts(ApiError::Upstream("u".into())).await.0, 502);
+        assert_eq!(
+            parts(ApiError::GatewayTimeout("t".into())).await,
+            (StatusCode::GATEWAY_TIMEOUT, r#"{"message":"t"}"#.into())
+        );
         assert_eq!(
             parts(ApiError::Internal(anyhow::anyhow!("boom"))).await.0,
             500

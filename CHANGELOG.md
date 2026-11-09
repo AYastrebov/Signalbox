@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Hub: the same-origin guard now sees a request body sent without Content-Length (as HTTP/2 allows), so such a body must be JSON too, and it refuses any change request a browser marks `Sec-Fetch-Site: cross-site`, even with a matching Origin. Requests without the header work as before.
+- Hub: the login audit keeps at most the first 64 characters of a submitted username.
+- Hub: `/<panel path>/index.html` is served like `/<panel path>/`, with its `<base href>` pointing at the panel path, instead of as a raw file whose links break.
+- Hub: with `ui_dir` set, hidden files there (`.env`, anything starting with a dot) are no longer served; they get a 404.
+- Hub: an app route whose first segment starts with the panel path (`/<p>/<p>api/x`) no longer has the panel path stripped a second time, which turned it into an API 404 or a root file.
+- Hub: `shoes-admin serve` takes over SIGTERM and SIGINT before it starts shoes, so stopping the service while it is still starting stops shoes too instead of leaving it running. Failing to install the handlers is now a startup error rather than a panic.
+- Hub: a TLS loading error names both the certificate and the key file.
+- Hub: the first sign-in with an unknown username is no longer slower than the rest; the hash it is checked against is built when the hub starts.
+- Hub: a controller request that gets no response headers within 30 seconds ends with a 504 instead of hanging; streams that have started (logs, connections, traffic) are not cut.
+- Hub: the controller's root (`GET …/hosts/local/controller/`, its hello) is proxied instead of a 404.
+- Hub: when the controller's side of a live stream (traffic, logs, connections) breaks without closing properly, the panel's stream is closed with code 1011 instead of a bare close. The hub also pings both sides of every stream every 30 seconds, so a quiet stream isn't dropped by an idle timeout along the way.
 - Hub mode: when several requests get a 401 or several streams drop at once, the panel asks shoes-admin who is signed in once (`/auth/me`), not once per failure, and redirects to sign-in once.
 - Hub mode: the page sign-in returns to is checked in one place, and a `redirect` with a backslash or a control character (`/\evil.example`, which browsers read as `//evil.example`) now goes to the dashboard, as `//evil`, absolute URLs and `javascript:` already did.
 - Hub mode: when shoes-admin doesn't answer as the page loads, the sign-in page now says "Can't reach shoes-admin…" with a Try again button, instead of showing the form with no reason. A sign-in that gets no answer (a network error, 502, 503 or 504) says the same, not "Failed to fetch"; a wrong password still shows the hub's own message. In English and Russian.
