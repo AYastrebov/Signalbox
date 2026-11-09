@@ -12,6 +12,7 @@ async fn status_requires_session() {
     let r = get(STATUS).send(&c.app).await;
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(text(r).await, r#"{"message":"Not signed in"}"#);
+    c.shutdown().await;
 }
 
 #[tokio::test]
@@ -58,6 +59,7 @@ async fn status_reports_supervisor_state() {
         let path = v["dirs"][dir].as_str().unwrap();
         assert!(std::path::Path::new(path).is_absolute(), "{dir}: {path}");
     }
+    c.shutdown().await;
 }
 
 async fn instance_id(c: &common::Ctx, token: &str) -> String {
@@ -80,4 +82,6 @@ async fn instance_id_is_stable_per_process_and_new_per_start() {
         first,
         "a new start gets a new id"
     );
+    a.shutdown().await;
+    b.shutdown().await;
 }

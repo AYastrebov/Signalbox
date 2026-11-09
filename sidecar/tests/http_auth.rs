@@ -248,6 +248,89 @@ async fn body_requires_json_content_type() {
     assert_eq!(r.status(), StatusCode::NO_CONTENT);
 }
 
+/// HTTP/2 can send a body with neither Content-Length nor Transfer-Encoding;
+/// it still has to be JSON.
+#[tokio::test]
+async fn body_without_length_headers_requires_json() {
+    let c = ctx(false).await;
+    let send = |ct: &'static str| {
+        let app = c.app.clone();
+        async move {
+            let chunks = futures_util::stream::iter([Ok::<_, std::io::Error>(
+                axum::body::Bytes::from(good_login()),
+            )]);
+            let mut req = Request::post(LOGIN)
+                .header("host", "panel.example:8443")
+                .header("content-type", ct)
+                .body(Body::from_stream(chunks))
+                .unwrap();
+            assert!(req.headers().get("content-length").is_none());
+            req.extensions_mut().insert(peer("10.0.0.1"));
+            app.oneshot(req).await.unwrap().status()
+        }
+    };
+    assert_eq!(send("text/plain").await, StatusCode::FORBIDDEN);
+    assert_eq!(send("application/json").await, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn sec_fetch_site_cross_site_refused() {
+    let c = ctx(false).await;
+    for site in ["cross-site", "Cross-Site"] {
+        let r = post(LOGIN, &good_login())
+            .header("sec-fetch-site", site)
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{site}");
+        assert_eq!(
+            text(r).await,
+            r#"{"message":"Cross-origin request refused"}"#
+        );
+    }
+    // Even with a matching Origin.
+    let r = post(LOGOUT, "{}")
+        .origin("https://panel.example:8443")
+        .header("sec-fetch-site", "cross-site")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    for site in ["same-origin", "same-site", "none"] {
+        let r = post(LOGIN, &good_login())
+            .header("sec-fetch-site", site)
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT, "{site}");
+    }
+    // Reads are not mutating; and no header at all still passes.
+    let t = login(&c).await;
+    let r = get(ME)
+        .cookie(&t)
+        .header("sec-fetch-site", "cross-site")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn failed_login_audit_truncates_the_username() {
+    let c = ctx(false).await;
+    let long = "é".repeat(300);
+    let body = format!(r#"{{"username":"{long}","password":"nope"}}"#);
+    let r = post(LOGIN, &body).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let actor: String =
+        c.db.call(|conn| {
+            conn.query_row(
+                "SELECT actor FROM audit_log WHERE action = 'login_failed'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(actor, "é".repeat(64));
+}
+
 async fn h2_style(c: &Ctx, origin: &str) -> StatusCode {
     let body = good_login();
     let mut req = Request::post("https://panel.example:8443/abc123/api/v1/auth/login")

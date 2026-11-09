@@ -231,6 +231,23 @@ describe('useStream', () => {
     expect(sockets).toHaveLength(count)
   })
 
+  it('hub mode: watches no server registry, so a store change never retargets', async () => {
+    appMode.value = 'hub'
+    const { value } = subscribe(() => mod.useStream(def))
+    await flush()
+    last().open()
+    last().emit(1)
+
+    store.activeServerId = 'b'
+    store.activeServer = { url: 'http://other:9090', token: 'x' }
+    await nextTick()
+    await flush()
+
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0].closed).toBe(false)
+    expect(value.state.value).toEqual([1])
+  })
+
   it('hub mode: shows reconnecting while the session check is still pending', async () => {
     appMode.value = 'hub'
     let release!: (signedOut: boolean) => void

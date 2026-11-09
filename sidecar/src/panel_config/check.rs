@@ -6,33 +6,15 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Context;
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use super::files::private_file;
 use super::render::{CustomInfo, map_shoes_error};
 use super::{Problem, ProblemSource};
+use crate::supervisor::GroupKill;
 
 pub(super) const CANDIDATE_PREFIX: &str = ".panel.shoes.yaml.candidate-";
-
-/// Kills a `shoes check` process group if the check is dropped mid-run.
-struct GroupKill(Option<Pid>);
-
-impl GroupKill {
-    fn kill(&mut self) {
-        if let Some(pgid) = self.0.take() {
-            let _ = killpg(pgid, Signal::SIGKILL);
-        }
-    }
-}
-
-impl Drop for GroupKill {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
 
 /// A candidate file, removed when dropped unless it was renamed into place.
 pub(super) struct Candidate(pub(super) PathBuf);
@@ -134,7 +116,8 @@ impl Checker<'_> {
         };
         // Its own process group, so a timeout or a cancelled check also takes
         // down anything it started.
-        let mut group = GroupKill(child.id().map(|pid| Pid::from_raw(pid as i32)));
+        // Killed if the check is dropped mid-run.
+        let mut group = GroupKill::new(child.id());
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let finished = tokio::time::timeout(self.timeout, async {
             tokio::join!(child.wait(), read_all(stdout), read_all(stderr))
@@ -150,7 +133,7 @@ impl Checker<'_> {
                 "shoes check timed out after {timeout}"
             ))));
         };
-        group.0 = None;
+        group.disarm();
         let status = status.context("waiting for shoes check")?;
         if status.success() {
             return Ok(Ok(candidate));
