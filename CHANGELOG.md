@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-11-09
+
 ### Changed
 - The Config page's YAML editor downloads about 110 KB less (gzip): its chunk drops from about 297 KB to 207 KB, and it no longer fetches a code highlighter's grammar and themes when it opens. Hover docs and schema warnings render with a small built-in renderer (code spans and line breaks, all their text uses) instead of markdown-it and shiki, and the unused JSON and JSON5 parsers are gone. Completion, warnings and hover docs work as before.
 
@@ -251,7 +253,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...v0.3.3
