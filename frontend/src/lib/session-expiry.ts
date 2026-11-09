@@ -7,7 +7,19 @@ import { useSessionStore } from '../stores/session'
  * login view with a way back). A failed check means the hub may be restarting,
  * which is not the same as signed out, so it returns false.
  */
-export async function confirmSignedOut(): Promise<boolean> {
+export function confirmSignedOut(): Promise<boolean> {
+  // A burst of 401s or several streams closing together share one check and one redirect.
+  if (!inFlight) {
+    inFlight = check().finally(() => {
+      inFlight = null
+    })
+  }
+  return inFlight
+}
+
+let inFlight: Promise<boolean> | null = null
+
+async function check(): Promise<boolean> {
   let signedIn: boolean
   try {
     signedIn = await useSessionStore().refresh()

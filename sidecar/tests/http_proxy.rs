@@ -11,7 +11,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Response, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
-use common::{Ctx, LOGOUT, SECRET, ctx_opts, ctx_with, login, peer, post, text};
+use common::{Ctx, LOGOUT, SECRET, ctx_http, ctx_opts, ctx_with, login, peer, post, text};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -53,6 +53,11 @@ async fn fake_rest(State(log): State<Log>, req: Request) -> Response<Body> {
     let seen = record(&log, req).await;
     let path = seen.path_and_query.split('?').next().unwrap().to_string();
     match (seen.method.as_str(), path.as_str()) {
+        ("GET", "/") => (
+            [("content-type", "application/json")],
+            r#"{"hello":"clash"}"#,
+        )
+            .into_response(),
         ("GET", "/version") => (
             [
                 ("content-type", "application/json"),
@@ -110,6 +115,7 @@ async fn fake_traffic(
         while let Some(Ok(m)) = s.recv().await {
             match m {
                 AxMessage::Text(t) => mark("TEXT", Bytes::from(t.as_str().to_string())),
+                AxMessage::Ping(_) => mark("PING", Bytes::new()),
                 AxMessage::Close(_) => break,
                 _ => {}
             }
@@ -132,12 +138,65 @@ async fn fake_logs() -> Response<Body> {
         .into_response()
 }
 
+/// A stream that sends one frame and then drops its socket, no close frame.
+async fn fake_ws_drop(ws: WebSocketUpgrade) -> Response<Body> {
+    ws.on_upgrade(|mut s| async move {
+        let _ = s.send(AxMessage::Text("last".into())).await;
+        drop(s);
+    })
+}
+
+/// A stream that closes properly with 1000 "bye".
+async fn fake_ws_bye(ws: WebSocketUpgrade) -> Response<Body> {
+    ws.on_upgrade(|mut s| async move {
+        let frame = axum::extract::ws::CloseFrame {
+            code: 1000,
+            reason: "bye".into(),
+        };
+        let _ = s.send(AxMessage::Close(Some(frame))).await;
+        // Wait for the browser's answer to come through.
+        while let Some(Ok(_)) = s.recv().await {}
+    })
+}
+
+/// Never answers.
+async fn fake_hang() -> Response<Body> {
+    std::future::pending().await
+}
+
+/// Headers at once, then a line, a pause longer than the tests' response
+/// timeout, and a second line.
+async fn fake_slow_stream() -> Response<Body> {
+    let lines = futures_util::stream::unfold(0, |i| async move {
+        match i {
+            0 => Some((Ok::<_, std::io::Error>(Bytes::from_static(b"one\n")), 1)),
+            1 => {
+                tokio::time::sleep(SHORT_TIMEOUT * 3).await;
+                Some((Ok(Bytes::from_static(b"two\n")), 2))
+            }
+            _ => None,
+        }
+    });
+    (
+        [("content-type", "application/x-ndjson")],
+        Body::from_stream(lines),
+    )
+        .into_response()
+}
+
+/// The response-header timeout of `setup_short`'s client.
+const SHORT_TIMEOUT: Duration = Duration::from_millis(200);
+
 /// An axum "controller" on 127.0.0.1:0 that records every request.
 async fn fake_controller() -> (SocketAddr, Log) {
     let log: Log = Arc::default();
     let app = Router::new()
         .route("/traffic", get(fake_traffic))
         .route("/logs", get(fake_logs))
+        .route("/hang", get(fake_hang))
+        .route("/drop", get(fake_ws_drop))
+        .route("/bye", get(fake_ws_bye))
+        .route("/slow", get(fake_slow_stream))
         .fallback(any(fake_rest))
         .with_state(log.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -280,6 +339,94 @@ async fn body_over_64k_is_413() {
     assert!(log.lock().unwrap().is_empty());
 }
 
+/// A chunked body (no Content-Length) is capped like a sized one.
+#[tokio::test]
+async fn chunked_body_over_64k_is_413() {
+    let (c, log, t) = setup().await;
+    let chunks = futures_util::stream::iter(
+        (0..80).map(|_| Ok::<_, std::io::Error>(Bytes::from(vec![b'a'; 1024]))),
+    );
+    let r = req("PUT", &format!("{BASE}/proxies/x"), Some(&t))
+        .header("content-type", "application/json")
+        .header("transfer-encoding", "chunked")
+        .body(Body::from_stream(chunks))
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(text(r).await, r#"{"message":"Request body too large"}"#);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn controller_root_is_proxied() {
+    let (c, log, t) = setup().await;
+    let r = send(
+        &c,
+        req("GET", &format!("{BASE}/?token=leak"), Some(&t))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(text(r).await, r#"{"hello":"clash"}"#);
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].path_and_query, "/");
+    assert_eq!(seen[0].headers["authorization"], format!("Bearer {SECRET}"));
+    // It needs a session like the rest.
+    let r = send(
+        &c,
+        req("GET", &format!("{BASE}/"), None)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
+async fn setup_short() -> (Ctx, String) {
+    let (addr, _log) = fake_controller().await;
+    let c = ctx_http(
+        addr,
+        shoes_admin::http::controller_client_with(SHORT_TIMEOUT),
+    )
+    .await;
+    let t = login(&c).await;
+    (c, t)
+}
+
+#[tokio::test]
+async fn hung_controller_is_504() {
+    let (c, t) = setup_short().await;
+    let r = req("GET", &format!("{BASE}/hang"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(5), send(&c, r))
+        .await
+        .expect("answered once the timeout passed");
+    assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(
+        text(r).await,
+        r#"{"message":"shoes controller did not answer in time"}"#
+    );
+}
+
+/// The timeout covers the response headers only: a stream that pauses for
+/// longer than it once its headers are in is not cut.
+#[tokio::test]
+async fn timeout_does_not_cut_a_streaming_body() {
+    let (c, t) = setup_short().await;
+    let r = req("GET", &format!("{BASE}/slow"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = tokio::time::timeout(Duration::from_secs(5), text(r))
+        .await
+        .expect("body in time");
+    assert_eq!(body, "one\ntwo\n");
+}
+
 #[tokio::test]
 async fn requires_session() {
     let (c, log, _t) = setup().await;
@@ -321,7 +468,6 @@ async fn unknown_api_paths_are_json_404() {
         ("GET", "/abc123/api/v1/nope"),
         ("HEAD", "/abc123/api/v1/nope"),
         ("POST", "/abc123/api/v1/nope"),
-        ("GET", "/abc123/api/v1/hosts/local/controller/"),
         ("GET", "/abc123/api"),
     ];
     for (method, uri) in cases {
@@ -395,7 +541,15 @@ fn ws_request(
     panel: SocketAddr,
     token: &str,
 ) -> tokio_tungstenite::tungstenite::handshake::client::Request {
-    let mut r = format!("ws://{panel}{BASE}/traffic?interval=1000&token=leak")
+    ws_request_to(panel, token, "/traffic?interval=1000&token=leak")
+}
+
+fn ws_request_to(
+    panel: SocketAddr,
+    token: &str,
+    path: &str,
+) -> tokio_tungstenite::tungstenite::handshake::client::Request {
+    let mut r = format!("ws://{panel}{BASE}{path}")
         .into_client_request()
         .unwrap();
     r.headers_mut().insert(
@@ -608,4 +762,113 @@ async fn ndjson_stream_ends_when_the_session_ends() {
         .await
         .expect("stream ends after logout");
     assert!(end.is_none(), "expected end of body, got {end:?}");
+}
+
+/// Frames from `ws` until a close frame (returned) or the stream ends (`None`).
+async fn close_frame(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> Option<Option<tokio_tungstenite::tungstenite::protocol::CloseFrame>> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(Ok(m)) = ws.next().await {
+            if let Message::Close(f) = m {
+                return Some(f);
+            }
+        }
+        None
+    })
+    .await
+    .expect("close in time")
+}
+
+#[tokio::test]
+async fn upstream_dropping_closes_the_browser_with_1011() {
+    let (c, _log, t) = setup().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request_to(panel, &t, "/drop"))
+        .await
+        .unwrap();
+    assert_eq!(next_text(&mut ws).await, Message::Text("last".into()));
+    let f = close_frame(&mut ws)
+        .await
+        .expect("a close frame")
+        .expect("with a code");
+    assert_eq!(f.code, CloseCode::Error);
+    assert_eq!(f.reason.as_str(), "shoes controller stream failed");
+}
+
+#[tokio::test]
+async fn upstream_close_is_passed_on_as_is() {
+    let (c, _log, t) = setup().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request_to(panel, &t, "/bye"))
+        .await
+        .unwrap();
+    let f = close_frame(&mut ws)
+        .await
+        .expect("a close frame")
+        .expect("with a code");
+    assert_eq!(f.code, CloseCode::Normal);
+    assert_eq!(f.reason.as_str(), "bye");
+}
+
+#[tokio::test]
+async fn browser_close_is_echoed_with_its_code_and_reason() {
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    let (c, _log, t) = setup().await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    next_text(&mut ws).await;
+    ws.close(Some(CloseFrame {
+        code: CloseCode::Away,
+        reason: "tab closed".into(),
+    }))
+    .await
+    .unwrap();
+    let f = close_frame(&mut ws)
+        .await
+        .expect("a close frame")
+        .expect("with a code");
+    assert_eq!(f.code, CloseCode::Away);
+    assert_eq!(f.reason.as_str(), "tab closed");
+}
+
+#[tokio::test]
+async fn relay_pings_both_sides() {
+    let (addr, log) = fake_controller().await;
+    let c = ctx_http(
+        addr,
+        shoes_admin::http::controller_client().with_ws_keepalive(Duration::from_millis(100)),
+    )
+    .await;
+    let t = login(&c).await;
+    let panel = serve(&c).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(ws_request(panel, &t))
+        .await
+        .unwrap();
+    // The browser side: a ping after the two traffic frames.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Ping(_))) => break,
+                Some(Ok(_)) => {}
+                other => panic!("stream ended before a ping: {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("a ping in time");
+    // The controller side.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !log.lock().unwrap().iter().any(|s| s.method == "PING") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "upstream never pinged"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    ws.close(None).await.unwrap();
 }

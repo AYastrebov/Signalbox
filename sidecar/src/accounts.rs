@@ -63,11 +63,19 @@ fn check_password(password: &str, stored: &str) -> bool {
     }
 }
 
+static DUMMY_HASH: OnceLock<String> = OnceLock::new();
+
 /// A valid hash of a random password, verified against when the user is
 /// missing so that login takes the same time either way.
 fn dummy_hash() -> &'static str {
-    static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| hash_password(&generate_password()).expect("hashing dummy password"))
+    DUMMY_HASH.get_or_init(|| hash_password(&generate_password()).expect("hashing dummy password"))
+}
+
+/// Build the dummy hash now (it is slow, so on a blocking thread), so the
+/// first sign-in with an unknown username isn't slower than one with a
+/// known username.
+pub fn warm_dummy_hash() {
+    dummy_hash();
 }
 
 fn token_hash(raw: &str) -> Vec<u8> {
@@ -331,6 +339,14 @@ mod tests {
         assert_eq!(verify_login(&db, "admin", "nope").await.unwrap(), None);
     }
 
+    #[test]
+    fn warming_builds_a_valid_dummy_hash() {
+        warm_dummy_hash();
+        let hash = DUMMY_HASH.get().expect("built by warm_dummy_hash");
+        assert!(hash.parse::<PasswordHash>().is_ok());
+        assert!(!check_password("anything", hash));
+    }
+
     #[tokio::test]
     async fn verify_login_unknown_user_returns_none() {
         let (db, _) = db_with_admin().await;
@@ -360,10 +376,28 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+        // Expired at exactly created + 604800 s, both session kinds.
         assert_eq!(
-            session_account(&db, &token, 1000 + 604_801).await.unwrap(),
+            session_account(&db, &token, 1000 + 604_800).await.unwrap(),
             None
         );
+        let login = verify_login(&db, "admin", "hunter2hunter2")
+            .await
+            .unwrap()
+            .unwrap();
+        create_session_if_unchanged(&db, &login, 2000)
+            .await
+            .unwrap()
+            .unwrap();
+        let expiries: Vec<(i64, i64)> = db
+            .call(|c| {
+                let mut st =
+                    c.prepare("SELECT created_at, expires_at FROM sessions ORDER BY created_at")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+            })
+            .await
+            .unwrap();
+        assert_eq!(expiries, [(1000, 1000 + 604_800), (2000, 2000 + 604_800)]);
         assert_eq!(session_account(&db, "bogus", 1000).await.unwrap(), None);
     }
 

@@ -17,6 +17,8 @@ import { resolveEndpoint } from '../endpoint'
 describe('resolveEndpoint', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_MOCK', 'false')
+    // Each test sets the mode it needs; none inherits the previous one's.
+    cfg.value = {}
     store.getResolvedToken.mockReset()
     store.getResolvedUrl.mockReset()
   })
@@ -33,6 +35,21 @@ describe('resolveEndpoint', () => {
     const ep = await resolveEndpoint('x')
     expect(ep).toEqual({ base: 'http://localhost:3000/abc123/api/v1/hosts/local/controller', token: null })
     expect(store.getResolvedToken).not.toHaveBeenCalled()
+  })
+
+  it('hub mode with a <base> without a trailing slash still mounts under it', async () => {
+    cfg.value = { mode: 'hub' }
+    const base = document.createElement('base')
+    base.href = '/abc123'
+    document.head.prepend(base)
+    const ep = await resolveEndpoint()
+    expect(ep).toEqual({ base: 'http://localhost:3000/abc123/api/v1/hosts/local/controller', token: null })
+  })
+
+  it('starts each test in direct mode: a hub test before it leaves nothing behind', async () => {
+    store.getResolvedToken.mockResolvedValue('tok')
+    store.getResolvedUrl.mockReturnValue('http://10.0.0.1:9090')
+    expect(await resolveEndpoint()).toEqual({ base: 'http://10.0.0.1:9090', token: 'tok' })
   })
 
   it('direct mode is unchanged', async () => {

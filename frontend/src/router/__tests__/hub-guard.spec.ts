@@ -65,6 +65,42 @@ describe('hub guard', () => {
     expect(router.currentRoute.value.name).toBe('dashboard')
   })
 
+  it('a signed-in user sent to login with an unsafe redirect lands on the dashboard', async () => {
+    fetchMock.mockResolvedValue(meOk())
+    const router = await load()
+    for (const redirect of ['//evil.example', '/\\evil.example', 'https://evil.example/', 'javascript:alert(1)']) {
+      await router.push('/settings')
+      await router.push({ name: 'login', query: { redirect } })
+      expect(router.currentRoute.value.name).toBe('dashboard')
+    }
+  })
+
+  it('an unreachable hub at page load lands on login with the reason recorded, and the next navigation asks again', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const router = await load()
+    await router.push('/settings')
+    expect(router.currentRoute.value.name).toBe('login')
+    const { useSessionStore } = await import('../../stores/session')
+    expect(useSessionStore().unreachable).toBe(true)
+
+    fetchMock.mockResolvedValueOnce(me401())
+    await router.push('/')
+    expect(useSessionStore().unreachable).toBe(false)
+  })
+
+  it('a sign-out the hub never answers still lands on login and stays there', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockResolvedValueOnce(meOk())
+    const router = await load()
+    await router.push('/settings')
+    const { useSessionStore } = await import('../../stores/session')
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await useSessionStore().logout()).toBe(false)
+    await router.push({ name: 'login' })
+    expect(router.currentRoute.value.name).toBe('login')
+    warn.mockRestore()
+  })
+
   it('refreshes once per page load', async () => {
     fetchMock.mockResolvedValue(meOk())
     const router = await load()
