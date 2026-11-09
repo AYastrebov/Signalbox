@@ -141,7 +141,7 @@ export const RULE_SOURCE_FORMATS: RuleSourceFormat[] = [
 export const RULE_FORMAT_DETECT_KEY = 'forms.ruleFormat.detect'
 
 /**
- * A `dns_group` entry (src/config/types/dns.rs:188-199). An item in `dns_servers` is a URL, a
+ * A `dns_group` entry (src/config/types/dns.rs:188-199 at v0.3.7). An item in `dns_servers` is a URL, a
  * server object, or another group's name (dns.rs:80-92).
  */
 export const DNS_GROUP_FIELDS: FieldSpec[] = [
@@ -149,6 +149,8 @@ export const DNS_GROUP_FIELDS: FieldSpec[] = [
   main('dns_servers', { label: 'dnsServers', help: true }),
   alias('dns_server', 'dns_servers'),
   main('fake_ip', { help: true }),
+  // spec 28 B2: names the group answers itself (src/dns/hosts.rs:22-64 at v0.3.7).
+  more('hosts', { label: 'dnsHosts', help: true }),
 ]
 
 /**

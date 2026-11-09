@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "lan",
+      "hosts": {
+        "nas.lan": "0.0.0.0"
+      },
+      "dns_servers": [
+        "udp://9.9.9.9"
+      ]
+    }
+  ],
+  "expect": "unspecified hosts address for nas.lan: 0.0.0.0"
+}

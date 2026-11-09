@@ -695,6 +695,82 @@ function serverRules(s: Obj, path: string, groups: Map<string, Obj>, ctx: Routin
 }
 
 /**
+ * A hosts name as shoes keys it (dns/mod.rs:40-57 at v0.3.7): one trailing dot dropped,
+ * 1-253 characters, labels of letters, digits and `-` (not first or last), at most 63 each, and
+ * never an IP; lowercased. Null when shoes refuses it.
+ */
+export function canonicalHostname(name: string): string | null {
+  const n = name.endsWith('.') ? name.slice(0, -1) : name
+  if (n === '' || n.length > 253 || parseIp(n)) return null
+  const label = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
+  return n.split('.').every((l) => label.test(l)) ? n.toLowerCase() : null
+}
+
+/**
+ * The addresses a static host may not resolve to (config/fake_dns.rs:170-210, :283-290 at
+ * v0.3.7): with any fake IP pool, every pool and every TUN endpoint; with none, the TUN
+ * endpoints only while a TUN routes or hijacks DNS (`auto_route`, `dns_hijack: true`).
+ * A TUN's endpoints are its address, destination and `addresses` (fake_dns.rs:31-37).
+ */
+function reservedForHosts(pools: Net[], tuns: Map<string, Obj>): Net[] {
+  const endpoints: Net[] = []
+  let guarded = false
+  for (const tun of tuns.values()) {
+    if (tun.auto_route === true || tun.dns_hijack === true) guarded = true
+    const raw = [tun.address, tun.destination, ...asList(tun.addresses)]
+    for (const v of raw) {
+      const ip = typeof v === 'string' ? parseIp(v.split('/')[0]) : null
+      if (ip) {
+        const c = canonical(ip)
+        endpoints.push({ ...c, prefix: c.v6 ? 128n : 32n })
+      }
+    }
+  }
+  if (pools.length) return [...pools, ...endpoints]
+  return guarded ? endpoints : []
+}
+
+/** A group's fake IP pools as shoes would build them, for the hosts overlap (lenient: no checks). */
+function poolRanges(g: Obj | undefined): Net[] {
+  const v = g?.fake_ip
+  if (!fakeOn(v)) return []
+  const o: Obj = isObj(v) ? v : {}
+  const texts = ['ipv4_range' in o ? o.ipv4_range : DEFAULT_V4_RANGE, o.ipv6_range]
+  return texts.flatMap((t) => (typeof t === 'string' ? [parseCidr(t)].filter((n): n is Net => n !== null) : []))
+}
+
+/**
+ * The static hosts of a DNS group (StaticHosts, dns/hosts.rs:22-64 at v0.3.7): a map of
+ * hostname to one IP or a list. "invalid hosts hostname", "duplicate hosts hostname" (after
+ * canonicalising), "unspecified hosts address", and config/fake_dns.rs:170-300's "static hosts
+ * address overlaps an active fake IP range or TUN endpoint" for an address in `reserved`. An
+ * empty list is flagged as required (the panel is stricter, as for an empty name).
+ */
+function hostsRules(value: unknown, path: string, reserved: Net[], out: FieldProblem[]) {
+  if (!isObj(value)) return
+  const seen = new Map<string, string>()
+  for (const [name, ips] of Object.entries(value)) {
+    const at = join(path, name)
+    const key = canonicalHostname(name)
+    if (!key) out.push({ path: at, messageKey: msg('dns.hostsName'), params: { name } })
+    else if (seen.has(key)) out.push({ path: at, messageKey: msg('dns.hostsDuplicate'), params: { name, other: seen.get(key)! } })
+    else seen.set(key, name)
+    const list = Array.isArray(ips) ? ips : [ips]
+    if (Array.isArray(ips) && ips.length === 0) out.push({ path: at, messageKey: msg('required') })
+    list.forEach((ip, i) => {
+      const ipAt = Array.isArray(ips) ? join(at, String(i)) : at
+      if (ip === '') return out.push({ path: ipAt, messageKey: msg('required') })
+      const parsed = typeof ip === 'string' ? parseIp(ip) : null
+      // The schema flags a value that isn't an IP; the field rules name it for the card.
+      if (!parsed) return out.push({ path: ipAt, messageKey: msg('dns.hostsIp') })
+      const c = canonical(parsed)
+      if (c.n === 0n) out.push({ path: ipAt, messageKey: msg('dns.hostsUnspecified') })
+      else if (reserved.some((r) => contains(r, c))) out.push({ path: ipAt, messageKey: msg('dns.hostsReserved'), params: { ip: String(ip) } })
+    })
+  }
+}
+
+/**
  * The checks for one `dns_group` entry: at least one server, composition, each server's URL,
  * route, bootstrap and options, and fake IP. `ctx` holds every DNS group, client group and TUN
  * from all sources.
@@ -706,6 +782,9 @@ export function dnsGroupRules(entry: Obj, ctx: RoutingContext): FieldProblem[] {
   const groups = new Map(ctx.dnsGroups)
   if (own) groups.set(own, entry)
   const ranges = fakeOn(entry.fake_ip) ? fakeIpRules(entry, ctx, out) : []
+  // Every group's pool counts, this one's as written now (config/fake_dns.rs:174-181).
+  const pools = [...ranges, ...[...groups].filter(([name]) => name !== own).flatMap(([, g]) => poolRanges(g))]
+  hostsRules(entry.hosts, 'hosts', reservedForHosts(pools, ctx.tuns), out)
   const key = pick(entry, 'dns_servers', 'dns_server') ?? 'dns_servers'
   const value = entry[key]
   const servers = asList(value)

@@ -270,6 +270,55 @@ describe('dnsGroupRules', () => {
     expect(keys({ dns_group: 'g', dns_server: null })).toEqual([`dns_server:${d('serversEmpty')}`])
   })
 
+  describe('static hosts (dns/hosts.rs:22-64, builder.rs:888-900 at v0.3.7)', () => {
+    it('a map of hostname to one IP or a list passes, a trailing dot and IPv6 included', () => {
+      expect(keys(dns('system', { hosts: { 'nas.lan': '192.168.1.10', 'tv.home.arpa.': ['192.168.1.20', 'fd00::20'] } }))).toEqual([])
+    })
+
+    it('"invalid hosts hostname": labels of letters, digits and hyphens, never an IP', () => {
+      expect(keys(dns('system', { hosts: { 'bad_name.lan': '10.0.0.1', '-x.lan': '10.0.0.2', '10.0.0.3': '10.0.0.3', '': '10.0.0.4' } }))).toEqual([
+        `hosts.bad_name.lan:${d('hostsName')}`,
+        `hosts.-x.lan:${d('hostsName')}`,
+        `hosts.10.0.0.3:${d('hostsName')}`,
+        `hosts:${d('hostsName')}`,
+      ])
+    })
+
+    it('"duplicate hosts hostname" after canonicalising (case, a trailing dot)', () => {
+      expect(keys(dns('system', { hosts: { 'NAS.lan': '10.0.0.1', 'nas.lan.': '10.0.0.2' } }))).toEqual([`hosts.nas.lan.:${d('hostsDuplicate')}`])
+    })
+
+    it('"unspecified hosts address", an address that isn\'t one, and an empty list', () => {
+      expect(keys(dns('system', { hosts: { 'a.lan': '0.0.0.0', 'b.lan': ['::', '::ffff:0.0.0.0'], 'c.lan': 'nope', 'd.lan': [], 'e.lan': [''] } }))).toEqual([
+        `hosts.a.lan:${d('hostsUnspecified')}`,
+        `hosts.b.lan.0:${d('hostsUnspecified')}`,
+        `hosts.b.lan.1:${d('hostsUnspecified')}`,
+        `hosts.c.lan:${d('hostsIp')}`,
+        'hosts.d.lan:forms.problem.required',
+        'hosts.e.lan.0:forms.problem.required',
+      ])
+    })
+
+    it('"static hosts address overlaps an active fake IP range": any group\'s pool, this one\'s included', () => {
+      expect(keys(dns('system', { fake_ip: true, hosts: { 'a.lan': '198.18.0.5' } }))).toEqual([`hosts.a.lan:${d('hostsReserved')}`])
+      const c = withGroups({ dns_group: 'fake', dns_servers: 'system', fake_ip: { ipv4_range: '10.99.0.0/16', ipv6_range: 'fd99::/64' } })
+      expect(keys(dns('system', { hosts: { 'a.lan': ['10.99.1.1', 'fd99::1', '10.98.0.1'] } }), c)).toEqual([
+        `hosts.a.lan.0:${d('hostsReserved')}`,
+        `hosts.a.lan.1:${d('hostsReserved')}`,
+      ])
+      expect(keys(dns('system', { hosts: { 'a.lan': '198.18.0.5' } }))).toEqual([])
+    })
+
+    it('TUN addresses count with a fake IP pool, or while a TUN routes or hijacks DNS (config/fake_dns.rs:170-210)', () => {
+      const tun = (extra: E = {}) => ctx({ tuns: new Map([['tun0', { device_name: 'tun0', address: '10.233.0.1', destination: '10.233.0.2', netmask: '255.255.255.0', ...extra }]]) })
+      const hosts = dns('system', { hosts: { 'a.lan': ['10.233.0.1', '::ffff:10.233.0.2', '10.233.0.3'] } })
+      expect(keys(hosts, tun())).toEqual([])
+      const hit = [`hosts.a.lan.0:${d('hostsReserved')}`, `hosts.a.lan.1:${d('hostsReserved')}`]
+      expect(keys(hosts, tun({ dns_hijack: true }))).toEqual(hit)
+      expect(keys({ ...hosts, fake_ip: { ipv4_range: '10.98.0.0/15' } }, tun())).toEqual(hit)
+    })
+  })
+
   it('a name is required', () => {
     expect(keys({ dns_group: '', dns_servers: 'system' })).toEqual(['dns_group:forms.problem.required'])
   })

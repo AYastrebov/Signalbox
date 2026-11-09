@@ -15,6 +15,7 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
+import { readHosts } from '../../forms/hosts'
 import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalLimitsRules } from '../../forms/global-rules'
@@ -43,6 +44,7 @@ import AddressField from './AddressField.vue'
 import CertificateSourceForm from './CertificateSourceForm.vue'
 import DnsServersSection from './DnsServersSection.vue'
 import FakeIpSection from './FakeIpSection.vue'
+import HostsSection from './HostsSection.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
@@ -299,6 +301,8 @@ function itemsOf(e: Obj): unknown[] {
 const openedItems = itemsOf(props.modelValue)
 const itemsAsYaml =
   (props.kind === 'rule_group' && !openedItems.every(isRuleItem)) || (props.kind === 'rule_source_group' && !openedItems.every(isFileItem))
+// Hosts the cards can't show (not a map of IPs) stay a YAML field, unchanged.
+const dnsCustom = computed(() => (readHosts(entry.value.hosts) ? ['dns_servers', 'fake_ip', 'hosts'] : ['dns_servers', 'fake_ip']))
 const dnsGroupName = computed(() => (typeof entry.value.dns_group === 'string' ? entry.value.dns_group : ''))
 const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.rules.yaml', helpKey: sourceGroup.value ? 'forms.help.sourceGroupRules' : 'forms.help.ruleGroupRules' }))
 
@@ -325,9 +329,12 @@ defineExpose({ submit })
     <CertificateSourceForm v-if="certSource" :value="entry" :parts="parts" :fresh="!!fresh" @update="update" />
     <PemForm v-else-if="pem" :value="entry" :parts="parts" @update="update" />
     <LimitsForm v-else-if="limits" :value="entry" :parts="parts" @update="update" />
-    <FieldGroup v-else-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="['dns_servers', 'fake_ip']" @update="update">
+    <FieldGroup v-else-if="dnsGroup" :value="entry" :fields="fields" :parts="parts" :segments="[]" name="root" :custom="dnsCustom" @update="update">
       <template #field-dns_servers="{ fieldKey }">
         <DnsServersSection :value="entry[fieldKey]" :segments="[fieldKey]" :own="dnsGroupName" @update="update(withKey(entry, fieldKey, $event))" />
+      </template>
+      <template #field-hosts>
+        <HostsSection :value="entry.hosts" :segments="['hosts']" @update="update(withKey(entry, 'hosts', $event))" />
       </template>
       <template #field-fake_ip>
         <FakeIpSection :value="entry.fake_ip" :segments="['fake_ip']" @update="update(withKey(entry, 'fake_ip', $event))" />
