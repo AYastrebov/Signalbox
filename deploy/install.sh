@@ -24,7 +24,7 @@
 # The installer records what it created in
 # /var/lib/shoes-admin-installer/installed (`user shoes`, `dir /etc/shoes`,
 # `bin /usr/local/bin/...`, `licenses /usr/local/share/licenses/shoes`,
-# `unit ...`), and --uninstall / --purge remove only what that marker lists.
+# `unit ...`; `group shoes kept` when the user joined an existing group), and --uninstall / --purge remove only what that marker lists.
 # The marker and its directory are root-owned, outside anything the shoes user
 # can write, and never followed through a symlink.
 set -eu
@@ -65,6 +65,7 @@ USAGE_EOF
 # installers kept it in the shoes-owned data dir ($OLD_MARKER); that file is
 # only ever read (never written or chmodded) and only when it is a plain file.
 KNOWN_LINES="user shoes
+group shoes kept
 dir /etc/shoes
 bin /usr/local/bin/shoes
 bin /usr/local/bin/shoes-admin
@@ -196,6 +197,14 @@ refuse_foreign() { # path marker-line
 
 dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
+group_gid() { # name; prints the gid when the group exists
+  if command -v getent >/dev/null 2>&1; then
+    getent group "$1" | cut -d: -f3
+  else
+    sed -n "s/^$1:[^:]*:\([0-9]*\):.*/\1/p" /etc/group 2>/dev/null || true
+  fi
+}
+
 # Die unless the directory holding the shoes binary also holds its licences.
 check_licenses() { # dir tarball
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
@@ -259,11 +268,20 @@ uninstall() {
   fi
   created_user=0
   if owns "user shoes"; then created_user=1; fi
+  kept_gid=
+  if owns "group shoes kept"; then kept_gid=$(group_gid "$SVC_USER"); fi
   rm -rf "${DATA_DIR:?}"
   rm -f "$MARKER"
   rmdir "$MARKER_DIR" 2>/dev/null || true
   if [ "$created_user" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || deluser "$SVC_USER" 2>/dev/null || true
+    # userdel and deluser drop the user's same-named group with it. When that
+    # group was there before the install, put it back with its gid.
+    if [ -n "$kept_gid" ] && [ -z "$(group_gid "$SVC_USER")" ]; then
+      groupadd -g "$kept_gid" "$SVC_USER" 2>/dev/null ||
+        addgroup -S -g "$kept_gid" "$SVC_USER" 2>/dev/null ||
+        echo "install.sh: warning: could not restore group $SVC_USER (gid $kept_gid)" >&2
+    fi
   fi
   say "Removed shoes-admin, binaries, data and config"
 }
@@ -443,13 +461,26 @@ main() {
 
   # --- install ---------------------------------------------------------------
   created_user=0
+  kept_group=0
   if ! id "$SVC_USER" >/dev/null 2>&1; then
-    say "Creating system user $SVC_USER"
-    if command -v useradd >/dev/null 2>&1; then
-      useradd --system --user-group --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin "$SVC_USER"
+    # A `shoes` group without the user (left by another package, or made by
+    # hand) becomes the user's primary group instead of failing useradd.
+    if [ -n "$(group_gid "$SVC_USER")" ]; then
+      say "Creating system user $SVC_USER in the existing group $SVC_USER"
+      kept_group=1
     else
-      addgroup -S "$SVC_USER"
+      say "Creating system user $SVC_USER"
+    fi
+    if command -v useradd >/dev/null 2>&1; then
+      if [ "$kept_group" = 1 ]; then
+        useradd --system -g "$SVC_USER" --no-create-home --home-dir /nonexistent \
+          --shell /usr/sbin/nologin "$SVC_USER"
+      else
+        useradd --system --user-group --no-create-home --home-dir /nonexistent \
+          --shell /usr/sbin/nologin "$SVC_USER"
+      fi
+    else
+      if [ "$kept_group" = 0 ]; then addgroup -S "$SVC_USER"; fi
       adduser -S -G "$SVC_USER" -H -h /nonexistent -s /sbin/nologin "$SVC_USER"
     fi
     created_user=1
@@ -458,6 +489,7 @@ main() {
   install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$DATA_DIR"
   prepare_marker
   if [ "$created_user" = 1 ]; then record "user shoes"; fi
+  if [ "$kept_group" = 1 ]; then record "group shoes kept"; fi
 
   install -d -m 0755 "$BIN_DIR"
   install -m 0755 "$shoes_bin" "$BIN_DIR/shoes"

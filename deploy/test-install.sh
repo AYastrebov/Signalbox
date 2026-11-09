@@ -218,6 +218,22 @@ id shoes >/dev/null 2>&1 || fail "purge removed a user it did not create"
 userdel shoes
 ok "purge keeps a pre-existing shoes user"
 
+# 4j. an existing shoes group (no user) is used, not a reason to fail, and
+# --purge leaves it as it was
+groupadd --system shoes
+gid=$(getent group shoes | cut -d: -f3)
+G="$tmp/group"
+mkdir -p "$G"
+out=$(run_install_at "$G" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with an existing shoes group failed"; }
+[ "$(id -g shoes)" = "$gid" ] || fail "shoes user's group is $(id -g shoes), want the existing $gid"
+grep -qxF "user shoes" "$G/var/lib/shoes-admin-installer/installed" || fail "marker lacks 'user shoes'"
+grep -qxF "group shoes kept" "$G/var/lib/shoes-admin-installer/installed" || fail "marker lacks 'group shoes kept'"
+run_install_at "$G" --uninstall --purge >/dev/null 2>&1 || fail "purge with an existing group failed"
+! id shoes >/dev/null 2>&1 || fail "purge kept the shoes user it created"
+[ "$(getent group shoes | cut -d: -f3)" = "$gid" ] || fail "purge removed or changed the existing shoes group"
+groupdel shoes
+ok "existing shoes group used and kept"
+
 # 4f. existing shoes-admin binary / unit that are not ours are refused and kept
 for what in bin unit; do
   F="$tmp/foreign-$what"

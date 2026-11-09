@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `install.sh` removes its download folder when it is interrupted (Ctrl-C, a closed SSH session, `kill`), not only when it finishes, and exits with the signal's status.
+- `install.sh` no longer fails when a `shoes` group exists without a `shoes` user: it creates the user in that group, and `--uninstall --purge` leaves the group in place.
 
 ## [0.3.5] — 2026-11-09
 
