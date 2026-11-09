@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- shoes-admin writes `shoes-admin.toml` to a temporary 0600 file next to it, syncs it and renames it into place, so a crash or full disk mid-write no longer leaves a truncated config (and loses the controller secret).
+
 ## [0.3.5] — 2026-11-09
 
 ### Fixed
