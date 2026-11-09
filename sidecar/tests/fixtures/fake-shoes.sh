@@ -2,6 +2,10 @@
 # Stand-in for the shoes binary, driven by FAKE_SHOES_MODE.
 # As shoes 0.3.7: `-V` prints one line, `--version` three.
 if [ "$1" = "-V" ]; then
+  # Run through a symlink named shoes-version-hang, the probe never answers.
+  if [ "${0##*/}" = "shoes-version-hang" ]; then
+    exec sleep 100000
+  fi
   echo "shoes 0.3.7"
   exit 0
 fi
@@ -52,6 +56,40 @@ case "$mode" in
     sleep 0.1
     echo "INFO shoes: listening on 127.0.0.1:19090" >&2
     exec sleep 100000
+    ;;
+  orphan-pipes)
+    # Exits at once, leaving a sleeper that holds both pipes open.
+    sleep 100000 &
+    echo "grandchild=$!"
+    echo "shoes: fake exit" >&2
+    exit 3
+    ;;
+  group)
+    # Ready, with a sleeper that ignores nothing but holds no pipes; only a
+    # signal to the whole group reaches it.
+    sleep 100000 >/dev/null 2>&1 &
+    echo "grandchild=$!"
+    echo "Servers ready"
+    wait
+    ;;
+  term-flood)
+    # On SIGTERM, prints far more than a pipe holds, then exits 0: it only
+    # gets there if its output is read during the TERM grace.
+    on_term() {
+      i=0
+      while [ "$i" -lt 4000 ]; do
+        echo "flushing $i ................................................"
+        i=$((i + 1))
+      done
+      echo "bye"
+      exit 0
+    }
+    trap on_term TERM
+    echo "Servers ready"
+    while :; do
+      sleep 1 >/dev/null 2>&1 &
+      wait $!
+    done
     ;;
   badutf8)
     printf 'x\377y\n'
