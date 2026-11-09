@@ -10,7 +10,6 @@ export function safeRedirect(redirect: unknown, fallback = '/'): string {
   if (typeof redirect !== 'string') return fallback
   if (!redirect.startsWith('/') || redirect.startsWith('//')) return fallback
   // Browsers treat a backslash as a slash and drop tabs and newlines in URLs.
-  // eslint-disable-next-line no-control-regex
   if (/[\\\u0000-\u001f\u007f]/.test(redirect)) return fallback
   try {
     if (new URL(redirect, PROBE_ORIGIN).origin !== PROBE_ORIGIN) return fallback
