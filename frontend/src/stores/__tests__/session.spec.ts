@@ -165,8 +165,30 @@ describe('session store', () => {
 
     useEntryDraft('new').save({ name: 'again' })
     fetchMock.mockResolvedValueOnce(json(500, { message: 'down' }))
-    await expect(s.logout()).rejects.toThrow('down')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await s.logout()).toBe(false)
+    warn.mockRestore()
     expect(useEntryDraft('new').load()).toBeNull()
     localStorage.removeItem('unrelated')
+  })
+
+  it('a failed sign-out still clears this tab\'s session and never rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const s = useSessionStore()
+      s.username = 'admin'
+      s.features = ['config-apply']
+      fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      expect(await s.logout()).toBe(false)
+      expect(s.username).toBeNull()
+      expect(s.features).toEqual([])
+
+      s.username = 'admin'
+      fetchMock.mockResolvedValueOnce(json(204))
+      expect(await s.logout()).toBe(true)
+      expect(s.username).toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

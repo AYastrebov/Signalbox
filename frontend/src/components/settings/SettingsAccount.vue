@@ -51,11 +51,9 @@ async function submit() {
 }
 
 async function signOut() {
-  try {
-    await session.logout()
-  } finally {
-    router.push({ name: 'login' })
-  }
+  // logout() never rejects and clears this tab's session even when the hub doesn't answer.
+  await session.logout()
+  await router.push({ name: 'login' })
 }
 </script>
 

@@ -92,14 +92,25 @@ export const useSessionStore = defineStore('session', () => {
     await loadFeatures()
   }
 
-  async function logout(): Promise<void> {
-    // Unsaved entry forms hold passwords and keys in plain text: they go even if the hub
-    // doesn't answer, since the operator is leaving this browser.
+  /**
+   * Sign out. Never rejects: this tab's session state goes even if the hub doesn't
+   * answer, since the operator is leaving, and the guard must not bounce them back.
+   * Resolves false when the hub didn't confirm (its cookie may outlive the tab's state).
+   */
+  async function logout(): Promise<boolean> {
+    // Unsaved entry forms hold passwords and keys in plain text: they go too.
     clearEntryDrafts()
-    await authFetch('/auth/logout', { method: 'POST' })
-    username.value = null
-    features.value = []
-    dirs.value = null
+    try {
+      await authFetch('/auth/logout', { method: 'POST' })
+      return true
+    } catch (e) {
+      console.warn('Sign-out request failed; signed out in this tab only', e)
+      return false
+    } finally {
+      username.value = null
+      features.value = []
+      dirs.value = null
+    }
   }
 
   async function changePassword(current: string, next: string): Promise<void> {

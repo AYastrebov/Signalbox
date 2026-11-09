@@ -88,6 +88,19 @@ describe('hub guard', () => {
     expect(useSessionStore().unreachable).toBe(false)
   })
 
+  it('a sign-out the hub never answers still lands on login and stays there', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockResolvedValueOnce(meOk())
+    const router = await load()
+    await router.push('/settings')
+    const { useSessionStore } = await import('../../stores/session')
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await useSessionStore().logout()).toBe(false)
+    await router.push({ name: 'login' })
+    expect(router.currentRoute.value.name).toBe('login')
+    warn.mockRestore()
+  })
+
   it('refreshes once per page load', async () => {
     fetchMock.mockResolvedValue(meOk())
     const router = await load()

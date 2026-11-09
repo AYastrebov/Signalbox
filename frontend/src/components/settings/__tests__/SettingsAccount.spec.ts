@@ -22,7 +22,7 @@ function setup() {
   setActivePinia(createPinia())
   const session = useSessionStore()
   session.username = 'admin'
-  const logout = vi.spyOn(session, 'logout').mockResolvedValue()
+  const logout = vi.spyOn(session, 'logout').mockResolvedValue(true)
   const changePassword = vi.spyOn(session, 'changePassword').mockResolvedValue()
   const refresh = vi.spyOn(session, 'refresh').mockResolvedValue(true)
   const wrapper = mount(SettingsAccount)
@@ -50,6 +50,14 @@ describe('SettingsAccount', () => {
     await wrapper.find('[data-test=sign-out]').trigger('click')
     await flushPromises()
     expect(logout).toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith({ name: 'login' })
+  })
+
+  it('goes to login when the hub did not confirm the sign-out', async () => {
+    const { wrapper, logout } = setup()
+    logout.mockResolvedValueOnce(false)
+    await wrapper.find('[data-test=sign-out]').trigger('click')
+    await flushPromises()
     expect(push).toHaveBeenCalledWith({ name: 'login' })
   })
 
