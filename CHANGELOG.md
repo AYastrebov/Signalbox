@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] — 2026-11-09
+
 ### Fixed
 - shoes-admin refuses to open a database with a newer schema than it knows (after a downgrade, say) instead of running on it, and names both versions. Before migrating an existing database it writes a snapshot, `admin.db.pre-v<N>`, with SQLite's backup API (mode 0600, the newest three kept); if the snapshot fails, the migration doesn't run.
 - A tab left open across an upgrade (`install.sh --upgrade`, a new image, a swapped binary) no longer dies on the next page it opens: the old build's chunks are gone, so the panel now offers "shoes-admin was updated. Reload to use the new version." with a Reload button that opens the page asked for. It never reloads by itself. In hub mode the panel also re-reads `/status` every minute while the tab is visible (and when it comes back into view) and offers the reload when `admin_version` changes; a restart of the same version shows nothing.
@@ -215,7 +217,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.1...v0.3.2
