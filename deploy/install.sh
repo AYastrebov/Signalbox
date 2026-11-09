@@ -24,7 +24,7 @@
 # The installer records what it created in
 # /var/lib/shoes-admin-installer/installed (`user shoes`, `dir /etc/shoes`,
 # `bin /usr/local/bin/...`, `licenses /usr/local/share/licenses/shoes`,
-# `unit ...`), and --uninstall / --purge remove only what that marker lists.
+# `unit ...`; `group shoes kept` when the user joined an existing group), and --uninstall / --purge remove only what that marker lists.
 # The marker and its directory are root-owned, outside anything the shoes user
 # can write, and never followed through a symlink.
 set -eu
@@ -41,6 +41,7 @@ SVC_USER=shoes
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
+warn() { echo "install.sh: warning: $*" >&2; }
 
 usage() {
   cat <<'USAGE_EOF'
@@ -52,7 +53,8 @@ Bare-metal installer for the shoes-admin sidecar (panel hub + shoes supervisor).
   --uninstall    remove the service and the binaries this script installed
   --purge        with --uninstall: also delete the data, the config files it
                  wrote and the shoes user if this script created it
-  --listen ADDR  panel listen address for the first install (default 0.0.0.0:8443)
+  --listen ADDR  panel listen address for the first install (default
+                 0.0.0.0:8443); ignored, with a warning, once a config exists
   --no-systemd   install the unit but do not enable or start it
 USAGE_EOF
 }
@@ -65,6 +67,7 @@ USAGE_EOF
 # installers kept it in the shoes-owned data dir ($OLD_MARKER); that file is
 # only ever read (never written or chmodded) and only when it is a plain file.
 KNOWN_LINES="user shoes
+group shoes kept
 dir /etc/shoes
 bin /usr/local/bin/shoes
 bin /usr/local/bin/shoes-admin
@@ -196,6 +199,21 @@ refuse_foreign() { # path marker-line
 
 dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
+# One line per file the service runs from: its SHA-256, or "none".
+installed_state() {
+  for f in "$BIN_DIR/shoes" "$BIN_DIR/shoes-admin" "$UNIT"; do
+    if [ -f "$f" ]; then sha256_of "$f"; else echo none; fi
+  done
+}
+
+group_gid() { # name; prints the gid when the group exists
+  if command -v getent >/dev/null 2>&1; then
+    getent group "$1" | cut -d: -f3
+  else
+    sed -n "s/^$1:[^:]*:\([0-9]*\):.*/\1/p" /etc/group 2>/dev/null || true
+  fi
+}
+
 # Die unless the directory holding the shoes binary also holds its licences.
 check_licenses() { # dir tarball
   for f in LICENSE THIRD_PARTY_NOTICES.md; do
@@ -216,6 +234,53 @@ install_licenses() { # dir
   cp -R "$WORK/lic" "$LIC_DIR"
   chmod -R u+rwX,go+rX,go-w "$LIC_DIR"
   record "$LIC_LINE"
+}
+
+# Refuse a path that is absolute or has a `..` component.
+check_member_path() { # path tarball what
+  case "$1" in
+    /*) die "$2 has an absolute $3 ($1); refusing to extract it" ;;
+    .. | ../* | */.. | */../*) die "$2 has a $3 with '..' ($1); refusing to extract it" ;;
+  esac
+}
+
+# Extract <tarball> into the empty <dir> after checking its listing: no
+# absolute paths, no `..` components, and no link whose target is absolute or
+# has a `..` (a relative target without one stays inside <dir>). The checks
+# read the plain and the verbose listing, which GNU tar, busybox tar and
+# bsdtar all print the same way for this; --no-same-owner keeps root from
+# restoring the archive's owners.
+safe_extract() { # tarball dir
+  names=$(tar -tzf "$1") || die "cannot list $1"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    check_member_path "$name" "$1" "path"
+  done <<NAMES_EOF
+$names
+NAMES_EOF
+  long=$(tar -tvzf "$1") || die "cannot list $1"
+  while IFS= read -r line; do
+    case "$line" in
+      *" -> "*) check_member_path "${line##* -> }" "$1" "link target" ;;
+      *" link to "*) check_member_path "${line##* link to }" "$1" "link target" ;;
+      [lh]*) die "$1 has a link this script cannot check ($line); refusing to extract it" ;;
+    esac
+  done <<LONG_EOF
+$long
+LONG_EOF
+  tar --no-same-owner -xzf "$1" -C "$2"
+}
+
+# Remove the download/extract dir. Runs at most once: it clears $WORK.
+cleanup_work() {
+  if [ -n "${WORK:-}" ]; then rm -rf "$WORK"; fi
+  WORK=
+}
+
+on_signal() { # exit-status
+  trap - EXIT HUP INT TERM
+  cleanup_work
+  exit "$1"
 }
 
 # --- uninstall ---------------------------------------------------------------
@@ -247,11 +312,20 @@ uninstall() {
   fi
   created_user=0
   if owns "user shoes"; then created_user=1; fi
+  kept_gid=
+  if owns "group shoes kept"; then kept_gid=$(group_gid "$SVC_USER"); fi
   rm -rf "${DATA_DIR:?}"
   rm -f "$MARKER"
   rmdir "$MARKER_DIR" 2>/dev/null || true
   if [ "$created_user" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
     userdel "$SVC_USER" 2>/dev/null || deluser "$SVC_USER" 2>/dev/null || true
+    # userdel and deluser drop the user's same-named group with it. When that
+    # group was there before the install, put it back with its gid.
+    if [ -n "$kept_gid" ] && [ -z "$(group_gid "$SVC_USER")" ]; then
+      groupadd -g "$kept_gid" "$SVC_USER" 2>/dev/null ||
+        addgroup -S -g "$kept_gid" "$SVC_USER" 2>/dev/null ||
+        echo "install.sh: warning: could not restore group $SVC_USER (gid $kept_gid)" >&2
+    fi
   fi
   say "Removed shoes-admin, binaries, data and config"
 }
@@ -384,7 +458,12 @@ main() {
   ADMIN_ASSET="shoes-admin-${SHOES_ADMIN_VERSION}-${ARCH}-unknown-linux-musl.tar.gz"
 
   WORK=$(mktemp -d)
-  trap 'rm -rf "${WORK:?}"' EXIT
+  # dash runs the EXIT trap on exit but not when a signal kills it, so trap
+  # HUP, INT and TERM too: clean up once, then exit with 128+signal.
+  trap cleanup_work EXIT
+  trap 'on_signal 129' HUP
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
 
   # --- fetch and verify ------------------------------------------------------
   if [ -n "${SHOES_TARBALL:-}" ]; then
@@ -416,8 +495,8 @@ main() {
   fi
 
   mkdir "$WORK/shoes" "$WORK/admin"
-  tar -xzf "$shoes_tgz" -C "$WORK/shoes"
-  tar -xzf "$admin_tgz" -C "$WORK/admin"
+  safe_extract "$shoes_tgz" "$WORK/shoes"
+  safe_extract "$admin_tgz" "$WORK/admin"
   shoes_bin=$(find "$WORK/shoes" -type f -name shoes | head -n1)
   admin_bin=$(find "$WORK/admin" -type f -name shoes-admin | head -n1)
   [ -n "$shoes_bin" ] || die "no shoes binary in $shoes_tgz"
@@ -425,14 +504,28 @@ main() {
   check_licenses "$(dirname "$shoes_bin")" "$shoes_tgz"
 
   # --- install ---------------------------------------------------------------
+  state_before=$(installed_state)
   created_user=0
+  kept_group=0
   if ! id "$SVC_USER" >/dev/null 2>&1; then
-    say "Creating system user $SVC_USER"
-    if command -v useradd >/dev/null 2>&1; then
-      useradd --system --user-group --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin "$SVC_USER"
+    # A `shoes` group without the user (left by another package, or made by
+    # hand) becomes the user's primary group instead of failing useradd.
+    if [ -n "$(group_gid "$SVC_USER")" ]; then
+      say "Creating system user $SVC_USER in the existing group $SVC_USER"
+      kept_group=1
     else
-      addgroup -S "$SVC_USER"
+      say "Creating system user $SVC_USER"
+    fi
+    if command -v useradd >/dev/null 2>&1; then
+      if [ "$kept_group" = 1 ]; then
+        useradd --system -g "$SVC_USER" --no-create-home --home-dir /nonexistent \
+          --shell /usr/sbin/nologin "$SVC_USER"
+      else
+        useradd --system --user-group --no-create-home --home-dir /nonexistent \
+          --shell /usr/sbin/nologin "$SVC_USER"
+      fi
+    else
+      if [ "$kept_group" = 0 ]; then addgroup -S "$SVC_USER"; fi
       adduser -S -G "$SVC_USER" -H -h /nonexistent -s /sbin/nologin "$SVC_USER"
     fi
     created_user=1
@@ -441,6 +534,7 @@ main() {
   install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$DATA_DIR"
   prepare_marker
   if [ "$created_user" = 1 ]; then record "user shoes"; fi
+  if [ "$kept_group" = 1 ]; then record "group shoes kept"; fi
 
   install -d -m 0755 "$BIN_DIR"
   install -m 0755 "$shoes_bin" "$BIN_DIR/shoes"
@@ -456,18 +550,25 @@ main() {
   fi
 
   # --- init (first install only) ---------------------------------------------
-  if [ "$MODE" = install ]; then
-    if [ -f "$DATA_DIR/shoes-admin.toml" ]; then
-      say "Existing configuration found in $DATA_DIR; skipping init"
+  if [ "$MODE" = install ] && [ ! -f "$DATA_DIR/shoes-admin.toml" ]; then
+    say "Initialising"
+    if [ -n "$LISTEN" ]; then
+      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+        --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes" --listen "$LISTEN"
     else
-      say "Initialising"
-      if [ -n "$LISTEN" ]; then
-        run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
-          --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes" --listen "$LISTEN"
-      else
-        run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
-          --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes"
-      fi
+      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+        --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes"
+    fi
+  else
+    if [ "$MODE" = install ]; then
+      say "Existing configuration found in $DATA_DIR; skipping init"
+    fi
+    # The address lives in shoes-admin.toml, which only init writes; the
+    # installer never edits it.
+    if [ -n "$LISTEN" ]; then
+      warn "--listen $LISTEN is ignored: it only applies to a first install," \
+        "and the installer does not edit $DATA_DIR/shoes-admin.toml. To move" \
+        "the panel, set listen in that file and restart shoes-admin."
     fi
   fi
 
@@ -480,6 +581,16 @@ main() {
     if [ "$MODE" = upgrade ]; then
       systemctl restart shoes-admin
       say "Upgraded and restarted shoes-admin"
+    elif systemctl is-active --quiet shoes-admin; then
+      # A plain re-install over a running service: `enable --now` would leave
+      # the old binaries running, so restart when anything it runs changed.
+      systemctl enable shoes-admin
+      if [ "$(installed_state)" != "$state_before" ]; then
+        systemctl restart shoes-admin
+        say "Restarted shoes-admin on the new binaries (journalctl -u shoes-admin)"
+      else
+        say "shoes-admin is running; nothing changed, so it was not restarted"
+      fi
     else
       systemctl enable --now shoes-admin
       say "shoes-admin is running (journalctl -u shoes-admin)"

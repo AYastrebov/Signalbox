@@ -168,6 +168,44 @@ set -e
 case "$bad_out" in *"checksum mismatch for shoes-admin"*) ok "shoes-admin checksum mismatch rejected" ;; *) echo "$bad_out"; fail "no shoes-admin 'checksum mismatch'" ;; esac
 [ ! -e "$tmp/badsum/usr/local/bin/shoes-admin" ] || fail "shoes-admin installed despite mismatch"
 
+# 3c. a shoes-admin tarball (with a matching .sha256) holding an absolute
+# path, a `..` path or a link out of the extract dir is refused before tar
+# writes anything. GNU tar's -P keeps such names as they are.
+ev="$tmp/evil-src"
+mkdir -p "$ev/in"
+tar -xzf "$SHOES_ADMIN_TARBALL" -C "$ev/in"
+printf 'escaped\n' >"$ev/escape"
+for kind in absolute dotdot link-abs link-dotdot; do
+  t="$tmp/evil-$kind.tar.gz"
+  case "$kind" in
+    absolute) tar -czPf "$t" -C "$ev/in" shoes-admin "$ev/escape" ;;
+    dotdot) tar -czPf "$t" -C "$ev/in" shoes-admin ../escape ;;
+    link-abs)
+      ln -s /etc "$ev/in/out"
+      tar -czf "$t" -C "$ev/in" shoes-admin out
+      rm "$ev/in/out"
+      ;;
+    link-dotdot)
+      ln -s ../.. "$ev/in/out"
+      tar -czf "$t" -C "$ev/in" shoes-admin out
+      rm "$ev/in/out"
+      ;;
+  esac
+  (cd "$tmp" && sha256sum "evil-$kind.tar.gz" >"evil-$kind.tar.gz.sha256")
+  rm -f "$ev/escape"
+  set +e
+  ev_out=$(PREFIX="$tmp/evil-$kind" SHOES_TARBALL="$SHOES_TARBALL" SHOES_ADMIN_TARBALL="$t" \
+    SHOES_ADMIN_VERSION=0.0.0-test sh "$INSTALL" --no-systemd 2>&1)
+  rc=$?
+  set -e
+  [ "$rc" -ne 0 ] || fail "shoes-admin tarball with a $kind entry was accepted"
+  case "$ev_out" in *"refusing to extract it"*) ;; *) echo "$ev_out"; fail "wrong $kind refusal message" ;; esac
+  [ ! -e "$ev/escape" ] || fail "$kind entry was extracted"
+  [ ! -e "$tmp/evil-$kind/usr/local/bin/shoes-admin" ] || fail "installed despite a $kind entry"
+  printf 'escaped\n' >"$ev/escape"
+  ok "shoes-admin tarball refused: $kind entry"
+done
+
 # 4. uninstall --purge
 run_install --uninstall --purge >/dev/null 2>&1 || fail "uninstall exited non-zero"
 left=$(find "$P" ! -type d)
@@ -217,6 +255,22 @@ id shoes >/dev/null 2>&1 || fail "purge removed a user it did not create"
 [ -z "$(find "$U" ! -type d)" ] || fail "files left after purge: $(find "$U" ! -type d)"
 userdel shoes
 ok "purge keeps a pre-existing shoes user"
+
+# 4j. an existing shoes group (no user) is used, not a reason to fail, and
+# --purge leaves it as it was
+groupadd --system shoes
+gid=$(getent group shoes | cut -d: -f3)
+G="$tmp/group"
+mkdir -p "$G"
+out=$(run_install_at "$G" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with an existing shoes group failed"; }
+[ "$(id -g shoes)" = "$gid" ] || fail "shoes user's group is $(id -g shoes), want the existing $gid"
+grep -qxF "user shoes" "$G/var/lib/shoes-admin-installer/installed" || fail "marker lacks 'user shoes'"
+grep -qxF "group shoes kept" "$G/var/lib/shoes-admin-installer/installed" || fail "marker lacks 'group shoes kept'"
+run_install_at "$G" --uninstall --purge >/dev/null 2>&1 || fail "purge with an existing group failed"
+! id shoes >/dev/null 2>&1 || fail "purge kept the shoes user it created"
+[ "$(getent group shoes | cut -d: -f3)" = "$gid" ] || fail "purge removed or changed the existing shoes group"
+groupdel shoes
+ok "existing shoes group used and kept"
 
 # 4f. existing shoes-admin binary / unit that are not ours are refused and kept
 for what in bin unit; do
@@ -316,5 +370,80 @@ rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "armv7l accepted"
 case "$arch_out" in *"Unsupported architecture: armv7l (x86_64 and aarch64 only)"*) ok "unsupported arch refused" ;; *) fail "wrong arch message: $arch_out" ;; esac
+
+# 6. a TERM while the installer works removes its temp dir and exits 143
+# (dash runs no EXIT trap when a signal kills it). A fake tar signals that
+# the installer has reached extraction, then holds it there for a moment.
+mkdir "$tmp/sigbin" "$tmp/sigtmp"
+chmod 1777 "$tmp/sigtmp"
+real_tar=$(command -v tar)
+printf '#!/bin/sh\ntouch "%s/ready"\nsleep 2\nexec "%s" "$@"\n' "$tmp" "$real_tar" >"$tmp/sigbin/tar"
+chmod +x "$tmp/sigbin/tar"
+PATH="$tmp/sigbin:$PATH" TMPDIR="$tmp/sigtmp" PREFIX="$tmp/sig" SHOES_TARBALL="$SHOES_TARBALL" \
+  SHOES_ADMIN_TARBALL="$SHOES_ADMIN_TARBALL" SHOES_ADMIN_VERSION=0.0.0-test \
+  sh "$INSTALL" --no-systemd >"$tmp/sig.log" 2>&1 &
+sig_pid=$!
+i=0
+while [ ! -e "$tmp/ready" ]; do
+  i=$((i + 1))
+  [ "$i" -le 100 ] || { kill "$sig_pid" 2>/dev/null; cat "$tmp/sig.log"; fail "installer never reached tar"; }
+  sleep 0.1
+done
+kill -TERM "$sig_pid"
+set +e
+wait "$sig_pid"
+rc=$?
+set -e
+[ "$rc" = 143 ] || { cat "$tmp/sig.log"; fail "TERM exit status is $rc, want 143"; }
+[ -z "$(ls -A "$tmp/sigtmp")" ] || fail "temp dir left after TERM: $(ls -A "$tmp/sigtmp")"
+[ ! -e "$tmp/sig/usr/local/bin/shoes" ] || fail "installed despite TERM"
+ok "TERM cleans up and exits 143"
+
+# 7. with systemd (a fake systemctl that logs its calls): a plain re-install
+# over a running service restarts it only when a binary changed, and
+# --listen over an existing config warns instead of being dropped silently
+R="$tmp/rerun"
+mkdir -p "$R" "$tmp/sysbin"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n[ "$1" != is-active ] || exit "$(cat "%s/active")"\n' \
+  "$tmp" "$tmp" >"$tmp/sysbin/systemctl"
+chmod +x "$tmp/sysbin/systemctl"
+run_sys() { # admin-tarball [args...]
+  sys_tgz=$1
+  shift
+  : >"$tmp/systemctl.log"
+  PATH="$tmp/sysbin:$PATH" PREFIX="$R" SHOES_TARBALL="$SHOES_TARBALL" SHOES_ADMIN_TARBALL="$sys_tgz" \
+    SHOES_ADMIN_VERSION=0.0.0-test sh "$INSTALL" "$@"
+}
+# A second shoes-admin tarball with a different binary.
+mkdir "$tmp/admin2"
+tar -xzf "$SHOES_ADMIN_TARBALL" -C "$tmp/admin2"
+printf '\n' >>"$tmp/admin2/shoes-admin"
+tar -czf "$tmp/admin2.tar.gz" -C "$tmp/admin2" shoes-admin
+(cd "$tmp" && sha256sum admin2.tar.gz >admin2.tar.gz.sha256)
+
+echo 3 >"$tmp/active"
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "systemd install failed"; }
+grep -qx 'enable --now shoes-admin' "$tmp/systemctl.log" || { cat "$tmp/systemctl.log"; fail "first install did not enable --now"; }
+! grep -q '^restart' "$tmp/systemctl.log" || fail "first install restarted the service"
+toml_before=$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")
+
+echo 0 >"$tmp/active"
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --listen 127.0.0.1:9443 2>&1) || { echo "$out"; fail "same-binary re-install failed"; }
+! grep -q '^restart' "$tmp/systemctl.log" || fail "re-install with the same binaries restarted the service"
+case "$out" in *"--listen 127.0.0.1:9443 is ignored"*) ;; *) echo "$out"; fail "no warning for an ignored --listen" ;; esac
+[ "$toml_before" = "$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")" ] || fail "re-install changed the toml"
+ok "re-install with the same binaries does not restart; --listen warns"
+
+out=$(run_sys "$tmp/admin2.tar.gz" 2>&1) || { echo "$out"; fail "new-binary re-install failed"; }
+grep -qx 'restart shoes-admin' "$tmp/systemctl.log" || { cat "$tmp/systemctl.log"; fail "re-install with a new binary did not restart"; }
+cmp -s "$R/usr/local/bin/shoes-admin" "$tmp/admin2/shoes-admin" || fail "new binary not installed"
+ok "re-install with a new binary restarts the running service"
+
+out=$(run_sys "$SHOES_ADMIN_TARBALL" --upgrade --listen 127.0.0.1:9443 2>&1) || { echo "$out"; fail "upgrade failed"; }
+case "$out" in *"--listen 127.0.0.1:9443 is ignored"*) ;; *) echo "$out"; fail "no warning for --upgrade --listen" ;; esac
+[ "$toml_before" = "$(sha256sum "$R/var/lib/shoes-admin/shoes-admin.toml")" ] || fail "upgrade changed the toml"
+ok "--upgrade --listen warns and keeps the toml"
+run_sys "$SHOES_ADMIN_TARBALL" --uninstall --purge >/dev/null 2>&1 || fail "purge after the systemd test failed"
 
 echo "PASS: install.sh"
