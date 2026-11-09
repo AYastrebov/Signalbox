@@ -273,10 +273,14 @@ function view(): ConfigView {
   }
 }
 
+/** As the hub's: random per start, here per page load. */
+const INSTANCE_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+
 function status() {
   const current = live()
   return {
     admin_version: 'mock',
+    instance_id: INSTANCE_ID,
     mode: 'hub',
     shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.7', last_error: null },
     features: [

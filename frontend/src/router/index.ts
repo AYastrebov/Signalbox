@@ -6,6 +6,7 @@ import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
 import { loadAreas, t, type LazyArea } from '../i18n'
+import { isChunkLoadError, offerReload } from '../lib/app-update'
 
 // The Configure pages' strings (the forms, Listeners and Exits areas) load with
 // their view, in parallel, and the route renders once both are in. The Routing,
@@ -188,6 +189,14 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresUnlock && !auth.isReady) {
     return { name: 'unlock', query: { redirect: to.fullPath } }
   }
+})
+
+// A lazy view whose chunk is gone (the hub or the image was upgraded under this tab): the
+// navigation stops where it was and the shell offers a reload that opens the page asked for.
+// Registering a handler silences vue-router's own logging, so anything else is logged here.
+router.onError((error, to) => {
+  if (isChunkLoadError(error)) offerReload(to.fullPath)
+  else console.error(error)
 })
 
 export default router

@@ -47,6 +47,14 @@ pub struct AppState {
     pub generate_timeout: Duration,
     /// Fetches ACME directories for `generate/acme-terms`.
     pub acme: crate::acme_terms::AcmeFetch,
+    /// A random id for this `serve` process, reported by `/status` so an open
+    /// tab can tell a restart from an upgrade (with `admin_version`). Not secret.
+    pub instance_id: Arc<str>,
+}
+
+/// A fresh [`AppState::instance_id`]: 16 hex characters from the OS RNG.
+pub fn new_instance_id() -> Arc<str> {
+    hex::encode(crate::accounts::random_bytes(8)).into()
 }
 
 /// Default for [`AppState::session_recheck`].

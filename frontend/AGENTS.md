@@ -41,6 +41,9 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 | Controller | server registry (`stores/server`), URL + secret in the browser | `<base href>` + `api/v1/hosts/local/controller` on the hub, no secret in the browser |
 | 401 / dropped socket | — | `lib/session-expiry.ts` → `confirmSignedOut()` re-checks `/auth/me` before redirecting |
 | Status | — | `lib/hub-api.ts` → `fetchHubStatus()` (`/api/v1/status`) |
+| Update banner | chunk failures only | chunk failures, and `/status` `admin_version` polled |
+
+**The update banner.** The hub serves only the current build's chunks (`assets/*`, immutable-cached, a missing one a bare 404), so a tab open across an upgrade fails its next lazy import. `lib/app-update.ts` holds the state: `main.ts` installs a `vite:preloadError` listener before anything loads (it calls `preventDefault`, so Vite's import resolves to `undefined` instead of throwing: a caller that reads a dynamic import must let that land in its failure branch, as `ReviewDialog`'s secrets import and `i18n` `loadFile` do), and `router.onError` offers the reload for a chunk error (`isChunkLoadError`), remembering the route asked for, and logs anything else (a handler silences vue-router's own logging). `components/common/UpdateBanner.vue`, in `App.vue` on every layout, shows `common.update.*` (a static area) in a polite live region that never takes focus, with Later and Reload; Reload opens the remembered route, else reloads in place. Nothing reloads by itself. Hub mode only, the banner also runs `useHubUpdateWatch()`: while signed in and visible it re-reads `/status` every `UPDATE_POLL_MS` (60 s) and at once when the tab comes back into view, never in a hidden tab; `noteHubStatus` takes the first reply (the session store's sign-in read) as the tab's baseline, kept across sign-out since the bundle doesn't change, and offers the reload once per newer `admin_version`; a new `instance_id` with the same version is a restart of the same build, whose chunks still exist, so it shows nothing. A 401 goes to `confirmSignedOut`; any other failure waits for the next tick.
 
 `lib/endpoint.ts` → `resolveEndpoint()` is the one place REST and streams get their base URL and token, so both always target the same host. Never build controller URLs anywhere else.
 
@@ -65,10 +68,11 @@ src/
 │   ├── useEntryDraft.ts     An unsaved entry form in this browser (best-effort localStorage), namespaced by page
 │   ├── useEntriesPage.ts    An entries page's form, drafts, focus return; useEntriesReview.ts: review, apply, row actions, Adopt
 │   ├── useNow.ts            Refcounted reactive clock
+│   ├── useHubUpdateWatch.ts Hub: /status poll while visible and signed in, for the update banner
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
-│   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList, ActionMenu (a row's More menu; menu-place)
+│   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList, ActionMenu (a row's More menu; menu-place), UpdateBanner (the shell's reload offer)
 │   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
 │   ├── proxies/             GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
 │   ├── rules/               RulesSection, RuleTargetChip
@@ -104,7 +108,8 @@ src/
 │                            (JSON Schema walker for the editor and forms), session-expiry, api-error,
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations,
 │                            paths (the one resolver for entry paths: rule checks and resolved-path displays),
-│                            focus-return (focus back to a control that disabled itself while its dialog was open)
+│                            focus-return (focus back to a control that disabled itself while its dialog was open),
+│                            app-update (the update banner's state: chunk errors, the /status version baseline)
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
 ├── router/                  15 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings

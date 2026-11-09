@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - shoes-admin refuses to open a database with a newer schema than it knows (after a downgrade, say) instead of running on it, and names both versions. Before migrating an existing database it writes a snapshot, `admin.db.pre-v<N>`, with SQLite's backup API (mode 0600, the newest three kept); if the snapshot fails, the migration doesn't run.
+- A tab left open across an upgrade (`install.sh --upgrade`, a new image, a swapped binary) no longer dies on the next page it opens: the old build's chunks are gone, so the panel now offers "shoes-admin was updated. Reload to use the new version." with a Reload button that opens the page asked for. It never reloads by itself. In hub mode the panel also re-reads `/status` every minute while the tab is visible (and when it comes back into view) and offers the reload when `admin_version` changes; a restart of the same version shows nothing.
+
+### Added
+- Hub: `/status` reports `instance_id`, a random id for each `serve` start.
 
 ## [0.3.4] — 2026-11-08
 

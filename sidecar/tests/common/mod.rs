@@ -152,6 +152,7 @@ async fn ctx_full(
         session_recheck: recheck,
         generate_timeout,
         acme,
+        instance_id: shoes_admin::http::new_instance_id(),
     };
     Ctx {
         app: router(state, Assets::Dir(dir.path().to_path_buf())),

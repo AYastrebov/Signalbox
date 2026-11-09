@@ -81,10 +81,14 @@ watch(
   () => props.open && masking.value,
   (need) => {
     if (!need || maskSecrets.value) return
-    import('../../forms/secrets').then(
-      (m) => (maskSecrets.value = m.maskSecrets),
-      () => (diffFailed.value = true),
-    )
+    // Two steps: a chunk gone after an upgrade resolves to undefined (lib/app-update.ts), and
+    // reading it must land in the failure branch too.
+    import('../../forms/secrets')
+      .then((m) => m.maskSecrets)
+      .then(
+        (fn) => (maskSecrets.value = fn),
+        () => (diffFailed.value = true),
+      )
   },
   { immediate: true },
 )

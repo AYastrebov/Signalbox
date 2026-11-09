@@ -4,6 +4,8 @@ import { ApiRequestError } from './api-error'
 
 export interface HubStatus {
   admin_version: string
+  /** Random per shoes-admin start (not secret): a change with the same `admin_version` is a restart. */
+  instance_id?: string
   mode: string
   shoes: {
     state: string

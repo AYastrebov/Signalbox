@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import SidebarNav from './components/sidebar/SidebarNav.vue'
+import UpdateBanner from './components/common/UpdateBanner.vue'
 
 const route = useRoute()
 const isBlank = computed(() => route.meta.blank === true)
@@ -17,6 +18,7 @@ const isBlank = computed(() => route.meta.blank === true)
         </Transition>
       </RouterView>
     </main>
+    <UpdateBanner />
   </div>
 </template>
 
