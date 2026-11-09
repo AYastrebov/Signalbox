@@ -24,6 +24,7 @@ import {
   addressText,
   controlNames,
   entriesByName,
+  globalDefaultDns,
   layers,
   namesInUse,
   portsInUse,
@@ -141,6 +142,7 @@ const ruleGroupEntries = computed(() => ruleGroupsByName(rows.value))
 /** The policy groups among them, for the Add dialog: the same set the form's routing choice offers. */
 const ruleGroups = computed(() => [...ruleGroupEntries.value].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])))
 const dnsGroupEntries = computed(() => entriesByName(rows.value, 'dns_group'))
+const defaultDns = computed(() => globalDefaultDns(rows.value))
 /** Every client group from every source: what a listener's exit or chain can name. */
 const exitGroups = computed(() => clientGroups(rows.value))
 const exitNames = computed(() => [...exitGroups.value.keys()])
@@ -236,6 +238,7 @@ const showList = computed(() => desk.value || !editing.value)
           :used-ports="usedPorts"
           :rule-groups="ruleGroupEntries"
           :dns-groups="dnsGroupEntries"
+          :default-dns="defaultDns"
           :client-groups="exitGroups"
           :certificate-sources="certSources"
           :pems="pems"

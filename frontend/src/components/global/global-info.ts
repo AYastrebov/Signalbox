@@ -45,6 +45,11 @@ export function limitsSummary(entry: Obj | null): string {
   const limits = isObj(value) ? value : {}
   const set = GLOBAL_LIMIT_FIELDS.filter((f) => limits[f.key] !== undefined && limits[f.key] !== null)
   const parts = set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) }))
+  // spec 28 B4: the default DNS, by its group's name (or system), else as custom.
+  if (limits.default_dns !== undefined && limits.default_dns !== null) {
+    const d = isObj(limits.default_dns) && Object.keys(limits.default_dns).length === 1 ? (limits.default_dns.servers ?? limits.default_dns.server) : undefined
+    parts.push(t('global.summary.limit', { label: t('forms.field.defaultDns'), value: typeof d === 'string' ? d : t('forms.route.dns.custom') }))
+  }
   // spec 28 B3: the NTP server and the rule cache folder, as written.
   const ntp = isObj(limits.ntp) && typeof limits.ntp.server === 'string' ? limits.ntp.server : ''
   if (ntp) parts.push(t('global.summary.limit', { label: t('forms.field.ntp'), value: ntp }))

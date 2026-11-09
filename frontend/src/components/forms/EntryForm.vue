@@ -90,6 +90,8 @@ const props = defineProps<{
   pems?: string[]
   /** Every server entry, from every source: an ACME source is checked against their addresses and targets. */
   servers?: Obj[]
+  /** `global_settings.default_dns` from any source: what a listener or TUN without `dns` inherits (spec 28 B4). */
+  defaultDns?: unknown
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
@@ -101,6 +103,7 @@ const ctx = provideForm(root, props.side, {
   clientGroups: props.clientGroups,
   tuns: props.tuns,
   dirs: props.dirs,
+  defaultDns: props.defaultDns,
   certificateSources: props.certificateSources,
   pems: props.pems,
   servers: props.servers,

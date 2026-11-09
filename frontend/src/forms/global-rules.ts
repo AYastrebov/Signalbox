@@ -6,7 +6,7 @@ import { globalSettingsOf } from './entry-kinds'
 import { isObj } from './field-shape'
 import { resolvePath } from '../lib/paths'
 import { GLOBAL_LIMIT_FIELDS } from './registry'
-import { parseIp, reservedAddress } from './routing-rules'
+import { isUrlString, parseIp, reservedAddress } from './routing-rules'
 import type { FieldProblem } from './rules'
 
 type Obj = Record<string, unknown>
@@ -121,6 +121,24 @@ function ruleCacheDirRules(dir: unknown, out: FieldProblem[]) {
 }
 
 /**
+ * The default DNS (spec 28 B4): a group it names must exist, as for a listener's `dns`
+ * (validate.rs:1050-1060 at v0.3.7, "unknown dns_group in global_settings.default_dns"). The rest of its shape is a
+ * listener's DNS, which shoes checks the same way.
+ */
+function defaultDnsRules(dns: unknown, ctx: GlobalContext | undefined, out: FieldProblem[]) {
+  if (!ctx || !isObj(dns)) return
+  const key = 'servers' in dns ? 'servers' : 'server' in dns ? 'server' : null
+  if (!key) return
+  const v = dns[key]
+  const list = Array.isArray(v) ? v : [v]
+  list.forEach((s, i) => {
+    if (typeof s !== 'string' || isUrlString(s) || ctx.dnsGroups.has(s)) return
+    const path = `global_settings.default_dns.${key}${Array.isArray(v) ? `.${i}` : ''}`
+    out.push({ path, messageKey: msg('dns.unknownGroup'), params: { name: s } })
+  })
+}
+
+/**
  * Every check of a `{global_settings: {...}}` entry (or one written `global_limits`): the limits,
  * the NTP server and the rule cache directory. `ctx` holds the DNS groups and TUNs from all
  * sources, for the NTP server's reserved addresses.
@@ -130,6 +148,7 @@ export function globalSettingsRules(entry: Obj, ctx?: GlobalContext): FieldProbl
   const value = globalSettingsOf(entry)
   if (!isObj(value)) return out
   ntpRules(value.ntp, ctx, out)
+  defaultDnsRules(value.default_dns, ctx, out)
   ruleCacheDirRules(value.rule_cache_dir, out)
   return out
 }

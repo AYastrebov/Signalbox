@@ -169,6 +169,24 @@ describe('GlobalView', () => {
     expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toBe('NTP server time.cloudflare.com:123 · Rule cache folder /var/lib/shoes-admin/rule-cache')
   })
 
+  it('the default DNS: no default, or a DNS group every listener without dns inherits (spec 28 B4)', async () => {
+    await setCustom('- dns_group: lan\n  dns_servers: udp://192.168.1.1\n')
+    const w = await mountView()
+    await $(w, 'limits-add').trigger('click')
+    await settle()
+    const mode = `${field('default_dns')} [data-route-mode]`
+    expect(valueOf(w, mode)).toBe('system')
+    expect(w.get(`${mode} option[value="system"]`).text()).toBe('No default (system resolver)')
+    expect(w.get(field('default_dns')).text()).toContain('The DNS every listener and TUN uses when it has none of its own.')
+    await w.get(mode).setValue('group')
+    expect(valueOf(w, `${field('default_dns')} [data-route-group]`)).toBe('lan')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(posted()).toEqual([{ global_settings: { default_dns: { servers: 'lan' } } }])
+    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toBe('Default DNS lan')
+  })
+
   it('an empty limit removes the key', async () => {
     await hubWrite('/entries', 'POST', { entry: { global_settings: { max_connections: 100, quic_send_window: 1024 * 1024 } } })
     const w = await mountView()

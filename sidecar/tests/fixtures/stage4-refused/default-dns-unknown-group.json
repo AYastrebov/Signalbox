@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "default_dns": {
+          "servers": "nope"
+        }
+      }
+    }
+  ],
+  "expect": "unknown dns_group in global_settings.default_dns: 'nope'"
+}

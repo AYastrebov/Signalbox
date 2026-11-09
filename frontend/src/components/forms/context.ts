@@ -50,6 +50,11 @@ export interface FormContext {
   servers: Obj[]
   /** The hub's config and data dirs (`/status` `dirs`), where relative paths resolve; null when unknown. */
   dirs: HubDirs | null
+  /**
+   * `global_settings.default_dns` from whichever source holds it (spec 28 B4): what a listener or
+   * TUN with no `dns` of its own inherits (validate.rs:315-321 at v0.3.7). Undefined when unset.
+   */
+  defaultDns: unknown
   /** What the form only warns about (shoes accepts it): shown beside the field, never blocking a save. */
   warnings: Ref<FieldProblem[]>
 }
@@ -64,6 +69,7 @@ export interface FormEntries {
   pems?: string[]
   servers?: Obj[]
   dirs?: HubDirs | null
+  defaultDns?: unknown
 }
 
 export { problemId } from '../../forms/rules'
@@ -82,6 +88,7 @@ export function provideForm(root: Schema, side: Side, groups: FormEntries = {}):
     pems: groups.pems ?? [],
     servers: groups.servers ?? [],
     dirs: groups.dirs ?? null,
+    defaultDns: groups.defaultDns ?? undefined,
     submitted: shallowRef(false),
     problems: shallowRef([]),
     warnings: shallowRef([]),
