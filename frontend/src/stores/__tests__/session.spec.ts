@@ -83,6 +83,32 @@ describe('session store', () => {
     expect(s.features).toEqual([])
   })
 
+  it('concurrent refreshes share one /auth/me request, and the next one asks again', async () => {
+    const s = useSessionStore()
+    const meCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/me'))
+    let answer!: (r: Response) => void
+    fetchMock.mockImplementation((url: string) =>
+      String(url).endsWith('/auth/me') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(json(500)),
+    )
+    const all = Promise.all([s.refresh(), s.refresh(), s.refresh()])
+    answer(json(401, { message: 'Not signed in' }))
+    expect(await all).toEqual([false, false, false])
+    expect(meCalls()).toHaveLength(1)
+
+    const again = s.refresh()
+    answer(json(401, { message: 'Not signed in' }))
+    expect(await again).toBe(false)
+    expect(meCalls()).toHaveLength(2)
+  })
+
+  it('a failed refresh does not stick: the next call asks again', async () => {
+    const s = useSessionStore()
+    fetchMock.mockRejectedValueOnce(new TypeError('network'))
+    await expect(s.refresh()).rejects.toThrow()
+    fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+    expect(await s.refresh()).toBe(false)
+  })
+
   it('refresh rejects on network failure and keeps state', async () => {
     const s = useSessionStore()
     s.username = 'admin'

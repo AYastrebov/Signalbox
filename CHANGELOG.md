@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Hub mode: when several requests get a 401 or several streams drop at once, the panel asks shoes-admin who is signed in once (`/auth/me`), not once per failure, and redirects to sign-in once.
+
 ## [0.3.5] — 2026-11-09
 
 ### Fixed

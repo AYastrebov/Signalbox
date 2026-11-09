@@ -45,8 +45,21 @@ export const useSessionStore = defineStore('session', () => {
    * Ask the sidecar who we are. Resolves true when signed in, false on 401.
    * Rejects on network failure or other errors, leaving state untouched, so
    * callers can tell "signed out" from "hub unreachable".
+   *
+   * Concurrent callers (several 401s or dropped sockets at once) share one
+   * in-flight check instead of each asking `/auth/me`.
    */
-  async function refresh(): Promise<boolean> {
+  let refreshing: Promise<boolean> | null = null
+  function refresh(): Promise<boolean> {
+    if (!refreshing) {
+      refreshing = checkSession().finally(() => {
+        refreshing = null
+      })
+    }
+    return refreshing
+  }
+
+  async function checkSession(): Promise<boolean> {
     try {
       const res = await authFetch('/auth/me')
       username.value = ((await res.json()) as { username: string }).username
