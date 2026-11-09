@@ -6,20 +6,61 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, kill};
+use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use serde::Serialize;
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
 const RING_CAPACITY: usize = 200;
 const EVENT_CAPACITY: usize = 64;
+/// The longest output line kept; the rest of a longer line is dropped.
+pub const MAX_LINE: usize = 64 * 1024;
+/// Appended to a line cut at [`MAX_LINE`].
+const TRUNCATED: &str = " [truncated]";
+/// How long the pipes are still read after the child exited. Whatever it
+/// started that still holds them is then killed and reading stops.
+const DRAIN_AFTER_EXIT: Duration = Duration::from_secs(2);
+
+/// Kills a process group (SIGKILL) when dropped, unless disarmed. Children
+/// run as group leaders (`process_group(0)`), so the group id is their pid.
+pub(crate) struct GroupKill(Option<Pid>);
+
+impl GroupKill {
+    pub(crate) fn new(pid: Option<u32>) -> Self {
+        Self(pid.map(|p| Pid::from_raw(p as i32)))
+    }
+
+    /// Signals the whole group, while armed.
+    pub(crate) fn signal(&self, signal: Signal) {
+        if let Some(pgid) = self.0 {
+            let _ = killpg(pgid, signal);
+        }
+    }
+
+    /// SIGKILLs the group and disarms.
+    pub(crate) fn kill(&mut self) {
+        self.signal(Signal::SIGKILL);
+        self.0 = None;
+    }
+
+    /// Forgets the group: once its leader is reaped, its id may be reused.
+    pub(crate) fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for GroupKill {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
 
 /// What a shoes output line means. Milestone 2's reload pipeline consumes this.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +151,9 @@ pub struct SupervisorTiming {
     pub reset_after: Duration,
     /// How long a SIGTERMed child gets before SIGKILL.
     pub term_grace: Duration,
+    /// How long `shoes -V` may take before it's killed and the version
+    /// left unknown.
+    pub version_timeout: Duration,
 }
 
 impl SupervisorTiming {
@@ -118,16 +162,19 @@ impl SupervisorTiming {
             unit: Duration::from_secs(1),
             reset_after: Duration::from_secs(60),
             term_grace: Duration::from_secs(10),
+            version_timeout: Duration::from_secs(5),
         }
     }
 
     /// One backoff second lasts `unit`; the reset window stays 60 units and
-    /// the TERM grace 10.
+    /// the TERM grace 10. The version probe keeps its 5 s: it runs a real
+    /// process, which a slow runner shouldn't make miss.
     pub fn scaled(unit: Duration) -> Self {
         Self {
             unit,
             reset_after: unit * 60,
             term_grace: unit * 10,
+            version_timeout: Duration::from_secs(5),
         }
     }
 
@@ -153,6 +200,9 @@ struct Shared {
     /// Open apply windows (see [`Supervisor::apply_window`]). While none is
     /// open, a reload's answer is one no apply asked for.
     apply_windows: AtomicUsize,
+    /// The pid `restart_now` stopped (0: none), so its exit isn't taken for
+    /// a failure. Cleared when the next child is recorded.
+    restart_pid: AtomicU32,
 }
 
 impl Shared {
@@ -173,6 +223,7 @@ impl Shared {
             kick: Notify::new(),
             skip_backoff: AtomicBool::new(false),
             apply_windows: AtomicUsize::new(0),
+            restart_pid: AtomicU32::new(0),
         }
     }
 
@@ -196,10 +247,29 @@ impl Drop for ApplyWindow {
     }
 }
 
+/// Stops the run loop, and with it the child, when the last [`Supervisor`]
+/// handle goes away.
+struct StopOnDrop(Arc<Shared>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.stop.send_replace(true);
+    }
+}
+
+/// A handle on the supervised shoes; clones share it.
+///
+/// Dropping the last clone stops the run loop as [`Supervisor::shutdown`]
+/// would (SIGTERM to the child's process group, SIGKILL after the grace),
+/// without waiting for it. The loop needs the runtime to finish: if the
+/// runtime goes down first, the child is SIGKILLed with its group as the
+/// loop is dropped. Call `shutdown` to wait for a clean stop. Tasks holding
+/// a clone (the apply pipeline's worker) keep the loop alive.
 #[derive(Clone)]
 pub struct Supervisor {
     shared: Arc<Shared>,
     timing: SupervisorTiming,
+    _stop_on_drop: Arc<StopOnDrop>,
 }
 
 impl Supervisor {
@@ -218,7 +288,11 @@ impl Supervisor {
     ) -> Supervisor {
         let shared = Arc::new(Shared::new());
         tokio::spawn(run_loop(shared.clone(), bin, args, cwd, timing));
-        Supervisor { shared, timing }
+        Supervisor {
+            _stop_on_drop: Arc::new(StopOnDrop(shared.clone())),
+            shared,
+            timing,
+        }
     }
 
     pub fn status(&self) -> ShoesStatus {
@@ -258,8 +332,9 @@ impl Supervisor {
             .map_err(|err| anyhow::anyhow!("signalling shoes: {err}"))
     }
 
-    /// Restarts shoes at once: SIGTERMs a running child (SIGKILL after the
-    /// TERM grace, should it ignore that), or cuts a pending backoff short.
+    /// Restarts shoes at once: SIGTERMs a running child's process group
+    /// (SIGKILL after the TERM grace, should it ignore that), or cuts a
+    /// pending backoff short. The exit doesn't set `last_error`.
     /// The respawn skips backoff and doesn't count as a failed run. Does
     /// nothing once shutdown started. Returns without waiting for the child,
     /// and with the pid of the child it signalled (`None` when none was
@@ -276,7 +351,8 @@ impl Supervisor {
             // Flag first, so the run loop sees it whichever way it gets woken.
             self.shared.skip_backoff.store(true, Ordering::SeqCst);
             if let Some(pid) = status.pid {
-                let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
+                self.shared.restart_pid.store(pid, Ordering::SeqCst);
+                let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGTERM);
                 tokio::spawn(kill_after_grace(
                     self.shared.clone(),
                     pid,
@@ -289,8 +365,9 @@ impl Supervisor {
         signalled
     }
 
-    /// Stops the restart loop and the child (SIGTERM, then SIGKILL after the
-    /// TERM grace, 10 s in production).
+    /// Stops the restart loop and the child (SIGTERM to its process group,
+    /// then SIGKILL after the TERM grace, 10 s in production), reading its
+    /// output meanwhile. The exit doesn't set `last_error`.
     pub fn shutdown(&self) -> impl Future<Output = ()> + use<> {
         let shared = self.shared.clone();
         async move {
@@ -301,7 +378,8 @@ impl Supervisor {
     }
 }
 
-/// SIGKILLs `pid` after `grace` if it still is the supervised child.
+/// SIGKILLs `pid`'s process group after `grace` if it still is the
+/// supervised child.
 async fn kill_after_grace(shared: Arc<Shared>, pid: u32, grace: Duration) {
     tokio::time::sleep(grace).await;
     // Under the status lock, against the run loop recording a new child. A
@@ -310,7 +388,7 @@ async fn kill_after_grace(shared: Arc<Shared>, pid: u32, grace: Duration) {
     // Its replacement, if any, has a new pid.
     let status = shared.status.lock().unwrap();
     if status.pid == Some(pid) {
-        let _ = kill(Pid::from_raw(pid as i32), Signal::SIGKILL);
+        let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGKILL);
     }
 }
 
@@ -321,38 +399,79 @@ async fn stopped(rx: &mut watch::Receiver<bool>) {
 }
 
 /// Line reader tolerant of invalid UTF-8 (decoded lossily). Only EOF, or a
-/// second consecutive read error, ends the stream.
+/// second consecutive read error, ends the stream. A line longer than
+/// [`MAX_LINE`] is cut there, marked, and the rest of it skipped.
 struct LineReader<R> {
-    reader: BufReader<R>,
+    reader: R,
     buf: Vec<u8>,
+    truncated: bool,
     last_failed: bool,
 }
 
-impl<R: AsyncRead + Unpin> LineReader<R> {
+impl<R: AsyncRead + Unpin> LineReader<BufReader<R>> {
     fn new(reader: R) -> Self {
+        Self::from_buffered(BufReader::new(reader))
+    }
+}
+
+impl<R: AsyncBufRead + Unpin> LineReader<R> {
+    fn from_buffered(reader: R) -> Self {
         Self {
-            reader: BufReader::new(reader),
+            reader,
             buf: Vec::new(),
+            truncated: false,
             last_failed: false,
         }
+    }
+
+    /// The line read so far, without its `\n` and then one `\r`.
+    fn take_line(&mut self) -> String {
+        if !self.truncated && self.buf.last() == Some(&b'\r') {
+            self.buf.pop();
+        }
+        let mut line = String::from_utf8_lossy(&self.buf).into_owned();
+        if self.truncated {
+            line.push_str(TRUNCATED);
+        }
+        self.buf.clear();
+        self.truncated = false;
+        line
     }
 
     /// Cancel-safe: partial data stays in `buf` until a full line is read.
     async fn next(&mut self) -> Option<String> {
         loop {
-            match self.reader.read_until(b'\n', &mut self.buf).await {
-                Ok(0) if self.buf.is_empty() => return None,
-                Ok(_) => {
-                    self.last_failed = false;
-                    while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
-                        self.buf.pop();
-                    }
-                    let line = String::from_utf8_lossy(&self.buf).into_owned();
-                    self.buf.clear();
-                    return Some(line);
-                }
+            let chunk = match self.reader.fill_buf().await {
+                Ok(chunk) => chunk,
                 Err(_) if self.last_failed => return None,
-                Err(_) => self.last_failed = true,
+                Err(_) => {
+                    self.last_failed = true;
+                    continue;
+                }
+            };
+            self.last_failed = false;
+            if chunk.is_empty() {
+                // EOF: a last line without its newline still counts.
+                if self.buf.is_empty() && !self.truncated {
+                    return None;
+                }
+                return Some(self.take_line());
+            }
+            let newline = chunk.iter().position(|b| *b == b'\n');
+            let (part, used) = match newline {
+                Some(i) => (&chunk[..i], i + 1),
+                None => (chunk, chunk.len()),
+            };
+            let room = MAX_LINE - self.buf.len();
+            if part.len() > room {
+                self.buf.extend_from_slice(&part[..room]);
+                self.truncated = true;
+            } else if !self.truncated {
+                self.buf.extend_from_slice(part);
+            }
+            self.reader.consume(used);
+            if newline.is_some() {
+                return Some(self.take_line());
             }
         }
     }
@@ -431,15 +550,27 @@ fn update_status(shared: &Shared, line: &str, event: &OutputEvent, is_stderr: bo
     }
 }
 
-async fn read_version(bin: &PathBuf) -> Option<String> {
-    let out = Command::new(bin)
+/// `bin -V`'s one line, or `None` when it fails or takes over `timeout`
+/// (then it's killed with anything it started).
+async fn read_version(bin: &PathBuf, timeout: Duration) -> Option<String> {
+    let child = Command::new(bin)
         // One line, `shoes 0.3.7`; `--version` prints three since 0.3.7.
         .arg("-V")
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .kill_on_drop(true)
-        .output()
-        .await
+        .process_group(0)
+        .spawn()
         .ok()?;
+    let mut group = GroupKill::new(child.id());
+    let out = tokio::time::timeout(timeout, child.wait_with_output()).await;
+    let Ok(Ok(out)) = out else {
+        // Timed out (or failed): the group goes with `group`.
+        return None;
+    };
+    // Reaped: its group id may be reused from now on.
+    group.disarm();
     if !out.status.success() {
         return None;
     }
@@ -456,7 +587,7 @@ async fn run_loop(
 ) {
     let mut stop = shared.stop.subscribe();
     let version = tokio::select! {
-        v = read_version(&bin) => v,
+        v = read_version(&bin, timing.version_timeout) => v,
         _ = stopped(&mut stop) => None,
     };
     shared.status.lock().unwrap().version = version;
@@ -469,12 +600,21 @@ async fn run_loop(
         }
         *shared.last_stderr.lock().unwrap() = None;
         let event = match run_once(&shared, &bin, &args, &cwd, &mut stop, timing).await {
-            Ok(code) => {
-                // The child exited: its last stderr line is the best clue why.
-                if let Some(line) = shared.last_stderr.lock().unwrap().take() {
-                    shared.status.lock().unwrap().last_error = Some(line);
+            Ok(end) => {
+                // A stop that shutdown or restart_now asked for isn't an
+                // error; its last stderr line is just shoes' last log line.
+                let restarted = end
+                    .pid
+                    .is_some_and(|p| shared.restart_pid.load(Ordering::SeqCst) == p);
+                let line = shared.last_stderr.lock().unwrap().take();
+                if !(end.stopped || restarted) {
+                    // The child exited: its last stderr line is the best
+                    // clue why.
+                    if let Some(line) = line {
+                        shared.status.lock().unwrap().last_error = Some(line);
+                    }
                 }
-                SupervisorEvent::Exited { code }
+                SupervisorEvent::Exited { code: end.code }
             }
             Err(err) => {
                 let error = format!("failed to start {}: {err}", bin.display());
@@ -519,8 +659,22 @@ async fn run_loop(
     shared.done.send_replace(true);
 }
 
-/// Runs one child to exit (or until shutdown asks it to stop) and returns its
-/// exit code, `None` when a signal ended it.
+/// How a run ended.
+struct RunEnd {
+    /// The exit code, `None` when a signal ended the child.
+    code: Option<i32>,
+    pid: Option<u32>,
+    /// Shutdown stopped it.
+    stopped: bool,
+}
+
+/// Runs one child to exit, or until shutdown stops it, and reads its output
+/// throughout: while it runs, through the TERM grace, and for up to
+/// [`DRAIN_AFTER_EXIT`] after it exited.
+///
+/// The child leads its own process group, so stopping it (here, in
+/// `restart_now`, or by dropping this future) also stops anything it
+/// started.
 async fn run_once(
     shared: &Arc<Shared>,
     bin: &PathBuf,
@@ -528,7 +682,7 @@ async fn run_once(
     cwd: &Path,
     stop: &mut watch::Receiver<bool>,
     timing: SupervisorTiming,
-) -> std::io::Result<Option<i32>> {
+) -> std::io::Result<RunEnd> {
     let mut child = Command::new(bin)
         .args(args)
         .current_dir(cwd)
@@ -536,35 +690,50 @@ async fn run_once(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
+        .process_group(0)
         .spawn()?;
     let pid = child.id();
+    let mut group = GroupKill::new(pid);
     {
         let mut status = shared.status.lock().unwrap();
         status.pid = pid;
         // This child started after any pending restart_now, so it already
         // is the fresh start that call asked for.
         shared.skip_backoff.store(false, Ordering::SeqCst);
+        shared.restart_pid.store(0, Ordering::SeqCst);
     }
     if let Some(pid) = pid {
         shared.emit(SupervisorEvent::Spawned { pid });
     }
 
-    let mut out = LineReader::new(child.stdout.take().expect("piped"));
-    let mut err = LineReader::new(child.stderr.take().expect("piped"));
+    let piped = || std::io::Error::other("child output not piped");
+    let mut out = LineReader::new(child.stdout.take().ok_or_else(piped)?);
+    let mut err = LineReader::new(child.stderr.take().ok_or_else(piped)?);
     let (mut out_done, mut err_done) = (false, false);
     let reset = tokio::time::sleep(timing.reset_after);
     tokio::pin!(reset);
     let mut reset_fired = false;
     let mut exited = false;
     let mut code = None;
+    let mut stopping = false;
+    // Armed once shutdown sends SIGTERM, then once the child exits.
+    let far = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+    let kill_at = tokio::time::sleep_until(far);
+    tokio::pin!(kill_at);
+    let drain_until = tokio::time::sleep_until(far);
+    tokio::pin!(drain_until);
 
     while !(exited && out_done && err_done) {
         tokio::select! {
-            _ = stopped(stop) => {
-                let code = terminate(&mut child, timing.term_grace).await;
-                // Pick up anything the child printed on its way out.
-                drain(shared, &mut out, &mut err).await;
-                return Ok(code);
+            _ = stopped(stop), if !stopping && !exited => {
+                stopping = true;
+                group.signal(Signal::SIGTERM);
+                kill_at.as_mut().reset(Instant::now() + timing.term_grace);
+            }
+            _ = &mut kill_at, if stopping && !exited => {
+                group.signal(Signal::SIGKILL);
+                let _ = child.start_kill();
+                kill_at.as_mut().reset(far);
             }
             line = out.next(), if !out_done => match line {
                 Some(l) => handle_line(shared, &l, false),
@@ -577,6 +746,13 @@ async fn run_once(
             status = child.wait(), if !exited => {
                 exited = true;
                 code = status.ok().and_then(|s| s.code());
+                drain_until.as_mut().reset(Instant::now() + DRAIN_AFTER_EXIT);
+            }
+            _ = &mut drain_until, if exited => {
+                // Something the child started still holds its output. It
+                // keeps the group alive (and its id taken), so end it there.
+                group.kill();
+                break;
             }
             _ = &mut reset, if !reset_fired => {
                 reset_fired = true;
@@ -584,35 +760,13 @@ async fn run_once(
             }
         }
     }
-    Ok(code)
-}
-
-async fn drain(
-    shared: &Shared,
-    out: &mut LineReader<tokio::process::ChildStdout>,
-    err: &mut LineReader<tokio::process::ChildStderr>,
-) {
-    let _ = tokio::time::timeout(Duration::from_millis(200), async {
-        while let Some(l) = out.next().await {
-            handle_line(shared, &l, false);
-        }
-        while let Some(l) = err.next().await {
-            handle_line(shared, &l, true);
-        }
+    // Reaped: its group id may be reused from now on.
+    group.disarm();
+    Ok(RunEnd {
+        code,
+        pid,
+        stopped: stopping,
     })
-    .await;
-}
-
-/// Stops the child and returns its exit code (`None` when a signal ended it).
-async fn terminate(child: &mut tokio::process::Child, grace: Duration) -> Option<i32> {
-    if let Some(pid) = child.id() {
-        let _ = kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
-        if let Ok(status) = tokio::time::timeout(grace, child.wait()).await {
-            return status.ok().and_then(|s| s.code());
-        }
-    }
-    let _ = child.kill().await;
-    child.wait().await.ok().and_then(|s| s.code())
 }
 
 #[cfg(test)]
@@ -727,8 +881,10 @@ mod tests {
 
     #[test]
     fn answers_inside_an_apply_window_count() {
+        let shared = Arc::new(test_shared());
         let sup = Supervisor {
-            shared: Arc::new(test_shared()),
+            _stop_on_drop: Arc::new(StopOnDrop(shared.clone())),
+            shared,
             timing: SupervisorTiming::production(),
         };
         let shared = &sup.shared;
@@ -760,6 +916,39 @@ mod tests {
         handle_line_to(shared, rejected, true, &mut Vec::new());
         assert_eq!(shared.status.lock().unwrap().last_error, None);
         assert!(rx.try_recv().is_err());
+    }
+
+    async fn read_lines(input: &[u8]) -> Vec<String> {
+        // A small buffer, so lines span several reads.
+        let mut r = LineReader::from_buffered(BufReader::with_capacity(7, input));
+        let mut lines = Vec::new();
+        while let Some(l) = r.next().await {
+            lines.push(l);
+        }
+        lines
+    }
+
+    /// One `\n`, then one `\r`, are stripped: no more.
+    #[tokio::test]
+    async fn line_endings_strip_one_cr() {
+        assert_eq!(
+            read_lines(b"a\r\nb\r\r\nc\n\nd\re\r").await,
+            ["a", "b\r", "c", "", "d\re"]
+        );
+    }
+
+    #[tokio::test]
+    async fn long_lines_are_cut_and_marked() {
+        let mut input = vec![b'x'; MAX_LINE + 1000];
+        input.extend_from_slice(b"\r\nnext\n");
+        input.extend(std::iter::repeat_n(b'y', MAX_LINE));
+        input.extend_from_slice(b"\n");
+        let lines = read_lines(&input).await;
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], format!("{}{TRUNCATED}", "x".repeat(MAX_LINE)));
+        assert_eq!(lines[1], "next");
+        // Exactly the limit is kept whole.
+        assert_eq!(lines[2], "y".repeat(MAX_LINE));
     }
 
     #[test]

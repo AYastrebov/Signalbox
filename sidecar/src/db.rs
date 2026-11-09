@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, anyhow};
+use std::io::Write;
+
+use anyhow::Context;
 use rusqlite::Connection;
 
 /// Ordered migrations; the version is the `PRAGMA user_version` after applying.
@@ -34,6 +36,10 @@ impl Db {
         // Create the file 0600 before SQLite does; SQLite gives the -wal and
         // -shm files the same mode as the main database file.
         create_private(path, false).with_context(|| format!("creating {}", path.display()))?;
+        // `mode` applies only on creation: tighten a database (and the -wal
+        // and -shm a crash left) that an older release or an operator made
+        // readable to others.
+        tighten(path)?;
         let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         // Checked before anything writes to the file (WAL mode included).
         check_not_newer(&conn, path)?;
@@ -54,6 +60,11 @@ impl Db {
     }
 
     /// Run `f` on the blocking pool with exclusive access to the connection.
+    ///
+    /// A closure that panicked poisons the mutex. The connection is still
+    /// sound (an open `Transaction` rolls back as the panic unwinds), so the
+    /// next call takes it back, clears the poison and logs a warning, rather
+    /// than failing every call until a restart.
     pub async fn call<F, T>(&self, f: F) -> anyhow::Result<T>
     where
         F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
@@ -61,7 +72,14 @@ impl Db {
     {
         let conn = Arc::clone(&self.conn);
         tokio::task::spawn_blocking(move || {
-            let mut guard = conn.lock().map_err(|_| anyhow!("database lock poisoned"))?;
+            let mut guard = conn.lock().unwrap_or_else(|poisoned| {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "shoes-admin: warn: a database call panicked earlier; reusing the connection"
+                );
+                conn.clear_poison();
+                poisoned.into_inner()
+            });
             f(&mut guard).map_err(anyhow::Error::from)
         })
         .await
@@ -84,6 +102,26 @@ fn create_private(path: &Path, truncate: bool) -> std::io::Result<std::fs::File>
         opts.append(true);
     }
     opts.open(path)
+}
+
+/// Sets the database file, and its -wal and -shm when present, to 0600.
+fn tighten(path: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut p = path.as_os_str().to_owned();
+        p.push(suffix);
+        let p = std::path::PathBuf::from(p);
+        match std::fs::metadata(&p) {
+            Ok(m) if m.permissions().mode() & 0o777 != 0o600 => {
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600))
+                    .with_context(|| format!("setting {} to mode 0600", p.display()))?;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("reading {}", p.display())),
+        }
+    }
+    Ok(())
 }
 
 fn file_name(path: &Path) -> String {
@@ -186,19 +224,30 @@ fn prune_snapshots(path: &Path) {
 /// on-disk database, snapshotted before an existing one (version 1 or more)
 /// is migrated; a fresh one (version 0) needs no snapshot.
 fn migrate(conn: &mut Connection, path: Option<&Path>) -> anyhow::Result<()> {
+    migrate_with(conn, path, MIGRATIONS)
+}
+
+/// `migrate` over a given list, so tests can feed it one that fails. Each
+/// migration and its `user_version` commit together, or neither does.
+fn migrate_with(
+    conn: &mut Connection,
+    path: Option<&Path>,
+    migrations: &[(i64, &str)],
+) -> anyhow::Result<()> {
+    let latest = migrations.last().map_or(0, |m| m.0);
     let current = schema_version(conn)?;
     anyhow::ensure!(
-        current <= LATEST_VERSION,
-        "the database is at schema version {current}, but this shoes-admin knows up to {LATEST_VERSION}"
+        current <= latest,
+        "the database is at schema version {current}, but this shoes-admin knows up to {latest}"
     );
     if let Some(path) = path
-        && (1..LATEST_VERSION).contains(&current)
+        && (1..latest).contains(&current)
     {
         write_snapshot(conn, path, current)
             .with_context(|| format!("not migrating {}", path.display()))?;
         prune_snapshots(path);
     }
-    for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
+    for (version, sql) in migrations.iter().filter(|(v, _)| *v > current) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)
             .with_context(|| format!("migration {version}"))?;
@@ -247,13 +296,132 @@ mod tests {
         })
         .await
         .unwrap();
+        // The connection is open and has written, so in WAL mode all three
+        // files exist until it closes.
         for suffix in ["", "-wal", "-shm"] {
             let p = dir.path().join(format!("admin.db{suffix}"));
-            if p.exists() {
-                let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
-                assert_eq!(mode, 0o600, "{}", p.display());
-            }
+            assert!(p.exists(), "{} missing", p.display());
+            let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{}", p.display());
         }
+    }
+
+    /// Files an older release or an operator left readable are tightened on
+    /// open, the -wal and -shm included.
+    #[tokio::test]
+    async fn open_tightens_loose_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("admin.db");
+        // Kept open, so the -wal and -shm stay.
+        let first = Db::open(&path).unwrap();
+        first
+            .call(|c| {
+                c.execute(
+                    "INSERT INTO audit_log(at, actor, action) VALUES (1,'a','b')",
+                    [],
+                )
+            })
+            .await
+            .unwrap();
+        let files: Vec<_> = ["", "-wal", "-shm"]
+            .iter()
+            .map(|s| dir.path().join(format!("admin.db{s}")))
+            .collect();
+        for p in &files {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let _second = Db::open(&path).unwrap();
+        for p in &files {
+            let mode = std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{}", p.display());
+        }
+    }
+
+    #[tokio::test]
+    async fn on_disk_database_uses_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("admin.db")).unwrap();
+        let mode: String = db
+            .call(|c| c.query_row("PRAGMA journal_mode", [], |r| r.get(0)))
+            .await
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[tokio::test]
+    async fn foreign_keys_are_enforced() {
+        let dir = tempfile::tempdir().unwrap();
+        for db in [
+            Db::open_in_memory().unwrap(),
+            Db::open(&dir.path().join("admin.db")).unwrap(),
+        ] {
+            let on: i64 = db
+                .call(|c| c.query_row("PRAGMA foreign_keys", [], |r| r.get(0)))
+                .await
+                .unwrap();
+            assert_eq!(on, 1);
+            // A session for an account that doesn't exist.
+            let err = db
+                .call(|c| {
+                    c.execute(
+                        "INSERT INTO sessions (token_hash, account_id, created_at, expires_at) \
+                         VALUES (x'00', 999, 1, 2)",
+                        [],
+                    )
+                })
+                .await
+                .unwrap_err();
+            assert!(format!("{err:#}").contains("FOREIGN KEY"), "{err:#}");
+        }
+    }
+
+    /// A migration whose SQL fails leaves the database at the version it
+    /// was, with nothing of the failed migration applied.
+    #[test]
+    fn failed_migration_keeps_the_version() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_with(&mut conn, None, &MIGRATIONS[..1]).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+        let broken: &[(i64, &str)] = &[
+            MIGRATIONS[0],
+            (
+                2,
+                "CREATE TABLE half_done (a); INSERT INTO no_such_table VALUES (1);",
+            ),
+        ];
+        let err = format!("{:#}", migrate_with(&mut conn, None, broken).unwrap_err());
+        assert!(err.contains("migration 2"), "{err}");
+        assert_eq!(schema_version(&conn).unwrap(), 1);
+        let half: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'half_done'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(half, 0, "the failed migration rolled back");
+    }
+
+    /// A closure that panicked doesn't break every later call.
+    #[tokio::test]
+    async fn a_panicking_call_does_not_poison_the_database() {
+        let db = Db::open_in_memory().unwrap();
+        let failed = db
+            .call(|c| -> rusqlite::Result<()> {
+                c.execute(
+                    "INSERT INTO audit_log(at, actor, action) VALUES (1,'a','b')",
+                    [],
+                )?;
+                panic!("boom");
+            })
+            .await;
+        assert!(failed.is_err());
+        let n: i64 = db
+            .call(|c| c.query_row("SELECT count(*) FROM audit_log", [], |r| r.get(0)))
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     /// A database file at `version`, with one audit row, closed.
