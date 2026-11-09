@@ -1,4 +1,5 @@
-//! `GET /api/v1/status`: sidecar version, shoes supervisor state, capabilities.
+//! `GET /api/v1/status`: sidecar version and instance id, shoes supervisor
+//! state, capabilities.
 
 use axum::Json;
 use axum::extract::State;
@@ -34,6 +35,9 @@ struct Dirs {
 #[derive(Serialize)]
 struct StatusBody {
     admin_version: &'static str,
+    /// Changes on every `serve` start; with `admin_version` it lets an open
+    /// tab tell a restart from an upgrade.
+    instance_id: String,
     mode: &'static str,
     shoes: ShoesStatus,
     features: &'static [&'static str],
@@ -44,6 +48,7 @@ struct StatusBody {
 pub async fn status(_session: Session, State(state): State<AppState>) -> Response {
     let body = StatusBody {
         admin_version: env!("CARGO_PKG_VERSION"),
+        instance_id: state.instance_id.to_string(),
         mode: "hub",
         shoes: state.supervisor.status(),
         features: FEATURES,

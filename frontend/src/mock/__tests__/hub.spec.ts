@@ -50,6 +50,13 @@ describe('mock hub auth and status', () => {
     spy.mockRestore()
   })
 
+  it('reports its version and an instance id that holds for the page load, as the hub does', async () => {
+    const a = (await call('/status')).body
+    expect(a.admin_version).toBe('mock')
+    expect(a.instance_id).toMatch(/^[0-9a-f]{16}$/)
+    expect((await call('/status')).body.instance_id).toBe(a.instance_id)
+  })
+
   it('offers config-apply', async () => {
     const { body } = await call('/status')
     expect(body.features).toContain('config-apply')
