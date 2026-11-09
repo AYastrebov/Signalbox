@@ -246,6 +246,35 @@ describe('inline clients', () => {
     expect(problems(wrapper).filter((p) => p.path.endsWith('transport'))).toEqual([])
   })
 
+  it('a Hysteria2 or TUIC member runs over quic only, with Salamander and port hopping as switches (spec 28 B5)', async () => {
+    const wrapper = mountGroup({
+      client_group: 'g',
+      client_chains: wrap(
+        { name: 'hy', address: '203.0.113.7:443', protocol: { type: 'hysteria2', password: 'p' } },
+        { name: 'tu', address: '203.0.113.8:443', protocol: { type: 'tuic', uuid: 'b85798ef-e9dc-46a4-9a87-8da4499d36d0', password: 'p' } },
+      ),
+    })
+    expect(options(wrapper, 'client_chains.0.chain.0.transport')).toEqual(['', 'quic'])
+    expect(wrapper.get(`${field('client_chains.0.chain.0.transport')} option`).text()).toBe('Not set (default quic)')
+    expect(options(wrapper, 'client_chains.1.chain.0.transport')).toEqual(['', 'quic'])
+    // quic is their default, so the QUIC settings show without it; TCP settings never do.
+    expect(wrapper.find('[data-member="0"] [data-section="quic_settings"]').exists()).toBe(true)
+    expect(wrapper.find(field('client_chains.0.chain.0.tcp_settings')).exists()).toBe(false)
+    expect(wrapper.find('[data-member="0"] [data-note="no-udp"]').exists()).toBe(false)
+    expect(problems(wrapper)).toEqual([])
+
+    // Salamander on writes its one type; the password is the operator's.
+    await wrapper.get(`${field('client_chains.0.chain.0.protocol.obfs')} input[role="switch"]`).setValue(true)
+    expect(hop(last(wrapper), 0).protocol).toEqual({ type: 'hysteria2', password: 'p', obfs: { type: 'salamander' } })
+    await wrapper.get(`${field('client_chains.0.chain.0.protocol.obfs.password')} input`).setValue('obfs-secret')
+    expect((hop(last(wrapper), 0).protocol as Entry).obfs).toEqual({ type: 'salamander', password: 'obfs-secret' })
+
+    await wrapper.get(`${field('client_chains.0.chain.0.protocol.hopping')} input[role="switch"]`).setValue(true)
+    await wrapper.get(`${field('client_chains.0.chain.0.protocol.hopping.ports')} input`).setValue('3-1')
+    expect((hop(last(wrapper), 0).protocol as Entry).hopping).toEqual({ ports: '3-1' })
+    expect(problems(wrapper)).toContainEqual(expect.objectContaining({ path: 'client_chains.0.chain.0.protocol.hopping.ports', messageKey: 'forms.problem.exit.hoppingPorts' }))
+  })
+
   it('noUdp protocols say so', async () => {
     const wrapper = mountGroup({
       client_group: 'g',

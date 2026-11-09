@@ -1,0 +1,25 @@
+[
+  {
+    "client_group": "tuic-exit",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "tuic-exit-1",
+            "address": "203.0.113.31:443",
+            "protocol": {
+              "type": "tuic",
+              "uuid": "00000000-0000-4000-8000-000000000005",
+              "password": "tuic-secret",
+              "udp_relay_mode": "quic",
+              "heartbeat_interval_secs": 15
+            },
+            "quic_settings": {
+              "sni_hostname": "www.example.com"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

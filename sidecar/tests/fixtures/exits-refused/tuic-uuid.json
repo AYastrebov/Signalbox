@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "client_group": "tu",
+      "client_chains": [
+        {
+          "chain": [
+            {
+              "name": "tu-1",
+              "address": "203.0.113.31:443",
+              "protocol": {
+                "type": "tuic",
+                "uuid": "named-user",
+                "password": "tuic-secret"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": "TUIC requires a hexadecimal UUID"
+}

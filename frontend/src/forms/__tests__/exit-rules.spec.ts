@@ -14,6 +14,8 @@ const socks = (name = 'a', extra: E = {}): E => ({ name, address: '192.0.2.1:108
 const vless = (extra: E = {}): E => ({ type: 'vless', user_id: uuid, ...extra })
 const reality = (extra: E = {}): E => ({ type: 'reality', public_key: 'pk', sni_hostname: 'www.example.com', protocol: vless(), ...extra })
 const wg = (extra: E = {}): E => ({ type: 'wireguard', private_key: 'k', public_key: 'p', addresses: ['10.0.0.2/32'], ...extra })
+const hy2 = (extra: E = {}): E => ({ type: 'hysteria2', password: 'p', ...extra })
+const tuic = (extra: E = {}): E => ({ type: 'tuic', uuid, password: 'p', ...extra })
 
 const client = (c: E, path: string, key: string) => expect(show(clientRules(c, ''))).toContain(`${path}:${k(key)}`)
 const cleanClient = (c: E) => expect(clientRules(c, '')).toEqual([])
@@ -85,6 +87,31 @@ describe('clientRules', () => {
   it('key_exchange_groups are refused with shadowtls_password (client.rs:231-237)', () => {
     client({ address: 'h.example:443', protocol: { type: 'tls', shadowtls_password: 'p', key_exchange_groups: ['X25519'], protocol: vless() } }, 'protocol.key_exchange_groups', 'kexShadowtls')
     cleanClient({ address: 'h.example:443', protocol: { type: 'tls', key_exchange_groups: ['X25519'], protocol: vless() } })
+  })
+
+  it('runs Hysteria2 and TUIC over quic only, without TCP settings (quic_client/mod.rs:28-42)', () => {
+    cleanClient({ address: '192.0.2.1:443', protocol: hy2() })
+    cleanClient({ address: '192.0.2.1:443', transport: 'quic', quic_settings: { sni_hostname: 'h.example' }, protocol: tuic() })
+    client({ address: '192.0.2.1:443', transport: 'tcp', protocol: hy2() }, 'transport', 'nativeQuicTransport')
+    client({ address: '192.0.2.1:443', tcp_settings: {}, protocol: { type: 'tuicv5', uuid, password: 'p' } }, 'tcp_settings', 'nativeQuicTransport')
+    expect(clientRules({ address: '192.0.2.1:443', transport: 'udp', protocol: { type: 'hy2', password: 'p' } }, '')).toContainEqual({ path: 'transport', messageKey: k('nativeQuicTransport'), params: { protocol: 'Hysteria2' } })
+    client({ address: 'h.example:443', protocol: { type: 'tls', protocol: hy2() } }, 'protocol.protocol.type', 'wrapTopLevel')
+  })
+
+  it("checks Hysteria2's password, port hopping and TUIC's UUID (quic_client.rs at v0.3.7)", () => {
+    const at = (p: E) => ({ address: '192.0.2.1:443', protocol: p })
+    client(at(hy2({ password: 'a\nb' })), 'protocol.password', 'hy2Password')
+    cleanClient(at(hy2({ password: 'tab\tand ünïcode' })))
+    for (const ports of ['', '0', '443,0', '65536', '3-1', '1-', '1:3', 'x']) client(at(hy2({ hopping: { ports } })), 'protocol.hopping.ports', 'hoppingPorts')
+    for (const ports of ['443', ' 443, 1000-1002,443,65535', '20000-50000']) cleanClient(at(hy2({ hopping: { ports } })))
+    cleanClient(at(hy2({ hopping: { ports: '443', interval_secs: 5 } })))
+    cleanClient(at(hy2({ hopping: { ports: '443', min_interval_secs: 5, max_interval_secs: 10 } })))
+    client(at(hy2({ hopping: { ports: '443', interval_secs: 5, min_interval_secs: 5 } })), 'protocol.hopping.interval_secs', 'hoppingInterval')
+    client(at(hy2({ hopping: { ports: '443', min_interval_secs: 5 } })), 'protocol.hopping.min_interval_secs', 'hoppingInterval')
+    client(at(hy2({ hopping: { ports: '443', min_interval_secs: 10, max_interval_secs: 5 } })), 'protocol.hopping.min_interval_secs', 'hoppingInterval')
+    client(at(hy2({ hopping: { ports: '443', interval_secs: 4 } })), 'protocol.hopping.interval_secs', 'hoppingInterval')
+    for (const id of ['named-user', '0123456789abcdef0123456789abcdeg', '{b85798ef-e9dc-46a4-9a87-8da4499d36d0}']) client(at(tuic({ uuid: id })), 'protocol.uuid', 'tuicUuid')
+    cleanClient(at(tuic({ uuid: 'B85798EFE9DC46A49A878DA4499D36D0' })))
   })
 
   it('reads client aliases as their canonical type', () => {
@@ -250,6 +277,7 @@ const groups = groupsOf(
   { client_group: 'home', client_chains: wrap({ name: 'h', protocol: { type: 'direct' } }) },
   { client_group: 'wgx', client_chains: wrap({ name: 'w', address: '192.0.2.1:51820', protocol: wg() }) },
   { client_group: 'h3', client_chains: wrap({ name: 'x', address: 'h.example:443', transport: 'quic', protocol: { type: 'xhttp', protocol: vless() } }) },
+  { client_group: 'hy', client_chains: wrap({ name: 'y', address: '192.0.2.1:443', protocol: hy2() }) },
   { client_group: 'kex', client_chains: wrap(socks('q', { transport: 'quic', quic_settings: { key_exchange_groups: ['X25519'] } })) },
   { client_group: 'outer', client_chains: wrap('home') },
   // A member chain whose second hop is direct, and a deprecated spelling.
@@ -270,6 +298,12 @@ describe('chainRules', () => {
     expect(chain(['home', 'nl'])).toEqual([])
     expect(chain(['wgx', 'nl'])).toEqual([])
     expect(chain(['h3', 'nl'])).toEqual([])
+  })
+
+  it('Hysteria2 and TUIC only at hop 0 (quic_client/mod.rs:28-42, compiler.rs:242)', () => {
+    hasChain(['nl', 'hy'], 'rules.0.client_chain.1', 'nativeQuicHop0')
+    hasChain(['nl', { name: 't', address: '192.0.2.1:443', protocol: tuic() }], 'rules.0.client_chain.1', 'nativeQuicHop0')
+    expect(chain(['hy', 'nl'])).toEqual([])
   })
 
   it('QUIC key_exchange_groups only at hop 0 (client.rs:385-399, validate.rs:2356-2366)', () => {
