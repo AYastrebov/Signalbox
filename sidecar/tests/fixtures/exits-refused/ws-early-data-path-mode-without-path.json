@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "name": "ws-in",
+      "address": "0.0.0.0:20001",
+      "protocol": {
+        "type": "websocket",
+        "targets": [
+          {
+            "max_early_data": 2048,
+            "protocol": {
+              "type": "socks"
+            }
+          }
+        ]
+      },
+      "rules": [
+        {
+          "masks": "0.0.0.0/0",
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "WebSocket path early data requires matching_path"
+}

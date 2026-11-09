@@ -80,9 +80,22 @@ const fr = exit('fr', 9)
 const socksExit = oneServerExit('socks-exit', server(17, 1080, { type: 'socks' }))
 /** A group's members as the form writes them (shoes 0.3.7): each its own `{chain: [m]}` alternative. */
 const wrap = (...members: unknown[]) => members.map(wrapHop)
+// WebSocket early data (spec 28 B6): a listener with a path-mode and a header-mode target, and
+// a client that sends it in Sec-WebSocket-Protocol, with the Host it needs.
+const wsListener = (targets: Obj[]): Obj => ({ name: 'ws-in', address: '0.0.0.0:20001', protocol: { type: 'websocket', targets }, rules: [{ masks: '0.0.0.0/0', action: 'allow' }] })
+const wsClient = (extra: Obj = {}): Obj => ({ type: 'websocket', matching_path: '/ws', matching_headers: { Host: 'cdn.example.com' }, max_early_data: 2048, early_data_header_name: 'Sec-WebSocket-Protocol', ...extra, protocol: vmess() })
 const h3Exit = oneServerExit('h3', server(26, 443, { type: 'xhttp', path: '/x', protocol: vless() }, { transport: 'quic', quic_settings: { sni_hostname: SNI } }))
 
 const ACCEPTED: Record<string, Obj[]> = {
+  'websocket-early-data': [
+    wsListener([
+      { matching_path: '/ed', max_early_data: 2048, protocol: { type: 'socks' } },
+      { matching_path: '/hd', max_early_data: 1024, early_data_header_name: 'X-Early', protocol: { type: 'socks' } },
+    ]),
+    oneServerExit('ws-ed', server(24, 80, wsClient())),
+    // The largest size one header line takes with this header (earlyDataCeiling); 3054 is refused.
+    oneServerExit('ws-ed-max', server(27, 80, wsClient({ max_early_data: 3053 }))),
+  ],
   'group-round-robin': [socksExit],
   'group-selector': [
     { client_group: 'pick', type: 'selector', default: 'nl', client_chains: wrap({ name: 'nl', ...server(7, 443, realityVision(7)) }, { name: 'de', ...server(8, 443, realityVision(8)) }) },
@@ -202,6 +215,37 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'TUIC requires a hexadecimal UUID',
     messageKey: exitKey('tuicUuid'),
   },
+  // websocket/early_data.rs:76-170 at v0.3.7.
+  'ws-early-data-header-without-size': {
+    entries: [oneServerExit('ws-ed', server(24, 80, wsClient({ max_early_data: 0 })))],
+    expect: 'early_data_header_name requires max_early_data > 0',
+    messageKey: 'forms.problem.earlyData.headerNeedsMax',
+  },
+  'ws-early-data-client-without-host': {
+    entries: [oneServerExit('ws-ed', server(24, 80, wsClient({ matching_headers: undefined })))],
+    expect: 'WebSocket early data requires matching_headers.Host',
+    messageKey: 'forms.problem.earlyData.clientHost',
+  },
+  'ws-early-data-reserved-header': {
+    entries: [oneServerExit('ws-ed', server(24, 80, wsClient({ early_data_header_name: 'Upgrade' })))],
+    expect: 'reserved WebSocket early data header',
+    messageKey: 'forms.problem.earlyData.headerReserved',
+  },
+  'ws-early-data-too-large': {
+    entries: [oneServerExit('ws-ed', server(24, 80, wsClient({ max_early_data: 3054 })))],
+    expect: 'WebSocket early data limit exceeds HTTP line budget',
+    messageKey: 'forms.problem.earlyData.tooLarge',
+  },
+  'ws-early-data-path-mode-without-path': {
+    entries: [wsListener([{ max_early_data: 2048, protocol: { type: 'socks' } }])],
+    expect: 'WebSocket path early data requires matching_path',
+    messageKey: 'forms.problem.earlyData.pathModeNeedsPath',
+  },
+  'ws-early-data-path-mode-query': {
+    entries: [wsListener([{ matching_path: '/ed?x=1', max_early_data: 2048, protocol: { type: 'socks' } }])],
+    expect: 'WebSocket path early data does not support query strings',
+    messageKey: 'forms.problem.earlyData.pathQuery',
+  },
   'xhttp-h3-past-hop-0': {
     entries: [nl, h3Exit, listener(routeThroughChain(['nl', 'h3']))],
     expect: 'XHTTP H3 is only supported at hop 0',
@@ -261,7 +305,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
     expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(19)
-    expect(Object.keys(ACCEPTED)).toHaveLength(25)
+    expect(Object.keys(ACCEPTED)).toHaveLength(26)
   })
 
   it('writes every group with wrapped client_chains, never client_proxies', () => {
