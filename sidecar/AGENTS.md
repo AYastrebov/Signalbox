@@ -36,7 +36,7 @@ src/
     ├── entries.rs   /api/v1/entries*: form-managed rows (every kind but the controller; an entry written with `global_limits`, the old name of `global_settings`, is a 422), check (an optional `enabled: false` with `id` checks the row turned off, for the Disable and Delete reviews' impact), Adopt (renames an adopted `global_limits` to `global_settings`, and says so in the revision message), Edit as YAML
     ├── generate.rs  /api/v1/generate/{kind}: the generators and acme-terms, no-store, nothing logged or audited
     ├── apply_response.rs  what both share: If-Match, bodies, secret scrubbing, ApplyResult → HTTP status
-    ├── proxy.rs     /api/v1/hosts/local/controller/* → the shoes controller (REST and WebSocket)
+    ├── proxy.rs     /api/v1/hosts/local/controller/ and /* → the shoes controller (REST, 30 s to the response headers then streamed untimed, 504 past it; WebSocket)
     └── ui.rs        embedded or ui_dir SPA under /<panel_path>/, <base href> rewrite (index.html too), no hidden files, /config.json; `assets/*` is immutable-cached and a missing one is a bare 404 (never index.html), which the panel's update banner relies on
 tests/               integration tests per area; common/mod.rs holds the shared HTTP helpers
 tests/fixtures/      fake-shoes.sh: a scriptable stand-in for shoes (mode in $1, or the name of the symlink it is run through);

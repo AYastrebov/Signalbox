@@ -28,10 +28,19 @@ use crate::accounts;
 use crate::db::Db;
 use crate::error::ApiError;
 
-/// Shared HTTP client for the controller.
-pub type HttpClient = Client<HttpConnector, Body>;
+/// Shared HTTP client for the controller, with the proxy's timing.
+#[derive(Clone)]
+pub struct HttpClient {
+    client: Client<HttpConnector, Body>,
+    response_timeout: Duration,
+}
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a REST request waits for the controller's response headers.
+/// The body is not timed: /logs, /connections and /traffic stream for as
+/// long as the browser keeps them open.
+pub const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
+const TIMED_OUT: &str = "shoes controller did not answer in time";
 /// Same cap shoes' controller applies to request bodies.
 const MAX_BODY: usize = 64 * 1024;
 const UNREACHABLE: &str = "shoes controller unreachable";
@@ -41,12 +50,21 @@ const CLOSE_GRACE: Duration = Duration::from_secs(2);
 const SESSION_ENDED_CODE: u16 = 1008;
 const SESSION_ENDED: &str = "session ended";
 
-/// Build the controller client (5 s connect timeout, no overall timeout so
-/// streaming responses can stay open).
+/// Build the controller client: 5 s to connect, [`RESPONSE_TIMEOUT`] for
+/// the response headers, and no overall timeout so streaming responses can
+/// stay open.
 pub fn controller_client() -> HttpClient {
+    controller_client_with(RESPONSE_TIMEOUT)
+}
+
+/// [`controller_client`] with another response-header timeout (tests).
+pub fn controller_client_with(response_timeout: Duration) -> HttpClient {
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
-    Client::builder(TokioExecutor::new()).build(connector)
+    HttpClient {
+        client: Client::builder(TokioExecutor::new()).build(connector),
+        response_timeout,
+    }
 }
 
 fn json_error(status: StatusCode, message: &str) -> Response {
@@ -196,11 +214,16 @@ async fn rest(
         .body(Body::from(body))
         .map_err(|e| ApiError::Internal(e.into()))?;
 
-    let upstream = state
-        .http
-        .request(out)
-        .await
-        .map_err(|_| ApiError::Upstream(UNREACHABLE.into()))?;
+    // Only the wait for the response headers is timed (a hung controller
+    // would otherwise hold the request forever); the body streams freely.
+    let upstream =
+        match tokio::time::timeout(state.http.response_timeout, state.http.client.request(out))
+            .await
+        {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => return Err(ApiError::Upstream(UNREACHABLE.into())),
+            Err(_) => return Err(ApiError::GatewayTimeout(TIMED_OUT.into())),
+        };
     // Status, Content-Type and the body as a stream; every other upstream
     // header (hop-by-hop, Set-Cookie, …) is dropped.
     let (up, up_body) = upstream.into_parts();

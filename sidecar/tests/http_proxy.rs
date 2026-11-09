@@ -11,7 +11,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Response, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
-use common::{Ctx, LOGOUT, SECRET, ctx_opts, ctx_with, login, peer, post, text};
+use common::{Ctx, LOGOUT, SECRET, ctx_http, ctx_opts, ctx_with, login, peer, post, text};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -53,6 +53,11 @@ async fn fake_rest(State(log): State<Log>, req: Request) -> Response<Body> {
     let seen = record(&log, req).await;
     let path = seen.path_and_query.split('?').next().unwrap().to_string();
     match (seen.method.as_str(), path.as_str()) {
+        ("GET", "/") => (
+            [("content-type", "application/json")],
+            r#"{"hello":"clash"}"#,
+        )
+            .into_response(),
         ("GET", "/version") => (
             [
                 ("content-type", "application/json"),
@@ -132,12 +137,42 @@ async fn fake_logs() -> Response<Body> {
         .into_response()
 }
 
+/// Never answers.
+async fn fake_hang() -> Response<Body> {
+    std::future::pending().await
+}
+
+/// Headers at once, then a line, a pause longer than the tests' response
+/// timeout, and a second line.
+async fn fake_slow_stream() -> Response<Body> {
+    let lines = futures_util::stream::unfold(0, |i| async move {
+        match i {
+            0 => Some((Ok::<_, std::io::Error>(Bytes::from_static(b"one\n")), 1)),
+            1 => {
+                tokio::time::sleep(SHORT_TIMEOUT * 3).await;
+                Some((Ok(Bytes::from_static(b"two\n")), 2))
+            }
+            _ => None,
+        }
+    });
+    (
+        [("content-type", "application/x-ndjson")],
+        Body::from_stream(lines),
+    )
+        .into_response()
+}
+
+/// The response-header timeout of `setup_short`'s client.
+const SHORT_TIMEOUT: Duration = Duration::from_millis(200);
+
 /// An axum "controller" on 127.0.0.1:0 that records every request.
 async fn fake_controller() -> (SocketAddr, Log) {
     let log: Log = Arc::default();
     let app = Router::new()
         .route("/traffic", get(fake_traffic))
         .route("/logs", get(fake_logs))
+        .route("/hang", get(fake_hang))
+        .route("/slow", get(fake_slow_stream))
         .fallback(any(fake_rest))
         .with_state(log.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -280,6 +315,94 @@ async fn body_over_64k_is_413() {
     assert!(log.lock().unwrap().is_empty());
 }
 
+/// A chunked body (no Content-Length) is capped like a sized one.
+#[tokio::test]
+async fn chunked_body_over_64k_is_413() {
+    let (c, log, t) = setup().await;
+    let chunks = futures_util::stream::iter(
+        (0..80).map(|_| Ok::<_, std::io::Error>(Bytes::from(vec![b'a'; 1024]))),
+    );
+    let r = req("PUT", &format!("{BASE}/proxies/x"), Some(&t))
+        .header("content-type", "application/json")
+        .header("transfer-encoding", "chunked")
+        .body(Body::from_stream(chunks))
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(text(r).await, r#"{"message":"Request body too large"}"#);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn controller_root_is_proxied() {
+    let (c, log, t) = setup().await;
+    let r = send(
+        &c,
+        req("GET", &format!("{BASE}/?token=leak"), Some(&t))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(text(r).await, r#"{"hello":"clash"}"#);
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].path_and_query, "/");
+    assert_eq!(seen[0].headers["authorization"], format!("Bearer {SECRET}"));
+    // It needs a session like the rest.
+    let r = send(
+        &c,
+        req("GET", &format!("{BASE}/"), None)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
+async fn setup_short() -> (Ctx, String) {
+    let (addr, _log) = fake_controller().await;
+    let c = ctx_http(
+        addr,
+        shoes_admin::http::controller_client_with(SHORT_TIMEOUT),
+    )
+    .await;
+    let t = login(&c).await;
+    (c, t)
+}
+
+#[tokio::test]
+async fn hung_controller_is_504() {
+    let (c, t) = setup_short().await;
+    let r = req("GET", &format!("{BASE}/hang"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(5), send(&c, r))
+        .await
+        .expect("answered once the timeout passed");
+    assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(
+        text(r).await,
+        r#"{"message":"shoes controller did not answer in time"}"#
+    );
+}
+
+/// The timeout covers the response headers only: a stream that pauses for
+/// longer than it once its headers are in is not cut.
+#[tokio::test]
+async fn timeout_does_not_cut_a_streaming_body() {
+    let (c, t) = setup_short().await;
+    let r = req("GET", &format!("{BASE}/slow"), Some(&t))
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, r).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = tokio::time::timeout(Duration::from_secs(5), text(r))
+        .await
+        .expect("body in time");
+    assert_eq!(body, "one\ntwo\n");
+}
+
 #[tokio::test]
 async fn requires_session() {
     let (c, log, _t) = setup().await;
@@ -321,7 +444,6 @@ async fn unknown_api_paths_are_json_404() {
         ("GET", "/abc123/api/v1/nope"),
         ("HEAD", "/abc123/api/v1/nope"),
         ("POST", "/abc123/api/v1/nope"),
-        ("GET", "/abc123/api/v1/hosts/local/controller/"),
         ("GET", "/abc123/api"),
     ];
     for (method, uri) in cases {

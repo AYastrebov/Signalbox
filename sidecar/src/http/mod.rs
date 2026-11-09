@@ -29,7 +29,7 @@ use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 
 pub use auth::{LoginLimiter, Session};
-pub use proxy::{HttpClient, controller_client};
+pub use proxy::{HttpClient, controller_client, controller_client_with};
 pub use ui::Assets;
 
 #[derive(Clone)]
@@ -97,6 +97,8 @@ fn panel_router() -> Router<AppState> {
                 .merge(config::routes())
                 .merge(entries::routes())
                 .merge(generate::routes())
+                // The controller's root (`GET /`, its hello) and everything under it.
+                .route("/hosts/local/controller/", any(proxy::controller))
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))

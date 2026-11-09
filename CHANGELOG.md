@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hub: `shoes-admin serve` takes over SIGTERM and SIGINT before it starts shoes, so stopping the service while it is still starting stops shoes too instead of leaving it running. Failing to install the handlers is now a startup error rather than a panic.
 - Hub: a TLS loading error names both the certificate and the key file.
 - Hub: the first sign-in with an unknown username is no longer slower than the rest; the hash it is checked against is built when the hub starts.
+- Hub: a controller request that gets no response headers within 30 seconds ends with a 504 instead of hanging; streams that have started (logs, connections, traffic) are not cut.
+- Hub: the controller's root (`GET …/hosts/local/controller/`, its hello) is proxied instead of a 404.
 
 ## [0.3.5] — 2026-11-09
 
