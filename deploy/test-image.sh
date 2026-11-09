@@ -10,12 +10,9 @@ CONTAINER=${CONTAINER:-docker}
 IMAGE=${IMAGE:-shoes-admin:test}
 NAME=shoes-admin-test-$$
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-LOG=$(mktemp)
 
 cleanup() {
-  "$CONTAINER" logs "$NAME" >"$LOG" 2>&1 || true
   "$CONTAINER" rm -f "$NAME" >/dev/null 2>&1 || "$CONTAINER" delete -f "$NAME" >/dev/null 2>&1 || true
-  rm -f "$LOG"
 }
 trap cleanup EXIT
 
@@ -25,7 +22,8 @@ fail() { echo "FAIL: $*" >&2; "$CONTAINER" logs "$NAME" 2>&1 | sed 's/^/  | /' >
 if [ -z "${SKIP_BUILD:-}" ]; then
   build_args=()
   [ -n "${PINS_FILE:-}" ] && build_args+=(--build-arg "PINS_FILE=${PINS_FILE}")
-  "$CONTAINER" build "${build_args[@]}" -t "$IMAGE" -f "$ROOT/deploy/Dockerfile" "$ROOT"
+  # ${a[@]+"${a[@]}"}: bash 3.2 (macOS) treats an empty array as unset under set -u.
+  "$CONTAINER" build ${build_args[@]+"${build_args[@]}"} -t "$IMAGE" -f "$ROOT/deploy/Dockerfile" "$ROOT"
 fi
 
 # 2. run detached. Docker uses host networking (CI); Apple's container gives each
@@ -81,10 +79,20 @@ js=$(grep -oE 'assets/[^"]+\.js' <<<"$index" | head -n1)
 code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://${HOST}:8443${path}/${js}") || fail "curl ${js} failed"
 [ "$code" = 200 ] || fail "GET ${path}/${js} returned $code, want 200"
 
-# 5. no controller secret in the log
-if grep -qi 'secret' <<<"$logs" && grep -Eq '[0-9a-f]{64}' <<<"$logs"; then
-  fail "logs appear to contain the controller secret"
+# 5. the controller secret init generated is nowhere in the log. It is read
+# from the container's shoes-admin.toml and never printed; a leak exits
+# without fail(), which would dump the log (and the secret) to CI output.
+secret=$("$CONTAINER" exec "$NAME" sed -n 's/^controller_secret *= *"\(.*\)"$/\1/p' \
+  /var/lib/shoes-admin/shoes-admin.toml) || fail "cannot read shoes-admin.toml"
+[ -n "$secret" ] || fail "no controller_secret in shoes-admin.toml"
+# (Captured first: with pipefail, grep -q closing the pipe early could fail
+# the pipeline and hide a match.)
+logs=$("$CONTAINER" logs "$NAME" 2>&1 || true)
+if grep -qF -- "$secret" <<<"$logs"; then
+  echo "FAIL: the container log contains the controller secret (log not shown)" >&2
+  exit 1
 fi
+unset secret
 
 # 6. runs unprivileged
 uid=$("$CONTAINER" exec "$NAME" id -u)
