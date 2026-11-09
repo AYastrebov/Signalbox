@@ -112,12 +112,10 @@ for (const key of Object.keys(manifest)) {
 // time (tools/gen-entry-validator.mjs). Every chunk is scanned, third-party ones included.
 // Minifiers drop the `new`, so a bare `Function(` counts too.
 const EVAL_PATTERNS = [/new\s+Function\b/g, /(?<![\w$.])Function\s*\((?!\?)/g, /(?<![\w$.])eval\s*\(/g]
-// Known code that can't run in a browser, each matched exactly where it stands:
-const EVAL_ALLOWED = [
-  // core-js's global lookup (bundled with JSON5 in the codemirror chunk) falls back to
-  // Function('return this') only when neither `window` nor `self` exists.
-  /self\.Math==Math\?self:$/,
-]
+// Known code that can't run in a browser, each matched exactly where it stands (a regex
+// on the 80 characters before the match). Empty since JSON5, and the core-js global
+// lookup it brought, left the codemirror chunk (vite.config.ts, SCHEMA_SWAPS).
+const EVAL_ALLOWED = []
 const assets = join(dist, 'assets')
 const evals = []
 for (const file of readdirSync(assets).filter((f) => f.endsWith('.js'))) {
