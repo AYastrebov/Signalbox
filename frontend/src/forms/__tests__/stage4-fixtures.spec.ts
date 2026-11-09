@@ -106,6 +106,18 @@ const ACCEPTED: Record<string, Obj[]> = {
     },
     listener({ rules: 'via-chain' }),
   ],
+  // spec 28 B1: the traffic conditions, one value or a list, under masks or 0.3.7's conditions key.
+  'traffic-conditions': [
+    nl,
+    {
+      rule_group: 'calls',
+      rules: [
+        { masks: [{ network: 'udp' }, { protocol: ['stun', 'dtls'] }], action: 'allow', client_chain: throughExit('nl') },
+        { conditions: { network: ['tcp', 'udp'] }, action: 'allow' },
+      ],
+    },
+    listener({ rules: 'calls' }),
+  ],
   'rule-set-files': [
     lists,
     { rule_group: 'ads', rules: [{ masks: { rule_source_group: 'lists' }, action: 'block' }, { masks: '0.0.0.0/0', action: 'allow' }] },
@@ -197,6 +209,8 @@ interface Refusal {
 }
 
 const p = (...keys: string[]) => keys.map((k) => `forms.problem.${k}`)
+/** REFUSED entries the schema alone flags in the form (an enum shoes decodes). */
+const SCHEMA_ONLY = ['network-unknown', 'protocol-unknown']
 const tun = (address: string): Obj => ({ device_name: 'tun0', address, netmask: '255.255.255.0' })
 
 const REFUSED: Record<string, Refusal> = {
@@ -232,6 +246,17 @@ const REFUSED: Record<string, Refusal> = {
     ],
     expect: "rule group 'policy' contains policies with actions; use it in rules, not masks",
     panel: p('rule.groupNotSource'),
+  },
+  'network-unknown': {
+    entries: [{ rule_group: 'r', rules: [{ masks: { network: 'quic' }, action: 'allow' }] }],
+    expect: 'unknown variant `quic`',
+    // The schema's enum flags it; the field rules have nothing to add (see SCHEMA_ONLY).
+    panel: [],
+  },
+  'protocol-unknown': {
+    entries: [{ rule_group: 'r', rules: [{ masks: { protocol: ['stun', 'webrtc'] }, action: 'allow' }] }],
+    expect: 'unknown variant `webrtc`',
+    panel: [],
   },
   'unknown-rule-group': {
     entries: [listener({ rules: 'nope' })],
@@ -645,7 +670,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(25)
+    expect(Object.keys(ACCEPTED)).toHaveLength(26)
   })
 
   it('writes an entry read as global_limits under global_settings', () => {
@@ -655,6 +680,13 @@ describe('stage 4 fixtures', () => {
   for (const [id, entries] of Object.entries(ACCEPTED)) {
     it(`${id}: the schema and the panel's rules accept it`, () => {
       expect(panelProblems(entries)).toEqual([])
+    })
+  }
+
+  // Refusals only the schema flags: it must flag them, or `panel: []` would pass on nothing.
+  for (const id of SCHEMA_ONLY) {
+    it(`${id}: the schema flags it`, () => {
+      expect(panelProblems(REFUSED[id].entries).filter((x) => schemaKeys.has(x))).not.toEqual([])
     })
   }
 

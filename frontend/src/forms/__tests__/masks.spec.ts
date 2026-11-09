@@ -102,14 +102,46 @@ describe('Match as YAML: what the conditions cannot express', () => {
     yaml({ unknown: ['a'] })
     // shoes 0.3.7 renamed it {rule_source_group} and refuses the old key (rules/config.rs:121-123).
     yaml({ rule_group: 'ads' })
-    // 0.3.7's network, protocol and {masks} leaf, and a remote source, come with stage B.
-    yaml({ network: 'udp' })
+    // 0.3.7's {masks} leaf and a remote source come with stage B (spec 28 B10, B11).
     yaml({ masks: ['a.example'] })
+    // A network or protocol shoes doesn't know is refused (rules/config.rs tests at v0.3.7).
+    yaml({ network: 'quic' })
+    yaml({ protocol: ['stun', 'typo'] })
+    yaml({ network: null })
+    yaml({ protocol: false })
     yaml({ url: 'https://example.com/ads.srs', path: 'ads.srs' })
     yaml({ any_destination: false })
     yaml({ destination_port: ['443'] })
     yaml(42)
     yaml(null)
+  })
+})
+
+describe('the network and protocol conditions (spec 28 B1)', () => {
+  it('read one value or a list', () => {
+    expect(readMasks({ network: 'udp' })).toEqual({ conditions: [{ type: 'network', values: ['udp'] }] })
+    expect(readMasks({ protocol: ['stun', 'dtls'] })).toEqual({ conditions: [{ type: 'protocol', values: ['stun', 'dtls'] }] })
+    expect(readMasks([{ network: 'udp' }, { protocol: 'stun' }])).toEqual({
+      conditions: [
+        { type: 'network', values: ['udp'] },
+        { type: 'protocol', values: ['stun'] },
+      ],
+    })
+  })
+
+  it('keep an empty list as a condition, for the rules to flag', () => {
+    expect(readMasks({ network: [] })).toEqual({ conditions: [{ type: 'network', values: [] }] })
+  })
+
+  it('write one pick as a value and several as a list', () => {
+    expect(writeMasks([{ type: 'network', values: ['tcp'] }], undefined)).toEqual({ network: 'tcp' })
+    expect(writeMasks([{ type: 'protocol', values: ['stun', 'dtls'] }], undefined)).toEqual({ protocol: ['stun', 'dtls'] })
+    expect(writeMasks([{ type: 'network', values: [] }], undefined)).toEqual({ network: [] })
+  })
+
+  it('give back the value read on an unchanged save', () => {
+    const original = { protocol: ['dtls'] }
+    expect(writeMasks([{ type: 'protocol', values: ['dtls'] }], original)).toBe(original)
   })
 })
 

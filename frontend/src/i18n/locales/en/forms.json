@@ -664,6 +664,7 @@
         "port": "Ports are 1 to 65535.",
         "portRange": "Write start:end, ascending, within 1–65535.",
         "anyDestination": "Everything must be true.",
+        "choicesEmpty": "Tick at least one. With none ticked the condition never matches.",
         "unknownGroup": "No rule group is named {name}.",
         "groupNotSource": "{name} is a rule group of rules, not a rule-set group. Name it in a listener's routing instead.",
         "groupIsSource": "{name} is a rule-set group. Use it as a rule's condition in a rule group instead.",
@@ -933,6 +934,8 @@
       "ipCidr": "IP range",
       "destinationPort": "Port",
       "destinationPortRange": "Port range",
+      "network": "Network",
+      "protocol": "Traffic type",
       "ruleSourceGroup": "Rule-set group",
       "path": "Rule-set file",
       "anyDestination": "Everything",
@@ -941,6 +944,7 @@
       "typeLabel": "Condition {n} type",
       "groupLabel": "Condition {n} rule-set group",
       "groupPick": "Pick a group",
+      "choicesLabel": "Condition {n} values",
       "noSourceGroups": "No rule-set groups yet. Add one on the Routing page.",
       "valueLabel": "Condition {n}, value {m}",
       "removeValueLabelled": "Remove value {m} from condition {n}",
@@ -948,7 +952,9 @@
       "addValue": "Add value",
       "add": "Add condition",
       "legacyHelp": "Hostnames match as a domain and its subdomains; IPs, CIDRs and ip:port as written.",
-      "anyDestinationHelp": "Matches every destination."
+      "anyDestinationHelp": "Matches every destination.",
+      "networkHelp": "Matches TCP or UDP connections. Tick both to match either.",
+      "protocolHelp": "Matches UDP traffic that shoes recognises as STUN or DTLS, as voice and video calls use. To tell, the listener reads the first UDP datagram of each flow before it routes it."
     },
     "ruleFormat": {
       "detect": "Detect",

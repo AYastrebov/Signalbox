@@ -211,6 +211,28 @@ describe('the rules form', () => {
     expect(types.find((o) => o.attributes('value') === 'rule_group')).toBeUndefined()
   })
 
+  it('network and protocol are checkboxes in shoes’ order, written as one value or a list (spec 28 B1)', async () => {
+    const w = mountGroup({ rule_group: 'r', rules: [{ masks: { protocol: 'dtls' }, action: 'allow' }] })
+    expect(w.find('[data-match-yaml]').exists()).toBe(false)
+    const boxes = w.findAll('[data-rule="0"] [data-condition-choice]')
+    expect(boxes.map((b) => b.attributes('data-condition-choice'))).toEqual(['stun', 'dtls'])
+    expect(boxes.map((b) => (b.element as HTMLInputElement).checked)).toEqual([false, true])
+    expect(w.get('[data-rule="0"] [data-condition="0"]').text()).toContain('the listener reads the first UDP datagram')
+    // Ticked after DTLS, STUN still comes first, as shoes lists them.
+    await boxes[0].setValue(true)
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual({ protocol: ['stun', 'dtls'] })
+    await boxes[1].setValue(false)
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual({ protocol: 'stun' })
+    // A new Network condition starts with nothing ticked, and the rules ask for one.
+    await w.get('[data-rule="0"] [data-condition-add]').trigger('click')
+    await w.get('[data-rule="0"] [data-condition="1"] [data-condition-type]').setValue('network')
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual([{ protocol: 'stun' }, { network: [] }])
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.0.masks.1.network', 'forms.problem.rule.choicesEmpty']])
+    await w.get('[data-rule="0"] [data-condition="1"] [data-condition-choice="udp"]').setValue(true)
+    expect((last(w)!.rules as Entry[])[0].masks).toEqual([{ protocol: 'stun' }, { network: 'udp' }])
+    expect(problems(w)).toEqual([])
+  })
+
   it('a rule group holds rules only: no type switch, and items the cards can’t show open as YAML', async () => {
     const w = mountGroup({ rule_group: 'r', rules: [{ masks: 'example.com', action: 'block' }] })
     expect(w.find('[data-rule-group-type]').exists()).toBe(false)

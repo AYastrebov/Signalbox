@@ -52,7 +52,9 @@ export const RULE_FIELDS: FieldSpec[] = [
  * The Match conditions, in the order the picker offers them (the spec's Match table). Each
  * predicate key but `all`, `any` and `not` is one; `{path, …}` is a rule-set file and a
  * bare string shoes' legacy address mask (src/rules/config.rs:70-135, rules/compile.rs:329-375).
- * shoes 0.3.7's `network`, `protocol` and `{masks}` leaf come with stage B (spec 28 B1, B10).
+ * `network` and `protocol` are shoes 0.3.7's traffic conditions (spec 28 B1): one value or a
+ * list, each `tcp`/`udp` and `stun`/`dtls` (rules/config.rs:118-119, :168-174, rules/mod.rs:23-36).
+ * The `{masks}` leaf comes with the nested conditions (B10).
  */
 export const CONDITION_TYPES: ConditionType[] = [
   { key: 'domain_suffix', labelKey: 'forms.condition.domainSuffix', value: 'names' },
@@ -65,6 +67,9 @@ export const CONDITION_TYPES: ConditionType[] = [
   { key: 'destination_port', labelKey: 'forms.condition.destinationPort', value: 'ports' },
   // "start:end", ascending, within 1-65535 (rules/compile.rs:168-184).
   { key: 'destination_port_range', labelKey: 'forms.condition.destinationPortRange', value: 'ranges' },
+  { key: 'network', labelKey: 'forms.condition.network', value: 'choices', choices: ['tcp', 'udp'], helpKey: 'forms.condition.networkHelp' },
+  // Matching on it makes the listener peek at the first UDP datagram (spec 28 research §1.3).
+  { key: 'protocol', labelKey: 'forms.condition.protocol', value: 'choices', choices: ['stun', 'dtls'], helpKey: 'forms.condition.protocolHelp' },
   // A rule-set group only; a policy group as a mask is refused (rules/compile.rs:192-210 at v0.3.7).
   { key: 'rule_source_group', labelKey: 'forms.condition.ruleSourceGroup', value: 'group' },
   { key: 'path', labelKey: 'forms.condition.path', value: 'source' },

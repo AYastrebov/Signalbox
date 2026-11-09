@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Rules can match on shoes 0.3.7's traffic conditions: **Network** (TCP, UDP) and **Traffic type** (STUN, DTLS, the UDP protocols of voice and video calls), as checkboxes in a rule's conditions. A condition with nothing ticked is flagged, since shoes would never match it.
+
 ## [0.3.6] — 2026-11-09
 
 ### Changed
