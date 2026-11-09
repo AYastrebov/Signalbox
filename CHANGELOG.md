@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Hub: the same-origin guard now sees a request body sent without Content-Length (as HTTP/2 allows), so such a body must be JSON too, and it refuses any change request a browser marks `Sec-Fetch-Site: cross-site`, even with a matching Origin. Requests without the header work as before.
 - Hub: the login audit keeps at most the first 64 characters of a submitted username.
+- Hub: `/<panel path>/index.html` is served like `/<panel path>/`, with its `<base href>` pointing at the panel path, instead of as a raw file whose links break.
+- Hub: with `ui_dir` set, hidden files there (`.env`, anything starting with a dot) are no longer served; they get a 404.
+- Hub: an app route whose first segment starts with the panel path (`/<p>/<p>api/x`) no longer has the panel path stripped a second time, which turned it into an API 404 or a root file.
 
 ## [0.3.5] — 2026-11-09
 
