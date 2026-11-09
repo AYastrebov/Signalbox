@@ -36,6 +36,8 @@ import {
   SS_LAYER_FIELDS,
   ANYTLS_USER_FIELDS,
   NAIVE_USER_FIELDS,
+  HY2_OBFS_FIELDS,
+  HY2_HOPPING_FIELDS,
   type FieldSpec,
 } from '../registry'
 import { SECRET_KEYS, isSecret, maskSecrets, registryFieldLists } from '../secrets'
@@ -52,6 +54,7 @@ const LISTS: FieldSpec[][] = [
   // The nested groups under a field (registry/nested.ts).
   TCP_SETTINGS_FIELDS, H2MUX_FIELDS, XHTTP_LIMITS_FIELDS, XHTTP_POOL_FIELDS, RESOURCE_LIMITS_FIELDS,
   ENCRYPTION_LIMITS_FIELDS, SS_LAYER_FIELDS.server, SS_LAYER_FIELDS.client, ANYTLS_USER_FIELDS, NAIVE_USER_FIELDS,
+  HY2_OBFS_FIELDS, HY2_HOPPING_FIELDS,
 ]
 const all = LISTS.flat()
 const label = (n: number) => `[hidden ${n}]`

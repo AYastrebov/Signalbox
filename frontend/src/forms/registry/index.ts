@@ -6,7 +6,7 @@ import { alias, main, more } from './fields'
 import type { FieldSpec, Parent, ProtocolSpec } from './types'
 import { anytls } from './server/anytls'
 import { http } from './server/http'
-import { hysteria2 } from './server/hysteria2'
+import { HY2_HOPPING_FIELDS, HY2_OBFS_FIELDS, hysteria2 } from './server/hysteria2'
 import { mixed } from './server/mixed'
 import { shadowsocks } from './server/shadowsocks'
 import { socks } from './server/socks'
@@ -68,6 +68,8 @@ export { CACHE_FIELDS, CACHE_FILE_NAME, GLOBAL_LIMIT_FIELDS, GLOBAL_SETTINGS_FIE
 export {
   CLIENT_GROUP_FIELDS,
   GROUP_TYPE_KEYS,
+  HY2_HOPPING_FIELDS,
+  HY2_OBFS_FIELDS,
   PROBE_URL,
   groupPrefill,
   REALITY_DOCS,
@@ -137,13 +139,13 @@ export const QUIC_SETTINGS_FIELDS: FieldSpec[] = [
 ]
 
 /**
- * Every client protocol shoes 0.3.7 has but `sudoku_mask` and the native QUIC Hysteria2 and TUIC
- * (spec 28: deferred, and B5), in the order the client picker offers them: direct, the proxies,
+ * Every client protocol shoes 0.3.7 has but `sudoku_mask` (spec 28 leaves it for later), in the
+ * order the client picker offers them: direct, the proxies, the native QUIC ones (spec 28 B5),
  * the hop-0 and pass-through ones, then the wrappers.
  */
 export const CLIENT_PROTOCOLS: ProtocolSpec[] = [
   direct, vless, vmess, trojan, shadowsocks, snell, anytls, naiveproxy, socks, http,
-  wireguard, portforward,
+  hysteria2, tuic, wireguard, portforward,
   tls, reality, shadowtls, websocket, xhttp,
 ]
 

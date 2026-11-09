@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "client_group": "hy",
+      "client_chains": [
+        {
+          "chain": [
+            {
+              "name": "hy-1",
+              "address": "203.0.113.30:443",
+              "protocol": {
+                "type": "hysteria2",
+                "password": "hy2-secret",
+                "hopping": {
+                  "ports": "3-1"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": "invalid HY2 hopping ports"
+}

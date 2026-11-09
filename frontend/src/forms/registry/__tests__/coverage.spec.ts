@@ -195,7 +195,7 @@ describe('client registry coverage against the shoes 0.3.7 schema', () => {
   it('claims every client protocol in the schema, in picker order', () => {
     expect(CLIENT_PROTOCOLS.map((p) => p.type)).toEqual([
       'direct', 'vless', 'vmess', 'trojan', 'shadowsocks', 'snell', 'anytls', 'naiveproxy', 'socks', 'http',
-      'wireguard', 'portforward', 'tls', 'reality', 'shadowtls', 'websocket', 'xhttp',
+      'hysteria2', 'tuic', 'wireguard', 'portforward', 'tls', 'reality', 'shadowtls', 'websocket', 'xhttp',
     ])
     for (const t of clientTypes()) {
       if (protocolExcepted('client', t)) expect(clientProtocolSpec(t), `${t} is excepted but claimed`).toBeUndefined()
@@ -205,7 +205,7 @@ describe('client registry coverage against the shoes 0.3.7 schema', () => {
   })
 
   it('accepts only the spellings the client side does', () => {
-    for (const alias of ['ss', 'socks5', 'ws', 'splithttp', 'noop', 'naive']) expect(clientProtocolSpec(alias), alias).toBeDefined()
+    for (const alias of ['ss', 'socks5', 'ws', 'splithttp', 'noop', 'naive', 'hy2', 'tuicv5']) expect(clientProtocolSpec(alias), alias).toBeDefined()
     // `forward` is the server's spelling of port forward; the client's is `noop` (client.rs:538).
     expect(clientProtocolSpec('forward')).toBeUndefined()
     for (const p of CLIENT_PROTOCOLS) {
@@ -218,10 +218,10 @@ describe('client registry coverage against the shoes 0.3.7 schema', () => {
 
   it('client picker offers only legal nesting', () => {
     const inside = (parent: Parameters<typeof clientProtocolsFor>[0]) => clientProtocolsFor(parent).map((p) => p.type)
-    // direct and WireGuard never sit inside another protocol (validate.rs:1306-1343).
+    // direct, WireGuard and native QUIC never sit inside another protocol (validate.rs:1306-1343,
+    // quic_client/mod.rs:28-42).
     for (const parent of ['tls', 'reality', 'shadowtls', 'websocket', 'xhttp'] as const) {
-      expect(inside(parent), parent).not.toContain('direct')
-      expect(inside(parent), parent).not.toContain('wireguard')
+      for (const t of ['direct', 'wireguard', 'hysteria2', 'tuic']) expect(inside(parent), `${parent}: ${t}`).not.toContain(t)
       expect(inside(parent), parent).toContain('vless')
     }
     // XHTTP sits directly inside TLS or Reality, never nested in itself, WebSocket or ShadowTLS
@@ -230,11 +230,11 @@ describe('client registry coverage against the shoes 0.3.7 schema', () => {
     expect(inside('reality')).toContain('xhttp')
     for (const parent of ['shadowtls', 'websocket', 'xhttp'] as const) expect(inside(parent), parent).not.toContain('xhttp')
     expect(inside(undefined)).toEqual(CLIENT_PROTOCOLS.map((p) => p.type))
-    expect(inside(undefined)).toHaveLength(17)
+    expect(inside(undefined)).toHaveLength(19)
   })
 
   it('marks the hop-0-only protocols', () => {
-    expect(CLIENT_PROTOCOLS.filter((p) => p.hop0).map((p) => p.type)).toEqual(['direct', 'wireguard'])
+    expect(CLIENT_PROTOCOLS.filter((p) => p.hop0).map((p) => p.type)).toEqual(['direct', 'hysteria2', 'tuic', 'wireguard'])
   })
 
   it('notes UDP only where the client has no switch for it', () => {
@@ -513,7 +513,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
 
 /** Protocol types shoes 0.3.7 added that no registry entry claims yet, by side. */
 const PROTOCOL_EXCEPTIONS: Array<{ side: 'server' | 'client'; types: string[]; reason: string; spec28: string }> = [
-  { side: 'client', types: ['hysteria2', 'hy2', 'tuic', 'tuicv5'], spec28: 'B5', reason: 'stage B (spec 28 B5): the native QUIC exits, Hysteria2 (Salamander, port hopping) and TUIC.' },
   { side: 'client', types: ['sudoku_mask'], spec28: 'deferred', reason: 'deferred (spec 28): the sudoku_mask wrapper.' },
   { side: 'server', types: ['sudoku_mask'], spec28: 'deferred', reason: 'deferred (spec 28): the sudoku_mask wrapper.' },
 ]
@@ -752,14 +751,15 @@ describe('every kind against the shoes 0.3.7 schema', () => {
 
   it('gives every nested group a frame of its own fields, shown by default', () => {
     const nested = walked.placed.filter((f) => f.fields)
-    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp']))
+    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp', 'obfs', 'hopping']))
     for (const f of nested) {
       expect(f.fields!.every((x) => x.section === 'main'), f.key).toBe(true)
       expect(f.fields!.some((x) => x.fields), `${f.key} nests no deeper`).toBe(false)
     }
     // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192);
-    // NTP is on when the key is there, with its required server (ntp.rs:8-16).
-    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp']))
+    // NTP is on when the key is there, with its required server (ntp.rs:8-16), and so are a
+    // Hysteria2 client's Salamander and port hopping (quic_client.rs at v0.3.7).
+    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp', 'obfs', 'hopping']))
     expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
   })
 

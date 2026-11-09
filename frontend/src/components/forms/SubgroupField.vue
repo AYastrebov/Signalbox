@@ -66,7 +66,7 @@ let remembered: Obj | null = null
 const switchSpec = computed<FieldSpec>(() => ({ key: props.spec.key, section: props.spec.section, labelKey: props.spec.labelKey, helpKey: props.spec.helpKey }))
 const BOOLEAN: Schema[] = [{ type: 'boolean' }]
 function toggle(next: unknown) {
-  if (next === true) emit('update', remembered ?? {})
+  if (next === true) emit('update', remembered ?? { ...props.spec.seed })
   else {
     if (isObj(props.value)) remembered = props.value
     emit('update', undefined)

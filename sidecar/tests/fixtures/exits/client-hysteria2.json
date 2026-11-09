@@ -1,0 +1,31 @@
+[
+  {
+    "client_group": "hysteria2-exit",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "hysteria2-exit-1",
+            "address": "203.0.113.30:443",
+            "protocol": {
+              "type": "hysteria2",
+              "password": "hy2-secret",
+              "obfs": {
+                "type": "salamander",
+                "password": "salamander-secret"
+              },
+              "hopping": {
+                "ports": "443,20000-20100",
+                "min_interval_secs": 10,
+                "max_interval_secs": 60
+              }
+            },
+            "quic_settings": {
+              "sni_hostname": "www.example.com"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
