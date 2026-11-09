@@ -29,7 +29,7 @@ use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 
 pub use auth::{LoginLimiter, Session};
-pub use proxy::{HttpClient, controller_client};
+pub use proxy::{HttpClient, controller_client, controller_client_with};
 pub use ui::Assets;
 
 #[derive(Clone)]
@@ -97,6 +97,8 @@ fn panel_router() -> Router<AppState> {
                 .merge(config::routes())
                 .merge(entries::routes())
                 .merge(generate::routes())
+                // The controller's root (`GET /`, its hello) and everything under it.
+                .route("/hosts/local/controller/", any(proxy::controller))
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
         )
         .route("/config.json", get(ui::config_json))
@@ -125,25 +127,37 @@ pub fn router(state: AppState, assets: Assets) -> Router {
         .with_state(state)
 }
 
-async fn shutdown_signal() {
+/// Take over SIGTERM and SIGINT now and return a future that resolves on
+/// the first of them. Call it before starting shoes: a signal that arrives
+/// while the hub is still starting is then kept for [`serve`] instead of
+/// killing the hub with shoes left running.
+pub fn shutdown_signals() -> anyhow::Result<impl Future<Output = ()> + Send + 'static> {
     use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-    let mut int = signal(SignalKind::interrupt()).expect("SIGINT handler");
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = int.recv() => {}
-    }
+    let mut term = signal(SignalKind::terminate()).context("installing the SIGTERM handler")?;
+    let mut int = signal(SignalKind::interrupt()).context("installing the SIGINT handler")?;
+    Ok(async move {
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+        }
+    })
 }
 
-/// Serve until SIGTERM/SIGINT, then stop accepting and drain.
-pub async fn serve(state: AppState, assets: Assets) -> anyhow::Result<()> {
+/// Serve until `shutdown` resolves (see [`shutdown_signals`]), then stop
+/// accepting and drain.
+pub async fn serve(
+    state: AppState,
+    assets: Assets,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let config = state.config.clone();
     let app = router(state, assets).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::task::spawn_blocking(crate::accounts::warm_dummy_hash);
 
     let handle = axum_server::Handle::new();
     let h = handle.clone();
     tokio::spawn(async move {
-        shutdown_signal().await;
+        shutdown.await;
         h.graceful_shutdown(Some(Duration::from_secs(10)));
     });
 
@@ -152,7 +166,13 @@ pub async fn serve(state: AppState, assets: Assets) -> anyhow::Result<()> {
         let key = config.tls_key.clone().context("tls_key is not set")?;
         let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
             .await
-            .with_context(|| format!("loading TLS cert {}", cert.display()))?;
+            .with_context(|| {
+                format!(
+                    "loading TLS cert {} and key {}",
+                    cert.display(),
+                    key.display()
+                )
+            })?;
         axum_server::bind_rustls(config.listen, tls)
             .handle(handle)
             .serve(app)
