@@ -538,7 +538,7 @@
       "quicSendWindow": "Data shoes sends on one QUIC connection before it waits.",
       "quicStreamWindow": "Data a peer may send on one QUIC stream before it waits.",
       "quicDnsMemoryBytes": "Memory set aside for DNS over H3 connections.",
-      "quicSocketBuffer": "The UDP socket buffer of each QUIC listener.",
+      "quicSocketBuffer": "The UDP socket buffer of each QUIC listener, QUIC exit and DNS over H3 server. Linux caps it at net.core.rmem_max and wmem_max; shoes then logs a warning and keeps the smaller buffer.",
       "cacheFilePath": "Remembers selector picks across restarts. A .lock file sits beside it. Any change restarts shoes.",
       "noDelay": "Send small writes at once instead of batching them. On by default.",
       "h2muxMaxConnections": "HTTP/2 connections to the server at most. 4 by default.",
