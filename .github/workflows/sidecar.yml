@@ -49,6 +49,15 @@ jobs:
           toolchain: 1.99.1
           components: rustfmt, clippy
 
+      # Caches ~/.cargo (registry, git) and sidecar/target, keyed on the
+      # toolchain and Cargo.lock. Only master saves it, so PR runs read the
+      # master cache without filling the quota.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sidecar
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
       - name: Format
         working-directory: sidecar
         run: cargo fmt --check
