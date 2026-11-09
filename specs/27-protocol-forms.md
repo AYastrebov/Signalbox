@@ -2,7 +2,7 @@
 
 **Status:** all five stages merged; M3 complete except the real-client check on the test VPS · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
-Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.6 today); master-only fields from the research stay out until the pin moves.
+Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.7 today, see [28-shoes-0.3.7.md](28-shoes-0.3.7.md)); fields newer than the pin stay out until the pin moves.
 
 The pin moved to shoes 0.3.7 in [spec 28](28-shoes-0.3.7.md), which changes what these forms write (rule-set groups, `global_settings`, wrapped `client_chains`, no Fallback, DNS chains). The text below records stage 1 to 5 as built for 0.3.6.
 
