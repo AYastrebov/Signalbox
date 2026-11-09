@@ -12,7 +12,11 @@
               "sni_hostname": "www.example.com",
               "protocol": {
                 "type": "anytls",
-                "password": "anytls-secret"
+                "password": "anytls-secret",
+                "idle_session_check_interval_secs": 15,
+                "idle_session_timeout_secs": 60,
+                "min_idle_session": 2,
+                "disable_reuse": false
               }
             }
           }

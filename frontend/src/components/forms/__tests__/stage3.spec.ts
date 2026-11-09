@@ -275,6 +275,20 @@ describe('inline clients', () => {
     expect(problems(wrapper)).toContainEqual(expect.objectContaining({ path: 'client_chains.0.chain.0.protocol.hopping.ports', messageKey: 'forms.problem.exit.hoppingPorts' }))
   })
 
+  it("an AnyTLS member's session reuse fields write what they show (spec 28 B7)", async () => {
+    const wrapper = mountGroup({
+      client_group: 'g',
+      client_chains: wrap({ name: 'a', address: 'example.com:443', protocol: { type: 'tls', protocol: { type: 'anytls', password: 'p' } } }),
+    })
+    const at = (k: string) => field(`client_chains.0.chain.0.protocol.protocol.${k}`)
+    expect((wrapper.get(`${at('idle_session_timeout_secs')} input`).element as HTMLInputElement).placeholder).toContain('30')
+    await wrapper.get(`${at('idle_session_timeout_secs')} input`).setValue('60')
+    await wrapper.get(`${at('min_idle_session')} input`).setValue('2')
+    await wrapper.get(`${at('disable_reuse')} input[role="switch"]`).setValue(true)
+    expect((hop(last(wrapper), 0).protocol as Entry).protocol).toEqual({ type: 'anytls', password: 'p', idle_session_timeout_secs: 60, min_idle_session: 2, disable_reuse: true })
+    expect(problems(wrapper)).toEqual([])
+  })
+
   it('noUdp protocols say so', async () => {
     const wrapper = mountGroup({
       client_group: 'g',
