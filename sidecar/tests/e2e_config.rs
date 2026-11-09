@@ -452,8 +452,8 @@ fn stage4_passes_shoes_check() {
     let files = fixture_files("stage4");
     assert_eq!(
         files.len(),
-        27,
-        "expected the 27 stage 4 fixtures (spec 28 B1's traffic conditions and B2's hosts among them)"
+        28,
+        "expected the 28 stage 4 fixtures (spec 28 B1's traffic conditions, B2's hosts and B3's NTP and rule cache among them)"
     );
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());
@@ -494,8 +494,8 @@ fn stage4_refusals_match_shoes() {
     let files = fixture_files("stage4-refused");
     assert_eq!(
         files.len(),
-        78,
-        "expected the 71 refused cases of stage 4 (spec 28's rule-set groups, DNS chain and global settings among them), stage 5's Vision one, spec 28 B1's two traffic conditions and B2's four hosts cases"
+        84,
+        "expected the 71 refused cases of stage 4 (spec 28's rule-set groups, DNS chain and global settings among them), stage 5's Vision one, spec 28 B1's two traffic conditions, B2's four hosts cases and B3's six NTP and rule cache cases"
     );
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());

@@ -6,14 +6,17 @@ import { globalSettingsOf } from './entry-kinds'
 import { isObj } from './field-shape'
 import { resolvePath } from '../lib/paths'
 import { GLOBAL_LIMIT_FIELDS } from './registry'
+import { parseIp, reservedAddress } from './routing-rules'
 import type { FieldProblem } from './rules'
 
 type Obj = Record<string, unknown>
 
 /** What the cache check looks across. */
 export interface GlobalContext {
-  /** Every DNS group from all sources, for the fake IP state files. */
+  /** Every DNS group from all sources, for the fake IP state files and pools. */
   dnsGroups: Map<string, Obj>
+  /** Every TUN from all sources, whose endpoints the NTP server may not be. */
+  tuns?: Map<string, Obj>
   /** The hub's config dir, which shoes runs in: relative paths resolve against it. */
   configDir?: string
 }
@@ -63,4 +66,70 @@ export function cacheFileRules(entry: Obj, ctx: GlobalContext): FieldProblem[] {
     }
   }
   return []
+}
+
+/**
+ * `host:port` as NetLocation::from_str reads it with no default port (address.rs:120-140 at
+ * v0.3.7): the port after the last `:`, an IPv6 literal in brackets. Null when shoes refuses it.
+ */
+function netLocation(text: string): { host: string; port: number } | null {
+  const i = text.lastIndexOf(':')
+  if (i < 0 || !/^\d{1,5}$/.test(text.slice(i + 1))) return null
+  const port = Number(text.slice(i + 1))
+  let host = text.slice(0, i)
+  if (port > 65535 || host === '') return null
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
+  else if (host.includes(':')) return null
+  return { host, port }
+}
+
+/**
+ * The NTP server's checks (NtpConfig::validate, config/types/ntp.rs:26-56 at v0.3.7): host:port
+ * with a port ("server port must be nonzero"), and an IP literal must be unicast ("server must
+ * be a unicast address": not unspecified, multicast or 255.255.255.255). config/fake_dns.rs:
+ * 182-189 refuses one in a fake IP pool or on a guarded TUN endpoint ("NTP server overlaps …").
+ * The intervals' ranges are the schema's.
+ */
+function ntpRules(ntp: unknown, ctx: GlobalContext | undefined, out: FieldProblem[]) {
+  if (!isObj(ntp) || typeof ntp.server !== 'string') return
+  const path = 'global_settings.ntp.server'
+  if (ntp.server === '') return void out.push({ path, messageKey: msg('required') })
+  const loc = netLocation(ntp.server)
+  if (!loc) return void out.push({ path, messageKey: msg('global.ntpServer') })
+  if (loc.port === 0) return void out.push({ path, messageKey: msg('global.ntpPort') })
+  const ip = parseIp(loc.host)
+  if (!ip) return
+  const v4 = ip.v6 && ip.n >> 32n === 0xffffn ? ip.n & 0xffffffffn : ip.v6 ? null : ip.n
+  const unicast = v4 !== null ? v4 !== 0n && v4 >> 28n !== 0xen && v4 !== 0xffffffffn : ip.n !== 0n && ip.n >> 120n !== 0xffn
+  if (!unicast) out.push({ path, messageKey: msg('global.ntpUnicast') })
+  else if (ctx && reservedAddress(loc.host, ctx.dnsGroups, ctx.tuns ?? new Map())) out.push({ path, messageKey: msg('global.ntpReserved'), params: { ip: loc.host } })
+}
+
+/**
+ * The rule cache directory (rule_set/mod.rs:544-586 at v0.3.7): not empty ("rule_cache_dir must
+ * not be empty"), and once a relative path is anchored to the config dir, absolute with a final
+ * component and no `..` ("rule_cache_dir must be an absolute directory without parent
+ * traversal"). Whether the directory is world-writable only the disk shows (rule_updater/
+ * install.rs:494).
+ */
+function ruleCacheDirRules(dir: unknown, out: FieldProblem[]) {
+  if (typeof dir !== 'string') return
+  const path = 'global_settings.rule_cache_dir'
+  if (dir === '') return void out.push({ path, messageKey: msg('required') })
+  const parts = dir.split('/')
+  if (parts.includes('..') || /^\/+$/.test(dir)) out.push({ path, messageKey: msg('global.ruleCacheDir') })
+}
+
+/**
+ * Every check of a `{global_settings: {...}}` entry (or one written `global_limits`): the limits,
+ * the NTP server and the rule cache directory. `ctx` holds the DNS groups and TUNs from all
+ * sources, for the NTP server's reserved addresses.
+ */
+export function globalSettingsRules(entry: Obj, ctx?: GlobalContext): FieldProblem[] {
+  const out = globalLimitsRules(entry)
+  const value = globalSettingsOf(entry)
+  if (!isObj(value)) return out
+  ntpRules(value.ntp, ctx, out)
+  ruleCacheDirRules(value.rule_cache_dir, out)
+  return out
 }

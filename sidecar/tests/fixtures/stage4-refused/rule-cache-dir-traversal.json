@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "rule_cache_dir": "/var/lib/../cache"
+      }
+    }
+  ],
+  "expect": "rule_cache_dir must be an absolute directory without parent traversal"
+}

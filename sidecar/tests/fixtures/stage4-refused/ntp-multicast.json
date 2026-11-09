@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "ntp": {
+          "server": "224.0.1.1:123"
+        }
+      }
+    }
+  ],
+  "expect": "global_settings.ntp: server must be a unicast address"
+}

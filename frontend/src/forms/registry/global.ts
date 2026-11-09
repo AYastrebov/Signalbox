@@ -1,8 +1,7 @@
 // The singletons: `global_settings` and `cache_file_path`, one each across every config file
 // (src/config/validate.rs:157, :167 at v0.3.7; specs/27-protocol-forms.md, "Stage 4", Global;
 // spec 28). Ranges and defaults are the schema's; the facts beside them from shoes v0.3.7.
-// Stage A places the limits only: 0.3.7's `ntp`, `rule_cache_dir` and `default_dns` come with
-// spec 28's stage B.
+// `ntp` and `rule_cache_dir` are spec 28 B3's; `default_dns` comes with B4.
 import type { FieldSpec, LimitField } from './types'
 import { main, more } from './fields'
 
@@ -41,6 +40,33 @@ export const GLOBAL_LIMIT_FIELDS: LimitField[] = [
   // 8 MiB since shoes 0.3.7 (src/config/types/global.rs:76).
   limit(more('quic_socket_buffer', { help: true }), 'bytes', 64 * KiB, 16 * MiB, 8 * MiB),
 ]
+
+/**
+ * `ntp` (NtpConfig, src/config/types/ntp.rs:8-58 at v0.3.7): an NTP server whose clock shoes
+ * measures for time-sensitive protocols; it never sets the system clock. `server` is host:port
+ * (a unicast address, port not 0); `interval_secs` 60..=86400 (1800), `timeout_secs` 1..=30 (5).
+ */
+export const NTP_FIELDS: FieldSpec[] = [
+  main('server', { label: 'ntpServer', help: true }),
+  main('interval_secs', { label: 'ntpInterval', help: true }),
+  main('timeout_secs', { label: 'ntpTimeout', help: true }),
+]
+
+/**
+ * Every key of `global_settings` the form places: the limits, then (spec 28 B3) the rule cache
+ * directory and the NTP server under More options, before the QUIC sizes. `rule_cache_dir` is
+ * anchored to the config dir when relative, and must end up absolute with no `..`
+ * (rule_set/mod.rs:544-586); a change restarts shoes (impact.rs). `default_dns` is B4's.
+ */
+export const GLOBAL_SETTINGS_FIELDS: FieldSpec[] = [
+  ...GLOBAL_LIMIT_FIELDS.filter((f) => f.section === 'main'),
+  more('rule_cache_dir', { help: true }),
+  more('ntp', { help: true, fields: NTP_FIELDS, presence: true }),
+  ...GLOBAL_LIMIT_FIELDS.filter((f) => f.section === 'more'),
+]
+
+/** The rule cache directory the form offers, under the hub's data dir (the unit can write there). */
+export const RULE_CACHE_DIR_NAME = 'rule-cache'
 
 /**
  * The selection cache entry. It holds only selector picks, with an owner-only `<file>.lock`

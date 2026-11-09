@@ -277,7 +277,12 @@
       "encryptionMaxReplaysPerSession": "Replay tickets per session",
       "userName": "Name",
       "userPassword": "Password",
-      "naiveUsername": "Username"
+      "naiveUsername": "Username",
+      "ruleCacheDir": "Rule cache folder",
+      "ntp": "NTP server",
+      "ntpServer": "Server",
+      "ntpInterval": "Check every (seconds)",
+      "ntpTimeout": "Timeout (seconds)"
     },
     "help": {
       "address": "An ip:port, a port range such as 0.0.0.0:20000-20010, or a list of them.",
@@ -531,7 +536,12 @@
       "encryptionMaxReplaysPerSession": "Replay tickets tracked for one session. 65536 by default.",
       "userName": "A label for this user. Optional.",
       "userPassword": "The password this user's client sends.",
-      "naiveUsername": "The username this user signs in with."
+      "naiveUsername": "The username this user signs in with.",
+      "ruleCacheDir": "Where shoes keeps downloaded rule sets so they survive a restart. A relative path is under the config folder. shoes refuses a folder anyone can write to. Changing it restarts shoes.",
+      "ntp": "shoes measures this server's clock for protocols that depend on the time. It never changes the system clock.",
+      "ntpServer": "host:port, such as time.cloudflare.com:123. An IP must be a unicast address.",
+      "ntpInterval": "60 to 86400. Default 1800.",
+      "ntpTimeout": "1 to 30. Default 5."
     },
     "problem": {
       "addressRequired": "A listener needs a listen address or a Unix socket path.",
@@ -743,7 +753,12 @@
         "rangeIn": "Use {min} to {max} {unit}.",
         "rangeBoth": "Use {min} to {max}.",
         "cacheName": "Name a file.",
-        "cacheOverlap": "DNS group {name} keeps its fake IP state here."
+        "cacheOverlap": "DNS group {name} keeps its fake IP state here.",
+        "ntpServer": "Write host:port, with the port. Put an IPv6 address in brackets: [2606:4700:f1::1]:123.",
+        "ntpPort": "The port can't be 0.",
+        "ntpUnicast": "Use a unicast address, not 0.0.0.0, a multicast address or 255.255.255.255.",
+        "ntpReserved": "{ip} is in a fake IP range or is a TUN interface address. Pick another server.",
+        "ruleCacheDir": "Use a folder path without .., and not / itself."
       }
     },
     "more": "More options",
@@ -1103,6 +1118,10 @@
       "noName": "Name this host, or remove it.",
       "sameName": "{name} is listed twice. Keep one.",
       "empty": "No static hosts. Every name goes to the servers."
+    },
+    "ruleCacheDir": {
+      "resolved": "Resolves to {path}",
+      "use": "Use {path}"
     },
     "identity": {
       "legend": "Certificate",

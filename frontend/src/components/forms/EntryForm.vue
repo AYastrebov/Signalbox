@@ -18,7 +18,7 @@ import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { readHosts } from '../../forms/hosts'
 import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
-import { globalLimitsRules } from '../../forms/global-rules'
+import { globalSettingsRules } from '../../forms/global-rules'
 import { dnsGroupRules, dnsGroupWarnings, isFileItem, isRuleItem, listenerRuleGroupRules, ruleGroupRules, ruleGroupWarnings, ruleSourceGroupRules } from '../../forms/routing-rules'
 import type { HubDirs } from '../../types/hub'
 import {
@@ -152,7 +152,7 @@ const problems = computed<FieldProblem[]>(() => {
     return dedupe([...withSchema([...certSourceRules(e, certs), ...taken('certificate_source'), ...acmeRules(e, certs)], validateEntry(e, 'certificate_source')), ...ctx.locals.values()])
   }
   if (pem.value) return dedupe([...withSchema([...pemRules(e), ...taken('pem')], validateEntry(e, 'pem')), ...ctx.locals.values()])
-  if (limits.value) return dedupe([...withSchema(globalLimitsRules(e), validateEntry(e, 'global_settings')), ...ctx.locals.values()])
+  if (limits.value) return dedupe([...withSchema(globalSettingsRules(e, { dnsGroups: ctx.dnsGroups, tuns: ctx.tuns }), validateEntry(e, 'global_settings')), ...ctx.locals.values()])
   const names = nameRules(e, group.value, props.existingNames)
   // clientGroupRules runs clientRules on every inline member itself.
   // A listener or TUN routed through an exit or a chain gets the hop checks, groups expanded.

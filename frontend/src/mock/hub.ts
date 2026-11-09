@@ -40,7 +40,7 @@ import type {
 // client group no rendered entry defines (shoes' "references unknown group").
 // A second `global_settings` (counting `global_limits`, its old name) or
 // `cache_file_path` in any source is the name check's "shoes allows one", and a check that adds, changes or removes the
-// selection cache's path reports a restart.
+// selection cache's path, or global_settings' rule_cache_dir, reports a restart.
 
 const SECRET_MASK = '••••••'
 const MAIN_YAML = `- clash_api_address: "127.0.0.1:19090"
@@ -810,23 +810,31 @@ function checkEntry(init: RequestInit): Response {
   return json(200, result)
 }
 
-/** The rendered config's `cache_file_path`, as JSON; null without one. */
-function cachePath(managed: ManagedEntry[], custom: string): string | null {
-  const entries = [
-    ...managed.filter((r) => r.enabled).map((r) => r.entry),
-    ...[...customItems(custom), ...customItems(MAIN_YAML)].flatMap((i) => (i.entry ? [i.entry] : [])),
-  ]
-  const hit = entries.find((e) => 'cache_file_path' in e)
-  return hit ? JSON.stringify(hit.cache_file_path) : null
+/** The rendered config's entries: the enabled managed rows, then the custom text and main.yaml. */
+function renderedEntries(managed: ManagedEntry[], custom: string): Record<string, unknown>[] {
+  return [...managed.filter((r) => r.enabled).map((r) => r.entry), ...[...customItems(custom), ...customItems(MAIN_YAML)].flatMap((i) => (i.entry ? [i.entry] : []))]
 }
 
 /**
- * What applying the candidate would do to the running shoes. The mock knows one restart
- * (impact.rs): adding, changing or removing `cache_file_path`, which shoes refuses to
- * reload (src/control/runtime.rs:196-201 at v0.3.7). Everything else is a reload.
+ * The keys whose change restarts shoes, as JSON (null when unset): `cache_file_path`, and
+ * `global_settings`' (or `global_limits`') `rule_cache_dir`.
+ */
+function restartKeys(managed: ManagedEntry[], custom: string): string {
+  const entries = renderedEntries(managed, custom)
+  const cache = entries.find((e) => 'cache_file_path' in e)
+  const settings = entries.find((e) => 'global_settings' in e || 'global_limits' in e)
+  const s = settings ? (settings.global_settings ?? settings.global_limits) : undefined
+  const dir = s && typeof s === 'object' ? (s as Record<string, unknown>).rule_cache_dir : undefined
+  return JSON.stringify([cache?.cache_file_path ?? null, dir ?? null])
+}
+
+/**
+ * What applying the candidate would do to the running shoes. The mock knows two restarts
+ * (impact.rs): adding, changing or removing `cache_file_path`, which shoes refuses to reload
+ * (src/control/runtime.rs:196-201 at v0.3.7), or `rule_cache_dir`. Everything else is a reload.
  */
 function impact(managed: ManagedEntry[], custom: string): CheckResult['impact'] {
-  const restart = cachePath(managed, custom) !== cachePath(liveManaged(), state.customYaml)
+  const restart = restartKeys(managed, custom) !== restartKeys(liveManaged(), state.customYaml)
   return { kind: restart ? 'restart' : 'reload', dropped: [] }
 }
 
