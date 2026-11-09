@@ -36,6 +36,8 @@ export interface FieldSpec {
   fields?: FieldSpec[]
   /** The group is on whenever the key is there, even empty (`h2mux`): a switch adds or removes it. */
   presence?: true
+  /** What switching a `presence` group on writes first, when a key under it has one value only (Salamander's `type`). */
+  seed?: Record<string, unknown>
   /**
    * A list of such mappings (or one on its own), one card each (`users`); the cards' legend and
    * buttons come from `forms.<item>.*` (`legend`, `legendNamed`, `add`, `removeLabelled`).

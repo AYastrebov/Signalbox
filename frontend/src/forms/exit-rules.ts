@@ -31,7 +31,56 @@ const nativeEncryption = (v: unknown) => typeof v === 'string' && v !== '' && v 
 function clientTransport(client: Obj): string {
   if (typeof client.transport === 'string') return client.transport
   const type = typeOf(client.protocol)
-  return type === 'wireguard' ? 'udp' : ['hysteria2', 'hy2', 'tuic', 'tuicv5'].includes(type) ? 'quic' : 'tcp'
+  return type === 'wireguard' ? 'udp' : nativeQuic(type) ? 'quic' : 'tcp'
+}
+
+/** ClientProxyConfig::is_native_quic (client.rs:604-606): Hysteria2 and TUIC, by canonical type. */
+const nativeQuic = (type: string) => type === 'hysteria2' || type === 'tuic'
+
+/** HoppingConfig::parse_ports (quic_client.rs at v0.3.7): ports and `start-end` ranges in 1..65535. */
+export function hoppingPortsValid(ports: unknown): boolean {
+  if (typeof ports !== 'string') return false
+  return ports.split(',').every((part) => {
+    const [a, b = a] = part.includes('-') ? [part.slice(0, part.indexOf('-')), part.slice(part.indexOf('-') + 1)] : [part]
+    const n = (x: string) => (/^\d+$/.test(x.trim()) ? Number(x.trim()) : NaN)
+    const start = n(a)
+    const end = n(b)
+    return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end <= 65535 && end >= start
+  })
+}
+
+/** HoppingConfig::interval: one `interval_secs`, or a min/max pair, each at least 5, max >= min. */
+export function hoppingIntervalValid(h: Obj): boolean {
+  const num = (k: string) => (present(h[k]) ? h[k] : undefined)
+  const [one, min, max] = [num('interval_secs'), num('min_interval_secs'), num('max_interval_secs')]
+  const ok = (v: unknown) => typeof v === 'number' && Number.isInteger(v)
+  if (one === undefined && min === undefined && max === undefined) return true
+  if (one !== undefined && min === undefined && max === undefined) return ok(one) && (one as number) >= 5
+  if (one === undefined && min !== undefined && max !== undefined) return ok(min) && ok(max) && (min as number) >= 5 && (max as number) >= (min as number)
+  return false
+}
+
+/** Uuid::parse_str after the 32-or-36 length check (TuicClientConfig::uuid_bytes). */
+const TUIC_UUID = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+/** Hysteria2ClientConfig::validate and TuicClientConfig::validate (quic_client.rs at v0.3.7). */
+function nativeQuicRules(p: Obj, type: string, base: string, out: FieldProblem[]) {
+  if (type === 'hysteria2') {
+    // http::HeaderValue::from_str: no control characters but tab, and no DEL.
+    if (typeof p.password === 'string' && /[\x00-\x08\x0a-\x1f\x7f]/.test(p.password)) out.push({ path: join(base, 'password'), messageKey: msg('exit.hy2Password') })
+    // Salamander's 4 bytes: the schema's minLength 4 (characters, never fewer than bytes) covers it.
+    const hop = p.hopping
+    if (isObj(hop)) {
+      if (present(hop.ports) && !hoppingPortsValid(hop.ports)) out.push({ path: join(base, 'hopping', 'ports'), messageKey: msg('exit.hoppingPorts') })
+      if (!hoppingIntervalValid(hop)) {
+        const key = present(hop.interval_secs) ? 'interval_secs' : present(hop.min_interval_secs) ? 'min_interval_secs' : 'max_interval_secs'
+        out.push({ path: join(base, 'hopping', key), messageKey: msg('exit.hoppingInterval') })
+      }
+    }
+  }
+  if (type === 'tuic') {
+    if (typeof p.uuid === 'string' && p.uuid !== '' && !TUIC_UUID.test(p.uuid)) out.push({ path: join(base, 'uuid'), messageKey: msg('exit.tuicUuid') })
+  }
 }
 
 /** xhttp::connector::contains (src/xhttp/connector.rs:73-83): XHTTP itself or inside a wrapper. */
@@ -99,8 +148,9 @@ function clientProtocol(p: unknown, base: string, out: FieldProblem[], top: bool
   if (WRAPPERS.has(type)) {
     const inner = p.protocol
     const innerType = typeOf(inner)
-    // validate.rs:1607-1626: direct and WireGuard can't be an inner protocol.
-    if (innerType === 'direct' || innerType === 'wireguard') {
+    // validate.rs:1607-1626: direct and WireGuard can't be an inner protocol, and native QUIC
+    // isn't a stream protocol at all (quic_client/mod.rs:28-42).
+    if (innerType === 'direct' || innerType === 'wireguard' || nativeQuic(innerType)) {
       out.push({ path: join(base, 'protocol', 'type'), messageKey: msg('exit.wrapTopLevel'), params: { protocol: innerType } })
       return
     }
@@ -121,6 +171,13 @@ export function clientRules(client: Obj, path: string): FieldProblem[] {
     // validate.rs:1643-1653: WireGuard runs over UDP, without TCP or QUIC settings.
     if (transport !== 'udp') out.push({ path: at('transport'), messageKey: msg('exit.wireguardUdp') })
     for (const k of ['tcp_settings', 'quic_settings']) if (present(client[k])) out.push({ path: at(k), messageKey: msg('exit.wireguardUdp') })
+  } else if (nativeQuic(type)) {
+    // quic_client/mod.rs:28-42: "native QUIC clients require transport: quic at hop 0 without TCP
+    // settings". quic_settings are its TLS settings, as for any QUIC client.
+    const protocol = type === 'hysteria2' ? 'Hysteria2' : 'TUIC'
+    if (transport !== 'quic') out.push({ path: at('transport'), messageKey: msg('exit.nativeQuicTransport'), params: { protocol } })
+    if (present(client.tcp_settings)) out.push({ path: at('tcp_settings'), messageKey: msg('exit.nativeQuicTransport'), params: { protocol } })
+    if (isObj(client.protocol)) nativeQuicRules(client.protocol, type, at('protocol'), out)
   } else {
     // xhttp/connector.rs:105-107: XHTTP refuses udp. Any other client reads udp as tcp
     // (tcp/socket_connector_impl.rs:246), so shoes accepts it and so does the panel.
@@ -514,7 +571,7 @@ function memberHopRules(m: GroupMember, groups: Map<string, Obj>): FieldProblem[
 
 /**
  * validate_position (composition.rs:51-85 at v0.3.7, and compiler.rs:237-253 before lowering):
- * past hop 0, no direct, WireGuard or XHTTP over QUIC (H3), and no QUIC key_exchange_groups
+ * past hop 0, no direct, WireGuard, Hysteria2, TUIC or XHTTP over QUIC (H3), and no QUIC key_exchange_groups
  * (client.rs:385-399). A hop's group counts with every client it reaches, every hop of its member
  * chains included: all of them sit at hop 1 or later (plan_ops.rs walk_positions).
  */
@@ -526,6 +583,8 @@ function positionRules(expanded: Obj[][], at: (i: number) => string): FieldProbl
     if (clients.some((c) => typeOf(c.protocol) === 'wireguard')) out.push({ path, messageKey: msg('exit.wireguardHop0') })
     if (clients.some((c) => clientTransport(c) === 'quic' && containsXhttp(c.protocol))) out.push({ path, messageKey: msg('exit.xhttpH3Hop0') })
     if (clients.some((c) => typeOf(c.protocol) === 'direct')) out.push({ path, messageKey: msg('exit.directHop0') })
+    // quic_client/mod.rs:28-42 (compiler.rs:242): native QUIC clients only at hop 0.
+    if (clients.some((c) => nativeQuic(typeOf(c.protocol)))) out.push({ path, messageKey: msg('exit.nativeQuicHop0') })
     if (clients.some((c) => isObj(c.quic_settings) && present(c.quic_settings.key_exchange_groups))) out.push({ path, messageKey: msg('exit.quicKexHop0') })
   })
   return out

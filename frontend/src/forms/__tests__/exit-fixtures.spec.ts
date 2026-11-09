@@ -39,6 +39,10 @@ const vmess = (): Obj => ({ type: 'vmess', cipher: 'aes-128-gcm', user_id: uuid(
 const inTls = (protocol: Obj, extra: Obj = {}): Obj => ({ type: 'tls', sni_hostname: SNI, ...extra, protocol })
 const realityVision = (n = 1): Obj => ({ type: 'reality', public_key: REALITY_PUBLIC_KEY, short_id: '0123456789abcdef', sni_hostname: SNI, vision: true, protocol: vless(n) })
 const wireguard = (): Obj => ({ type: 'wireguard', private_key: KEY_32, public_key: OTHER_KEY_32, addresses: ['10.8.0.2/32'] })
+// Native QUIC (spec 28 B5): Hysteria2 with Salamander and port hopping, and TUIC.
+const hysteria2 = (extra: Obj = {}): Obj => ({ type: 'hysteria2', password: 'hy2-secret', ...extra })
+const tuic = (extra: Obj = {}): Obj => ({ type: 'tuic', uuid: uuid(5), password: 'tuic-secret', ...extra })
+const SALAMANDER = { type: 'salamander', password: 'salamander-secret' }
 
 /** An inline client as the client card writes it, at 203.0.113.<host>. */
 const server = (host: number, port: number, protocol: Obj, extra: Obj = {}): Obj => ({ address: `203.0.113.${host}:${port}`, ...extra, protocol })
@@ -55,6 +59,8 @@ const CLIENT_SAMPLES: Record<string, Obj> = {
   naiveproxy: server(16, 443, inTls({ type: 'naiveproxy', username: 'naive', password: 'naive-secret' }, { alpn_protocols: ['h2'] })),
   socks: server(17, 1080, { type: 'socks', username: 'user', password: 'socks-secret' }),
   http: server(18, 8080, { type: 'http', username: 'user', password: 'http-secret' }),
+  hysteria2: server(30, 443, hysteria2({ obfs: SALAMANDER, hopping: { ports: '443,20000-20100', min_interval_secs: 10, max_interval_secs: 60 } }), { quic_settings: { sni_hostname: SNI } }),
+  tuic: server(31, 443, tuic({ udp_relay_mode: 'quic', heartbeat_interval_secs: 15 }), { quic_settings: { sni_hostname: SNI } }),
   wireguard: server(19, 51820, wireguard()),
   portforward: server(20, 8443, { type: 'portforward' }),
   tls: server(21, 443, inTls(vless(), { vision: true })),
@@ -155,6 +161,47 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'WireGuard is only supported at hop 0',
     messageKey: exitKey('wireguardHop0'),
   },
+  // quic_client/mod.rs:28-42 (compiler.rs:242): a native QUIC client only at hop 0.
+  'hysteria2-past-hop-0': {
+    entries: [nl, oneServerExit('hy', server(30, 443, hysteria2())), listener(routeThroughChain(['nl', 'hy']))],
+    expect: 'native QUIC clients require transport: quic at hop 0',
+    messageKey: exitKey('nativeQuicHop0'),
+  },
+  'tuic-member-past-hop-0': {
+    entries: [nl, { client_group: 'via', client_chains: [{ chain: ['nl', { name: 'tu', ...server(31, 443, tuic()) }] }] }],
+    expect: 'native QUIC clients require transport: quic at hop 0',
+    messageKey: exitKey('nativeQuicHop0'),
+  },
+  'hysteria2-over-tcp': {
+    entries: [oneServerExit('hy', server(30, 443, hysteria2(), { transport: 'tcp' }))],
+    expect: 'native QUIC clients require transport: quic at hop 0 without TCP settings',
+    messageKey: exitKey('nativeQuicTransport'),
+  },
+  'hysteria2-inside-tls': {
+    entries: [oneServerExit('hy', server(30, 443, inTls(hysteria2())))],
+    expect: 'native QUIC cannot be used as an inner proxy protocol',
+    messageKey: exitKey('wrapTopLevel'),
+  },
+  'hysteria2-hopping-ports': {
+    entries: [oneServerExit('hy', server(30, 443, hysteria2({ hopping: { ports: '3-1' } })))],
+    expect: 'invalid HY2 hopping ports',
+    messageKey: exitKey('hoppingPorts'),
+  },
+  'hysteria2-hopping-interval': {
+    entries: [oneServerExit('hy', server(30, 443, hysteria2({ hopping: { ports: '443', interval_secs: 30, min_interval_secs: 10 } })))],
+    expect: 'HY2 hopping requires interval_secs',
+    messageKey: exitKey('hoppingInterval'),
+  },
+  'hysteria2-password-control': {
+    entries: [oneServerExit('hy', server(30, 443, hysteria2({ password: 'bad\nsecret' })))],
+    expect: 'invalid HY2 auth header',
+    messageKey: exitKey('hy2Password'),
+  },
+  'tuic-uuid': {
+    entries: [oneServerExit('tu', server(31, 443, tuic({ uuid: 'named-user' })))],
+    expect: 'TUIC requires a hexadecimal UUID',
+    messageKey: exitKey('tuicUuid'),
+  },
   'xhttp-h3-past-hop-0': {
     entries: [nl, h3Exit, listener(routeThroughChain(['nl', 'h3']))],
     expect: 'XHTTP H3 is only supported at hop 0',
@@ -213,8 +260,8 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
-    expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(17)
-    expect(Object.keys(ACCEPTED)).toHaveLength(23)
+    expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(19)
+    expect(Object.keys(ACCEPTED)).toHaveLength(25)
   })
 
   it('writes every group with wrapped client_chains, never client_proxies', () => {

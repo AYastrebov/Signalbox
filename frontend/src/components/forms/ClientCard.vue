@@ -25,16 +25,21 @@ const form = useForm()
 const parts = computed(() => expand({ $ref: '#/$defs/client' }, siblingsOf(props.value), form.root))
 const specOf = (p: unknown) => (isObj(p) && typeof p.type === 'string' ? clientProtocolSpec(p.type) : undefined)
 const wireguard = computed(() => specOf(props.value.protocol)?.type === 'wireguard')
+// Hysteria2 and TUIC are native QUIC: quic is their default and their only transport
+// (client.rs:351-359, quic_client/mod.rs:28-42).
+const nativeQuic = computed(() => ['hysteria2', 'tuic'].includes(specOf(props.value.protocol)?.type ?? ''))
 const transport = computed(() => (typeof props.value.transport === 'string' ? props.value.transport : undefined))
-// QUIC settings show only with transport quic; otherwise a stray block sits in Other fields,
-// where its problem shows.
-const fields = computed(() => (transport.value === 'quic' ? CLIENT_FIELDS : CLIENT_FIELDS.filter((f) => f.key !== 'quic_settings')))
+// QUIC settings show only with transport quic (a native QUIC client's default); otherwise a stray
+// block sits in Other fields, where its problem shows.
+const quic = computed(() => transport.value === 'quic' || (transport.value === undefined && nativeQuic.value))
+// A native QUIC client takes no TCP settings either.
+const fields = computed(() => CLIENT_FIELDS.filter((f) => (f.key !== 'quic_settings' || quic.value) && (f.key !== 'tcp_settings' || !nativeQuic.value)))
 
 // WireGuard runs over udp, its default; every other client over tcp (the default) or quic
 // (client.rs:347-354, validate.rs:1353-1363). Any other client would read udp as tcp, so it
 // isn't offered; an adopted value outside these stays in the picker as it is.
-const transports = computed(() => (wireguard.value ? ['udp'] : ['tcp', 'quic']))
-const transportDefault = computed(() => (wireguard.value ? 'udp' : 'tcp'))
+const transports = computed(() => (wireguard.value ? ['udp'] : nativeQuic.value ? ['quic'] : ['tcp', 'quic']))
+const transportDefault = computed(() => (wireguard.value ? 'udp' : nativeQuic.value ? 'quic' : 'tcp'))
 const transportPath = computed(() => pathOf([...props.segments, 'transport']))
 const transportProblems = useProblems(() => transportPath.value)
 
