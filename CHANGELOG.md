@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS groups have **Static hosts** under More options: hostnames the group answers itself with the addresses you list (TTL 60 s), inherited by groups that include it. The form checks names and addresses as shoes 0.3.7 does, including addresses inside a fake IP range or on a TUN interface.
 - Rules can match on shoes 0.3.7's traffic conditions: **Network** (TCP, UDP) and **Traffic type** (STUN, DTLS, the UDP protocols of voice and video calls), as checkboxes in a rule's conditions. A condition with nothing ticked is flagged, since shoes would never match it.
 
+### Changed
+- The Global page's **QUIC socket buffer** help says it also sizes QUIC exits and DNS over H3 servers, and that Linux may cap it (shoes then logs a warning and runs with the smaller buffer).
+
 ## [0.3.6] — 2026-11-09
 
 ### Changed
