@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - shoes-admin writes `shoes-admin.toml` to a temporary 0600 file next to it, syncs it and renames it into place, so a crash or full disk mid-write no longer leaves a truncated config (and loses the controller secret).
+- On start, shoes-admin sets `admin.db`, and the `admin.db-wal` and `admin.db-shm` next to it, to mode 0600 when an older release or an operator left them readable to others.
+- A database call that panicked no longer makes every later sign-in and page fail with "database lock poisoned" until shoes-admin restarts: the next call reuses the connection and logs a warning.
 
 ## [0.3.5] — 2026-11-09
 
