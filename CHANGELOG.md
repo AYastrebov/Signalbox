@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `install.sh` removes its download folder when it is interrupted (Ctrl-C, a closed SSH session, `kill`), not only when it finishes, and exits with the signal's status.
+
 ## [0.3.5] — 2026-11-09
 
 ### Fixed

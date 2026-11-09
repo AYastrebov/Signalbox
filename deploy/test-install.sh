@@ -317,4 +317,32 @@ set -e
 [ "$rc" -ne 0 ] || fail "armv7l accepted"
 case "$arch_out" in *"Unsupported architecture: armv7l (x86_64 and aarch64 only)"*) ok "unsupported arch refused" ;; *) fail "wrong arch message: $arch_out" ;; esac
 
+# 6. a TERM while the installer works removes its temp dir and exits 143
+# (dash runs no EXIT trap when a signal kills it). A fake tar signals that
+# the installer has reached extraction, then holds it there for a moment.
+mkdir "$tmp/sigbin" "$tmp/sigtmp"
+chmod 1777 "$tmp/sigtmp"
+real_tar=$(command -v tar)
+printf '#!/bin/sh\ntouch "%s/ready"\nsleep 2\nexec "%s" "$@"\n' "$tmp" "$real_tar" >"$tmp/sigbin/tar"
+chmod +x "$tmp/sigbin/tar"
+PATH="$tmp/sigbin:$PATH" TMPDIR="$tmp/sigtmp" PREFIX="$tmp/sig" SHOES_TARBALL="$SHOES_TARBALL" \
+  SHOES_ADMIN_TARBALL="$SHOES_ADMIN_TARBALL" SHOES_ADMIN_VERSION=0.0.0-test \
+  sh "$INSTALL" --no-systemd >"$tmp/sig.log" 2>&1 &
+sig_pid=$!
+i=0
+while [ ! -e "$tmp/ready" ]; do
+  i=$((i + 1))
+  [ "$i" -le 100 ] || { kill "$sig_pid" 2>/dev/null; cat "$tmp/sig.log"; fail "installer never reached tar"; }
+  sleep 0.1
+done
+kill -TERM "$sig_pid"
+set +e
+wait "$sig_pid"
+rc=$?
+set -e
+[ "$rc" = 143 ] || { cat "$tmp/sig.log"; fail "TERM exit status is $rc, want 143"; }
+[ -z "$(ls -A "$tmp/sigtmp")" ] || fail "temp dir left after TERM: $(ls -A "$tmp/sigtmp")"
+[ ! -e "$tmp/sig/usr/local/bin/shoes" ] || fail "installed despite TERM"
+ok "TERM cleans up and exits 143"
+
 echo "PASS: install.sh"

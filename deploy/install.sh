@@ -218,6 +218,18 @@ install_licenses() { # dir
   record "$LIC_LINE"
 }
 
+# Remove the download/extract dir. Runs at most once: it clears $WORK.
+cleanup_work() {
+  if [ -n "${WORK:-}" ]; then rm -rf "$WORK"; fi
+  WORK=
+}
+
+on_signal() { # exit-status
+  trap - EXIT HUP INT TERM
+  cleanup_work
+  exit "$1"
+}
+
 # --- uninstall ---------------------------------------------------------------
 uninstall() {
   check_marker
@@ -384,7 +396,12 @@ main() {
   ADMIN_ASSET="shoes-admin-${SHOES_ADMIN_VERSION}-${ARCH}-unknown-linux-musl.tar.gz"
 
   WORK=$(mktemp -d)
-  trap 'rm -rf "${WORK:?}"' EXIT
+  # dash runs the EXIT trap on exit but not when a signal kills it, so trap
+  # HUP, INT and TERM too: clean up once, then exit with 128+signal.
+  trap cleanup_work EXIT
+  trap 'on_signal 129' HUP
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
 
   # --- fetch and verify ------------------------------------------------------
   if [ -n "${SHOES_TARBALL:-}" ]; then
