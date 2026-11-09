@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hub: `/<panel path>/index.html` is served like `/<panel path>/`, with its `<base href>` pointing at the panel path, instead of as a raw file whose links break.
 - Hub: with `ui_dir` set, hidden files there (`.env`, anything starting with a dot) are no longer served; they get a 404.
 - Hub: an app route whose first segment starts with the panel path (`/<p>/<p>api/x`) no longer has the panel path stripped a second time, which turned it into an API 404 or a root file.
+- Hub: `shoes-admin serve` takes over SIGTERM and SIGINT before it starts shoes, so stopping the service while it is still starting stops shoes too instead of leaving it running. Failing to install the handlers is now a startup error rather than a panic.
+- Hub: a TLS loading error names both the certificate and the key file.
+- Hub: the first sign-in with an unknown username is no longer slower than the rest; the hash it is checked against is built when the hub starts.
 
 ## [0.3.5] — 2026-11-09
 

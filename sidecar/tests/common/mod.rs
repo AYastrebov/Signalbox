@@ -29,6 +29,8 @@ pub struct Ctx {
     pub db: Db,
     pub supervisor: Supervisor,
     pub pipeline: Pipeline,
+    /// The state behind `app`, for tests that serve it themselves.
+    pub state: AppState,
     pub _dir: tempfile::TempDir,
 }
 
@@ -155,7 +157,8 @@ async fn ctx_full(
         instance_id: shoes_admin::http::new_instance_id(),
     };
     Ctx {
-        app: router(state, Assets::Dir(dir.path().to_path_buf())),
+        app: router(state.clone(), Assets::Dir(dir.path().to_path_buf())),
+        state,
         db,
         supervisor,
         pipeline,

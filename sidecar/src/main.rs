@@ -117,6 +117,9 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             }
         }
     }
+    // Before shoes starts: from here on a SIGTERM/SIGINT waits for `serve`,
+    // which then stops shoes, instead of killing the hub and orphaning it.
+    let shutdown = http::shutdown_signals()?;
     let supervisor = Supervisor::start(
         config.shoes_bin.clone(),
         vec![
@@ -157,7 +160,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         acme: shoes_admin::acme_terms::AcmeFetch::new(),
         instance_id: http::new_instance_id(),
     };
-    let result = http::serve(state, assets).await;
+    let result = http::serve(state, assets, shutdown).await;
     // Stop shoes whether serving ended by signal or by error.
     supervisor.shutdown().await;
     result
