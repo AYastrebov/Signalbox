@@ -89,6 +89,16 @@ The compose file uses host networking, so shoes can bind whatever listener ports
 SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.3.5 docker compose -f deploy/docker-compose.yml up -d
 ```
 
+The data and config live in two named volumes. To use host folders instead, the container runs as uid and gid 65532, so the folders must belong to that user or `init` can't write to them:
+
+```bash
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/shoes-admin/data /srv/shoes-admin/config
+# or, for folders that already exist:
+sudo chown -R 65532:65532 /srv/shoes-admin/data /srv/shoes-admin/config
+```
+
+Then mount them in place of the volumes (`/srv/shoes-admin/data:/var/lib/shoes-admin` and `/srv/shoes-admin/config:/etc/shoes`; add `:Z` to each under SELinux). The compose file has the same lines commented out.
+
 ### Bare install (systemd)
 
 ```bash
