@@ -96,6 +96,36 @@ fn reset_password_prints_new_password_and_ends_sessions() {
         .next()
         .unwrap()
         .to_string();
+    // A signed-in session, which the reset must end.
+    let db_path = root.path().join("data/admin.db");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let token = rt.block_on(async {
+        let db = shoes_admin::db::Db::open(&db_path).unwrap();
+        let id: i64 = db
+            .call(|c| {
+                c.query_row(
+                    "SELECT id FROM accounts WHERE username = 'admin'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .await
+            .unwrap();
+        let now = shoes_admin::accounts::now_secs();
+        let token = shoes_admin::accounts::create_session(&db, id, now)
+            .await
+            .unwrap();
+        assert!(
+            shoes_admin::accounts::session_account(&db, &token, now)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        token
+    });
     let out = Command::new(env!("CARGO_BIN_EXE_shoes-admin"))
         .arg("--data-dir")
         .arg(root.path().join("data"))
@@ -114,6 +144,22 @@ fn reset_password_prints_new_password_and_ends_sessions() {
         .unwrap();
     assert_eq!(new.len(), 20);
     assert_ne!(new, old);
+    rt.block_on(async {
+        let db = shoes_admin::db::Db::open(&db_path).unwrap();
+        let now = shoes_admin::accounts::now_secs();
+        assert_eq!(
+            shoes_admin::accounts::session_account(&db, &token, now)
+                .await
+                .unwrap(),
+            None,
+            "the reset ended the session"
+        );
+        let left: i64 = db
+            .call(|c| c.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0)))
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    });
 }
 
 /// Needs a real shoes binary: set SHOES_BIN to run it.
