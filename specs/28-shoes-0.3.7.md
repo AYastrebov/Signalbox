@@ -1,6 +1,6 @@
 # Spec 28 — shoes 0.3.7
 
-**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B to do ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)) · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
+**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B in progress ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)): B1 done · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
 
 The panel and the hub target shoes v0.3.7. What 0.3.7 accepts, with citations and the e2e run against the real binary: [research/shoes-0.3.7.md](research/shoes-0.3.7.md) (called "the research" below). Citations are `path:line` in shoes at tag `v0.3.7`. Never read shoes master for this spec.
 
@@ -210,7 +210,7 @@ Each item is its own PR after stage A, in this order. Sizes use the roadmap's le
 
 | # | Item | Size | Priority | Notes |
 |---|---|---|---|---|
-| B1 | `network` and `protocol` conditions | S | P1 | Two condition types in `CONDITION_TYPES`, written under `conditions:` (research §1.3): `network` is `tcp` or `udp`, `protocol` is `stun` or `dtls`. The help text says `protocol` makes the listener peek at the first UDP datagram. |
+| B1 | `network` and `protocol` conditions | S | P1 | Two condition types in `CONDITION_TYPES`, written under `conditions:` (research §1.3): `network` is `tcp` or `udp`, `protocol` is `stun` or `dtls`. The help text says `protocol` makes the listener peek at the first UDP datagram. *Done: a `choices` condition kind, shown as checkboxes in shoes' order. One pick writes a value and several a list, under whichever key the rule already uses (`masks` or `conditions`: shoes reads the predicates under either, and a new rule's `masks` stays as in stage 4). An empty list, which shoes takes but never matches, is flagged (`rule.choicesEmpty`). A value shoes doesn't know keeps the rule as Match as YAML, where the schema's enum flags it. Fixtures: `stage4/traffic-conditions` (both keys, one value and lists), and `stage4-refused/network-unknown` and `protocol-unknown` ("unknown variant"), all through the pinned `shoes check`.* |
 | B2 | DNS `hosts` | S | P1 | A host → IP list editor on DNS groups, and on inline DNS where the form shows one. Field rules (`src/dns/hosts.rs:22-64`): a valid hostname, no unspecified address, no duplicate, no overlap with fake IP. The 60 s TTL is shown, not editable. |
 | B3 | Global `ntp`, `rule_cache_dir` | S | P2 | `ntp` (`src/config/types/ntp.rs:8-58`): `server` (host:port), `interval_secs` 60..=86400, `timeout_secs` 1..=30. A change reloads. `rule_cache_dir`: a path picker defaulting under the hub's data dir, since the systemd unit can write only there or in `/etc/shoes` (research §2.6). A world-writable dir is refused, and the review shows a restart. |
 | B4 | Global `default_dns` | M | P2 | Reuses the listener DNS choice (stage 2). When a default is set, the Listeners page's DNS choice says "inherits the global default" (`validate.rs:314-321`). |

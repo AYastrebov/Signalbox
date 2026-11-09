@@ -332,7 +332,7 @@ describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
   it('offers a condition for every mask predicate but all, any and not, in the spec’s order', () => {
     expect(CONDITION_TYPES.map((c) => c.key)).toEqual([
       'domain_suffix', 'domain', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex',
-      'ip_cidr', 'destination_port', 'destination_port_range', 'rule_source_group', 'path', 'any_destination', 'legacy',
+      'ip_cidr', 'destination_port', 'destination_port_range', 'network', 'protocol', 'rule_source_group', 'path', 'any_destination', 'legacy',
     ])
     const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)
     const placed = [...predicates, ...MATCH_YAML_PREDICATES]
@@ -493,7 +493,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     properties.map((property) => ({ def, property, reason, spec28 }))
   return [
     // Stage B.
-    ...at('B1', 'maskPredicate', ['network', 'protocol'], 'stage B (spec 28 B1): the network and protocol conditions are two condition types to come; until then a rule with them opens as Match as YAML.'),
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
     ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
     ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),

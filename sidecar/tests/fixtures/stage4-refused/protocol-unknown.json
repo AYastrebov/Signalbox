@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "rule_group": "r",
+      "rules": [
+        {
+          "masks": {
+            "protocol": [
+              "stun",
+              "webrtc"
+            ]
+          },
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "unknown variant `webrtc`"
+}
