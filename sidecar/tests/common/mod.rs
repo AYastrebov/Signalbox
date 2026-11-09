@@ -32,6 +32,14 @@ pub struct Ctx {
     pub _dir: tempfile::TempDir,
 }
 
+impl Ctx {
+    /// Stops the fake shoes and waits for it to exit, instead of leaving it
+    /// to `kill_on_drop` when the test's runtime goes away.
+    pub async fn shutdown(self) {
+        self.supervisor.shutdown().await;
+    }
+}
+
 pub async fn ctx(tls: bool) -> Ctx {
     ctx_with(tls, "127.0.0.1:19090".parse().unwrap()).await
 }
