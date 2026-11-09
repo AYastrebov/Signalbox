@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "dns_group": "lan",
+      "hosts": {
+        "bad_name.lan": "10.0.0.1"
+      },
+      "dns_servers": [
+        "udp://9.9.9.9"
+      ]
+    }
+  ],
+  "expect": "invalid hosts hostname: bad_name.lan"
+}

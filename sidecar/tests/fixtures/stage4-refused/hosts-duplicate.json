@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "dns_group": "lan",
+      "hosts": {
+        "NAS.lan": "10.0.0.1",
+        "nas.lan.": "10.0.0.2"
+      },
+      "dns_servers": [
+        "udp://9.9.9.9"
+      ]
+    }
+  ],
+  "expect": "duplicate hosts hostname: nas.lan."
+}

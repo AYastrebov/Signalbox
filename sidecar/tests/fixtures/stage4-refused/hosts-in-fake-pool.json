@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "dns_group": "fake",
+      "hosts": {
+        "nas.lan": "198.18.0.5"
+      },
+      "fake_ip": true,
+      "dns_servers": [
+        "udp://9.9.9.9"
+      ]
+    }
+  ],
+  "expect": "static hosts address overlaps an active fake IP range or TUN endpoint: 198.18.0.5"
+}
