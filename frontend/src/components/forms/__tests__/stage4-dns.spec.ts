@@ -49,6 +49,48 @@ const valueOf = (w: Wrapper, sel: string) => (w.get(sel).element as HTMLInputEle
 const servers = (w: Wrapper) => last(w)!.dns_servers as unknown[]
 
 describe('the DNS group form', () => {
+  it('static hosts: a card per hostname, written back as shoes reads them (spec 28 B2)', async () => {
+    const entry = { dns_group: 'lan', dns_servers: 'system', hosts: { 'nas.lan': '192.168.1.10', 'tv.lan': ['192.168.1.20'] } }
+    const w = mountGroup(entry)
+    expect(w.findAll('[data-section="hosts"] [data-host]')).toHaveLength(2)
+    expect(valueOf(w, '[data-host="1"] [data-host-name]')).toBe('tv.lan')
+    // An edit and its undo give back the entry as it came, the one-item list kept.
+    const ip = w.get('[data-host="0"] [data-host-ip]')
+    await ip.setValue('192.168.1.11')
+    expect(last(w)!.hosts).toEqual({ 'nas.lan': '192.168.1.11', 'tv.lan': ['192.168.1.20'] })
+    await ip.setValue('192.168.1.10')
+    expect(last(w)).toEqual(entry)
+    // A second address makes a list.
+    await w.get('[data-host="0"] [data-host-ip-add]').trigger('click')
+    await w.findAll('[data-host="0"] [data-host-ip]')[1].setValue('fd00::10')
+    expect((last(w)!.hosts as Entry)['nas.lan']).toEqual(['192.168.1.10', 'fd00::10'])
+    // A new host isn't written until it has a name; the section says so meanwhile.
+    await w.get('[data-host-add]').trigger('click')
+    expect(Object.keys(last(w)!.hosts as Entry)).toEqual(['nas.lan', 'tv.lan'])
+    expect(problems(w)).toContainEqual(['hosts', 'forms.hosts.noName'])
+    // The report sits on the unnamed card, with its name field marked.
+    expect(w.get('[data-host="2"]').text()).toContain('Name this host, or remove it.')
+    expect(w.get('[data-host="2"] [data-host-name]').attributes('aria-invalid')).toBe('true')
+    expect(w.get('[data-section="hosts"]').text().match(/Name this host/g)).toHaveLength(1)
+    await w.get('[data-host="2"] [data-host-name]').setValue('printer.lan')
+    await w.get('[data-host="2"] [data-host-ip]').setValue('0.0.0.0')
+    expect((last(w)!.hosts as Entry)['printer.lan']).toBe('0.0.0.0')
+    expect(problems(w)).toEqual([['hosts.printer.lan', 'forms.problem.dns.hostsUnspecified']])
+    expect(w.get('[data-host="2"]').text()).toContain('0.0.0.0 and :: aren’t addresses a name can resolve to.')
+    // Only the address at fault is marked, not the name or the card's other fields.
+    expect(w.get('[data-host="2"] [data-host-ip]').attributes('aria-invalid')).toBe('true')
+    expect(w.get('[data-host="2"] [data-host-name]').attributes('aria-invalid')).toBe('false')
+    expect(w.findAll('[data-host="0"] [data-host-ip]').map((x) => x.attributes('aria-invalid'))).toEqual(['false', 'false'])
+    // Removing every host drops the key.
+    for (let i = 0; i < 3; i++) await w.get('[data-host="0"] [data-host-remove]').trigger('click')
+    expect('hosts' in last(w)!).toBe(false)
+  })
+
+  it('hosts the cards can\'t show stay YAML, unchanged', () => {
+    const w = mountGroup({ dns_group: 'lan', dns_servers: 'system', hosts: { 'nas.lan': 42 } })
+    expect(w.find('[data-section="hosts"]').exists()).toBe(false)
+  })
+
   it('a URL server stays a string until an option changes', async () => {
     const entry = { dns_group: 'cf', dns_servers: ['https://1.1.1.1/dns-query', 'tls://9.9.9.9'] }
     const w = mountGroup(entry)

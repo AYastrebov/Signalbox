@@ -1,0 +1,44 @@
+[
+  {
+    "dns_group": "lan",
+    "hosts": {
+      "nas.lan": "192.168.1.10",
+      "tv.home.arpa.": [
+        "192.168.1.20",
+        "fd00::20"
+      ]
+    },
+    "dns_servers": [
+      "udp://9.9.9.9"
+    ]
+  },
+  {
+    "dns_group": "all",
+    "hosts": {
+      "nas.lan": "192.168.1.11"
+    },
+    "dns_servers": [
+      "lan",
+      "udp://1.1.1.1"
+    ]
+  },
+  {
+    "dns_group": "fake",
+    "hosts": {
+      "router.lan": "192.168.1.1"
+    },
+    "fake_ip": true,
+    "dns_servers": [
+      "udp://9.9.9.9"
+    ]
+  },
+  {
+    "address": "127.0.0.1:20000",
+    "protocol": {
+      "type": "socks"
+    },
+    "dns": {
+      "servers": "all"
+    }
+  }
+]

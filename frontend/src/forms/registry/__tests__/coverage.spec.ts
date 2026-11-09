@@ -465,6 +465,11 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     reason: "A listener's DNS is the system resolver, one DNS group or custom YAML (RouteChoice); fake IP is a DNS group's, on the Routing page, and \"an inline `dns: {fake_ip, servers}` on a listener still opens as custom\" (spec 27, Stage 4, DNS presets).",
   },
   {
+    def: 'dnsConfig',
+    property: 'hosts',
+    reason: "Static hosts on a listener's inline DNS: the listener's DNS is the system resolver, one DNS group or custom YAML, and an inline `dns` with hosts opens as custom, as with fake_ip. DNS groups have the hosts editor (spec 28 B2).",
+  },
+  {
     def: 'clientChain',
     property: 'chain',
     reason: '`{chain: [hops]}` is another spelling of a list of hops. The chain editor writes the list; a chain spelled this way opens as YAML in the rule card and as custom rules on a listener, unchanged (spec 27, Stage 3: "an unrecognised `rules` value still opens as custom").',
@@ -496,8 +501,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
     ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
     ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
-    ...at('B2', 'dnsGroupEntry', ['hosts'], 'stage B (spec 28 B2): the hosts editor on DNS groups.'),
-    ...at('B2', 'dnsConfig', ['hosts'], 'stage B (spec 28 B2): static hosts on inline DNS; a listener\'s inline dns opens as custom, like fake_ip.'),
     ...at('B3', 'globalSettings', ['ntp', 'rule_cache_dir'], 'stage B (spec 28 B3): the Global page\'s NTP server and rule cache directory.'),
     ...at('B4', 'globalSettings', ['default_dns'], 'stage B (spec 28 B4): the global default DNS, reusing the listener DNS choice.'),
     ...at('B6', 'clientProtocol', ['max_early_data', 'early_data_header_name'], 'stage B (spec 28 B6): WebSocket early data on the client side.'),

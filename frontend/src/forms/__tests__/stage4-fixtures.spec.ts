@@ -124,6 +124,14 @@ const ACCEPTED: Record<string, Obj[]> = {
     listener({ rules: 'ads' }),
   ],
   'dns-system': [dns('sys', [{ url: 'system', native_cache_secs: 30 }]), listener({ dns: { servers: 'sys' } })],
+  // spec 28 B2: static hosts, one address or a list, a trailing dot, IPv6; a composing group
+  // inherits them, and a fake IP group's own hosts sit outside its pool.
+  'dns-hosts': [
+    dns('lan', ['udp://9.9.9.9'], { hosts: { 'nas.lan': '192.168.1.10', 'tv.home.arpa.': ['192.168.1.20', 'fd00::20'] } }),
+    dns('all', ['lan', 'udp://1.1.1.1'], { hosts: { 'nas.lan': '192.168.1.11' } }),
+    dns('fake', ['udp://9.9.9.9'], { fake_ip: true, hosts: { 'router.lan': '192.168.1.1' } }),
+    listener({ dns: { servers: 'all' } }),
+  ],
   'dns-udp': [dns('plain', ['udp://9.9.9.9'])],
   'dns-tcp': [nl, dns('tcp', [{ url: 'tcp://1.1.1.1', client_chain: throughExit('nl'), timeout_secs: 3, attempts: 2 }])],
   'dns-tls': [nl, de, dns('dot', [{ url: 'tls://1.1.1.1', server_name: 'one.one.one.one', client_chain: throughChain(['nl', 'de']) }])],
@@ -257,6 +265,26 @@ const REFUSED: Record<string, Refusal> = {
     entries: [{ rule_group: 'r', rules: [{ masks: { protocol: ['stun', 'webrtc'] }, action: 'allow' }] }],
     expect: 'unknown variant `webrtc`',
     panel: [],
+  },
+  'hosts-invalid-name': {
+    entries: [dns('lan', ['udp://9.9.9.9'], { hosts: { 'bad_name.lan': '10.0.0.1' } })],
+    expect: 'invalid hosts hostname: bad_name.lan',
+    panel: p('dns.hostsName'),
+  },
+  'hosts-duplicate': {
+    entries: [dns('lan', ['udp://9.9.9.9'], { hosts: { 'NAS.lan': '10.0.0.1', 'nas.lan.': '10.0.0.2' } })],
+    expect: 'duplicate hosts hostname: nas.lan.',
+    panel: p('dns.hostsDuplicate'),
+  },
+  'hosts-unspecified': {
+    entries: [dns('lan', ['udp://9.9.9.9'], { hosts: { 'nas.lan': '0.0.0.0' } })],
+    expect: 'unspecified hosts address for nas.lan: 0.0.0.0',
+    panel: p('dns.hostsUnspecified'),
+  },
+  'hosts-in-fake-pool': {
+    entries: [dns('fake', ['udp://9.9.9.9'], { fake_ip: true, hosts: { 'nas.lan': '198.18.0.5' } })],
+    expect: 'static hosts address overlaps an active fake IP range or TUN endpoint: 198.18.0.5',
+    panel: p('dns.hostsReserved'),
   },
   'unknown-rule-group': {
     entries: [listener({ rules: 'nope' })],
@@ -670,7 +698,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(26)
+    expect(Object.keys(ACCEPTED)).toHaveLength(27)
   })
 
   it('writes an entry read as global_limits under global_settings', () => {
