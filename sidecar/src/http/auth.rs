@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
+use axum::body::HttpBody as _;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
 use axum::http::request::Parts;
@@ -25,6 +26,8 @@ pub const COOKIE_NAME: &str = "shoes_admin_session";
 const MAX_FAILURES: usize = 5;
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const MIN_PASSWORD_CHARS: usize = 12;
+/// How much of a submitted username the login audit keeps.
+const MAX_AUDIT_USERNAME_CHARS: usize = 64;
 
 /// In-memory sliding-window limiter: 5 failures per IP per 15 minutes.
 #[derive(Default)]
@@ -36,22 +39,6 @@ impl LoginLimiter {
     fn prune(q: &mut VecDeque<Instant>, now: Instant) {
         while q.front().is_some_and(|t| now.duration_since(*t) >= WINDOW) {
             q.pop_front();
-        }
-    }
-
-    /// True when another attempt from `ip` is allowed.
-    pub fn check(&self, ip: IpAddr, now: Instant) -> bool {
-        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        match map.get_mut(&ip) {
-            Some(q) => {
-                Self::prune(q, now);
-                if q.is_empty() {
-                    map.remove(&ip);
-                    return true;
-                }
-                q.len() < MAX_FAILURES
-            }
-            None => true,
         }
     }
 
@@ -67,13 +54,6 @@ impl LoginLimiter {
         }
         q.push_back(now);
         true
-    }
-
-    pub fn record_failure(&self, ip: IpAddr, now: Instant) {
-        let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        let q = map.entry(ip).or_default();
-        Self::prune(q, now);
-        q.push_back(now);
     }
 
     /// Forget one IP's failures (after a successful sign-in).
@@ -134,6 +114,11 @@ fn cookie(state: &AppState, value: &str, max_age: u64) -> HeaderValue {
     HeaderValue::from_str(&c).expect("cookie is ascii")
 }
 
+/// The first `max` characters of `s` (never splitting a character).
+fn truncate_chars(s: &str, max: usize) -> &str {
+    s.char_indices().nth(max).map_or(s, |(i, _)| &s[..i])
+}
+
 fn json_body<T>(r: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     r.map(|Json(v)| v)
         .map_err(|_| ApiError::BadRequest("Invalid request body".into()))
@@ -163,21 +148,16 @@ async fn login(
         Some(v) => accounts::create_session_if_unchanged(&state.db, &v, now).await?,
         None => None,
     };
+    // Whatever was typed is stored, so only a bounded prefix of it.
+    let actor = truncate_chars(&body.username, MAX_AUDIT_USERNAME_CHARS);
     let Some(token) = token else {
-        accounts::audit(
-            &state.db,
-            &body.username,
-            "login_failed",
-            &ip.to_string(),
-            now,
-        )
-        .await?;
+        accounts::audit(&state.db, actor, "login_failed", &ip.to_string(), now).await?;
         return Err(ApiError::WrongCredentials(
             "Wrong username or password".into(),
         ));
     };
     state.login_limiter.clear(ip);
-    accounts::audit(&state.db, &body.username, "login", &ip.to_string(), now).await?;
+    accounts::audit(&state.db, actor, "login", &ip.to_string(), now).await?;
     Ok((
         StatusCode::NO_CONTENT,
         [(
@@ -285,13 +265,30 @@ pub(super) fn origin_matches_host(origin: &str, host: Option<&str>) -> bool {
     !authority.is_empty() && normalize_authority(authority) == normalize_authority(host)
 }
 
-fn has_body(headers: &HeaderMap) -> bool {
-    headers.contains_key(header::TRANSFER_ENCODING)
-        || headers
-            .get(header::CONTENT_LENGTH)
+/// Whether the request carries a body. HTTP/1 announces one in its headers;
+/// an HTTP/2 body may come without Content-Length, so the body itself counts
+/// too unless it is known to be empty.
+fn has_body(req: &Request) -> bool {
+    let h = req.headers();
+    if h.contains_key(header::TRANSFER_ENCODING)
+        || h.get(header::CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok())
             .is_some_and(|n| n > 0)
+    {
+        return true;
+    }
+    let body = req.body();
+    !body.is_end_stream() && body.size_hint().upper() != Some(0)
+}
+
+/// A browser's `Sec-Fetch-Site: cross-site`. Absent (older browsers, curl) or
+/// any other value leaves the decision to the Origin check.
+fn is_cross_site(headers: &HeaderMap) -> bool {
+    headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("cross-site"))
 }
 
 fn is_json(headers: &HeaderMap) -> bool {
@@ -303,7 +300,8 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 /// CSRF defence in depth (on top of SameSite=Strict): mutating requests under
-/// `/<p>/api/` must be same-origin and, when they carry a body, be JSON.
+/// `/<p>/api/` must be same-origin (an Origin, when sent, matching the host,
+/// and no `Sec-Fetch-Site: cross-site`) and, when they carry a body, be JSON.
 pub async fn same_origin_guard(
     State(state): State<AppState>,
     req: Request,
@@ -319,7 +317,7 @@ pub async fn same_origin_guard(
         let origin_bad = h
             .get(header::ORIGIN)
             .is_some_and(|o| !o.to_str().is_ok_and(|o| origin_matches_host(o, host)));
-        if origin_bad || (has_body(h) && !is_json(h)) {
+        if origin_bad || is_cross_site(h) || (has_body(&req) && !is_json(h)) {
             return ApiError::Forbidden("Cross-origin request refused".into()).into_response();
         }
     }
@@ -336,13 +334,23 @@ mod tests {
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
         let t0 = Instant::now();
         for i in 0..5 {
-            assert!(l.check(ip, t0));
-            l.record_failure(ip, t0 + Duration::from_secs(i * 60));
+            assert!(l.try_acquire(ip, t0 + Duration::from_secs(i * 60)));
         }
-        assert!(!l.check(ip, t0 + Duration::from_secs(600)));
-        // The oldest failure ages out at t0 + 15 min.
-        assert!(!l.check(ip, t0 + WINDOW - Duration::from_secs(1)));
-        assert!(l.check(ip, t0 + WINDOW));
-        assert!(l.check("10.0.0.2".parse().unwrap(), t0));
+        assert!(!l.try_acquire(ip, t0 + Duration::from_secs(600)));
+        // The oldest attempt ages out at t0 + 15 min, freeing one slot.
+        assert!(!l.try_acquire(ip, t0 + WINDOW - Duration::from_secs(1)));
+        assert!(l.try_acquire(ip, t0 + WINDOW));
+        assert!(!l.try_acquire(ip, t0 + WINDOW));
+        assert!(l.try_acquire("10.0.0.2".parse().unwrap(), t0));
+        // A success clears the IP.
+        l.clear(ip);
+        assert!(l.try_acquire(ip, t0 + WINDOW));
+    }
+
+    #[test]
+    fn truncate_keeps_whole_characters() {
+        assert_eq!(truncate_chars("admin", 64), "admin");
+        assert_eq!(truncate_chars("ééé", 2), "éé");
+        assert_eq!(truncate_chars("", 3), "");
     }
 }

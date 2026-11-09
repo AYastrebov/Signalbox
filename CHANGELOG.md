@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Hub: the same-origin guard now sees a request body sent without Content-Length (as HTTP/2 allows), so such a body must be JSON too, and it refuses any change request a browser marks `Sec-Fetch-Site: cross-site`, even with a matching Origin. Requests without the header work as before.
+- Hub: the login audit keeps at most the first 64 characters of a submitted username.
+
 ## [0.3.5] — 2026-11-09
 
 ### Fixed
