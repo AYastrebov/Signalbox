@@ -1,6 +1,6 @@
 services:
   shoes-admin:
-    # Pin a release in production, e.g. SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.3.5
+    # Pin a release in production, e.g. SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.3.6
     image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/shoes-admin:latest}
     network_mode: host
     cap_add:
