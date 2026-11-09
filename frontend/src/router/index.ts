@@ -123,7 +123,8 @@ router.beforeEach(async (to) => {
       try {
         await session.refresh()
       } catch {
-        // Hub unreachable: treat as signed out so the login view shows its own error.
+        // Hub unreachable: treat as signed out. The store records it (`unreachable`), so the
+        // login view says so and offers Try again; the next navigation asks again too.
       }
     }
     if (!session.username) {

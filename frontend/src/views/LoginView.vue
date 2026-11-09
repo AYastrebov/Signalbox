@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session'
 import { safeRedirect } from '../lib/safe-redirect'
+import { isUnreachableError } from '../lib/api-error'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -17,6 +18,8 @@ const error = shallowRef('')
 const pending = shallowRef(false)
 const usernameInput = ref<HTMLInputElement | null>(null)
 
+const retrying = shallowRef(false)
+
 onMounted(() => usernameInput.value?.focus())
 
 async function onSubmit() {
@@ -27,9 +30,25 @@ async function onSubmit() {
     await session.login(username.value, password.value)
     await router.push(safeRedirect(route.query.redirect))
   } catch (e) {
-    error.value = (e as Error).message
+    // No answer is not a wrong password: say which, and offer Try again.
+    session.unreachable = isUnreachableError(e)
+    if (!session.unreachable) error.value = (e as Error).message
   } finally {
     pending.value = false
+  }
+}
+
+/** Ask the hub again. Signed in already (a cookie from before): go on; signed out: the form is ready. */
+async function retry() {
+  if (retrying.value) return
+  retrying.value = true
+  error.value = ''
+  try {
+    if (await session.refresh()) await router.push(safeRedirect(route.query.redirect))
+  } catch {
+    // Still no answer: the store keeps `unreachable`, so the message stays.
+  } finally {
+    retrying.value = false
   }
 }
 </script>
@@ -44,7 +63,19 @@ async function onSubmit() {
       </div>
 
       <form class="login-form" @submit.prevent="onSubmit">
-        <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
+        <div v-if="session.unreachable" class="error-banner unreachable" role="alert" data-test="unreachable">
+          <p class="unreachable-text">{{ t('auth.login.unreachable') }}</p>
+          <button
+            type="button"
+            class="ui-btn ui-btn--small"
+            data-test="retry"
+            :disabled="retrying"
+            @click="retry"
+          >
+            {{ retrying ? t('auth.login.retrying') : t('auth.login.retry') }}
+          </button>
+        </div>
+        <div v-else-if="error" class="error-banner" role="alert">{{ error }}</div>
 
         <div class="field">
           <label for="login-user">{{ t('auth.login.username') }}</label>
@@ -127,6 +158,18 @@ async function onSubmit() {
 
 .login-form .error-banner {
   margin-bottom: 0;
+}
+
+.unreachable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.unreachable-text {
+  margin: 0;
+  line-height: 1.45;
 }
 
 .field {

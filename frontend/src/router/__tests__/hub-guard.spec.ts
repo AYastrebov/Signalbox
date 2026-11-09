@@ -75,6 +75,19 @@ describe('hub guard', () => {
     }
   })
 
+  it('an unreachable hub at page load lands on login with the reason recorded, and the next navigation asks again', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const router = await load()
+    await router.push('/settings')
+    expect(router.currentRoute.value.name).toBe('login')
+    const { useSessionStore } = await import('../../stores/session')
+    expect(useSessionStore().unreachable).toBe(true)
+
+    fetchMock.mockResolvedValueOnce(me401())
+    await router.push('/')
+    expect(useSessionStore().unreachable).toBe(false)
+  })
+
   it('refreshes once per page load', async () => {
     fetchMock.mockResolvedValue(meOk())
     const router = await load()

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Hub mode: when several requests get a 401 or several streams drop at once, the panel asks shoes-admin who is signed in once (`/auth/me`), not once per failure, and redirects to sign-in once.
 - Hub mode: the page sign-in returns to is checked in one place, and a `redirect` with a backslash or a control character (`/\evil.example`, which browsers read as `//evil.example`) now goes to the dashboard, as `//evil`, absolute URLs and `javascript:` already did.
+- Hub mode: when shoes-admin doesn't answer as the page loads, the sign-in page now says "Can't reach shoes-admin…" with a Try again button, instead of showing the form with no reason. A sign-in that gets no answer (a network error, 502, 503 or 504) says the same, not "Failed to fetch"; a wrong password still shows the hub's own message. In English and Russian.
 
 ## [0.3.5] — 2026-11-09
 
