@@ -30,6 +30,7 @@ export type MasksView = { conditions: Condition[] } | { yaml: true }
 const YAML: MasksView = { yaml: true }
 const COMPOSITE: readonly string[] = MATCH_YAML_PREDICATES
 const PREDICATES = new Map(CONDITION_TYPES.filter((c) => c.key !== 'path' && c.key !== 'legacy').map((c) => [c.key, c.value]))
+const CHOICES = new Map(CONDITION_TYPES.flatMap((c) => (c.choices ? [[c.key, c.choices] as const] : [])))
 
 /** The key a rule's Match sits under: `mask` when only the alias is set (rules.rs:240-241). */
 /**
@@ -52,6 +53,13 @@ function predicate(o: Obj): Condition | null {
   if (kind === 'group') return typeof v === 'string' ? { type: key, values: [v] } : null
   // compile.rs:79-82: any_destination must be true.
   if (kind === 'none') return v === true ? { type: key, values: [] } : null
+  // rules/config.rs:168-174 at v0.3.7: one value or a list; a value shoes doesn't know is refused,
+  // so it stays YAML where the schema flags it. An empty list is kept, for the rules to flag.
+  if (kind === 'choices') {
+    const list = typeof v === 'string' ? [v] : v
+    const known = CHOICES.get(key) ?? []
+    return Array.isArray(list) && list.every((x) => typeof x === 'string' && known.includes(x)) ? { type: key, values: [...list] } : null
+  }
   if (!Array.isArray(v)) return null
   if (kind === 'ports') return v.every((p) => Number.isInteger(p)) ? { type: key, values: [...v] } : null
   if (kind) return v.every((s) => typeof s === 'string') ? { type: key, values: [...v] } : null
@@ -101,6 +109,8 @@ function toValue(c: Condition): unknown {
   const kind = PREDICATES.get(c.type)
   if (kind === 'group') return { [c.type]: c.values[0] ?? '' }
   if (kind === 'none') return { [c.type]: true }
+  // One pick reads best as shoes' single value; several (or none, for the rules to flag) a list.
+  if (kind === 'choices') return { [c.type]: c.values.length === 1 ? c.values[0] : [...c.values] }
   return { [c.type]: [...c.values] }
 }
 

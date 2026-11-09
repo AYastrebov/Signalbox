@@ -212,6 +212,10 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
     v.forEach((s, i) => {
       if (!portRange(s)) out.push({ path: join(at, String(i)), messageKey: msg('rule.portRange') })
     })
+  } else if ((key === 'network' || key === 'protocol') && Array.isArray(v) && v.length === 0) {
+    // rules/config.rs:168-174 at v0.3.7 takes an empty list, and the condition then never matches
+    // (the release's own test): the panel is stricter, as for an empty name.
+    out.push({ path: at, messageKey: msg('rule.choicesEmpty') })
   } else if (STRING_KEYS.has(key) && Array.isArray(v)) {
     v.forEach((s, i) => {
       // An empty name is a value the form left blank, not a match (the panel is stricter here).

@@ -110,7 +110,7 @@ export interface Preset {
 }
 
 /** What a Match condition's values are, which picks its editor. */
-export type ConditionValue = 'names' | 'cidrs' | 'ports' | 'ranges' | 'group' | 'source' | 'none' | 'legacy'
+export type ConditionValue = 'names' | 'cidrs' | 'ports' | 'ranges' | 'choices' | 'group' | 'source' | 'none' | 'legacy'
 
 /** One condition type in a rule's Match: a mask predicate key, a rule-set file, or legacy strings. */
 export interface ConditionType {
@@ -118,6 +118,10 @@ export interface ConditionType {
   key: string
   labelKey: string
   value: ConditionValue
+  /** For `choices`: the values shoes takes, offered as checkboxes and shown as written. */
+  choices?: readonly string[]
+  /** Help under the condition, when its meaning needs a line. */
+  helpKey?: string
 }
 
 /** A rule-set file format and which of `behavior`, `code` and `attributes` it takes. */

@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "rule_group": "r",
+      "rules": [
+        {
+          "masks": {
+            "network": "quic"
+          },
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "unknown variant `quic`"
+}

@@ -95,6 +95,13 @@ describe('ruleGroupRules', () => {
     expect(ruleKeys(group([rule({ any_destination: true })]))).toEqual([])
   })
 
+  it('network and protocol: an empty list never matches in shoes, so the form asks for a pick (rules/config.rs:168-174)', () => {
+    expect(ruleKeys(group([rule({ network: [] })]))).toEqual([`rules.0.masks.network:${r('choicesEmpty')}`])
+    expect(ruleKeys(group([rule({ any: [{ protocol: [] }] })]))).toEqual([`rules.0.masks.any.0.protocol:${r('choicesEmpty')}`])
+    expect(ruleKeys(group([rule({ network: 'udp' })]))).toEqual([])
+    expect(ruleKeys(group([rule([{ network: ['tcp', 'udp'] }, { protocol: 'stun' }])]))).toEqual([])
+  })
+
   it('a {rule_source_group} mask names a rule-set group: "unknown rule source group" and "contains policies with actions; use it in rules, not masks" (rules/compile.rs:192-210)', () => {
     expect(ruleKeys(group([rule({ rule_source_group: 'nope' })]))).toEqual([`rules.0.masks.rule_source_group:${r('unknownSourceGroup')}`])
     expect(ruleKeys(group([rule({ rule_source_group: 'policy' })]))).toEqual([`rules.0.masks.rule_source_group:${r('groupNotSource')}`])

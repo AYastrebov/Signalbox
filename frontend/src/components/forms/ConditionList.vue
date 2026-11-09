@@ -27,7 +27,9 @@ const emit = defineEmits<{ update: [Condition[]] }>()
 const { t } = useI18n()
 const form = useForm()
 
-const kindOf = (type: string): ConditionType['value'] => CONDITION_TYPES.find((c) => c.key === type)?.value ?? 'names'
+const typeSpec = (type: string): ConditionType | undefined => CONDITION_TYPES.find((c) => c.key === type)
+const kindOf = (type: string): ConditionType['value'] => typeSpec(type)?.value ?? 'names'
+const choicesOf = (type: string): readonly string[] => typeSpec(type)?.choices ?? []
 
 const sourceGroups = computed(() => [...form.ruleGroups].flatMap(([name, g]) => (isSourceGroup(g) ? [name] : [])))
 const groupChoices = (current: string) => (current === '' || sourceGroups.value.includes(current) ? sourceGroups.value : [...sourceGroups.value, current])
@@ -89,12 +91,13 @@ function setType(i: number, type: string) {
   const kind = kindOf(type)
   let values: Array<string | number>
   if (kind === 'group') values = [sourceGroups.value[0] ?? '']
-  else if (kind === 'none' || kind === 'source') values = []
+  // Nothing picked yet: the rules ask for one (an empty list never matches in shoes).
+  else if (kind === 'none' || kind === 'source' || kind === 'choices') values = []
   else if (kind === 'ports') {
     const nums = strings(c).filter((s) => /^\d+$/.test(s)).map(Number)
     values = nums.length ? nums : ['']
   } else {
-    const kept = kindOf(c.type) === 'group' || kindOf(c.type) === 'source' ? [] : strings(c)
+    const kept = ['group', 'source', 'choices'].includes(kindOf(c.type)) ? [] : strings(c)
     values = kept.length ? kept : ['']
   }
   const next: Condition = { type, values }
@@ -105,6 +108,20 @@ function setValue(i: number, j: number, text: string) {
   const c = props.conditions[i]
   const v: string | number = kindOf(c.type) === 'ports' && /^\d+$/.test(text.trim()) ? Number(text.trim()) : text
   setAt(i, { ...c, values: c.values.map((x, k) => (k === j ? v : x)) })
+}
+/** Picks stay in the order shoes lists them, whatever order they were ticked in. */
+function toggleChoice(i: number, choice: string, on: boolean) {
+  const c = props.conditions[i]
+  const picked = new Set(c.values.map(String))
+  if (on) picked.add(choice)
+  else picked.delete(choice)
+  setAt(i, { ...c, values: choicesOf(c.type).filter((x) => picked.has(x)) })
+}
+const helpFor = (c: Condition): string | undefined => {
+  if (c.type === 'legacy') return t('forms.condition.legacyHelp')
+  if (c.type === 'any_destination') return t('forms.condition.anyDestinationHelp')
+  const key = typeSpec(c.type)?.helpKey
+  return key ? t(key) : undefined
 }
 const addValue = (i: number) => setAt(i, { ...props.conditions[i], values: [...props.conditions[i].values, ''] })
 const removeValue = (i: number, j: number) => setAt(i, { ...props.conditions[i], values: props.conditions[i].values.filter((_, k) => k !== j) })
@@ -125,7 +142,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
       group
       :path="pathsOf(i)[0]"
       :label="t('forms.condition.legend', { n: i + 1 })"
-      :help="c.type === 'legacy' ? t('forms.condition.legacyHelp') : c.type === 'any_destination' ? t('forms.condition.anyDestinationHelp') : undefined"
+      :help="helpFor(c)"
       :problems="shownFor(i)"
       :submitted="problems.submitted.value"
       :data-condition="i"
@@ -161,8 +178,27 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
           <option v-for="g in groupChoices(String(c.values[0] ?? ''))" :key="g" :value="g">{{ g }}</option>
         </select>
         <p v-if="kindOf(c.type) === 'group' && !sourceGroups.length" class="conditions-note">{{ t('forms.condition.noSourceGroups') }}</p>
+        <div
+          v-else-if="kindOf(c.type) === 'choices'"
+          class="checks"
+          role="group"
+          data-condition-choices
+          :aria-label="t('forms.condition.choicesLabel', { n: i + 1 })"
+        >
+          <label v-for="ch in choicesOf(c.type)" :key="ch" class="check">
+            <input
+              type="checkbox"
+              :data-condition-choice="ch"
+              :checked="c.values.includes(ch)"
+              :aria-describedby="describedby"
+              :aria-invalid="invalid"
+              @change="toggleChoice(i, ch, ($event.target as HTMLInputElement).checked)"
+            />
+            <code class="check-value">{{ ch }}</code>
+          </label>
+        </div>
         <RuleSourceFields v-else-if="c.type === 'path'" :value="c.source ?? { path: '' }" :segments="slots[i]" @update="setSource(i, $event)" />
-        <template v-else-if="kindOf(c.type) !== 'none' && kindOf(c.type) !== 'group'">
+        <template v-else-if="kindOf(c.type) !== 'none' && kindOf(c.type) !== 'group' && kindOf(c.type) !== 'choices'">
           <div v-for="(v, j) in valueList(c)" :key="j" class="form-row">
             <input
               class="form-input"
@@ -225,6 +261,31 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
 .conditions-note {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.check-value {
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .check {
+    min-height: 44px;
+  }
 }
 
 .conditions-add {
