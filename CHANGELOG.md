@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - On a hub with a downloaded rule set, an apply waits two more seconds before it reports success. shoes reloads itself when a list refreshes, and that reload's answer could otherwise be taken for the apply's.
 - The Global page's **QUIC socket buffer** help says it also sizes QUIC exits and DNS over H3 servers, and that Linux may cap it (shoes then logs a warning and runs with the smaller buffer).
+- Logs tags a line that only means a client hung up without closing cleanly (shoes logs it as an error: `… finished with error` with an unexpected EOF, a reset or a broken pipe) as **Client closed**, in muted text, and **Hide client closes** in the toolbar leaves those lines out, so the real errors stand out.
+- A review diff and View YAML hide a **URL that carries credentials or a query**, such as a downloaded rule set's list URL with a token in it, until Show secrets, like a password.
+
+### Fixed
+- **Reload shoes** on a hub with a downloaded rule set waits out shoes' own reload as an apply does. Before, the answer to shoes reloading itself could be taken for the reload's, and a refusal reported as success.
 
 ## [0.3.6] — 2026-11-09
 
