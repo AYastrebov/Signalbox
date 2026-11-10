@@ -22,6 +22,7 @@ const FEATURES: &[&str] = &[
     "forms-routing",
     "forms-certificates",
     "forms-global",
+    "share-links",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,
