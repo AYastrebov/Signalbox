@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "rule_group": "r",
+      "rules": [
+        {
+          "masks": {
+            "all": []
+          },
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "all/any requires at least one predicate"
+}

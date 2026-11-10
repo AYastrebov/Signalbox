@@ -81,17 +81,9 @@ describe('readMasks and writeMasks round-trip (rules/config.rs:13-60)', () => {
 describe('Match as YAML: what the conditions cannot express', () => {
   const yaml = (v: unknown) => expect(readMasks(v)).toEqual({ yaml: true })
 
-  it('all and not open as YAML', () => {
-    yaml({ all: [{ domain_suffix: ['example.com'] }, { destination_port: [443] }] })
-    yaml({ not: { ip_cidr: ['10.0.0.0/8'] } })
-    yaml([{ not: 'example.com' }, 'example.org'])
-  })
-
-  it('an any nested inside a list or inside any opens as YAML', () => {
-    yaml(['example.com', { any: [{ domain: ['a.example'] }] }])
-    yaml({ any: [{ any: ['a.example'] }] })
-    yaml({ any: [{ all: ['a.example'] }] })
+  it('a list nested straight inside a list opens as YAML', () => {
     yaml([['a.example'], 'b.example'])
+    yaml({ all: [[{ domain: ['a.example'] }]] })
   })
 
   it('shapes shoes refuses stay YAML, so nothing is lost', () => {
@@ -102,8 +94,13 @@ describe('Match as YAML: what the conditions cannot express', () => {
     yaml({ unknown: ['a'] })
     // shoes 0.3.7 renamed it {rule_source_group} and refuses the old key (rules/config.rs:121-123).
     yaml({ rule_group: 'ads' })
-    // 0.3.7's {masks} leaf and a remote source come with stage B (spec 28 B10, B11).
-    yaml({ masks: ['a.example'] })
+    // A {masks} leaf takes mask strings only (rules/config.rs:96-108).
+    yaml({ masks: [] })
+    yaml({ masks: [{ domain: ['a.example'] }] })
+    // all and any take lists, and what a child can't show keeps the whole Match as YAML.
+    yaml({ all: { domain: ['a.example'] } })
+    yaml({ all: ['a.example', { unknown: 1 }] })
+    yaml({ not: { unknown: 1 } })
     // A network or protocol shoes doesn't know is refused (rules/config.rs tests at v0.3.7).
     yaml({ network: 'quic' })
     yaml({ protocol: ['stun', 'typo'] })
@@ -183,5 +180,78 @@ describe('writeMasks with changed conditions', () => {
 
   it('no conditions write no mask, never an empty list ("masks cannot be empty")', () => {
     expect(writeMasks([], 'example.com')).toBeUndefined()
+  })
+})
+
+// spec 28 B10: all, any and not are conditions that hold conditions.
+describe('nested conditions', () => {
+  const read = (v: unknown) => {
+    const view = readMasks(v)
+    if (!('conditions' in view)) throw new Error('opened as YAML')
+    return view.conditions
+  }
+  const domain = (...values: string[]) => ({ type: 'domain_suffix', values })
+  const legacy = (...values: string[]) => ({ type: 'legacy', values })
+
+  it('reads all with each child an expression of its own: a string is one mask', () => {
+    expect(read({ all: [{ domain_suffix: ['example.com'] }, { destination_port: [443] }, 'a.example', 'b.example'] })).toEqual([
+      { type: 'all', values: [], children: [domain('example.com'), { type: 'destination_port', values: [443] }, legacy('a.example'), legacy('b.example')] },
+    ])
+  })
+
+  it('reads a {masks} leaf, and a list of strings inside all or any, as one mask condition', () => {
+    expect(read({ masks: 'a.example' })).toEqual([legacy('a.example')])
+    expect(read({ all: [{ masks: ['a.example', 'b.example'] }, ['c.example', 'd.example']] })).toEqual([
+      { type: 'all', values: [], children: [legacy('a.example', 'b.example'), legacy('c.example', 'd.example')] },
+    ])
+  })
+
+  it('reads not as a Match of its own: its conditions are an implicit any', () => {
+    expect(read({ not: { ip_cidr: ['10.0.0.0/8'] } })).toEqual([{ type: 'not', values: [], children: [{ type: 'ip_cidr', values: ['10.0.0.0/8'] }] }])
+    expect(read([{ not: ['a.example', 'b.example'] }, 'c.example'])).toEqual([{ type: 'not', values: [], children: [legacy('a.example', 'b.example')] }, legacy('c.example')])
+    expect(read({ not: [{ domain_suffix: ['a.example'] }, { network: 'udp' }] })[0].children).toEqual([domain('a.example'), { type: 'network', values: ['udp'] }])
+  })
+
+  it('reads an any inside a list or inside another condition, at any depth', () => {
+    expect(read(['example.com', { any: [{ domain_suffix: ['a.example'] }] }])).toEqual([legacy('example.com'), { type: 'any', values: [], children: [domain('a.example')] }])
+    expect(read({ all: [{ any: ['a.example', { not: { all: ['b.example'] } }] }] })).toEqual([
+      { type: 'all', values: [], children: [{ type: 'any', values: [], children: [legacy('a.example'), { type: 'not', values: [], children: [{ type: 'all', values: [], children: [legacy('b.example')] }] }] }] },
+    ])
+  })
+
+  it('keeps an emptied all, any or not on screen, for the rules to flag', () => {
+    expect(read({ all: [] })).toEqual([{ type: 'all', values: [], children: [] }])
+    expect(read({ not: [] })).toEqual([{ type: 'not', values: [], children: [] }])
+    expect(writeMasks([{ type: 'not', values: [], children: [] }], undefined)).toEqual({ not: [] })
+    expect(writeMasks([{ type: 'any', values: [], children: [] }], undefined)).toEqual({ any: [] })
+  })
+
+  it('hands back the value it read when nothing changed', () => {
+    for (const v of [
+      { all: [{ masks: ['a.example', 'b.example'] }, ['c.example'], { destination_port: [443] }] },
+      { not: { any: [{ domain: ['a.example'] }] } },
+      [{ not: 'a.example' }, { masks: 'b.example' }],
+    ]) expect(writeMasks(read(v), v)).toBe(v)
+  })
+
+  it('writes one mask inside all or any as a string and several as a {masks} leaf', () => {
+    const all = { type: 'all', values: [], children: [legacy('a.example'), legacy('b.example', 'c.example'), { type: 'network', values: ['tcp'] }] }
+    expect(writeMasks([all], undefined)).toEqual({ all: ['a.example', { masks: ['b.example', 'c.example'] }, { network: 'tcp' }] })
+    // Read back, it is the same conditions.
+    expect(read(writeMasks([all], undefined))).toEqual([all])
+  })
+
+  it('writes not as a Match is written: one condition itself, several a list', () => {
+    const not = (...children: object[]) => [{ type: 'not', values: [], children }] as never
+    expect(writeMasks(not(legacy('a.example', 'b.example')), undefined)).toEqual({ not: ['a.example', 'b.example'] })
+    expect(writeMasks(not(domain('a.example')), undefined)).toEqual({ not: { domain_suffix: ['a.example'] } })
+    expect(writeMasks(not(domain('a.example'), legacy('b.example')), undefined)).toEqual({ not: [{ domain_suffix: ['a.example'] }, 'b.example'] })
+  })
+
+  it('writes a nested condition beside others as a list item', () => {
+    const conditions = [legacy('a.example'), { type: 'all', values: [], children: [domain('b.example'), { type: 'destination_port', values: [443] }] }]
+    const v = writeMasks(conditions, undefined)
+    expect(v).toEqual(['a.example', { all: [{ domain_suffix: ['b.example'] }, { destination_port: [443] }] }])
+    expect(read(v)).toEqual(conditions)
   })
 })

@@ -187,7 +187,7 @@ function portRange(s: unknown): boolean {
 }
 
 /** The checks for one mask value at `path`, through `all`, `any`, `not` and lists. */
-function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[]) {
+function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, out: FieldProblem[], root = path) {
   if (typeof value === 'string') {
     // The panel is stricter than shoes here: an empty mask is a value the form left blank.
     if (value.trim() === '') {
@@ -201,8 +201,8 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
   }
   if (Array.isArray(value)) {
     // rules/config.rs:76-78 at v0.3.7: "rule expression list cannot be empty".
-    if (value.length === 0) out.push({ path, messageKey: msg('rule.matchEmpty') })
-    value.forEach((v, i) => maskRules(v, join(path, String(i)), ctx, own, out))
+    if (value.length === 0) out.push({ path, messageKey: msg('rule.matchEmpty'), covers: root })
+    value.forEach((v, i) => maskRules(v, join(path, String(i)), ctx, own, out, root))
     return
   }
   if (!isObj(value)) return
@@ -217,9 +217,13 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
   const at = join(path, key)
   if (key === 'all' || key === 'any') {
     // config.rs:136-139: "all/any requires at least one predicate".
-    if (Array.isArray(v) && v.length === 0) out.push({ path: at, messageKey: msg('rule.matchEmpty') })
-    else if (Array.isArray(v)) v.forEach((c, i) => maskRules(c, join(at, String(i)), ctx, own, out))
-  } else if (key === 'not') maskRules(v, at, ctx, own, out)
+    // The emptied list fails every branch of the schema's union for the Match, so this one
+    // problem stands for the schema's leftovers across it.
+    if (Array.isArray(v) && v.length === 0) out.push({ path: at, messageKey: msg('rule.matchEmpty'), covers: root })
+    else if (Array.isArray(v)) v.forEach((c, i) => maskRules(c, join(at, String(i)), ctx, own, out, root))
+  } else if (key === 'not') maskRules(v, at, ctx, own, out, root)
+  // config.rs:96-108: a `{masks}` leaf is a mask string or a list of them, checked as masks.
+  else if (key === 'masks' && (typeof v === 'string' || (Array.isArray(v) && v.every((s) => typeof s === 'string')))) maskRules(v, at, ctx, own, out, root)
   // compile.rs:99-102: "any_destination must be true".
   else if (key === 'any_destination' && v === false) out.push({ path: at, messageKey: msg('rule.anyDestination') })
   // rules/config.rs:121-123 at v0.3.7: "rule_group predicate was renamed; use {rule_source_group: name}".

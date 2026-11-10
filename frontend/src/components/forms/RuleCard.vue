@@ -77,7 +77,7 @@ function onConditions(next: Condition[]) {
 // A Match with nothing typed yet (a new rule's blank condition) goes to YAML as no Match, not as
 // `domain_suffix: [""]` flagged required before the operator types; the blank conditions are
 // kept here, so Use conditions brings them back while the YAML stays empty.
-const NO_VALUES = new Set(['none', 'source'])
+const NO_VALUES = new Set(['none', 'source', 'composite'])
 const typeOf = new Map(CONDITION_TYPES.map((c) => [c.key, c.value]))
 const blankConditions = (cs: Condition[]) =>
   cs.length > 0 && cs.every((c) => !NO_VALUES.has(typeOf.get(c.type) ?? '') && c.values.every((v) => String(v).trim() === ''))

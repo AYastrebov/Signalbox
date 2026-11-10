@@ -1,6 +1,6 @@
 # Spec 28 — shoes 0.3.7
 
-**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B in progress ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)): B1 to B8 and B11 done · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
+**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B merged ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)): B1 to B11 done, in the next release · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
 
 The panel and the hub target shoes v0.3.7. What 0.3.7 accepts, with citations and the e2e run against the real binary: [research/shoes-0.3.7.md](research/shoes-0.3.7.md) (called "the research" below). Citations are `path:line` in shoes at tag `v0.3.7`. Never read shoes master for this spec.
 
@@ -219,7 +219,7 @@ Each item is its own PR after stage A, in this order. Sizes use the roadmap's le
 | B7 | AnyTLS client reuse | S | P3 | The four reuse fields under "More options", with defaults from the schema. *Done: `disable_reuse`, `idle_session_check_interval_secs`, `idle_session_timeout_secs` and `min_idle_session` on the AnyTLS client, under More options, with the schema's defaults as placeholders. shoes checks none of them; the help says an interval of 5 or less means 30 (`anytls_client_pool.rs`) and that `min_idle_session` never dials ahead. The `exits/client-anytls` fixture sets all four.* |
 | B8 | `quic_socket_buffer` text | S | P3 | The default (now 8 MiB) comes from the schema. The help text says it also covers outbound QUIC and DoH3. *Done: the field already took the schema's 8 MiB default as its placeholder (tested against the schema). Its help now names every socket it sizes: QUIC listeners, QUIC exits (`socket_connector_impl.rs`) and DNS over H3 servers (`dns/proxy_runtime.rs`; shoes has no DoQ). It also says Linux caps the buffer at `net.core.rmem_max`/`wmem_max`, and shoes then logs one warning and keeps the smaller buffer (`socket_util.rs:150-177`).* |
 | B9 | `sniffProtocol` and Relay on the dashboard | S | P3 | A Connections column or detail row for `sniffProtocol`, and Relay nodes in the route flow. *Done: a sniffed flow carries a `stun` or `dtls` tag beside its `udp` tag in the Connections table and the phone cards (a column of its own would be empty for nearly every row; the drawer's row is stage A's), and the search box matches it. In the route flow, a connection through a group's chain member ends at that chain as its exit, named with its hops in the tooltip, the accessible name and the phone list (`via-home (home-wg → hk-reality)`). A connection's `chains` never names the Relay, so `utils/flow.ts` `relayOf` matches it: the Relay from `/proxies` whose hops the chain follows in order, under a group in the chain that has it as a member, the longest one winning. `useRelays` loads `/proxies` as `useInbounds` loads the listeners (mount, stream reopen, new generation), and without the list a chain shows by its last hop, as before. The node links to Connections by hop (`?group=<first hop>&exit=<last hop's exit>`, the exit dropped when the last hop picked different clients). Not matched: a rule's inline chain, which shoes already names (`chain[h1 -> h2]`), and Top destinations, which keeps the last hop. Seen in Chromium against the mock at 1280 and 375 px.* |
-| B10 | Nested conditions (`all`, `any`, `not`) | M | P3 | A tree editor in `ConditionList.vue`, replacing "Match as YAML" for these three. Spec 27 stage 4 kept them as YAML on purpose, so this comes last of the conditions work. |
+| B10 | Nested conditions (`all`, `any`, `not`) | M | P3 | A tree editor in `ConditionList.vue`, replacing "Match as YAML" for these three. Spec 27 stage 4 kept them as YAML on purpose, so this comes last of the conditions work. *Done: see "B10 as built" under "Implementation steps (stage B)".* |
 | B11 | Remote rule sources | L | P2 | Needs the pipeline change below. *Done: see "As built" under the design below.* |
 
 **Remote rule sources (B11).** `shoes check` never downloads, and it refuses a remote source that has no cached copy (`src/rule_set/mod.rs:681-701`). A real reload fetches it (`src/process.rs:89-99`). So check-then-SIGHUP can't add one today. The design, my default:
@@ -288,8 +288,8 @@ Each item says how it's checked.
 
 ### Stage B
 
-- [ ] Each item B1–B11 that ships adds its fields to the registry and removes its `COVERAGE_EXCEPTIONS` entries, with en and ru labels.
-- [ ] Each ships with fixtures that pass the pinned `shoes check` and refusals that match shoes' message.
+- [x] Each item B1–B11 that ships adds its fields to the registry and removes its `COVERAGE_EXCEPTIONS` entries, with en and ru labels. *All eleven shipped; what `COVERAGE_EXCEPTIONS` still marks `spec28` is the deferred list (managed TUN, `sudoku_mask`, XHTTP `h2_receive_admission`).*
+- [x] Each ships with fixtures that pass the pinned `shoes check` and refusals that match shoes' message. *B7 and B8 have no refusals (shoes checks neither), and B9 is dashboard only.*
 - [x] B5: a Hysteria2 and a TUIC exit, with Salamander and port hopping, pass `shoes check`. A native QUIC client at hop 1 is refused by the form and by shoes.
 - [x] B11: adding a remote source on a hub without a cached copy applies after the download, and rolls back when the download fails. A stub check catches an unrelated error in the same apply.
 
@@ -314,6 +314,14 @@ For each item, in the table's order:
 6. the mock hub.
 
 B11 also changes the pipeline (stub check, the longer confirm) and gets a hub test with a fake shoes that downloads slowly.
+
+**B10 as built** (the nested conditions; the table's row has the plan). `all`, `any` and `not` are condition types of their own (**All of these**, **Any of these**, **None of these**, last in the type picker), each holding a nested `ConditionList` of the conditions inside it, to any depth; conditions inside are numbered 1.1, 1.2.1 and so on. A Match that uses them opens as conditions, no longer as Match as YAML.
+
+- *Reading and writing* (`forms/masks.ts`). shoes reads each child of `all` and `any` as an expression of its own (`rules/config.rs:136-144`), so inside them a string is one mask, and several masks that match as one are a `{masks: [...]}` leaf (`:96-108`): an Address masks condition there is written as a string for one value and as that leaf for more, and both, with a list of strings, are read back as one condition. `not` takes one expression, read and written as a rule's whole Match is, so its conditions are an implicit any and it matches when none of them does. An unchanged save still hands back the value as it was read, whatever its spelling. A `{masks}` leaf is read at the top of a Match too.
+- *Turning a condition into `all`, `any` or `not`* puts it inside; switching between the three keeps what is inside; switching back to the type of the one condition inside takes it out.
+- *Problems* sit on the condition they belong to at any depth (`rules.0.masks.all.1.not.destination_port.0`); the outermost list owns the mask's problems and hands them down. An emptied `all`, `any` or `not` stays on screen and is flagged ("all/any requires at least one predicate", "rule expression list cannot be empty"), and that one problem stands for the schema's leftovers across the Match.
+- *Still Match as YAML:* a shape shoes refuses, a list nested straight inside a list, and a remote source as a condition. The coverage test no longer excepts any mask predicate.
+- *Fixtures:* `stage4/nested-conditions` (written with `writeMasks`: an `all` with a `{masks}` leaf and a `not` inside, an `any` and an `all` inside a list, a `not` over two masks) passes the pinned `shoes check`; `stage4-refused/all-empty` and `not-empty` match shoes' messages. Seen in Chromium against the mock hub at 1280 and 375 px.
 
 ## Decisions
 
