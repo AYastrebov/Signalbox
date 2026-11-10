@@ -55,7 +55,7 @@ Share links in all four formats with golden tests, QR codes, subscriptions and a
 #### M6. Fleet · **XL** · spec to write
 Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
 
-#### M7. Panel API and MCP · **L** · spec to write
+#### M7. Panel API and MCP · **L** · [spec](specs/30-panel-api.md) (proposed)
 A public API and an MCP server in shoes-admin, so scripts and AI agents can manage the hub without the browser, modelled on awg-manager's (`~/VibeProjects/awg-manager`: `openapi.md`, `internal/mcp/`).
 - **API tokens:** named, created in Settings and shown once. Only a hash is stored. Each token can be read-only, records when it was last used, and can be revoked. Tokens are separate from the session cookie, and the cookie never authenticates a token client.
 - **The HTTP API:** the hub's existing `/api/v1` routes, documented by an OpenAPI file that the hub serves. The panel's types are generated from it, and CI fails when they drift. Writes keep the pipeline's rules: `entries/check` before apply, `If-Match` revisions, and audit entries that name the token.
