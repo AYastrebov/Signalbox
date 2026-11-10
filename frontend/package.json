@@ -40,7 +40,7 @@
     "@types/node": "^25.9.1",
     "@typescript-eslint/parser": "8.72.1",
     "@vitejs/plugin-vue": "^6.0.6",
-    "@vue/test-utils": "2.4.10",
+    "@vue/test-utils": "2.5.1",
     "@vue/tsconfig": "^0.9.1",
     "eslint": "10.14.0",
     "eslint-plugin-vue": "10.12.0",
