@@ -1,3 +1,12 @@
+<script lang="ts">
+/** A mask's problems as the outermost list holds them (`useProblems`). */
+export interface Scope {
+  shown: () => FieldProblem[]
+  touch: () => void
+  submitted: { readonly value: boolean }
+}
+</script>
+
 <script setup lang="ts">
 // A rule's Match as a list of conditions, any of which matches (specs/27-protocol-forms.md,
 // "Stage 4", the Match table; forms/masks.ts reads and writes them). Each condition is a type
@@ -5,13 +14,19 @@
 // names a rule-set group only: a policy group there is refused (rules/compile.rs:192-210 at
 // v0.3.7), so the picker lists the `rule_source_group` entries. The list never offers to remove the last value
 // of a condition: remove the condition instead.
+//
+// `all`, `any` and `not` (spec 28 B10) are conditions that hold conditions: each shows this same
+// list, nested, for the conditions inside it. An `all` or `any` writes its children as a list
+// item each (`nested`), a `not` as a rule's whole Match is written. The outermost list owns the
+// mask's problems and hands them down (`scope`).
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, type Obj } from '../../forms/field-shape'
-import type { Condition } from '../../forms/masks'
+import { isComposite, type Condition } from '../../forms/masks'
 import { CONDITION_TYPES } from '../../forms/registry'
 import type { ConditionType } from '../../forms/registry/types'
 import { isSourceGroup } from '../../forms/routing-rules'
+import type { FieldProblem } from '../../forms/rules'
 import { pathOf, useForm, useProblems } from './context'
 import FieldShell from './FieldShell.vue'
 import RuleSourceFields from './RuleSourceFields.vue'
@@ -20,10 +35,17 @@ const props = defineProps<{
   conditions: Condition[]
   /** The mask as written now: where each condition's problems sit depends on its shape. */
   value: unknown
-  /** The path to the mask, ending with its key (`masks` or `mask`). */
+  /** The path to the mask, ending with its key (`masks` or `mask`), or to a nested list (ending with `all`, `any` or `not`). */
   segments: string[]
+  /** The children of an `all` or `any`: one list item each, a mask condition a string or a `{masks}` leaf. */
+  nested?: boolean
+  /** A nested list's number prefix: the conditions inside condition 2 are 2.1, 2.2, … */
+  number?: string
+  /** The mask's problems, from the outermost list. */
+  scope?: Scope
 }>()
 const emit = defineEmits<{ update: [Condition[]] }>()
+defineOptions({ name: 'ConditionList' })
 const { t } = useI18n()
 const form = useForm()
 
@@ -41,6 +63,7 @@ const typeDisabled = (key: string, current: string) => key === 'rule_source_grou
  */
 const slots = computed<string[][]>(() => {
   const base = props.segments
+  if (props.nested) return props.conditions.map((_, i) => [...base, String(i)])
   if (props.conditions.length <= 1) return props.conditions.map(() => base)
   const prefix = isObj(props.value) && Array.isArray(props.value.any) ? [...base, 'any'] : base
   let k = 0
@@ -53,6 +76,8 @@ const slots = computed<string[][]>(() => {
 const pathsOf = (i: number): string[] => {
   const c = props.conditions[i]
   const at = slots.value[i]
+  // In an `all` or `any`: one mask is the item itself, several sit in its `{masks}` leaf.
+  if (props.nested) return c.type === 'legacy' && c.values.length > 1 ? c.values.map((_, j) => pathOf([...at, 'masks', String(j)])) : [pathOf(at)]
   if (props.conditions.length > 1 && c.type === 'legacy') {
     const head = at.slice(0, -1)
     const start = Number(at[at.length - 1])
@@ -64,11 +89,23 @@ const pathsOf = (i: number): string[] => {
 const path = computed(() => pathOf(props.segments))
 // One claim for the whole mask; each condition shows the problems under its slots, and the
 // list the ones on the mask itself (no condition left).
-const problems = useProblems(() => path.value, true)
+const problems: Scope = props.scope ?? useProblems(() => path.value, true)
 const under = (p: string, base: string) => p === base || p.startsWith(`${base}.`)
+// A rule-set file's problems show on its own fields, and a nested list's in that list.
 const shownFor = (i: number) =>
-  props.conditions[i].type === 'path' ? [] : problems.shown().filter((p) => pathsOf(i).some((base) => under(p.path, base)))
-const listShown = () => (props.conditions.length === 1 ? [] : problems.shown().filter((p) => p.path === path.value))
+  props.conditions[i].type === 'path' || isComposite(props.conditions[i].type) ? [] : problems.shown().filter((p) => pathsOf(i).some((base) => under(p.path, base)))
+// On the list itself: no condition left. One condition written as the mask itself has them.
+const listShown = () => (props.conditions.length === 1 && !props.nested ? [] : problems.shown().filter((p) => p.path === path.value))
+
+/** The number a condition is called by: 2, or 2.1 inside condition 2. */
+const num = (i: number) => (props.number ? `${props.number}.${i + 1}` : String(i + 1))
+/** The value written at a path under the mask, for a nested `not`'s own shape. */
+const valueAt = (segments: string[]): unknown => {
+  let v: unknown = props.value
+  for (const key of segments.slice(props.segments.length)) v = Array.isArray(v) ? v[Number(key)] : isObj(v) ? v[key] : undefined
+  return v
+}
+const BLANK: Condition = { type: 'domain_suffix', values: [''] }
 
 const PLACEHOLDERS: Partial<Record<ConditionType['value'], string>> = {
   names: 'example.com',
@@ -89,6 +126,10 @@ const strings = (c: Condition) => c.values.filter((v) => v !== '').map(String)
 function setType(i: number, type: string) {
   const c = props.conditions[i]
   const kind = kindOf(type)
+  // A condition turned into all, any or not goes inside it; between those three the
+  // conditions inside stay.
+  if (kind === 'composite') return setAt(i, { type, values: [], children: c.children ?? [c] })
+  if (c.children) return setAt(i, c.children.length === 1 && c.children[0].type === type ? c.children[0] : { ...BLANK, type, ...leafStart(type) })
   let values: Array<string | number>
   if (kind === 'group') values = [sourceGroups.value[0] ?? '']
   // Nothing picked yet: the rules ask for one (an empty list never matches in shoes).
@@ -120,13 +161,24 @@ function toggleChoice(i: number, choice: string, on: boolean) {
 const helpFor = (c: Condition): string | undefined => {
   if (c.type === 'legacy') return t('forms.condition.legacyHelp')
   if (c.type === 'any_destination') return t('forms.condition.anyDestinationHelp')
+  // What all, any and not mean sits under their picker, above the conditions inside.
+  if (isComposite(c.type)) return undefined
   const key = typeSpec(c.type)?.helpKey
   return key ? t(key) : undefined
 }
+const insideHelp = (c: Condition) => t(typeSpec(c.type)?.helpKey ?? '')
 const addValue = (i: number) => setAt(i, { ...props.conditions[i], values: [...props.conditions[i].values, ''] })
 const removeValue = (i: number, j: number) => setAt(i, { ...props.conditions[i], values: props.conditions[i].values.filter((_, k) => k !== j) })
 const remove = (i: number) => write(props.conditions.filter((_, j) => j !== i))
-const add = () => write([...props.conditions, { type: 'domain_suffix', values: [''] }])
+const add = () => write([...props.conditions, { ...BLANK, values: [''] }])
+/** What a condition of `type` starts with, coming from one that held conditions. */
+function leafStart(type: string): Partial<Condition> {
+  const kind = kindOf(type)
+  if (kind === 'group') return { values: [sourceGroups.value[0] ?? ''] }
+  if (kind === 'none' || kind === 'choices') return { values: [] }
+  if (kind === 'source') return { values: [], source: { path: '' } }
+  return { values: [''] }
+}
 const setSource = (i: number, source: unknown) => setAt(i, { ...props.conditions[i], source: isObj(source) ? (source as Obj) : { path: String(source ?? '') } })
 const valueList = (c: Condition) => (c.values.length ? c.values : [''])
 </script>
@@ -141,7 +193,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
       :key="i"
       group
       :path="pathsOf(i)[0]"
-      :label="t('forms.condition.legend', { n: i + 1 })"
+      :label="t('forms.condition.legend', { n: num(i) })"
       :help="helpFor(c)"
       :problems="shownFor(i)"
       :submitted="problems.submitted.value"
@@ -154,13 +206,13 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
             class="form-input"
             data-condition-type
             :value="c.type"
-            :aria-label="t('forms.condition.typeLabel', { n: i + 1 })"
+            :aria-label="t('forms.condition.typeLabel', { n: num(i) })"
             :aria-describedby="describedby"
             @change="setType(i, ($event.target as HTMLSelectElement).value)"
           >
             <option v-for="ct in CONDITION_TYPES" :key="ct.key" :value="ct.key" :disabled="typeDisabled(ct.key, c.type)">{{ t(ct.labelKey) }}</option>
           </select>
-          <button type="button" class="ui-btn ui-btn--ghost ui-btn--small" data-condition-remove :aria-label="t('forms.condition.removeLabelled', { n: i + 1 })" @click="remove(i)">
+          <button type="button" class="ui-btn ui-btn--ghost ui-btn--small" data-condition-remove :aria-label="t('forms.condition.removeLabelled', { n: num(i) })" @click="remove(i)">
             {{ t('forms.target.remove') }}
           </button>
         </div>
@@ -169,7 +221,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
           class="form-input"
           data-condition-group
           :value="String(c.values[0] ?? '')"
-          :aria-label="t('forms.condition.groupLabel', { n: i + 1 })"
+          :aria-label="t('forms.condition.groupLabel', { n: num(i) })"
           :aria-describedby="describedby"
           :aria-invalid="invalid"
           @change="setValue(i, 0, ($event.target as HTMLSelectElement).value)"
@@ -183,7 +235,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
           class="checks"
           role="group"
           data-condition-choices
-          :aria-label="t('forms.condition.choicesLabel', { n: i + 1 })"
+          :aria-label="t('forms.condition.choicesLabel', { n: num(i) })"
         >
           <label v-for="ch in choicesOf(c.type)" :key="ch" class="check">
             <input
@@ -197,8 +249,20 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
             <code class="check-value">{{ ch }}</code>
           </label>
         </div>
-        <RuleSourceFields v-else-if="c.type === 'path'" :value="c.source ?? { path: '' }" :segments="slots[i]" @update="setSource(i, $event)" />
-        <template v-else-if="kindOf(c.type) !== 'none' && kindOf(c.type) !== 'group' && kindOf(c.type) !== 'choices'">
+        <p v-if="kindOf(c.type) === 'composite'" class="conditions-note" data-condition-inside-help>{{ insideHelp(c) }}</p>
+        <ConditionList
+          v-if="kindOf(c.type) === 'composite'"
+          class="conditions-inside"
+          :conditions="c.children ?? []"
+          :value="valueAt([...slots[i], c.type])"
+          :segments="[...slots[i], c.type]"
+          :nested="c.type !== 'not'"
+          :number="num(i)"
+          :scope="problems"
+          @update="setAt(i, { ...c, children: $event })"
+        />
+        <RuleSourceFields v-if="c.type === 'path'" :value="c.source ?? { path: '' }" :segments="slots[i]" @update="setSource(i, $event)" />
+        <template v-else-if="!['none', 'group', 'choices', 'composite', 'source'].includes(kindOf(c.type))">
           <div v-for="(v, j) in valueList(c)" :key="j" class="form-row">
             <input
               class="form-input"
@@ -211,7 +275,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
               :placeholder="PLACEHOLDERS[kindOf(c.type)]"
               autocapitalize="off"
               spellcheck="false"
-              :aria-label="t('forms.condition.valueLabel', { n: i + 1, m: j + 1 })"
+              :aria-label="t('forms.condition.valueLabel', { n: num(i), m: j + 1 })"
               :aria-describedby="describedby"
               :aria-invalid="invalid"
               @input="setValue(i, j, ($event.target as HTMLInputElement).value)"
@@ -221,7 +285,7 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
               type="button"
               class="ui-btn ui-btn--ghost ui-btn--small"
               data-condition-value-remove
-              :aria-label="t('forms.condition.removeValueLabelled', { n: i + 1, m: j + 1 })"
+              :aria-label="t('forms.condition.removeValueLabelled', { n: num(i), m: j + 1 })"
               @click="removeValue(i, j)"
             >
               {{ t('forms.target.remove') }}
@@ -234,7 +298,9 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
       </template>
     </FieldShell>
     <div class="conditions-add">
-      <button type="button" class="ui-btn ui-btn--tinted ui-btn--small" data-condition-add @click="add">{{ t('forms.condition.add') }}</button>
+      <button type="button" class="ui-btn ui-btn--tinted ui-btn--small" data-condition-add :aria-label="number ? t('forms.condition.addInside', { n: number }) : undefined" @click="add">
+        {{ t('forms.condition.add') }}
+      </button>
     </div>
   </div>
 </template>
@@ -251,6 +317,11 @@ const valueList = (c: Condition) => (c.values.length ? c.values : [''])
   padding: 12px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
+}
+
+.conditions-inside {
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
 }
 
 .conditions-problem {

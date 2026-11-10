@@ -17,7 +17,6 @@ import {
   FAKE_IP_FIELDS,
   GLOBAL_LIMIT_FIELDS,
   GLOBAL_SETTINGS_FIELDS,
-  MATCH_YAML_PREDICATES,
   PEM_FIELDS,
   RULE_FIELDS,
   RULE_FORMAT_DETECT_KEY,
@@ -46,6 +45,7 @@ import {
   protocolSpec,
   protocolsFor,
 } from '..'
+import { COMPOSITE_CONDITIONS } from '../../masks'
 import type { FieldSpec } from '../types'
 
 const root = shoes as unknown as Schema
@@ -338,15 +338,18 @@ describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
     expect(schemaKeys('globalSettingsEntry')).toEqual(['global_settings', 'global_limits'])
   })
 
-  it('offers a condition for every mask predicate but all, any and not, in the spec’s order', () => {
+  it('offers a condition for every mask predicate, all, any and not last (spec 28 B10), in the spec’s order', () => {
     expect(CONDITION_TYPES.map((c) => c.key)).toEqual([
       'domain_suffix', 'domain', 'subdomains', 'domain_pattern', 'domain_keyword', 'domain_regex',
       'ip_cidr', 'destination_port', 'destination_port_range', 'network', 'protocol', 'rule_source_group', 'path', 'any_destination', 'legacy',
+      'all', 'any', 'not',
     ])
+    expect(CONDITION_TYPES.filter((c) => c.value === 'composite').map((c) => c.key)).toEqual([...COMPOSITE_CONDITIONS])
     const predicates = CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)
-    const placed = [...predicates, ...MATCH_YAML_PREDICATES]
+    // A {masks} leaf is how a mask condition is written inside all and any (forms/masks.ts).
+    const placed = [...predicates, 'masks']
     const keys = schemaKeys('maskPredicate')
-    const later = exceptedKeys('maskPredicate').filter((k) => !(MATCH_YAML_PREDICATES as readonly string[]).includes(k))
+    const later = exceptedKeys('maskPredicate')
     // shoes 0.3.7 refuses the 0.3.6 {rule_group} predicate (rules/config.rs:121-123).
     expect(keys).not.toContain('rule_group')
     expect(keys.filter((k) => !placed.includes(k) && !later.includes(k)), 'mask predicates the overlay doesn’t place').toEqual([])
@@ -483,11 +486,6 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     property: 'chain',
     reason: '`{chain: [hops]}` is another spelling of a list of hops. The chain editor writes the list; a chain spelled this way opens as YAML in the rule card and as custom rules on a listener, unchanged (spec 27, Stage 3: "an unrecognised `rules` value still opens as custom").',
   },
-  ...(['all', 'any', 'not'] as const).map((property) => ({
-    def: 'maskPredicate',
-    property,
-    reason: 'A Match with `all`, `not` or a nested `any` is a YAML block per card (Match as YAML, MATCH_YAML_PREDICATES): spec 27, "Not in stage 4", "Structured editors for `all`/`not` masks".',
-  })),
   {
     def: 'clientGroupMember',
     property: 'name',
@@ -511,8 +509,7 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
   const at = (spec28: string, def: string, properties: string[], reason: string) =>
     properties.map((property) => ({ def, property, reason, spec28 }))
   return [
-    // Stage B.
-    ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
+    // Stage B: every item (B1 to B11) has shipped and removed its own.
     // Deferred.
     ...at('deferred', 'tunEntry', ['auto_route', 'auto_redirect', 'auto_dns', 'addresses', 'route_address', 'route_exclude_address', 'bootstrap_dns', 'linux', 'dns_hijack'], 'deferred (spec 28): managed TUN forms need a deploy with CAP_NET_ADMIN, nft and /run/shoes; impact.rs knows their restart keys.'),
     ...at('deferred', 'clientProtocol.pool', ['h2_receive_admission'], 'deferred (spec 28): XHTTP pool.h2_receive_admission.'),
@@ -573,7 +570,7 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   ruleSourceGroupEntry: () => one('ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS),
   rule: () => one('rule', RULE_FIELDS),
   ruleSource: () => one('ruleSource', SOURCE_FIELDS),
-  maskPredicate: () => own('maskPredicate', 'ConditionList', CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)),
+  maskPredicate: () => own('maskPredicate', 'ConditionList', [...CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key), 'masks']),
   clientChainHop: () => own('clientChainHop', 'ChainEditor', ['pool']),
   dnsConfig: () => own('dnsConfig', 'RouteChoice', ['servers', 'server']),
   dnsGroupEntry: () => one('dnsGroupEntry', DNS_GROUP_FIELDS),
@@ -744,9 +741,8 @@ describe('every kind against the shoes 0.3.7 schema', () => {
     }
   })
 
-  it('keeps Match as YAML for exactly the excepted predicates', () => {
-    const excepted = COVERAGE_EXCEPTIONS.filter((e) => e.def === 'maskPredicate' && !e.spec28).map((e) => e.property)
-    expect(excepted).toEqual([...MATCH_YAML_PREDICATES])
+  it('leaves no mask predicate to YAML', () => {
+    expect(COVERAGE_EXCEPTIONS.filter((e) => e.def === 'maskPredicate')).toEqual([])
   })
 
   it('names no key a schema lacks, in any list the walk used', () => {

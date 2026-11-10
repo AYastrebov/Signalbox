@@ -75,14 +75,12 @@ export const CONDITION_TYPES: ConditionType[] = [
   { key: 'path', labelKey: 'forms.condition.path', value: 'source' },
   { key: 'any_destination', labelKey: 'forms.condition.anyDestination', value: 'none' },
   { key: 'legacy', labelKey: 'forms.condition.legacy', value: 'legacy' },
+  // Conditions that hold conditions (spec 28 B10; rules/config.rs:129-131 at v0.3.7).
+  { key: 'all', labelKey: 'forms.condition.all', value: 'composite', helpKey: 'forms.condition.allHelp' },
+  { key: 'any', labelKey: 'forms.condition.any', value: 'composite', helpKey: 'forms.condition.anyHelp' },
+  { key: 'not', labelKey: 'forms.condition.not', value: 'composite', helpKey: 'forms.condition.notHelp' },
 ]
 
-/**
- * Predicate keys the conditions can't express: a card whose mask uses `all` or `not`, or an
- * `any` nested inside a list, opens Match as YAML. A list of conditions is shoes' `any`
- * already (rules/config.rs:70-135).
- */
-export const MATCH_YAML_PREDICATES = ['all', 'any', 'not'] as const
 
 /**
  * A rule-set file source (`RuleSource`, src/rule_set/mod.rs:43-61). `behavior`, `code` and
