@@ -554,6 +554,8 @@ fn grandchild(sup: &Supervisor) -> Option<i32> {
 }
 
 /// Gone, or a zombie waiting for init to reap it.
+/// Whether `pid` has exited (a zombie counts).
+#[cfg(target_os = "linux")]
 fn gone(pid: i32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Err(_) => true,
@@ -562,6 +564,18 @@ fn gone(pid: i32) -> bool {
             .rsplit_once(')')
             .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
     }
+}
+
+/// Whether `pid` has exited (a zombie counts). No `/proc` here, so `ps`:
+/// it prints nothing for a pid that's gone.
+#[cfg(not(target_os = "linux"))]
+fn gone(pid: i32) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps");
+    let stat = String::from_utf8_lossy(&out.stdout);
+    stat.trim().is_empty() || stat.trim_start().starts_with('Z')
 }
 
 async fn wait_gone(pid: i32) {
