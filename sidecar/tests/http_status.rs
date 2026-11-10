@@ -52,7 +52,8 @@ async fn status_reports_supervisor_state() {
             "forms-exits",
             "forms-routing",
             "forms-certificates",
-            "forms-global"
+            "forms-global",
+            "share-links"
         ])
     );
     for dir in ["config", "data"] {

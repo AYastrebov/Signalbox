@@ -994,6 +994,7 @@ async fn routes_need_session_and_same_origin() {
         ("POST", "/abc123/api/v1/entries/1/move"),
         ("POST", "/abc123/api/v1/entries/adopt"),
         ("POST", "/abc123/api/v1/entries/1/to-yaml"),
+        ("POST", "/abc123/api/v1/entries/1/share"),
     ] {
         let mut r = post(uri, &body);
         r.method = method;
@@ -1122,4 +1123,110 @@ async fn list_marks_odd_anchors_unknown() {
     assert!(v["rows"][0]["entry"].is_null());
     assert_eq!(v["rows"][1]["kind"], "server");
     assert_eq!(v["rows"][1]["entry"]["address"], "127.0.0.1:1080");
+}
+
+/// Spec 29: a listener's share links. A link is a credential, so the answer
+/// is `no-store` and nothing about it reaches the audit log.
+#[tokio::test]
+async fn share_gives_a_listeners_links() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let reality: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/presets/vless-reality-vision.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let private = reality["protocol"]["reality_targets"]["www.google.com"]["private_key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut off = row(2, server("off", 1091));
+    off.enabled = false;
+    seed(
+        &c,
+        "",
+        vec![
+            row(1, reality),
+            off,
+            row(3, json!({ "client_group": "nl", "client_chains": ["direct"] })),
+            row(4, json!({ "name": "snell", "address": "127.0.0.1:1092", "protocol": { "type": "snell", "password": "pw" } })),
+        ],
+    )
+    .await;
+    let share = |id: u32, body: Value| {
+        let uri = leak(format!("{ENTRIES}/{id}/share"));
+        post(uri, &body.to_string()).cookie(&t).send(&c.app)
+    };
+
+    let r = share(1, json!({ "host": "vpn.example.com", "port": 2083 })).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let body = text(r).await;
+    assert!(!body.contains(&private), "the private key is never sent");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["unsupported"], json!([]));
+    assert_eq!(v["links"].as_array().unwrap().len(), 1);
+    assert_eq!(v["links"][0]["protocol"], "vless");
+    assert_eq!(v["links"][0]["assumed"], json!(["fp"]));
+    let uri = v["links"][0]["uri"].as_str().unwrap().to_string();
+    assert!(
+        uri.starts_with("vless://00000000-0000-4000-8000-000000000001@vpn.example.com:2083?"),
+        "{uri}"
+    );
+    assert!(
+        uri.contains("security=reality") && uri.contains("flow=xtls-rprx-vision"),
+        "{uri}"
+    );
+
+    // No link convention: said, not guessed.
+    let v = json_of(share(4, json!({ "host": "vpn.example.com" })).await).await;
+    assert_eq!(v["links"], json!([]));
+    assert_eq!(
+        v["unsupported"],
+        json!([{ "label": "", "protocol": "snell", "reason": "no_link_format" }])
+    );
+
+    // An unknown or disabled row, a row that isn't a listener, a bad address.
+    for id in [2, 99] {
+        let r = share(id, json!({ "host": "vpn.example.com" })).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "row {id}");
+    }
+    let r = share(3, json!({ "host": "vpn.example.com" })).await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_of(r).await["message"],
+        "only a listener has share links"
+    );
+    let r = share(1, json!({ "host": "http://vpn.example.com/" })).await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_of(r).await["message"],
+        "host must be a hostname or an IP address"
+    );
+    let r = share(1, json!({})).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // Nothing shared is audited, and no revision is made.
+    let rows: Vec<String> =
+        c.db.call(|conn| {
+            let mut s = conn.prepare("SELECT action || ' ' || detail FROM audit_log")?;
+            let rows = s.query_map([], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()
+        })
+        .await
+        .unwrap();
+    assert!(
+        rows.iter().all(|r| !r.contains("share")
+            && !r.contains("vpn.example.com")
+            && !r.contains("vless://")),
+        "{rows:?}"
+    );
+    assert_eq!(
+        store::list_revisions(&c.db, None, 100).await.unwrap().len(),
+        1
+    );
+    c.shutdown().await;
 }
