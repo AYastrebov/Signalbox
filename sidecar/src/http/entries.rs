@@ -4,6 +4,11 @@
 //! managed rows and the custom text) and applies it through the pipeline, so
 //! it answers exactly like `PUT config`. Kinds without a form are refused
 //! with a 422 (see [`require_form_kind`]).
+//!
+//! `POST entries/{id}/share` (spec 29) is the one read here that isn't a
+//! list: a listener's share links from the hub's builder (`share.rs`). A link
+//! is a credential, so nothing about the request or its answer is logged or
+//! audited, and the answer is `no-store`.
 
 use axum::Json;
 use axum::Router;
@@ -30,6 +35,7 @@ use crate::panel_config::managed::{
 use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::store;
+use crate::share::{ShareError, ShareRequest};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -39,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/entries/{id}", put(replace).delete(remove))
         .route("/entries/{id}/move", post(move_to))
         .route("/entries/{id}/to-yaml", post(to_yaml))
+        .route("/entries/{id}/share", post(share))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
@@ -593,4 +600,41 @@ async fn to_yaml(
         "entry_to_yaml",
     )
     .await
+}
+
+#[derive(Debug, Deserialize)]
+struct ShareBody {
+    host: String,
+    port: Option<u16>,
+    #[serde(default)]
+    insecure: bool,
+}
+
+/// The share links of an enabled panel row that is a listener. A POST, so the
+/// address and the links stay out of URLs; it changes nothing.
+async fn share(
+    _s: Session,
+    State(state): State<AppState>,
+    id: Result<Path<u32>, PathRejection>,
+    body: Result<Json<ShareBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let id = row_id(id)?;
+    let body = json_body(body)?;
+    let live = read_live(&state).await?;
+    let row = &live.rows[find(&live.rows, id)?];
+    // A disabled row isn't running: there is nothing to connect to.
+    if !row.enabled {
+        return Err(ApiError::ApiNotFound);
+    }
+    let req = ShareRequest {
+        host: body.host,
+        port: body.port,
+        insecure: body.insecure,
+    };
+    let shared = crate::share::share(&row.entry, &req).map_err(|e| match e {
+        ShareError::NotServer | ShareError::BadHost | ShareError::NoPort => {
+            unprocessable(e.to_string())
+        }
+    })?;
+    Ok(no_store(Json(shared).into_response()))
 }

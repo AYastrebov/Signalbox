@@ -200,6 +200,15 @@ fn reality_public_key(private_key: &str) -> Result<Generated, GenerateError> {
     })
 }
 
+/// The public key of a Reality private key, for callers that only need the
+/// string (the share-link builder); `None` when the key isn't one.
+pub fn reality_public(private_key: &str) -> Option<String> {
+    match reality_public_key(private_key) {
+        Ok(Generated::RealityPublicKey { public_key }) => Some(public_key),
+        _ => None,
+    }
+}
+
 /// The public key of a WireGuard private key (standard base64 of 32 bytes, as
 /// `wg pubkey` reads it). The error never echoes the input.
 fn wireguard_public_key(private_key: &str) -> Result<Generated, GenerateError> {
