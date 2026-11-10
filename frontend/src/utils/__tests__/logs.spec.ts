@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { belowProcessLevel, formatLogTime, isLogLevel, linkify, matchesLog, parseLogFrame, rustLogLevel } from '../logs'
+import { belowProcessLevel, formatLogTime, isClientClose, isLogLevel, linkify, matchesLog, parseLogFrame, rustLogLevel } from '../logs'
 import type { LogEntry } from '../../types/api'
 
 describe('parseLogFrame', () => {
@@ -100,5 +100,20 @@ describe('log helpers', () => {
     expect(isLogLevel('warning')).toBe(true)
     expect(isLogLevel('silent')).toBe(false)
     expect(isLogLevel('warn')).toBe(false)
+  })
+})
+
+// Lines as shoes 0.3.7 wrote them on the test VPS (src/tcp/tcp_server.rs).
+describe('isClientClose', () => {
+  const entry = (message: string, level: LogEntry['level'] = 'error'): LogEntry => ({ seq: 1, level, time: '', message })
+  it('knows a client hanging up', () => {
+    expect(isClientClose(entry('203.0.113.7:36678 finished with error: Custom { kind: UnexpectedEof, error: "peer closed connection without sending TLS close_notify" }'))).toBe(true)
+    expect(isClientClose(entry('203.0.113.7:36734 finished with error: Os { code: 104, kind: ConnectionReset, message: "Connection reset by peer" }'))).toBe(true)
+    expect(isClientClose(entry('203.0.113.7:1 finished with error: Kind(BrokenPipe)'))).toBe(true)
+  })
+  it('leaves real faults and other levels alone', () => {
+    expect(isClientClose(entry('203.0.113.7:1 finished with error: Custom { kind: InvalidData, error: "bad handshake" }'))).toBe(false)
+    expect(isClientClose(entry('dial failed: Os { code: 111, kind: ConnectionRefused }'))).toBe(false)
+    expect(isClientClose(entry('203.0.113.7:1 finished with error: Kind(UnexpectedEof)', 'warning'))).toBe(false)
   })
 })
