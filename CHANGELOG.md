@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Rule-set groups can hold **downloads**: a list shoes 0.3.7 fetches from a URL, keeps in the rule cache folder and refreshes on its own (every 24 hours unless you set it). Add download appears once a Rule cache folder is set on the Global page. `shoes check` never downloads, so the hub checks the change with the new list left out, tells you so in the review, waits up to two and a half minutes for shoes to fetch it, and rolls the change back if the download fails.
 - AnyTLS exits have shoes 0.3.7's **session reuse** settings under More options: a new session per connection, how long idle sessions wait and how often they're checked, and how many to keep.
 - WebSocket listeners and exits can send **early data**, the first bytes with the handshake, saving a round trip (under More options: the size, and the header that carries it, or the end of the path). The form checks what shoes 0.3.7 refuses, such as a size too large for one header line (it names the largest that fits) or an exit with no Host header. The listener's help explains that shoes now decodes Sec-WebSocket-Protocol tokens as early data unless a target requires that header.
 - Exits can be **Hysteria2** or **TUIC** servers, the client side of those listeners. Hysteria2 has Salamander obfuscation and port hopping under More options, and TUIC its UDP relay mode and heartbeat. They run over QUIC only, so the form offers no other transport, and it flags one used past the first hop of a chain or inside another protocol, as shoes 0.3.7 refuses both.
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rules can match on shoes 0.3.7's traffic conditions: **Network** (TCP, UDP) and **Traffic type** (STUN, DTLS, the UDP protocols of voice and video calls), as checkboxes in a rule's conditions. A condition with nothing ticked is flagged, since shoes would never match it.
 
 ### Changed
+- On a hub with a downloaded rule set, an apply waits two more seconds before it reports success. shoes reloads itself when a list refreshes, and that reload's answer could otherwise be taken for the apply's.
 - The Global page's **QUIC socket buffer** help says it also sizes QUIC exits and DNS over H3 servers, and that Linux may cap it (shoes then logs a warning and runs with the smaller buffer).
 
 ## [0.3.6] — 2026-11-09

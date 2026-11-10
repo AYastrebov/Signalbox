@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// One rule-set file (`RuleSource`, src/rule_set/mod.rs:43-61 at v0.3.7): a path, written as a
-// plain string, or `{path, format, behavior, code, attributes}`. A string stays a string until
-// an option is set. The format is Detect (no key) or one of RULE_SOURCE_FORMATS; `behavior`
+// One rule-set source (`RuleSource`, src/rule_set/mod.rs:43-61 at v0.3.7): a file's path, written
+// as a plain string, or `{path, format, behavior, code, attributes}`; or a remote list (spec 28
+// B11), `{url, download, update_interval}` with the same format keys, read from the URL's path.
+// A string stays a string until an option is set. The format is Detect (no key) or one of RULE_SOURCE_FORMATS; `behavior`
 // shows for the Mihomo formats, `code` for DAT and `attributes` for geosite only
 // (mod.rs:798-863, rule_set/geodata.rs:106). A key the new format refuses waits in the card's
 // memory and comes back when a format takes it again. A relative path starts from the
@@ -9,7 +10,8 @@
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
-import { RULE_FORMAT_DETECT_KEY, RULE_SOURCE_FIELDS, RULE_SOURCE_FORMATS } from '../../forms/registry'
+import { REMOTE_SOURCE_FIELDS, RULE_FORMAT_DETECT_KEY, RULE_SOURCE_FIELDS, RULE_SOURCE_FORMATS } from '../../forms/registry'
+import { isRemoteSource, sourceFileName } from '../../forms/routing-rules'
 import type { RuleSourceFormat } from '../../forms/registry/types'
 import { expand } from '../../lib/schema-walk'
 import { resolvedPath } from '../../lib/paths'
@@ -29,8 +31,10 @@ const uid = useId()
 
 const plain = computed(() => typeof props.value === 'string')
 const view = computed<Obj>(() => (typeof props.value === 'string' ? { path: props.value } : isObj(props.value) ? props.value : { path: '' }))
+const remote = computed(() => isRemoteSource(view.value))
 const file = computed(() => (typeof view.value.path === 'string' ? view.value.path : ''))
-const ext = computed(() => /\.([^./\\]+)$/.exec(file.value)?.[1].toLowerCase() ?? '')
+/** The name the format is detected from: the file's, or the URL's path. */
+const ext = computed(() => /\.([^./\\]+)$/.exec(sourceFileName(view.value))?.[1].toLowerCase() ?? '')
 const written = computed(() => (typeof view.value.format === 'string' ? view.value.format : ''))
 const formatOf = (name: string) => RULE_SOURCE_FORMATS.find((f) => f.format === name)
 /** The format by the extension, when none is written (mod.rs:93-116; a .dat never detects). */
@@ -101,7 +105,7 @@ const formatHelp = computed(() =>
 <template>
   <FieldGroup
     :value="view"
-    :fields="RULE_SOURCE_FIELDS"
+    :fields="remote ? REMOTE_SOURCE_FIELDS : RULE_SOURCE_FIELDS"
     :parts="parts"
     :segments="segments"
     :name="`source-${base}`"

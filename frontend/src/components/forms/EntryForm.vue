@@ -92,6 +92,8 @@ const props = defineProps<{
   servers?: Obj[]
   /** `global_settings.default_dns` from any source: what a listener or TUN without `dns` inherits (spec 28 B4). */
   defaultDns?: unknown
+  /** `global_settings.rule_cache_dir` from any source, null when none is set: a remote rule-set source needs one (spec 28 B11). */
+  ruleCacheDir?: string | null
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
@@ -104,6 +106,7 @@ const ctx = provideForm(root, props.side, {
   tuns: props.tuns,
   dirs: props.dirs,
   defaultDns: props.defaultDns,
+  ruleCacheDir: props.ruleCacheDir,
   certificateSources: props.certificateSources,
   pems: props.pems,
   servers: props.servers,
@@ -139,7 +142,7 @@ const schemasOf = (key: string) => propertiesOf(parts.value).get(key) ?? []
 const quicValue = computed<Obj>(() => (isObj(entry.value.quic_settings) ? entry.value.quic_settings : {}))
 const quicParts = computed(() => expand({ $ref: '#/$defs/serverQuicSettings' }, siblingsOf(quicValue.value), root))
 
-const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns, configDir: ctx.dirs?.config })
+const routing = () => ({ ruleGroups: ctx.ruleGroups, dnsGroups: ctx.dnsGroups, clientGroups: ctx.clientGroups, tuns: ctx.tuns, configDir: ctx.dirs?.config, ruleCacheDir: ctx.ruleCacheDir })
 const problems = computed<FieldProblem[]>(() => {
   const e = entry.value
   // A rule group's, rule-set group's, DNS group's, certificate source's or PEM's name isn't a

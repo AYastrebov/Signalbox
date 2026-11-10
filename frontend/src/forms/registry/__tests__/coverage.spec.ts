@@ -22,6 +22,7 @@ import {
   RULE_FIELDS,
   RULE_FORMAT_DETECT_KEY,
   RULE_GROUP_FIELDS,
+  REMOTE_SOURCE_FIELDS,
   RULE_SOURCE_FIELDS,
   RULE_SOURCE_GROUP_FIELDS,
   RULE_SOURCE_FORMATS,
@@ -289,12 +290,19 @@ function branchKeys(ref: string, type: string): string[] {
 
 const defOf = (name: string) => (root.$defs as Record<string, Schema>)[name] as Record<string, unknown>
 
+/**
+ * A rule source's keys: a local file's, and a remote source's (spec 28 B11), which RuleSourceFields
+ * shows by which the item is. A remote source's cache `path` is shoes' to name; the card leaves
+ * it out, and an item that sets it opens as YAML.
+ */
+const SOURCE_FIELDS: FieldSpec[] = [...RULE_SOURCE_FIELDS, ...REMOTE_SOURCE_FIELDS.filter((f) => !RULE_SOURCE_FIELDS.some((g) => g.key === f.key))]
+
 /** Stage 4's field lists: rule groups, DNS groups, certificates and the global singletons. */
 const STAGE4_LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
   ['ruleGroupEntry', RULE_GROUP_FIELDS, () => schemaKeys('ruleGroupEntry')],
   ['ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS, () => schemaKeys('ruleSourceGroupEntry')],
   ['rule', RULE_FIELDS, () => schemaKeys('rule'), 'rule'],
-  ['ruleSource', RULE_SOURCE_FIELDS, () => schemaKeys('ruleSource'), 'ruleSource'],
+  ['ruleSource', SOURCE_FIELDS, () => schemaKeys('ruleSource'), 'ruleSource'],
   ['dnsGroupEntry', DNS_GROUP_FIELDS, () => schemaKeys('dnsGroupEntry'), 'dnsGroupEntry'],
   ['dnsServerSpec', DNS_SERVER_FIELDS, () => schemaKeys('dnsServerSpec'), 'dnsServerSpec'],
   ['fakeIp', FAKE_IP_FIELDS, () => schemaKeys('fakeIp')],
@@ -490,6 +498,11 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     property,
     reason: "shoes 0.3.7's deprecated spelling of a group's members (groups.rs:189-202). The form reads it and writes each item as its own `{chain: [m]}` under client_chains (spec 28, Exits: withWrappedMembers); beside client_chains it stays in Other fields, flagged.",
   })),
+  ...(['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'] as const).map((property) => ({
+    def: 'rule',
+    property,
+    reason: 'A flat rule-set source beside the action (types/rules.rs:300-322 at v0.3.7). The rule card writes a source as a condition, and a group with a flat source opens its items as YAML (spec 27, Stage 4; EntryForm `isRuleItem`). Sources, remote ones included, have their cards in a rule-set group (spec 28 B11).',
+  })),
   ...SPEC28_EXCEPTIONS(),
 ]
 
@@ -500,8 +513,6 @@ function SPEC28_EXCEPTIONS(): Array<{ def: string; property?: string; reason: st
   return [
     // Stage B.
     ...at('B10', 'maskPredicate', ['masks'], 'stage B (spec 28 B10): a {masks} leaf only matters inside all, any or not, which stay Match as YAML until the nested conditions editor.'),
-    ...at('B11', 'rule', ['path', 'url', 'format', 'behavior', 'code', 'attributes', 'download', 'update_interval'], 'stage B (spec 28 B11): a flat rule-set source beside the action (types/rules.rs:300-322); the rule card writes a source as a condition, and remote sources come with B11.'),
-    ...at('B11', 'ruleSource', ['url', 'download', 'update_interval'], 'stage B (spec 28 B11): remote rule sources need the stub check and the longer confirm before a form offers them.'),
     // Deferred.
     ...at('deferred', 'tunEntry', ['auto_route', 'auto_redirect', 'auto_dns', 'addresses', 'route_address', 'route_exclude_address', 'bootstrap_dns', 'linux', 'dns_hijack'], 'deferred (spec 28): managed TUN forms need a deploy with CAP_NET_ADMIN, nft and /run/shoes; impact.rs knows their restart keys.'),
     ...at('deferred', 'clientProtocol.pool', ['h2_receive_admission'], 'deferred (spec 28): XHTTP pool.h2_receive_admission.'),
@@ -561,7 +572,7 @@ const PLACED_BY: Partial<Record<string, () => Variant[]>> = {
   ruleGroupEntry: () => one('ruleGroupEntry', RULE_GROUP_FIELDS),
   ruleSourceGroupEntry: () => one('ruleSourceGroupEntry', RULE_SOURCE_GROUP_FIELDS),
   rule: () => one('rule', RULE_FIELDS),
-  ruleSource: () => one('ruleSource', RULE_SOURCE_FIELDS),
+  ruleSource: () => one('ruleSource', SOURCE_FIELDS),
   maskPredicate: () => own('maskPredicate', 'ConditionList', CONDITION_TYPES.filter((c) => c.value !== 'source' && c.value !== 'legacy').map((c) => c.key)),
   clientChainHop: () => own('clientChainHop', 'ChainEditor', ['pool']),
   dnsConfig: () => own('dnsConfig', 'RouteChoice', ['servers', 'server']),
@@ -748,7 +759,7 @@ describe('every kind against the shoes 0.3.7 schema', () => {
 
   it('gives every nested group a frame of its own fields, shown by default', () => {
     const nested = walked.placed.filter((f) => f.fields)
-    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp', 'obfs', 'hopping']))
+    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp', 'obfs', 'hopping', 'download']))
     for (const f of nested) {
       expect(f.fields!.every((x) => x.section === 'main'), f.key).toBe(true)
       expect(f.fields!.some((x) => x.fields), `${f.key} nests no deeper`).toBe(false)

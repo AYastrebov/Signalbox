@@ -268,6 +268,7 @@ pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact
         return Impact {
             kind: ImpactKind::None,
             dropped: Vec::new(),
+            downloads: false,
         };
     }
     let mut dropped = BTreeSet::new();
@@ -282,6 +283,7 @@ pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact
     Impact {
         kind,
         dropped: dropped.into_iter().collect(),
+        downloads: false,
     }
 }
 

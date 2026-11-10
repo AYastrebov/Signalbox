@@ -301,7 +301,12 @@
       "ntpServer": "Server",
       "ntpInterval": "Check every (seconds)",
       "ntpTimeout": "Timeout (seconds)",
-      "defaultDns": "Default DNS"
+      "defaultDns": "Default DNS",
+      "sourceUrl": "URL",
+      "sourceUpdateInterval": "Refresh every",
+      "sourceDownload": "Download",
+      "sourceBootstrapUrl": "Resolver",
+      "sourceClientChain": "Through"
     },
     "help": {
       "address": "An ip:port, a port range such as 0.0.0.0:20000-20010, or a list of them.",
@@ -578,7 +583,12 @@
       "ntpServer": "host:port, such as time.cloudflare.com:123. An IP must be a unicast address.",
       "ntpInterval": "60 to 86400. Default 1800.",
       "ntpTimeout": "1 to 30. Default 5.",
-      "defaultDns": "The DNS every listener and TUN uses when it has none of its own. A listener that sets its DNS, the system resolver included, keeps it."
+      "defaultDns": "The DNS every listener and TUN uses when it has none of its own. A listener that sets its DNS, the system resolver included, keeps it.",
+      "sourceUrl": "An http or https address of a rule-set file, with no user name, password or # part. shoes downloads it when the change is applied, keeps a copy in the rule cache folder and refreshes it on its own.",
+      "sourceUpdateInterval": "A number and s, m, h or d, from 1s to 365d, such as 12h. Every 24h when not set. shoes reloads itself when the list has changed.",
+      "sourceDownload": "How shoes fetches the list. A download that fails is not retried another way: shoes keeps the rules it has.",
+      "sourceBootstrapUrl": "What resolves the download's host: system, a DNS server URL with an IP address such as https://1.1.1.1/dns-query, or a DNS group's name. The first download needs system or a URL, since a DNS group works only once shoes has a cached copy.",
+      "sourceClientChain": "The exit the download goes through: direct, an exit's name, or a chain as YAML. The first download needs direct or a server written out here, since a named exit works only once shoes has a cached copy."
     },
     "problem": {
       "addressRequired": "A listener needs a listen address or a Unix socket path.",
@@ -735,7 +745,11 @@
         "sourceMrsClassical": "MRS has no classical behavior.",
         "sourceDatOnly": "Only the DAT formats take a code and attributes.",
         "sourceCode": "A DAT file needs a code, such as cn.",
-        "sourceGeoipAttributes": "GeoIP has no attribute filters."
+        "sourceGeoipAttributes": "GeoIP has no attribute filters.",
+        "sourceUrl": "Use an http or https URL with a host and no user name, password or # part, at most 8192 bytes.",
+        "sourceNeedsCache": "Set a rule cache folder on the Global page first, so the download survives a restart.",
+        "sourceInterval": "Use a number and s, m, h or d, from 1s to 365d, such as 12h.",
+        "sourceBootstrap": "Use system, a DNS server URL with an IP address, or a DNS group's name."
       },
       "dns": {
         "serversEmpty": "Add at least one server.",
@@ -1099,16 +1113,21 @@
     },
     "ruleSource": {
       "title": "Rule-set files",
-      "help": "Files on the hub's machine; the panel doesn't upload them. shoes reads a replaced file only on a reload: after saving, use Reload shoes on this group's row.",
+      "help": "Files on the hub's machine (the panel doesn't upload them), or lists shoes downloads. shoes reads a replaced file only on a reload: after saving, use Reload shoes on this group's row. Downloads refresh on their own.",
       "legend": "File {n}",
       "legendPath": "File {n} · {path}",
-      "moveUpLabelled": "Move file {n} up",
-      "moveDownLabelled": "Move file {n} down",
-      "removeLabelled": "Remove file {n}",
+      "moveUpLabelled": "Move source {n} up",
+      "moveDownLabelled": "Move source {n} down",
+      "removeLabelled": "Remove source {n}",
       "add": "Add file",
       "resolved": "Resolves to {path}",
-      "detected": "Detected from the file. By its extension it's {format}.",
-      "behaviorUnset": "Not set"
+      "detected": "Detected from the file. By its name it's {format}.",
+      "behaviorUnset": "Not set",
+      "legendRemote": "Download {n}",
+      "legendUrl": "Download {n} · {url}",
+      "addRemote": "Add download",
+      "needsCache": "shoes can also download a list from a URL. That needs a rule cache folder first:",
+      "needsCacheLink": "set it on the Global page"
     },
     "dnsServer": {
       "legend": "Server {n}",

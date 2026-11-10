@@ -16,7 +16,7 @@ import { wrapHop } from '../group-members'
 import { asWritten, ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
 import { cacheFileRules, globalSettingsRules } from '../global-rules'
-import { dnsGroupRules, listenerRuleGroupRules, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
+import { dnsGroupRules, listenerRuleGroupRules, newRemoteSource, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
 import { fieldRules, tunRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
 
@@ -230,6 +230,9 @@ const p = (...keys: string[]) => keys.map((k) => `forms.problem.${k}`)
 const SCHEMA_ONLY = ['network-unknown', 'protocol-unknown', 'ntp-interval-short']
 const tun = (address: string): Obj => ({ device_name: 'tun0', address, netmask: '255.255.255.0' })
 
+/** A remote rule-set source as the form's Add download writes it, with a URL and a refresh interval. */
+const remoteSource = (extra: Obj = {}): Obj => ({ ...newRemoteSource(), url: 'https://example.net/lists/ads.srs', update_interval: '12h', ...extra })
+
 const REFUSED: Record<string, Refusal> = {
   // Rule groups and rule-set groups (rule_set/mod.rs, rules/compile.rs, rules/config.rs,
   // types/groups.rs at v0.3.7).
@@ -263,6 +266,24 @@ const REFUSED: Record<string, Refusal> = {
     ],
     expect: "rule group 'policy' contains policies with actions; use it in rules, not masks",
     panel: p('rule.groupNotSource'),
+  },
+  // spec 28 B11: a remote source as the form writes it. `shoes check` never downloads, so the
+  // one shoes would accept is refused for its missing cache alone (the hub's stub check and the
+  // download at apply are `remote_rule_source_with_real_shoes`); the rest parsed.
+  'remote-source-uncached': {
+    entries: [{ global_settings: { rule_cache_dir: 'rule-cache' } }, { rule_source_group: 'remote', rules: [remoteSource()] }, listener({ rules: [{ masks: { rule_source_group: 'remote' }, action: 'block' }] })],
+    expect: 'remote cache unavailable; offline checks never download',
+    panel: 'disk',
+  },
+  'remote-source-credentials': {
+    entries: [{ rule_source_group: 'remote', rules: [remoteSource({ url: 'https://user:secret@example.net/a.srs' })] }],
+    expect: 'rule source requires HTTP(S) without credentials or fragment',
+    panel: p('rule.sourceUrl'),
+  },
+  'remote-source-interval': {
+    entries: [{ rule_source_group: 'remote', rules: [remoteSource({ update_interval: '0s' })] }],
+    expect: 'update_interval requires 1s to 365d, using s, m, h or d',
+    panel: p('rule.sourceInterval'),
   },
   'network-unknown': {
     entries: [{ rule_group: 'r', rules: [{ masks: { network: 'quic' }, action: 'allow' }] }],

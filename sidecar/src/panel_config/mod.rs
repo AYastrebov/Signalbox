@@ -10,6 +10,7 @@ pub mod impact;
 pub mod managed;
 pub mod names;
 pub mod pipeline;
+mod remote;
 pub mod render;
 pub mod store;
 
@@ -114,6 +115,10 @@ pub enum ImpactKind {
 pub struct Impact {
     pub kind: ImpactKind,
     pub dropped: Vec<String>,
+    /// The apply downloads a remote rule source shoes has no cached copy of:
+    /// it was checked without that source, and takes as long as the download.
+    #[serde(default)]
+    pub downloads: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

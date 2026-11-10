@@ -29,6 +29,12 @@ export interface RoutingContext {
   tuns: Map<string, Obj>
   /** The hub's config dir, which shoes runs in: relative paths resolve against it. */
   configDir?: string
+  /**
+   * `global_settings.rule_cache_dir` from whichever source holds it: null when none is set,
+   * undefined when the page doesn't know. The panel offers a remote rule-set source only with
+   * one (spec 28 B11), so the download survives a restart and later checks pass from the cache.
+   */
+  ruleCacheDir?: string | null
 }
 
 const present = (v: unknown) => v !== undefined && v !== null
@@ -126,14 +132,38 @@ export const isPolicyGroup = (entry: Obj | undefined) => !!entry && 'rule_group'
 /** A rule-set source object: `path` or `url` (rules/config.rs:83-85 at v0.3.7). */
 const isSourceObject = (v: unknown): boolean => isObj(v) && ('path' in v || 'url' in v)
 
+/** A remote rule-set source: it has a `url` (rule_set/mod.rs:213-247 at v0.3.7). */
+export const isRemoteSource = (v: unknown): boolean => isObj(v) && 'url' in v
+
 /**
- * A rule-set group item the files form shows as a card: a path, or a `{path}` source with only
- * the keys a local file takes. Anything else in the group (an expression, a remote source)
- * opens the group's items as YAML.
+ * A rule-set group item the sources form shows as a card: a path, a `{path}` source with only
+ * the keys a local file takes, or a remote `{url, download}` source with only its keys and no
+ * cache `path` of its own (spec 28 B11). Anything else in the group (an expression, a remote
+ * source that names its cache file) opens the group's items as YAML.
  */
-export const isFileItem = (v: unknown) =>
-  typeof v === 'string' || (isObj(v) && 'path' in v && Object.keys(v).every((k) => FILE_KEYS.has(k)))
+export const isFileItem = (v: unknown) => {
+  if (typeof v === 'string') return true
+  if (!isObj(v)) return false
+  const only = (o: Obj, keys: Set<string>) => Object.keys(o).every((k) => keys.has(k))
+  if (!('url' in v)) return 'path' in v && only(v, FILE_KEYS)
+  return only(v, REMOTE_KEYS) && (v.download === undefined || (isObj(v.download) && only(v.download, DOWNLOAD_KEYS)))
+}
 const FILE_KEYS = new Set(['path', 'format', 'behavior', 'code', 'attributes'])
+const REMOTE_KEYS = new Set(['url', 'download', 'update_interval', 'format', 'behavior', 'code', 'attributes'])
+const DOWNLOAD_KEYS = new Set(['client_chain', 'bootstrap_url'])
+
+/** What a new remote source starts as: fetched directly, its host resolved by the system. */
+export const newRemoteSource = (): Obj => ({ url: '', download: { client_chain: 'direct', bootstrap_url: 'system' } })
+
+/** The file name a source's format is detected from: the path, or a URL's path without its query (mod.rs:93-116). */
+export function sourceFileName(source: Obj): string {
+  if (!isRemoteSource(source)) return typeof source.path === 'string' ? source.path : ''
+  try {
+    return new URL(String(source.url)).pathname
+  } catch {
+    return ''
+  }
+}
 
 /** A rule group item the rule cards show: a rule object, not a flat source (types/rules.rs:300-322 at v0.3.7). */
 export const isRuleItem = (v: unknown) => isObj(v) && !isSourceObject(v)
@@ -177,7 +207,7 @@ function maskRules(value: unknown, path: string, ctx: RoutingContext, own: Obj, 
   }
   if (!isObj(value)) return
   if (isSourceObject(value)) {
-    out.push(...ruleSourceRules(value, path))
+    out.push(...ruleSourceRules(value, path, ctx))
     return
   }
   const keys = Object.keys(value)
@@ -269,7 +299,7 @@ function policyRules(rule: Obj, path: string, ctx: RoutingContext, own: Obj, out
   const mk = pick(rule, 'masks', 'mask', 'conditions')
   // types/rules.rs:300-322 at v0.3.7: a `{path}` or `{url}` item is a flat source policy, its
   // source the match, allow by default.
-  if (isSourceObject(rule)) out.push(...ruleSourceRules(sourceOf(rule), path))
+  if (isSourceObject(rule)) out.push(...ruleSourceRules(sourceOf(rule), path, ctx))
   // The schema requires a mask; the form drops it when no condition is left (rules/config.rs:76-78).
   // Without one the rule matches no shape of a group item, so the schema's problems on it (a
   // rule-set file's `path`, `action` unknown there, the `mask` alias) are left to this one.
@@ -375,7 +405,7 @@ export function ruleSourceGroupRules(entry: Obj, ctx: RoutingContext): FieldProb
     return out
   }
   items.forEach((item, i) => {
-    if (typeof item === 'string') out.push(...ruleSourceRules(item, at(i)))
+    if (typeof item === 'string') out.push(...ruleSourceRules(item, at(i), ctx))
     else maskRules(item, at(i), ctx, entry, out)
   })
   return out
@@ -419,20 +449,62 @@ export function ruleGroupWarnings(entry: Obj): FieldProblem[] {
 }
 
 /**
- * The checks for one rule-set file at `path`: a path string, or `{path, format, behavior, code,
- * attributes}` (src/rule_set/mod.rs:43-61). A string's problems sit on the string itself.
+ * What a remote source adds (rule_set/mod.rs:192-247 at v0.3.7): the URL, the interval and the
+ * download's two keys. False when the URL is missing, so the format checks have nothing to read.
  */
-export function ruleSourceRules(source: unknown, path: string): FieldProblem[] {
+function remoteSourceRules(o: Obj, at: (k: string) => string, ctx: RoutingContext | undefined, out: FieldProblem[]): boolean {
+  const raw = typeof o.url === 'string' ? o.url : ''
+  if (raw === '') {
+    out.push({ path: at('url'), messageKey: msg('required') })
+    return false
+  }
+  let url: URL | null = null
+  try {
+    url = new URL(raw)
+  } catch {
+    // mod.rs:226: "invalid rule source URL".
+    out.push({ path: at('url'), messageKey: msg('rule.sourceUrl') })
+  }
+  // mod.rs:223-236: "rule source URL exceeds 8192 bytes", "rule source requires HTTP(S) without
+  // credentials or fragment" (an empty `#` is a fragment too).
+  if (url && (new TextEncoder().encode(raw).length > 8192 || !['http:', 'https:'].includes(url.protocol) || url.hostname === '' || url.username !== '' || url.password !== '' || raw.includes('#')))
+    out.push({ path: at('url'), messageKey: msg('rule.sourceUrl') })
+  // The panel's own rule: without a cache folder shoes downloads at every start, and can't start offline.
+  else if (url && ctx?.ruleCacheDir === null) out.push({ path: at('url'), messageKey: msg('rule.sourceNeedsCache') })
+  // mod.rs:192-210: "update_interval requires 1s to 365d, using s, m, h or d".
+  if (present(o.update_interval)) {
+    const m = typeof o.update_interval === 'string' ? /^(\d+)([smhd])$/.exec(o.update_interval) : null
+    const secs = m ? Number(m[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[m[2] as 's'] : 0
+    if (!(secs >= 1 && secs <= 365 * 86400)) out.push({ path: at('update_interval'), messageKey: msg('rule.sourceInterval') })
+  }
+  // mod.rs:237-241: "remote rules require explicit download.client_chain and download.bootstrap_url".
+  const download = isObj(o.download) ? o.download : {}
+  const dl = (k: string) => join(at('download'), k)
+  if (!present(download.client_chain) || download.client_chain === '') out.push({ path: dl('client_chain'), messageKey: msg('required') })
+  const bootstrap = download.bootstrap_url
+  if (typeof bootstrap !== 'string' || bootstrap === '') out.push({ path: dl('bootstrap_url'), messageKey: msg('required') })
+  // A DNS URL must name its server by IP; anything without `://` names a DNS group
+  // (rule_updater/http.rs `validate_literal_endpoints`, docs routing/remote-sources).
+  else if (isUrlString(bootstrap) && !(parseDnsUrl(bootstrap)?.ip || bootstrap === 'system')) out.push({ path: dl('bootstrap_url'), messageKey: msg('rule.sourceBootstrap') })
+  return url !== null
+}
+
+/**
+ * The checks for one rule-set source at `path`: a path string, `{path, format, behavior, code,
+ * attributes}` (src/rule_set/mod.rs:43-61), or a remote `{url, download, update_interval, …}`
+ * (spec 28 B11). A string's problems sit on the string itself.
+ */
+export function ruleSourceRules(source: unknown, path: string, ctx?: RoutingContext): FieldProblem[] {
   const out: FieldProblem[] = []
   const o: Obj = typeof source === 'string' ? { path: source } : isObj(source) ? source : {}
   const at = (k: string) => (typeof source === 'string' ? path : join(path, k))
-  // A remote source (`url`) comes with stage B (spec 28 B11); shoes check never downloads it.
-  if (present(o.url)) return out
-  const file = typeof o.path === 'string' ? o.path : ''
-  if (file === '') {
+  if (isRemoteSource(o)) {
+    if (!remoteSourceRules(o, at, ctx, out)) return out
+  } else if (typeof o.path !== 'string' || o.path === '') {
     out.push({ path: at('path'), messageKey: msg('required') })
     return out
   }
+  const file = sourceFileName(o)
   const ext = /\.([^./\\]+)$/.exec(file)?.[1].toLowerCase() ?? ''
   const written = typeof o.format === 'string' ? o.format : undefined
   // mod.rs:170-190 and :250-259: magic bytes, then the extension; a .dat never detects.
