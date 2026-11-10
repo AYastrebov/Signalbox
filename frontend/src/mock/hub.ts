@@ -378,7 +378,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const schema = (await import('../../../schema/shoes-config.v0.3.7.json')).default
     return json(200, schema)
   }
-  const entries = /^\/entries(?:\/(check|adopt|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
+  const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
@@ -678,6 +678,7 @@ function entriesRoute(seg: string | undefined, action: string | undefined, metho
   }
   if (seg === 'check') return method === 'POST' ? checkEntry(init) : json(404, { message: 'Not found' })
   if (seg === 'adopt') return method === 'POST' ? mutateEntries(init, adoptEntry) : json(404, { message: 'Not found' })
+  if (seg === 'share') return method === 'POST' ? shareEntry(init, null) : json(404, { message: 'Not found' })
   const id = Number(seg)
   if (action === undefined && method === 'PUT') return mutateEntries(init, (ctx) => replaceEntry(ctx, id))
   if (action === undefined && method === 'DELETE') return mutateEntries(init, (ctx) => removeEntry(ctx, id))
@@ -693,16 +694,27 @@ function entriesRoute(seg: string | undefined, action: string | undefined, metho
  * row, 422 for a row that isn't a listener or a bad address. The mock can't derive a Reality
  * public key, so `pbk` is a stand-in; the real links are the hub's, with golden tests there.
  */
-function shareEntry(init: RequestInit, id: number): Response {
+function shareEntry(init: RequestInit, id: number | null): Response {
   let b: Record<string, any>
   try {
     b = JSON.parse(String(init.body ?? ''))
   } catch {
     return json(400, { message: 'Invalid JSON body' })
   }
-  const row = liveManaged().find((r) => r.id === id)
-  if (!row || !row.enabled) return json(404, { message: 'Not found' })
-  const e = row.entry as Record<string, any>
+  let e: Record<string, any>
+  if (id === null) {
+    // A YAML editor entry, by its item index and the live revision (`POST entries/share`).
+    const m = ifMatch(init)
+    if (!m.ok) return m.res
+    if (m.id !== state.liveId) return stale()
+    const item = entriesView().rows.filter((r) => r.source === 'custom')[Number(b.index)]
+    if (!item?.entry) return json(404, { message: 'Not found' })
+    e = item.entry as Record<string, any>
+  } else {
+    const row = liveManaged().find((r) => r.id === id)
+    if (!row || !row.enabled) return json(404, { message: 'Not found' })
+    e = row.entry as Record<string, any>
+  }
   if (typeof e.address !== 'string' || !isObject(e.protocol)) return json(422, { message: 'only a listener has share links' })
   const host = typeof b.host === 'string' ? b.host.trim().toLowerCase() : ''
   if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) && !/^[0-9a-f:]+$/.test(host)) return json(422, { message: 'host must be a hostname or an IP address' })

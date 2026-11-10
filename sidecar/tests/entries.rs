@@ -995,6 +995,7 @@ async fn routes_need_session_and_same_origin() {
         ("POST", "/abc123/api/v1/entries/adopt"),
         ("POST", "/abc123/api/v1/entries/1/to-yaml"),
         ("POST", "/abc123/api/v1/entries/1/share"),
+        ("POST", "/abc123/api/v1/entries/share"),
     ] {
         let mut r = post(uri, &body);
         r.method = method;
@@ -1224,6 +1225,56 @@ async fn share_gives_a_listeners_links() {
             && !r.contains("vless://")),
         "{rows:?}"
     );
+    assert_eq!(
+        store::list_revisions(&c.db, None, 100).await.unwrap().len(),
+        1
+    );
+    c.shutdown().await;
+}
+
+/// Spec 29: a listener written in the YAML editor has share links too, by
+/// its item index and the live revision, without being adopted.
+#[tokio::test]
+async fn share_serves_a_yaml_editor_listener() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let custom = "# mine\n- client_group: nl\n  client_chains: [direct]\n- name: edge\n  address: 0.0.0.0:2083\n  protocol:\n    type: socks\n    username: u\n    password: \"p w\"\n";
+    let rev = seed(&c, custom, vec![row(1, server("panel", 1090))]).await;
+    let share = |body: Value, tag: String| {
+        post("/abc123/api/v1/entries/share", &body.to_string())
+            .cookie(&t)
+            .header("if-match", &tag)
+            .send(&c.app)
+    };
+
+    let r = share(json!({ "index": 1, "host": "vpn.example.com" }), tag(rev)).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let v = json_of(r).await;
+    assert_eq!(
+        v["links"][0]["uri"],
+        "socks://dTpwIHc=@vpn.example.com:2083#edge"
+    );
+
+    // Not a listener; no such item; a stale revision; no If-Match at all.
+    let r = share(json!({ "index": 0, "host": "vpn.example.com" }), tag(rev)).await;
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let r = share(json!({ "index": 7, "host": "vpn.example.com" }), tag(rev)).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    let r = share(
+        json!({ "index": 1, "host": "vpn.example.com" }),
+        tag(rev + 1),
+    )
+    .await;
+    assert_eq!(r.status(), StatusCode::PRECONDITION_FAILED);
+    let r = post(
+        "/abc123/api/v1/entries/share",
+        &json!({ "index": 1, "host": "vpn.example.com" }).to_string(),
+    )
+    .cookie(&t)
+    .send(&c.app)
+    .await;
+    assert_ne!(r.status(), StatusCode::OK);
     assert_eq!(
         store::list_revisions(&c.db, None, 100).await.unwrap().len(),
         1
