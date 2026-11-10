@@ -719,11 +719,17 @@ impl Inner {
             });
         }
         let sup = &self.deps.supervisor;
+        // As in an apply: shoes' own refresh reload answers like this one.
+        let main = read_or_empty(&self.path(MAIN_FILE)).await?;
+        let settle = remote::mentions_remote(&disk) || remote::mentions_remote(&main);
         let window = sup.apply_window();
         let mut rx = sup.subscribe();
         let confirm = if sup.status().state == ShoesState::Ready && sup.reload().is_ok() {
             let exit = |code| exit_message(sup, code);
-            let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
+            let timeout = self.timing.confirm_timeout;
+            let (confirm, _) = self
+                .confirm_reload(&mut rx, timeout, settle, &exit, None)
+                .await?;
             // A late answer settles no revision; it's only kept from the next run.
             self.leave_outstanding(&confirm, None, rx, window);
             confirm

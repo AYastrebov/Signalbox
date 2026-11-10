@@ -1800,6 +1800,25 @@ async fn an_own_reload_does_not_hide_a_refusal() {
     assert_eq!(h.live_id().await, Some(rev_id(&a)));
 }
 
+/// "Reload shoes" settles as an apply does: with a remote source in the
+/// file, shoes' own reload's `Servers ready` doesn't hide its refusal of
+/// the SIGHUP.
+#[tokio::test]
+async fn a_reload_waits_out_an_own_reload() {
+    let h = Harness::new().await;
+    // A TUN route change makes this apply a restart, so the markers only
+    // answer the reload below.
+    let custom = format!(
+        "{}# bootstrap_url\n# fake: hup-own-first\n# fake: hup-retained\n\
+         - device_name: tun0\n  route_address: [10.0.0.0/8]\n",
+        socks(1080)
+    );
+    let a = h.applied(&custom).await;
+    let res = h.pipeline.reload(Some(rev_id(&a))).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.hups(), "1");
+}
+
 /// shoes reloads but never saves the cache: not confirmed, and it says why.
 #[tokio::test]
 async fn a_reload_that_leaves_no_cache_is_unconfirmed() {
