@@ -1,6 +1,6 @@
 # Spec 29 — Share link and QR for a listener
 
-**Status:** built, awaiting the check with real clients ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
+**Status:** built; proven with a real client for VLESS + Reality, other presets untried ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
 
 Protocol facts are from [research/shoes-protocols.md](research/shoes-protocols.md) (each protocol's "Share link" line) and [24](24-deep-integration.md) §7. The link formats are client conventions, not shoes'; none is checked by `shoes check`.
 
@@ -88,7 +88,7 @@ Answer:
 ## Acceptance criteria
 
 - [x] For each of the eight stage 1 presets, the hub's link for the preset's fixture equals its golden URI. *`presets_have_golden_links` (`sidecar/src/share.rs`), which also fails when a preset fixture has no golden link.*
-- [ ] A real client imports the QR for VLESS + Reality + Vision from the panel and connects through the test VPS, with no value typed by hand. The same for at least one of Hysteria2 or TUIC and one of Trojan or AnyTLS, as the VPS's open ports allow. This also closes spec 27's open real-client criterion for those presets.
+- [ ] A real client imports the QR for VLESS + Reality + Vision from the panel and connects through the test VPS, with no value typed by hand. The same for at least one of Hysteria2 or TUIC and one of Trojan or AnyTLS, as the VPS's open ports allow. This also closes spec 27's open real-client criterion for those presets. *VLESS + Reality + Vision: done on 2026-11-10, on a hub built from master ee9fff9. The owner adopted the listener (it was a YAML editor entry, which has no Share), opened Share, scanned the panel's QR and connected; shoes' log then showed the listener's connections rising from 0 with none refused. Still open: one of Hysteria2 or TUIC and one of Trojan or AnyTLS.*
 - [x] A listener with two Reality targets and an AnyTLS listener with two users each give two links, labelled. *`one_link_per_target_and_user_labelled`.*
 - [x] A protocol with no link convention says so, and offers no QR. *`names_what_has_no_link` (hub); "offers the self-signed switch … and what has no link" (`ListenersView.spec.ts`).*
 - [x] The request and the links appear in no log line, audit row or revision; the response is `no-store`. *`share_gives_a_listeners_links` (`sidecar/tests/entries.rs`): the header, the audit log and the revision count. The handler writes no log line; the panel keeps the links only in the dialog's state.*
@@ -101,7 +101,8 @@ Answer:
 - **What differs from the table above.** SOCKS5 uses v2rayN's `socks://<base64(user:pass)>@host:port`. A default TLS target, Hysteria2 and TUIC name no server name, so the link's `sni` is the server address when that is a hostname (listed in `assumed`) and absent when it is an IP. `reason` codes beyond `no_link_format`: `needs_tls` (Trojan or AnyTLS outside TLS), `vless_encryption` (the client's key can't be derived from the server's `decryption`), `reality_mldsa65` (only shoes derives the verify key), `trojan_shadowsocks`, `bad_key`, `no_credential`. Early data becomes `ed=` only when it rides `Sec-WebSocket-Protocol`.
 - **Panel.** `ShareDialog.vue` and `ShareQr.vue` load on the first Share, in a chunk of their own (about 10 KB gzip with the encoder, `qrcode-generator` 2.0.4); `listenerMenuItems` (`row-menu.ts`) adds Share ahead of Edit as YAML; `listener-info.ts` `mayBeSelfSigned` decides whether the self-signed switch shows. The address is remembered under `shoes-panel:share-host`.
 - **Checked in Chromium against the mock hub** at 1280 px (light) and 375 px (dark): the QR images cut from both screenshots decode back to the exact link (`zbarimg`), the code is 272 px wide on the phone, inputs and buttons are 44 px there, no horizontal overflow, no console errors, focus returns to the row's More button.
-- **Not done yet:** the real-client criterion, the 768 px width and the Russian pass of the dialog, and a look at the dialog with two or more links.
+- **Not done yet:** the rest of the real-client criterion (a QUIC preset and a TLS one), the 768 px width and the Russian pass of the dialog, and a look at the dialog with two or more links.
+- **Found in use:** the first listener the owner wanted to share was a YAML editor entry, so it had to be adopted first, as the non-goals say. The hub already reads those entries into the same shape for the list, so Share could serve them without adopting; not built.
 
 ## Implementation steps
 
