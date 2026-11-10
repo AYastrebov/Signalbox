@@ -13,3 +13,6 @@ sidecar/target/
 # it on first use and verifies it against scripts/engine-checksums.txt.
 .claude/skills/impeccable/scripts/bin/
 .pi/skills/impeccable/scripts/bin/
+
+# playwright-cli session output
+.playwright-cli/
