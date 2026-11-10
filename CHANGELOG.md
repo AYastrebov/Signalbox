@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-11-10
+
 ### Added
 - A listener's row has **Share…**: a QR code and a copyable link for each of its credentials, made by the hub (VLESS over Reality, TLS and WebSocket; Trojan; AnyTLS; Shadowsocks; Hysteria2; TUIC; SOCKS5; HTTP). You give the address clients reach the server by, which the panel remembers. The link text stays hidden until you show it, and nothing about it is logged. Protocols that client apps have no common link for say so. A listener written in the YAML editor has Share… too, beside Adopt, so it needn't be adopted first.
 - Rule-set groups can hold **downloads**: a list shoes 0.3.7 fetches from a URL, keeps in the rule cache folder and refreshes on its own (every 24 hours unless you set it). Add download appears once a Rule cache folder is set on the Global page. `shoes check` never downloads, so the hub checks the change with the new list left out, tells you so in the review, waits up to two and a half minutes for shoes to fetch it, and rolls the change back if the download fails.
@@ -275,7 +277,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.3...v0.3.4
