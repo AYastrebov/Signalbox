@@ -37,7 +37,7 @@
   },
   "devDependencies": {
     "@intlify/eslint-plugin-vue-i18n": "4.5.1",
-    "@types/node": "^25.9.1",
+    "@types/node": "^26.6.6",
     "@typescript-eslint/parser": "8.72.1",
     "@vitejs/plugin-vue": "^6.0.6",
     "@vue/test-utils": "2.5.1",
