@@ -9,6 +9,7 @@ defineProps<{
   q: string
   paused: boolean
   wrap: boolean
+  hideClientCloses: boolean
   pending: number
   empty: boolean
 }>()
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   q: [string]
   togglePause: []
   toggleWrap: []
+  toggleClientCloses: []
   clear: []
 }>()
 
@@ -67,6 +69,15 @@ function onSearchKey(e: KeyboardEvent) {
         {{ !paused ? t('logs.toolbar.pause') : pending ? t('logs.toolbar.resumePending', { n: pending }) : t('logs.toolbar.resume') }}
       </button>
       <button type="button" class="ui-btn" :aria-pressed="wrap" @click="emit('toggleWrap')">{{ t('logs.toolbar.wrap') }}</button>
+      <button
+        type="button"
+        class="ui-btn"
+        :aria-pressed="hideClientCloses"
+        :title="t('logs.toolbar.hideClientClosesHint')"
+        @click="emit('toggleClientCloses')"
+      >
+        {{ t('logs.toolbar.hideClientCloses') }}
+      </button>
       <button type="button" class="ui-btn" :disabled="empty" @click="emit('clear')">{{ t('logs.toolbar.clear') }}</button>
     </div>
   </div>

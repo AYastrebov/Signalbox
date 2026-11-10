@@ -28,7 +28,9 @@
       "resume": "Resume",
       "resumePending": "Resume ({n})",
       "wrap": "Wrap",
-      "clear": "Clear"
+      "clear": "Clear",
+      "hideClientCloses": "Hide client closes",
+      "hideClientClosesHint": "Hide errors that only mean a client hung up without closing cleanly"
     },
     "list": {
       "label": "Log lines",
@@ -36,7 +38,9 @@
       "jumpNew": "Jump to latest ({n} new)"
     },
     "row": {
-      "addrTitle": "Connections matching {q}"
-    }
+      "addrTitle": "Connections matching {q}",
+      "clientClose": "Client closed"
+    },
+    "onlyClientCloses": "Every line here is a client hanging up. Hide client closes is on."
   }
 }
