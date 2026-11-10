@@ -15,7 +15,7 @@ An operator who has made a listener with the panel can hand it to a client app w
 - Users, per-user links, limits and usage: milestone 4.
 - Subscription URLs, the landing page, and the sing-box, Clash Meta and shoes client formats: the rest of milestone 5. This spec builds the one link builder they will share.
 - A stored public address per listener (24 §7's "public address overrides"). The dialog asks for the address; see "The server address".
-- Links for entries written by hand in the YAML editor or `main.yaml`. Adopt the entry first.
+- Links for entries in `main.yaml`, which the panel never reads secrets back from. (Entries written in the YAML editor were a non-goal at first, "adopt the entry first"; the first real use hit exactly that, so they are served too: see "As built".)
 - Links for client groups (exits), TUN entries, or protocols with no link convention.
 
 ## Anti-goals
@@ -99,6 +99,7 @@ Answer:
 
 - **Hub.** `sidecar/src/share.rs` is the builder; `POST /api/v1/entries/{id}/share` (`http/entries.rs`) serves it for an enabled panel row; `/status` offers `share-links`. A disabled or unknown row is a 404, a row that isn't a listener or a bad `host` a 422.
 - **What differs from the table above.** SOCKS5 uses v2rayN's `socks://<base64(user:pass)>@host:port`. A default TLS target, Hysteria2 and TUIC name no server name, so the link's `sni` is the server address when that is a hostname (listed in `assumed`) and absent when it is an IP. `reason` codes beyond `no_link_format`: `needs_tls` (Trojan or AnyTLS outside TLS), `vless_encryption` (the client's key can't be derived from the server's `decryption`), `reality_mldsa65` (only shoes derives the verify key), `trojan_shadowsocks`, `bad_key`, `no_credential`. Early data becomes `ed=` only when it rides `Sec-WebSocket-Protocol`.
+- **YAML editor listeners** (added after the first real use, where the listener to share had to be adopted first). `POST /api/v1/entries/share` with `{ "index": n, "host": …, "port"?, "insecure"? }` and `If-Match` gives the links of item `n` of the YAML editor's text, numbered as the list and Adopt number it; a stale revision is a 412, so a text that moved can't answer for another item. Such an entry runs as written, so there is nothing to enable. On the Listeners page a YAML editor server row has **Share…** beside Adopt.
 - **Panel.** `ShareDialog.vue` and `ShareQr.vue` load on the first Share, in a chunk of their own (about 10 KB gzip with the encoder, `qrcode-generator` 2.0.4); `listenerMenuItems` (`row-menu.ts`) adds Share ahead of Edit as YAML; `listener-info.ts` `mayBeSelfSigned` decides whether the self-signed switch shows. The address is remembered under `shoes-panel:share-host`.
 - **Checked in Chromium against the mock hub** at 1280 px (light) and 375 px (dark): the QR images cut from both screenshots decode back to the exact link (`zbarimg`), the code is 272 px wide on the phone, inputs and buttons are 44 px there, no horizontal overflow, no console errors, focus returns to the row's More button.
 - **Not done yet:** the rest of the real-client criterion (a QUIC preset and a TLS one), the 768 px width and the Russian pass of the dialog, and a look at the dialog with two or more links.

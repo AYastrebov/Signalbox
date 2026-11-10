@@ -37,6 +37,8 @@ export function useHubEntries(): {
   toYaml(id: number, message?: string): Promise<ApplyResponse>
   /** A listener's share links (spec 29); a link is a credential, so keep the answer out of stores and logs. */
   share(id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult>
+  /** The same for a listener written in the YAML editor, by its item index (as Adopt names it), against the live revision. */
+  shareCustom(index: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult>
   generate: Generate
 } {
   const view = shallowRef<EntriesView | null>(null)
@@ -111,5 +113,8 @@ export function useHubEntries(): {
   const share = async (id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult> =>
     expectJson(await hubFetch(`/entries/${id}/share`, jsonInit('POST', body)))
 
-  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share }
+  const shareCustom = async (index: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult> =>
+    expectJson(await hubFetch('/entries/share', jsonInit('POST', { index, ...body }, ifMatch())))
+
+  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom }
 }

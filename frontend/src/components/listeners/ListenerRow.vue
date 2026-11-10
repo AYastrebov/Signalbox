@@ -61,6 +61,10 @@ const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
     </div>
     <div v-else-if="row.source === 'custom' && adoptable && (row.kind === 'server' || row.kind === 'tun') && row.entry" class="listener-actions">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">{{ t('listeners.actions.adopt') }}</button>
+      <!-- A YAML editor listener runs as written, so it can be shared without adopting it (spec 29). -->
+      <button v-if="shareable && row.kind === 'server'" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="emit('action', 'share')">
+        {{ t('listeners.actions.share') }}
+      </button>
     </div>
     <p v-else-if="row.source === 'main'" class="listener-hint">{{ t('listeners.readOnly') }}</p>
   </li>
