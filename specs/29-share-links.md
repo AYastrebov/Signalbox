@@ -1,6 +1,6 @@
 # Spec 29 — Share link and QR for a listener
 
-**Status:** accepted, in progress ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
+**Status:** built, awaiting the check with real clients ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
 
 Protocol facts are from [research/shoes-protocols.md](research/shoes-protocols.md) (each protocol's "Share link" line) and [24](24-deep-integration.md) §7. The link formats are client conventions, not shoes'; none is checked by `shoes check`.
 
@@ -87,19 +87,27 @@ Answer:
 
 ## Acceptance criteria
 
-- [ ] For each of the eight stage 1 presets, the hub's link for the preset's fixture equals its golden URI.
+- [x] For each of the eight stage 1 presets, the hub's link for the preset's fixture equals its golden URI. *`presets_have_golden_links` (`sidecar/src/share.rs`), which also fails when a preset fixture has no golden link.*
 - [ ] A real client imports the QR for VLESS + Reality + Vision from the panel and connects through the test VPS, with no value typed by hand. The same for at least one of Hysteria2 or TUIC and one of Trojan or AnyTLS, as the VPS's open ports allow. This also closes spec 27's open real-client criterion for those presets.
-- [ ] A listener with two Reality targets and an AnyTLS listener with two users each give two links, labelled.
-- [ ] A protocol with no link convention says so, and offers no QR.
-- [ ] The request and the links appear in no log line, audit row or revision; the response is `no-store`.
+- [x] A listener with two Reality targets and an AnyTLS listener with two users each give two links, labelled. *`one_link_per_target_and_user_labelled`.*
+- [x] A protocol with no link convention says so, and offers no QR. *`names_what_has_no_link` (hub); "offers the self-signed switch … and what has no link" (`ListenersView.spec.ts`).*
+- [x] The request and the links appear in no log line, audit row or revision; the response is `no-store`. *`share_gives_a_listeners_links` (`sidecar/tests/entries.rs`): the header, the audit log and the revision count. The handler writes no log line; the panel keeps the links only in the dialog's state.*
 - [ ] The dialog at 375, 768 and 1280 px, in both languages and themes: no horizontal overflow, the QR scannable from a phone in both themes, focus returns to the row's More button on close.
-- [ ] `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle` and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` pass.
+- [x] `cd frontend && npm run lint && npm test && npm run build && npm run check:bundle` and `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` pass. *On macOS, apart from `dropping_the_last_handle_stops_shoes`, which reads `/proc` and fails there with or without this change.*
+
+## As built
+
+- **Hub.** `sidecar/src/share.rs` is the builder; `POST /api/v1/entries/{id}/share` (`http/entries.rs`) serves it for an enabled panel row; `/status` offers `share-links`. A disabled or unknown row is a 404, a row that isn't a listener or a bad `host` a 422.
+- **What differs from the table above.** SOCKS5 uses v2rayN's `socks://<base64(user:pass)>@host:port`. A default TLS target, Hysteria2 and TUIC name no server name, so the link's `sni` is the server address when that is a hostname (listed in `assumed`) and absent when it is an IP. `reason` codes beyond `no_link_format`: `needs_tls` (Trojan or AnyTLS outside TLS), `vless_encryption` (the client's key can't be derived from the server's `decryption`), `reality_mldsa65` (only shoes derives the verify key), `trojan_shadowsocks`, `bad_key`, `no_credential`. Early data becomes `ed=` only when it rides `Sec-WebSocket-Protocol`.
+- **Panel.** `ShareDialog.vue` and `ShareQr.vue` load on the first Share, in a chunk of their own (about 10 KB gzip with the encoder, `qrcode-generator` 2.0.4); `listenerMenuItems` (`row-menu.ts`) adds Share ahead of Edit as YAML; `listener-info.ts` `mayBeSelfSigned` decides whether the self-signed switch shows. The address is remembered under `shoes-panel:share-host`.
+- **Checked in Chromium against the mock hub** at 1280 px (light) and 375 px (dark): the QR images cut from both screenshots decode back to the exact link (`zbarimg`), the code is 272 px wide on the phone, inputs and buttons are 44 px there, no horizontal overflow, no console errors, focus returns to the row's More button.
+- **Not done yet:** the real-client criterion, the 768 px width and the Russian pass of the dialog, and a look at the dialog with two or more links.
 
 ## Implementation steps
 
 1. `share.rs`: the builder and its golden tests, from the existing fixtures.
 2. The route, the feature flag, and HTTP tests (auth, same-origin, 404/422, no-store, nothing logged).
-3. The QR encoder for the panel: a small dependency in the dialog's lazy chunk, with a test that its output for a known link decodes back to it.
+3. The QR encoder for the panel: a small dependency in the dialog's lazy chunk, with a test of the drawn symbol's structure; in the browser check the rendered code is decoded back to the link.
 4. `ShareDialog`, the row menu item, the mock hub, locales.
 5. The design pass at 375 px in both languages; the check on the VPS with real clients.
 6. Docs: `ROADMAP.md`, the three `AGENTS.md` files, the skill references, `CHANGELOG.md`.

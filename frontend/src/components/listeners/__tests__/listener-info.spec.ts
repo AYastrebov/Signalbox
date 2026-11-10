@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { namesInUse, useLabel } from '../listener-info'
+import { mayBeSelfSigned, namesInUse, useLabel } from '../listener-info'
 
 const row = (index: number, kind: string, entry: Record<string, unknown>): EntryRow => ({ source: 'custom', index, kind, entry }) as EntryRow
 
@@ -29,5 +29,28 @@ describe('useLabel', () => {
     expect(useLabel(row('client_group', { client_group: 'nl', client_proxies: ['direct'] }))).toBe('nl')
     expect(useLabel(row('rule_group', { rule_group: 'ads', rules: [] }))).toBe('ads')
     expect(useLabel(row('server', {}, 4))).toBe('#5')
+  })
+})
+
+// spec 29: when the Share dialog offers "The certificate is self-signed".
+describe('mayBeSelfSigned', () => {
+  const panel = (kind: EntryRow['kind'], entry: Record<string, unknown>, i = 0): EntryRow => ({ source: 'panel', id: i + 1, index: i, kind, enabled: true, note: '', entry }) as EntryRow
+  const acme = panel('certificate_source', { certificate_source: 'le', type: 'acme', domains: ['a.example'] })
+  const files = panel('certificate_source', { certificate_source: 'disk', type: 'files', cert: 'c', key: 'k' })
+  const tls = (target: Record<string, unknown>) => ({ address: '0.0.0.0:443', protocol: { type: 'tls', tls_targets: { 'a.example': { ...target, protocol: { type: 'trojan', password: 'p' } } } } })
+
+  it('is for a listener with a certificate of its own that no ACME source issued', () => {
+    expect(mayBeSelfSigned(tls({ cert: 'c', key: 'k' }), [acme])).toBe(true)
+    expect(mayBeSelfSigned(tls({ certificate_source: 'disk' }), [acme, files])).toBe(true)
+    expect(mayBeSelfSigned(tls({ certificate_source: 'le' }), [acme, files])).toBe(false)
+    expect(mayBeSelfSigned({ address: '0.0.0.0:443', protocol: { type: 'hysteria2', password: 'p' }, quic_settings: { cert: 'c', key: 'k' } }, [acme])).toBe(true)
+    expect(mayBeSelfSigned({ address: '0.0.0.0:443', protocol: { type: 'tuic', uuid: 'u', password: 'p' }, quic_settings: { certificate_source: 'le' } }, [acme])).toBe(false)
+  })
+
+  it('is not for Reality or a listener without TLS', () => {
+    const reality = { address: '0.0.0.0:443', protocol: { type: 'tls', reality_targets: { 'www.example.com': { private_key: 'k', protocol: { type: 'vless', user_id: 'u' } } } } }
+    expect(mayBeSelfSigned(reality, [])).toBe(false)
+    expect(mayBeSelfSigned({ address: '0.0.0.0:1080', protocol: { type: 'socks' } }, [])).toBe(false)
+    expect(mayBeSelfSigned(null, [])).toBe(false)
   })
 })

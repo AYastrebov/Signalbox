@@ -218,6 +218,25 @@ export function globalDefaultDns(rows: EntryRow[]): unknown {
 }
 
 /**
+ * Whether a client may need to skip certificate checks for this listener (spec 29's "The
+ * certificate is self-signed" switch): it serves a certificate of its own (a TLS target, the
+ * default one, or QUIC settings) that isn't from an ACME source. Reality has no certificate.
+ */
+export function mayBeSelfSigned(entry: Obj | null, rows: EntryRow[]): boolean {
+  if (!entry) return false
+  const acme = new Set(
+    rows.flatMap((r) => (r.kind === 'certificate_source' && r.entry && r.entry.type === 'acme' && typeof r.entry.certificate_source === 'string' ? [r.entry.certificate_source] : [])),
+  )
+  const identities: Obj[] = []
+  const protocol = isObj(entry.protocol) ? entry.protocol : {}
+  if (isObj(protocol.tls_targets)) identities.push(...Object.values(protocol.tls_targets).filter(isObj))
+  if (isObj(protocol.default_tls_target)) identities.push(protocol.default_tls_target)
+  if (isObj(entry.quic_settings)) identities.push(entry.quic_settings)
+  else if (['hysteria2', 'hy2', 'tuic', 'tuicv5'].includes(String(protocol.type))) identities.push({})
+  return identities.some((i) => !(typeof i.certificate_source === 'string' && acme.has(i.certificate_source)))
+}
+
+/**
  * `global_settings.rule_cache_dir` from whichever source holds the settings, null when none
  * sets it: where shoes keeps downloaded rule sets, which the panel asks for before it offers a
  * remote rule-set source (spec 28 B11).

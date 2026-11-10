@@ -293,6 +293,7 @@ function status() {
       'forms-routing',
       'forms-certificates',
       'forms-global',
+      'share-links',
     ],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
     dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
@@ -377,7 +378,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const schema = (await import('../../../schema/shoes-config.v0.3.7.json')).default
     return json(200, schema)
   }
-  const entries = /^\/entries(?:\/(check|adopt|\d+)(?:\/(move|to-yaml))?)?$/.exec(route)
+  const entries = /^\/entries(?:\/(check|adopt|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
@@ -682,7 +683,66 @@ function entriesRoute(seg: string | undefined, action: string | undefined, metho
   if (action === undefined && method === 'DELETE') return mutateEntries(init, (ctx) => removeEntry(ctx, id))
   if (action === 'move' && method === 'POST') return mutateEntries(init, (ctx) => moveEntry(ctx, id))
   if (action === 'to-yaml' && method === 'POST') return mutateEntries(init, (ctx) => entryToYaml(ctx, id))
+  if (action === 'share' && method === 'POST') return shareEntry(init, id)
   return json(404, { message: 'Not found' })
+}
+
+/**
+ * `POST entries/{id}/share` (spec 29), shaped like the hub's builder (`sidecar/src/share.rs`) for
+ * the protocols the presets write: an enabled listener's links, 404 for an unknown or disabled
+ * row, 422 for a row that isn't a listener or a bad address. The mock can't derive a Reality
+ * public key, so `pbk` is a stand-in; the real links are the hub's, with golden tests there.
+ */
+function shareEntry(init: RequestInit, id: number): Response {
+  let b: Record<string, any>
+  try {
+    b = JSON.parse(String(init.body ?? ''))
+  } catch {
+    return json(400, { message: 'Invalid JSON body' })
+  }
+  const row = liveManaged().find((r) => r.id === id)
+  if (!row || !row.enabled) return json(404, { message: 'Not found' })
+  const e = row.entry as Record<string, any>
+  if (typeof e.address !== 'string' || !isObject(e.protocol)) return json(422, { message: 'only a listener has share links' })
+  const host = typeof b.host === 'string' ? b.host.trim().toLowerCase() : ''
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) && !/^[0-9a-f:]+$/.test(host)) return json(422, { message: 'host must be a hostname or an IP address' })
+  const ip = /^[0-9.]+$/.test(host) || host.includes(':')
+  const at = `${host.includes(':') ? `[${host}]` : host}:${b.port ?? e.address.split(':').pop()}`
+  const name = encodeURIComponent(typeof e.name === 'string' ? e.name : String(e.protocol.type))
+  const enc = encodeURIComponent
+  const insecure = b.insecure === true
+  const links: Array<{ label: string; protocol: string; uri: string; assumed: string[] }> = []
+  const unsupported: Array<{ label: string; protocol: string; reason: string }> = []
+  const p = e.protocol as Record<string, any>
+  const sniOf = (given: string | null) => (given ?? (ip ? null : host))
+  const tlsLink = (inner: Record<string, any>, label: string, sni: string | null, reality: Record<string, any> | null) => {
+    const assumed = [...(sni === null && !reality && !ip ? ['sni'] : []), 'fp']
+    const name2 = label ? `${name}${enc(` · ${label}`)}` : name
+    const security = reality
+      ? `security=reality&sni=${enc(sni ?? '')}&pbk=MOCK-PUBLIC-KEY&sid=${enc(String(reality.short_ids?.[0] ?? ''))}&fp=chrome`
+      : `security=tls${sniOf(sni) ? `&sni=${enc(sniOf(sni)!)}` : ''}&fp=chrome${insecure ? '&allowInsecure=1' : ''}`
+    const vision = (reality ?? {}).vision === true
+    if (inner.type === 'vless') links.push({ label, protocol: 'vless', uri: `vless://${enc(inner.user_id ?? '')}@${at}?encryption=none&${security}${vision ? '&flow=xtls-rprx-vision' : ''}&type=tcp#${name2}`, assumed })
+    else if (inner.type === 'trojan') links.push({ label, protocol: 'trojan', uri: `trojan://${enc(inner.password ?? '')}@${at}?${security}&type=tcp#${name2}`, assumed })
+    else if (inner.type === 'anytls' && !reality)
+      for (const u of inner.users ?? [{ password: inner.password }])
+        links.push({ label, protocol: 'anytls', uri: `anytls://${enc(u.password ?? '')}@${at}${sniOf(sni) ? `?sni=${enc(sniOf(sni)!)}` : ''}${insecure ? '&insecure=1' : ''}#${name2}`, assumed: sni === null && !ip ? ['sni'] : [] })
+    else unsupported.push({ label, protocol: String(inner.type ?? ''), reason: 'no_link_format' })
+  }
+  const quicSni = ip ? '' : `sni=${enc(host)}`
+  if (p.type === 'tls') {
+    const targets = [
+      ...Object.entries(p.tls_targets ?? {}).map(([sni, t]) => [sni, t, null] as const),
+      ...(p.default_tls_target ? [[null, p.default_tls_target, null] as const] : []),
+      ...Object.entries(p.reality_targets ?? {}).map(([sni, t]) => [sni, t, t] as const),
+    ]
+    for (const [sni, t, reality] of targets) tlsLink((t as any).protocol ?? {}, targets.length > 1 ? (sni ?? 'default') : '', sni, reality as any)
+  } else if (p.type === 'hysteria2') links.push({ label: '', protocol: 'hysteria2', uri: `hysteria2://${enc(p.password ?? '')}@${at}?${quicSni}${insecure ? '&insecure=1' : ''}#${name}`, assumed: ip ? [] : ['sni'] })
+  else if (p.type === 'tuic') links.push({ label: '', protocol: 'tuic', uri: `tuic://${enc(p.uuid ?? '')}:${enc(p.password ?? '')}@${at}?${quicSni}${insecure ? '&allow_insecure=1' : ''}&alpn=h3&udp_relay_mode=native#${name}`, assumed: ip ? [] : ['sni'] })
+  else if (p.type === 'shadowsocks') links.push({ label: '', protocol: 'ss', uri: `ss://${enc(p.cipher ?? '')}:${enc(p.password ?? '')}@${at}#${name}`, assumed: [] })
+  else if (p.type === 'socks' || p.type === 'http') links.push({ label: '', protocol: p.type, uri: `${p.type}://${p.username ? `${enc(p.username)}:${enc(p.password ?? '')}@` : ''}${at}#${name}`, assumed: [] })
+  else unsupported.push({ label: '', protocol: String(p.type ?? ''), reason: 'no_link_format' })
+  return json(200, { links, unsupported }, { 'Cache-Control': 'no-store' })
 }
 
 interface EntryCtx {
