@@ -21,7 +21,15 @@ const graph = buildFlow(
   ['reality', 'local-socks', 'ss-legacy'],
 )
 
-async function setup(component: typeof RouteFlow | typeof RouteFlowList) {
+// spec 28 B9: a connection through a group's chain member (the Relay `via-home`).
+const relayGraph = buildFlow(
+  [conn({ id: 'r', chains: ['hk-reality', 'home-wg', 'proxy'], metadata: { inboundName: 'reality', type: 'VLESS' } })],
+  new Map<string, Rate>(),
+  [],
+  [{ name: 'via-home', hops: ['home-wg', 'hk-reality'], groups: ['proxy'] }],
+)
+
+async function setup(component: typeof RouteFlow | typeof RouteFlowList, g = graph) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -30,7 +38,7 @@ async function setup(component: typeof RouteFlow | typeof RouteFlowList) {
     ],
   })
   await router.push('/')
-  const w = mount(component, { props: { graph, metric: 'rate' }, global: { plugins: [router] } })
+  const w = mount(component, { props: { graph: g, metric: 'rate' }, global: { plugins: [router] } })
   return { w, router }
 }
 
@@ -125,5 +133,26 @@ describe('RouteFlowList', () => {
     expect(hrefs).toContain('/connections?group=proxy')
     expect(hrefs).toContain('/connections?exit=hk-reality')
     expect(w.find('a.item.idle').text()).toContain('ss-legacy')
+  })
+})
+
+describe('a chain in the flow (spec 28 B9)', () => {
+  it('is an exit named with its hops, linking to its connections by hop', async () => {
+    const { w, router } = await setup(RouteFlow, relayGraph)
+    const node = w.findAll('g.node').find((n) => n.attributes('aria-label')!.startsWith('Exit via-home'))!
+    expect(node.attributes('aria-label')).toContain('Exit via-home (home-wg → hk-reality):')
+    expect(w.find('table').text()).toContain('via-home (home-wg → hk-reality)')
+    await node.trigger('mouseenter')
+    expect(w.get('[data-test="tt-hops"]').text()).toBe('home-wg → hk-reality')
+    await node.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ group: 'home-wg', exit: 'hk-reality' })
+  })
+
+  it('shows its hops in the ranked list on phones', async () => {
+    const { w } = await setup(RouteFlowList, relayGraph)
+    const item = w.findAll('a.item').find((a) => a.text().includes('via-home'))!
+    expect(item.get('[data-test="hops"]').text()).toBe('home-wg → hk-reality')
+    expect(item.attributes('href')).toBe('/connections?group=home-wg&exit=hk-reality')
   })
 })

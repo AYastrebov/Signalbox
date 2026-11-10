@@ -5,7 +5,7 @@ import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { metricOf, rankNodes } from '../../utils/flow'
 import { useSettingsStore } from '../../stores/settings'
 import { formatNumber, formatRate } from '../../utils/format'
-import { flowLink } from './flowLinks'
+import { flowLink, hopsText } from './flowLinks'
 
 // Below 768 px: the flow as three ranked lists with inline bars.
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
@@ -45,6 +45,7 @@ function width(n: FlowNode, max: number) {
             <span class="head">
               <span class="name">{{ n.name }}</span>
               <span v-if="n.protocol" class="protocol">{{ n.protocol }}</span>
+              <span v-if="n.hops" class="protocol" data-test="hops">{{ hopsText(n.hops) }}</span>
               <span class="value">{{ value(n) }}</span>
             </span>
             <span class="bar" aria-hidden="true"><span class="fill" :style="{ width: width(n, s.max) }" /></span>

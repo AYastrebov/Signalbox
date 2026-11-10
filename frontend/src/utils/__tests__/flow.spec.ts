@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFlow, pathOf, rankNodes, topDestinations, REJECT } from '../flow'
+import { buildFlow, pathOf, rankNodes, relayOf, relaysOf, topDestinations, REJECT } from '../flow'
 import { layoutFlow, DEFAULT_LAYOUT } from '../flowLayout'
 import type { Rate } from '../rates'
 import { conn } from './fixtures'
@@ -137,5 +137,70 @@ describe('trafficStats', async () => {
       up: { peak: 3, avg: 2, now: 2 },
     })
     expect(trafficStats([]).down).toEqual({ peak: 0, avg: 0, now: 0 })
+  })
+})
+
+// spec 28 B9: a group's chain member is a Relay node in /proxies, and a
+// connection through it lists the hops, never the Relay's name.
+describe('relays in the flow', () => {
+  // As shoes 0.3.7 reports a selector `picker` on the Relay `via-hops`
+  // (h1 → h2): each hop group followed, exit first, by the client it picked.
+  const proxies = {
+    picker: { type: 'Selector', all: ['via-hops', 'h1'] },
+    'via-hops': { type: 'Relay', all: ['h1', 'h2'] },
+    'via-three': { type: 'Relay', all: ['h1', 'h2', 'h3'] },
+    lonely: { type: 'Relay', all: ['h1', 'h2'] },
+    h1: { type: 'LoadBalance', all: ['client-2-1'] },
+    h2: { type: 'LoadBalance', all: ['client-3-1'] },
+    other: { type: 'Selector', all: ['via-three'] },
+    'client-2-1': { type: 'Socks5' },
+  }
+  const relays = relaysOf(proxies)
+  const chained = ['client-3-1', 'h2', 'client-2-1', 'h1', 'picker']
+
+  it('reads the Relay nodes with the groups that hold them', () => {
+    expect(relays).toEqual([
+      { name: 'via-hops', hops: ['h1', 'h2'], groups: ['picker'] },
+      { name: 'via-three', hops: ['h1', 'h2', 'h3'], groups: ['other'] },
+      { name: 'lonely', hops: ['h1', 'h2'], groups: [] },
+    ])
+  })
+
+  it('finds the chain a connection followed: its hops in order, under a group that has it', () => {
+    expect(relayOf(chained, relays)?.name).toBe('via-hops')
+    // The group's plain member, one hop: not the chain.
+    expect(relayOf(['client-2-1', 'h1', 'picker'], relays)).toBeNull()
+    // The hops in another order, or under a group that doesn't hold the chain.
+    expect(relayOf(['client-2-1', 'h1', 'client-3-1', 'h2', 'picker'], relays)).toBeNull()
+    expect(relayOf(['client-3-1', 'h2', 'client-2-1', 'h1', 'elsewhere'], relays)).toBeNull()
+    expect(relayOf(['DIRECT'], relays)).toBeNull()
+    expect(relayOf(chained, [])).toBeNull()
+  })
+
+  it('prefers the chain with the most hops', () => {
+    const both = relaysOf({ ...proxies, picker: { type: 'Selector', all: ['via-hops', 'via-three'] } })
+    expect(relayOf(['c', 'h3', 'client-3-1', 'h2', 'client-2-1', 'h1', 'picker'], both)?.name).toBe('via-three')
+  })
+
+  it('ends the path at the chain, with its hops and a filter that finds its connections', () => {
+    const a = conn({ id: 'a', chains: chained, upload: 1, download: 2, metadata: { inboundName: 'socks', type: 'Socks5' } })
+    const b = conn({ id: 'b', chains: ['client-2-1', 'h1', 'picker'], metadata: { inboundName: 'socks', type: 'Socks5' } })
+    const g = buildFlow([a, b], new Map(), [], relays)
+    expect(g.exits.map((n) => [n.name, n.count, n.hops, n.filter])).toEqual([
+      ['via-hops', 1, ['h1', 'h2'], { group: 'h1', exit: 'client-3-1' }],
+      ['client-2-1', 1, undefined, undefined],
+    ])
+    expect(g.paths.map((p) => [p.group, p.exit])).toEqual([
+      ['picker', 'via-hops'],
+      ['picker', 'client-2-1'],
+    ])
+    // Without the list (a failed /proxies), the chain shows by its last hop, as before.
+    expect(buildFlow([a], new Map()).exits.map((n) => n.name)).toEqual(['client-3-1'])
+  })
+
+  it('drops the exit from the filter when the last hop picked different clients', () => {
+    const a = conn({ id: 'a', chains: chained })
+    const b = conn({ id: 'b', chains: ['client-3-2', 'h2', 'client-2-1', 'h1', 'picker'] })
+    expect(buildFlow([a, b], new Map(), [], relays).exits[0].filter).toEqual({ group: 'h1' })
   })
 })

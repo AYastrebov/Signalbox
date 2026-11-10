@@ -6,7 +6,7 @@ import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { layoutFlow, DEFAULT_LAYOUT, type NodeBox } from '../../utils/flowLayout'
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatNumber, formatRate } from '../../utils/format'
-import { flowLink, columnLabel } from './flowLinks'
+import { flowLink, columnLabel, hopsText, nodeName } from './flowLinks'
 
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
 
@@ -37,10 +37,10 @@ function clip(text: string, max: number) {
 
 function ariaLabel(n: FlowNode) {
   const column = columnLabel(n.column)
-  if (n.idle) return t('dashboard.flow.nodeIdle', { column, name: n.name })
+  if (n.idle) return t('dashboard.flow.nodeIdle', { column, name: nodeName(n) })
   return t(
     'dashboard.flow.node',
-    { column, name: n.name, rate: rate(n.rate), n: formatNumber(n.count), bytes: formatBytes(n.bytes, settings.byteUnits) },
+    { column, name: nodeName(n), rate: rate(n.rate), n: formatNumber(n.count), bytes: formatBytes(n.bytes, settings.byteUnits) },
     n.count,
   )
 }
@@ -165,6 +165,7 @@ const tooltipStyle = computed(() => {
     <div v-if="activeBox" class="tooltip" :class="{ below: tooltipBelow }" :style="tooltipStyle" aria-hidden="true">
       <strong class="tt-name">{{ activeBox.node.name }}</strong>
       <span class="tt-kind">{{ columnLabel(activeBox.node.column) }}{{ activeBox.node.protocol ? ` · ${activeBox.node.protocol}` : '' }}</span>
+      <span v-if="activeBox.node.hops" class="tt-kind" data-test="tt-hops">{{ hopsText(activeBox.node.hops) }}</span>
       <template v-if="activeBox.node.idle">
         <span class="tt-row">{{ t('dashboard.flow.tooltip.none') }}</span>
       </template>
@@ -189,7 +190,7 @@ const tooltipStyle = computed(() => {
       <tbody>
         <tr v-for="b in layout.nodes.values()" :key="b.node.id">
           <td>{{ columnLabel(b.node.column) }}</td>
-          <td>{{ b.node.name }}</td>
+          <td>{{ nodeName(b.node) }}</td>
           <td>{{ b.node.idle ? t('dashboard.flow.idle') : rate(b.node.rate) }}</td>
           <td>{{ formatNumber(b.node.count) }}</td>
           <td>{{ formatBytes(b.node.bytes, settings.byteUnits) }}</td>
