@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "global_settings": {
+        "rule_cache_dir": "rule-cache"
+      }
+    },
+    {
+      "rule_source_group": "remote",
+      "rules": [
+        {
+          "url": "https://example.net/lists/ads.srs",
+          "download": {
+            "client_chain": "direct",
+            "bootstrap_url": "system"
+          },
+          "update_interval": "12h"
+        }
+      ]
+    },
+    {
+      "address": "127.0.0.1:20000",
+      "protocol": {
+        "type": "socks"
+      },
+      "rules": [
+        {
+          "masks": {
+            "rule_source_group": "remote"
+          },
+          "action": "block"
+        }
+      ]
+    }
+  ],
+  "expect": "remote cache unavailable; offline checks never download"
+}

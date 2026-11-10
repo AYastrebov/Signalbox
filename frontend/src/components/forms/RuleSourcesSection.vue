@@ -1,14 +1,16 @@
 <script setup lang="ts">
 // A rule-set group's files (`rule_source_group`, shoes 0.3.7; specs/27-protocol-forms.md,
-// "Stage 4", the rule-set files form): one card per file, in order, each a RuleSourceFields. shoes watches the files but not
+// "Stage 4", the rule-set files form): one card per source, in order, each a RuleSourceFields. shoes watches the files but not
 // under `--no-reload`, which is how the hub runs it (process.rs:916-926 at v0.3.7), so the
 // section says a replaced file needs Reload shoes. The panel doesn't upload files: the paths
-// are on the hub's machine.
+// are on the hub's machine. A source can also be a list shoes downloads (spec 28 B11), offered
+// once `global_settings.rule_cache_dir` is set; shoes refreshes those itself.
 import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj } from '../../forms/field-shape'
+import { isRemoteSource, newRemoteSource } from '../../forms/routing-rules'
 import { useCardList } from './card-list'
-import { pathOf, useProblems } from './context'
+import { pathOf, useForm, useProblems } from './context'
 import RuleSourceFields from './RuleSourceFields.vue'
 
 const props = defineProps<{
@@ -24,7 +26,15 @@ const cards = useCardList({ value: () => props.value, segments: () => props.segm
 // The list's own problems (empty, mixed); a single file's land on its card instead.
 const listProblems = useProblems(() => (cards.single.value ? [] : [pathOf(props.segments)]))
 
+const form = useForm()
+/** No cache folder is set, as far as the page knows: a download isn't offered, and the note says where to set one. */
+const needsCache = () => form.ruleCacheDir === null
+
 function legend(s: unknown, i: number): string {
+  if (isObj(s) && isRemoteSource(s)) {
+    const url = typeof s.url === 'string' ? s.url : ''
+    return url ? t('forms.ruleSource.legendUrl', { n: i + 1, url }) : t('forms.ruleSource.legendRemote', { n: i + 1 })
+  }
   const p = typeof s === 'string' ? s : isObj(s) && typeof s.path === 'string' ? s.path : ''
   return p ? t('forms.ruleSource.legendPath', { n: i + 1, path: p }) : t('forms.ruleSource.legend', { n: i + 1 })
 }
@@ -61,7 +71,14 @@ function legend(s: unknown, i: number): string {
     </fieldset>
     <div class="cards-add">
       <button type="button" class="ui-btn ui-btn--tinted" data-source-add @click="cards.add('')">{{ t('forms.ruleSource.add') }}</button>
+      <button v-if="!needsCache()" type="button" class="ui-btn ui-btn--tinted" data-source-add-remote @click="cards.add(newRemoteSource())">
+        {{ t('forms.ruleSource.addRemote') }}
+      </button>
     </div>
+    <p v-if="needsCache()" class="cards-help cards-note" data-source-needs-cache>
+      {{ t('forms.ruleSource.needsCache') }}
+      <RouterLink :to="{ name: 'global' }">{{ t('forms.ruleSource.needsCacheLink') }}</RouterLink>
+    </p>
   </section>
 </template>
 
@@ -86,6 +103,10 @@ function legend(s: unknown, i: number): string {
   margin-top: -8px;
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.cards-note {
+  margin-top: 0;
 }
 
 .cards-error {

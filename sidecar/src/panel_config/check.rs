@@ -79,15 +79,35 @@ impl Checker<'_> {
         rendered: &str,
         info: &CustomInfo,
     ) -> anyhow::Result<Result<Candidate, Problem>> {
-        let suffix = hex::encode(crate::accounts::random_bytes(4));
-        let candidate = Candidate(self.config_dir.join(format!("{CANDIDATE_PREFIX}{suffix}")));
-        {
-            let mut f = private_file(&candidate.0)
-                .await
-                .with_context(|| format!("writing {}", candidate.0.display()))?;
-            f.write_all(rendered.as_bytes()).await?;
-            f.sync_all().await?;
-        }
+        let candidate = self.write(rendered).await?;
+        Ok(self.check(&candidate, info).await?.map(|()| candidate))
+    }
+
+    /// Writes `rendered` as a candidate file, unchecked.
+    pub(super) async fn write(&self, rendered: &str) -> anyhow::Result<Candidate> {
+        let candidate = Candidate(self.candidate_path(""));
+        let mut f = private_file(&candidate.0)
+            .await
+            .with_context(|| format!("writing {}", candidate.0.display()))?;
+        f.write_all(rendered.as_bytes()).await?;
+        f.sync_all().await?;
+        Ok(candidate)
+    }
+
+    /// A fresh path beside the live file that `remove_stale_candidates`
+    /// would clean up.
+    pub(super) fn candidate_path(&self, suffix: &str) -> PathBuf {
+        let id = hex::encode(crate::accounts::random_bytes(4));
+        self.config_dir
+            .join(format!("{CANDIDATE_PREFIX}{id}{suffix}"))
+    }
+
+    /// Runs `shoes check` on a candidate file.
+    pub(super) async fn check(
+        &self,
+        candidate: &Candidate,
+        info: &CustomInfo,
+    ) -> anyhow::Result<Result<(), Problem>> {
         let shoes_problem = |message: String| Problem {
             source: ProblemSource::Shoes,
             line: None,
@@ -136,7 +156,7 @@ impl Checker<'_> {
         group.disarm();
         let status = status.context("waiting for shoes check")?;
         if status.success() {
-            return Ok(Ok(candidate));
+            return Ok(Ok(()));
         }
         let mut text = String::from_utf8_lossy(&stderr).into_owned();
         if text.trim().is_empty() {

@@ -835,7 +835,25 @@ function restartKeys(managed: ManagedEntry[], custom: string): string {
  */
 function impact(managed: ManagedEntry[], custom: string): CheckResult['impact'] {
   const restart = restartKeys(managed, custom) !== restartKeys(liveManaged(), state.customYaml)
-  return { kind: restart ? 'restart' : 'reload', dropped: [] }
+  // The mock's rule cache holds what the live rows already download (spec 28 B11).
+  const cached = remoteUrls(liveManaged())
+  const downloads = [...remoteUrls(managed)].some((url) => !cached.has(url))
+  return { kind: restart ? 'restart' : 'reload', dropped: [], downloads }
+}
+
+/** The URL of every remote rule-set source (`{url, download}`) in the enabled rows. */
+function remoteUrls(managed: ManagedEntry[]): Set<string> {
+  const out = new Set<string>()
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>
+      if (typeof o.url === 'string' && o.download && typeof o.download === 'object') out.add(o.url)
+      else Object.values(o).forEach(walk)
+    }
+  }
+  for (const row of managed) if (row.enabled) walk(row.entry)
+  return out
 }
 
 // ---- Generators ------------------------------------------------------------

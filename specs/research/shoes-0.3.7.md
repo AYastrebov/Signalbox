@@ -247,7 +247,7 @@ So a v0.3.6 file-only `rule_group` that a listener names directly in `rules:` wa
 - The supervisor then sees a `Servers ready` or `Reload rejected; …` that no apply asked for:
   - It can be taken as an in-flight apply's answer (`confirm.rs:58-66`).
   - A stray rejection sets `status.last_error` (`supervisor.rs:370`).
-- It only happens once a config has a remote source, which the panel cannot write today. **(unverified live)**
+- It only happens once a config has a remote source, which the panel writes since spec 28 B11. Checked live for B11 (2026-11-10): the self-reload prints the same `Servers ready` as a SIGHUP's reload, with nothing to tell them apart at the default log level; see spec 28, "What the live checks found".
 
 ### 2.2 `check` / `--dry-run`
 

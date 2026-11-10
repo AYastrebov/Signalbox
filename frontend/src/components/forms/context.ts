@@ -55,6 +55,12 @@ export interface FormContext {
    * TUN with no `dns` of its own inherits (validate.rs:315-321 at v0.3.7). Undefined when unset.
    */
   defaultDns: unknown
+  /**
+   * `global_settings.rule_cache_dir` from whichever source holds it: null when none is set,
+   * undefined when the page doesn't say. A remote rule-set source is offered only with one
+   * (spec 28 B11).
+   */
+  ruleCacheDir: string | null | undefined
   /** What the form only warns about (shoes accepts it): shown beside the field, never blocking a save. */
   warnings: Ref<FieldProblem[]>
 }
@@ -70,6 +76,7 @@ export interface FormEntries {
   servers?: Obj[]
   dirs?: HubDirs | null
   defaultDns?: unknown
+  ruleCacheDir?: string | null
 }
 
 export { problemId } from '../../forms/rules'
@@ -89,6 +96,7 @@ export function provideForm(root: Schema, side: Side, groups: FormEntries = {}):
     servers: groups.servers ?? [],
     dirs: groups.dirs ?? null,
     defaultDns: groups.defaultDns ?? undefined,
+    ruleCacheDir: groups.ruleCacheDir,
     submitted: shallowRef(false),
     problems: shallowRef([]),
     warnings: shallowRef([]),

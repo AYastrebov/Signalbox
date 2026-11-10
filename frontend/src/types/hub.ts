@@ -27,6 +27,12 @@ export type ImpactKind = 'none' | 'reload' | 'restart'
 export interface Impact {
   kind: ImpactKind
   dropped: string[]
+  /**
+   * The apply downloads a remote rule-set source shoes has no cached copy of (spec 28 B11): the
+   * hub checked the change without that source, and the apply takes as long as the download.
+   * Absent from a hub older than the field.
+   */
+  downloads?: boolean
 }
 
 export interface RevisionSummary {

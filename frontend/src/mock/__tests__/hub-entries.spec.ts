@@ -214,27 +214,37 @@ describe('mock hub entries: mutations', () => {
 
   it('cache path change is a restart', async () => {
     const check = (entry: object, id?: number) => send('POST', '/entries/check', { entry, id }, null)
-    expect((await check({ cache_file_path: 'a.json' })).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect((await check({ cache_file_path: 'a.json' })).body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
     expect((await add({ cache_file_path: 'a.json' })).status).toBe(200)
-    expect((await check({ cache_file_path: 'a.json' }, 1)).body.impact).toEqual({ kind: 'reload', dropped: [] })
-    expect((await check({ cache_file_path: 'b.json' }, 1)).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect((await check({ cache_file_path: 'a.json' }, 1)).body.impact).toEqual({ kind: 'reload', dropped: [], downloads: false })
+    expect((await check({ cache_file_path: 'b.json' }, 1)).body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
     // Turning the row off removes the path: the Disable review's check.
     const off = await send('POST', '/entries/check', { entry: { cache_file_path: 'a.json' }, id: 1, enabled: false }, null)
-    expect(off.body.impact).toEqual({ kind: 'restart', dropped: [] })
-    expect((await check(server('edge'))).body.impact).toEqual({ kind: 'reload', dropped: [] })
+    expect(off.body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
+    expect((await check(server('edge'))).body.impact).toEqual({ kind: 'reload', dropped: [], downloads: false })
     // The editor's check sees it too: adding one in the custom text is a restart.
     resetMockHub()
     await call('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
     const editor = await send('POST', '/config/check', { custom_yaml: '- cache_file_path: c.json\n' }, null)
-    expect(editor.body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect(editor.body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
   })
 
   it('a rule_cache_dir change is a restart; an NTP change reloads (spec 28 B3)', async () => {
     const check = (entry: object, id?: number) => send('POST', '/entries/check', { entry, id }, null)
     const settings = (extra: object) => ({ global_settings: { max_connections: 10, ...extra } })
     expect((await add(settings({}))).status).toBe(200)
-    expect((await check(settings({ ntp: { server: 'time.example:123' } }), 1)).body.impact).toEqual({ kind: 'reload', dropped: [] })
-    expect((await check(settings({ rule_cache_dir: '/var/lib/shoes-admin/rule-cache' }), 1)).body.impact).toEqual({ kind: 'restart', dropped: [] })
+    expect((await check(settings({ ntp: { server: 'time.example:123' } }), 1)).body.impact).toEqual({ kind: 'reload', dropped: [], downloads: false })
+    expect((await check(settings({ rule_cache_dir: '/var/lib/shoes-admin/rule-cache' }), 1)).body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
+  })
+
+  it('a remote rule-set source downloads on its first apply only (spec 28 B11)', async () => {
+    const check = (entry: object, id?: number) => send('POST', '/entries/check', { entry, id }, null)
+    const group = (url: string) => ({ rule_source_group: 'lists', rules: [{ url, download: { client_chain: 'direct', bootstrap_url: 'system' } }] })
+    expect((await check(group('https://example.net/a.srs'))).body.impact).toEqual({ kind: 'reload', dropped: [], downloads: true })
+    expect((await add(group('https://example.net/a.srs'))).status).toBe(200)
+    // Live now, so the mock's cache has it; a new URL downloads again.
+    expect((await check(group('https://example.net/a.srs'), 1)).body.impact.downloads).toBe(false)
+    expect((await check(group('https://example.net/b.srs'), 1)).body.impact.downloads).toBe(true)
   })
 
   it('accepts client groups and names their revisions', async () => {

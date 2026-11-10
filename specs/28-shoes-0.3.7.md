@@ -1,6 +1,6 @@
 # Spec 28 — shoes 0.3.7
 
-**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B in progress ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)): B1 to B8 done · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
+**Status:** stage A merged ([#89](https://github.com/AYastrebov/shoes-panel/pull/89), ships as 0.3.4); stage B in progress ([#88](https://github.com/AYastrebov/shoes-panel/issues/88)): B1 to B8 and B11 done · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
 
 The panel and the hub target shoes v0.3.7. What 0.3.7 accepts, with citations and the e2e run against the real binary: [research/shoes-0.3.7.md](research/shoes-0.3.7.md) (called "the research" below). Citations are `path:line` in shoes at tag `v0.3.7`. Never read shoes master for this spec.
 
@@ -220,7 +220,7 @@ Each item is its own PR after stage A, in this order. Sizes use the roadmap's le
 | B8 | `quic_socket_buffer` text | S | P3 | The default (now 8 MiB) comes from the schema. The help text says it also covers outbound QUIC and DoH3. *Done: the field already took the schema's 8 MiB default as its placeholder (tested against the schema). Its help now names every socket it sizes: QUIC listeners, QUIC exits (`socket_connector_impl.rs`) and DNS over H3 servers (`dns/proxy_runtime.rs`; shoes has no DoQ). It also says Linux caps the buffer at `net.core.rmem_max`/`wmem_max`, and shoes then logs one warning and keeps the smaller buffer (`socket_util.rs:150-177`).* |
 | B9 | `sniffProtocol` and Relay on the dashboard | S | P3 | A Connections column or detail row for `sniffProtocol`, and Relay nodes in the route flow. |
 | B10 | Nested conditions (`all`, `any`, `not`) | M | P3 | A tree editor in `ConditionList.vue`, replacing "Match as YAML" for these three. Spec 27 stage 4 kept them as YAML on purpose, so this comes last of the conditions work. |
-| B11 | Remote rule sources | L | P2 | Needs the pipeline change below. |
+| B11 | Remote rule sources | L | P2 | Needs the pipeline change below. *Done: see "As built" under the design below.* |
 
 **Remote rule sources (B11).** `shoes check` never downloads, and it refuses a remote source that has no cached copy (`src/rule_set/mod.rs:681-701`). A real reload fetches it (`src/process.rs:89-99`). So check-then-SIGHUP can't add one today. The design, my default:
 
@@ -231,6 +231,23 @@ Each item is its own PR after stage A, in this order. Sizes use the roadmap's le
 5. Later refreshes are shoes' own reloads, which stage A's supervisor change already ignores.
 
 Unverified, to check before building: what shoes does at **startup** when a remote source has no cache and the download fails. A hub restart in that state must not leave shoes down. If it would, the form requires a successful first apply (which fills the cache) before the row counts as applied.
+
+**What the live checks found** (the pinned 0.3.7 binary, SHA-checked, in a container; 2026-11-10):
+
+- **Startup.** With a remote source, no cached copy and an unreachable URL, shoes exits 1 ("rule bootstrap <cache path>: configured rule download chain failed; no direct fallback"), with or without `rule_cache_dir`. With the cached copy it starts offline. So the "first apply fills the cache" rule applies: an apply counts only once the cache holds the source.
+- **A reload that can't download** answers at once when the connection is refused: "Reload rejected; current servers retained: … rule bootstrap …", and shoes keeps running. One that can saves `<sha>.rules` in the cache folder before it prints `Servers ready`, and `shoes check` passes from then on.
+- **The stub.** An empty file passes `shoes check` only as Mihomo text with a behavior; an empty SRS, MRS or DAT is refused. So the stub is always `{path: <empty file>, format: mihomo_text, behavior: domain}`, whatever the source's own format.
+- **Self-reloads** print exactly what a SIGHUP's reload prints (`Starting …`, `Servers ready`), with nothing to tell them apart at the default log level, and they read the config files again. shoes handles one change at a time (`src/process.rs:882-1019`), so a SIGHUP that arrives during a self-reload is answered after it. The first `Servers ready` after an apply's SIGHUP can therefore be about the old file. "Wait for a line that follows the SIGHUP" is not enough.
+
+**As built.**
+
+- *Hub, `panel_config/remote.rs` and `pipeline.rs`.* The real `shoes check` runs first. Only when it fails with "remote cache unavailable" and the managed rows hold a remote source (`{url, download}`, at any depth) are the rows rendered again with every such source swapped for the stub, and checked. A source's own keys (`url`, `download`, `update_interval`, the format keys) are replaced; keys beside them (a flat source's `action`) stay. The candidate that is swapped in is the real text. Remote sources written by hand (the YAML editor, `main.yaml`) are not stubbed: they need a cached copy, as before. Without `rule_cache_dir` shoes' message is "remote rules unavailable in memory", and no stub is tried.
+- *The check's answer* carries `impact.downloads: true`, and the review dialog says the list is downloaded on apply, that it can take up to two minutes, and that the change was checked without it.
+- *Confirm.* An apply that downloads waits `download_confirm_timeout` (150 s) on a reload or a restart. On a reload, a `Servers ready` counts only once the real `shoes check` of the applied file passes, which it does when the cache holds every source; until then the wait goes on. A reload that answers but leaves no cache ends `unconfirmed`, with its reason.
+- *Self-reload race, any apply.* When the old file, the new file or `main.yaml` names a remote source (they all have `bootstrap_url`), a `Servers ready` waits `reload_settle` (2 s) for a second answer, and a refusal or an exit in that time is the answer. It costs such hubs 2 s per apply. A queued reload slower than that (it would have to download, which the rule above covers, or retire QUIC listeners for longer) can still be missed.
+- *Panel.* The rule-set group form's cards are files or downloads (`RuleSourceFields` shows either; `REMOTE_SOURCE_FIELDS`): URL, format (read from the URL's path), behavior, code, "Refresh every", and under More options attributes and the download's resolver (`bootstrap_url`) and route (`client_chain`, YAML, `direct` by default). **Add download** shows only when some source sets `rule_cache_dir`; otherwise a line links to the Global page. An existing download with no cache folder is flagged, not hidden. A remote source that names its own cache `path` opens the items as YAML. Field rules (`ruleSourceRules`): the URL (http or https, a host, no credentials or fragment, 8192 bytes), the interval (1s to 365d), both download keys, and a resolver that is `system`, a DNS URL with an IP, or a group name. The help says the first download needs `system` or an IP URL and `direct` or an inline server, since shoes takes named groups only once it has a cached copy (docs, routing/remote-sources). A flat remote source in a rule group still opens as YAML, as flat local ones do.
+- *Fixtures.* `stage4-refused/remote-source-uncached` (the form's output, refused by `shoes check` for the missing cache alone), `remote-source-credentials` and `remote-source-interval`. `remote_rule_source_with_real_shoes` (`sidecar/tests/e2e_config.rs`) runs the pipeline against the pinned shoes with a local HTTP server: the stub check, the apply after the download, the cache file, the real check passing afterwards, and a second source nothing serves rolling back. `tests/pipeline.rs` covers the same with the fake (`check-uncached`, `hup-download`, `hup-own-first`), plus an unrelated error caught by the stub check and both self-reload races.
+- *Not done.* A hub whose cache is deleted while the URL is unreachable can't start shoes; the supervisor's backoff retries and `/status` shows shoes' message. "Reload shoes" (`config/reload`) has no settle wait. The URL isn't treated as a secret, though it can carry a token in its query.
 
 ## Deferred
 
@@ -274,7 +291,7 @@ Each item says how it's checked.
 - [ ] Each item B1–B11 that ships adds its fields to the registry and removes its `COVERAGE_EXCEPTIONS` entries, with en and ru labels.
 - [ ] Each ships with fixtures that pass the pinned `shoes check` and refusals that match shoes' message.
 - [x] B5: a Hysteria2 and a TUIC exit, with Salamander and port hopping, pass `shoes check`. A native QUIC client at hop 1 is refused by the form and by shoes.
-- [ ] B11: adding a remote source on a hub without a cached copy applies after the download, and rolls back when the download fails. A stub check catches an unrelated error in the same apply.
+- [x] B11: adding a remote source on a hub without a cached copy applies after the download, and rolls back when the download fails. A stub check catches an unrelated error in the same apply.
 
 ## Implementation steps (stage A)
 
@@ -320,6 +337,6 @@ B11 also changes the pipeline (stub check, the longer confirm) and gets a hub te
 
 **Owner answers (2026-11-08):**
 
-1. **Remote sources at startup.** No preference. B11 starts by running the pinned binary with an uncached source it can't fetch, and builds on what it does: if shoes starts without the source, B11 needs no extra rule; if it exits, B11 adds the "first apply fills the cache" rule.
-2. **Self-reloads during an apply.** Unsure, so B11 checks it live before relying on it. Until then, a remote-source refresh that lands in an apply's confirm window counts as that apply's answer (the argument above), and B11's acceptance includes a test that triggers one on purpose and confirms the outcome is still truthful. If it isn't, the confirm step waits for a reload line that follows the apply's own SIGHUP.
+1. **Remote sources at startup.** *Checked: shoes exits, so B11 has the "first apply fills the cache" rule (see "What the live checks found").* No preference. B11 starts by running the pinned binary with an uncached source it can't fetch, and builds on what it does: if shoes starts without the source, B11 needs no extra rule; if it exits, B11 adds the "first apply fills the cache" rule.
+2. **Self-reloads during an apply.** *Checked: the outcome wasn't truthful as it stood, and a line that follows the SIGHUP can still be the self-reload's; B11 adds the cache rule and the settle wait instead.* Unsure, so B11 checks it live before relying on it. Until then, a remote-source refresh that lands in an apply's confirm window counts as that apply's answer (the argument above), and B11's acceptance includes a test that triggers one on purpose and confirms the outcome is still truthful. If it isn't, the confirm step waits for a reload line that follows the apply's own SIGHUP.
 3. **Release pairing.** Stage A ships as a patch release, 0.3.4.

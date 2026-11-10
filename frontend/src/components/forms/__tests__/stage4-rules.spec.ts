@@ -25,7 +25,7 @@ const EXITS = new Map<string, Entry>([
   ['de', socks('de')],
 ])
 
-type Extra = Partial<{ ruleGroups: Map<string, Entry>; dirs: { config: string; data: string }; fresh: boolean; kind: 'rule_group' | 'rule_source_group' }>
+type Extra = Partial<{ ruleGroups: Map<string, Entry>; dirs: { config: string; data: string }; fresh: boolean; kind: 'rule_group' | 'rule_source_group'; ruleCacheDir: string | null }>
 function mountGroup(entry: Entry, extra: Extra = {}) {
   const wrapper = mount(EntryForm, {
     props: {
@@ -286,7 +286,47 @@ describe('the rule-set files form', () => {
     expect((last(w)!.rules as unknown[])[1]).toBe('/srv/rules/ads.txt')
   })
 
-  it('a rule-set group with an expression or a remote source opens its items as YAML, unchanged', async () => {
+  it('a download is a card of its own, added once a rule cache folder is set (spec 28 B11)', async () => {
+    // No cache folder: the form offers files only, and says where to set one.
+    const bare = mountGroup({ rule_source_group: 'lists', rules: ['a.srs'] }, { ruleCacheDir: null })
+    expect(bare.find('[data-source-add-remote]').exists()).toBe(false)
+    expect(bare.get('[data-source-needs-cache]').text()).toContain('rule cache folder')
+    bare.unmount()
+
+    const w = mountGroup({ rule_source_group: 'lists', rules: ['a.srs'] }, { ruleCacheDir: 'rule-cache' })
+    expect(w.find('[data-source-needs-cache]').exists()).toBe(false)
+    await w.get('[data-source-add-remote]').trigger('click')
+    const download = { client_chain: 'direct', bootstrap_url: 'system' }
+    expect((last(w)!.rules as unknown[])[1]).toEqual({ url: '', download })
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.1.url', 'forms.problem.required']])
+    // A URL, not a path; the format is read from the URL's path.
+    expect(w.find('[data-source="1"] [data-source-path]').exists()).toBe(false)
+    await w.get(`${field('rules.1.url')} input`).setValue('https://example.net/lists/ads.txt?v=2')
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.1.behavior', 'forms.problem.rule.sourceBehaviorRequired']])
+    await w.get('[data-source="1"] [data-source-behavior]').setValue('domain')
+    await w.get(`${field('rules.1.update_interval')} input`).setValue('12h')
+    expect((last(w)!.rules as unknown[])[1]).toEqual({ url: 'https://example.net/lists/ads.txt?v=2', download, behavior: 'domain', update_interval: '12h' })
+    expect(problems(w)).toEqual([])
+    expect(w.get('[data-source="1"] legend').text()).toBe('Download 2 · https://example.net/lists/ads.txt?v=2')
+    // The download's two keys sit under More options.
+    expect(w.find(field('rules.1.download.bootstrap_url')).exists()).toBe(true)
+  })
+
+  it('an existing download without a cache folder is flagged, not hidden', () => {
+    const rules = [{ url: 'https://example.net/a.srs', download: { client_chain: 'direct', bootstrap_url: 'system' } }]
+    const w = mountGroup({ rule_source_group: 'lists', rules }, { ruleCacheDir: null })
+    expect(w.findAll('[data-source]')).toHaveLength(1)
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.0.url', 'forms.problem.rule.sourceNeedsCache']])
+  })
+
+  it('a remote source that names its cache file opens the items as YAML', () => {
+    const rules = [{ url: 'https://example.net/a.srs', path: 'rule-cache/a.srs', download: { client_chain: 'direct', bootstrap_url: 'system' } }]
+    const w = mountGroup({ rule_source_group: 'lists', rules }, { ruleCacheDir: 'rule-cache' })
+    expect(w.find('[data-source]').exists()).toBe(false)
+    expect(w.find(field('rules')).exists()).toBe(true)
+  })
+
+  it('a rule-set group with an expression opens its items as YAML, unchanged', async () => {
     const entry = { rule_source_group: 'mix', rules: ['ads.srs', { rule_source_group: 'other' }] }
     const w = mountGroup(entry, { ruleGroups: new Map([['other', { rule_source_group: 'other', rules: ['o.srs'] }]]) })
     expect(w.find('[data-source]').exists()).toBe(false)

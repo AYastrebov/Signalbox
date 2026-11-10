@@ -99,6 +99,13 @@ case "$mode" in
   check)
     # check <main> <panel>: a dry run of the candidate panel file.
     panel="$3"
+    # `# fake: check-uncached <file>`: as shoes 0.3.7 with a remote rule
+    # source (anything naming `bootstrap_url`) whose cache <file> is missing.
+    cache=$(sed -n 's/^# fake: check-uncached //p' "$panel" | head -n 1)
+    if [ -n "$cache" ] && [ ! -e "$cache" ] && grep -q 'bootstrap_url' "$panel"; then
+      echo "shoes: Could not validate config files [\"$panel\"]: rule source group lists: rule source $cache: remote cache unavailable; offline checks never download; daemon startup can fetch missing caches: No such file or directory (os error 2)" >&2
+      exit 1
+    fi
     msg=$(sed -n 's/^# fake: check-fail //p' "$panel" | head -n 1)
     if [ -n "$msg" ]; then
       echo "shoes: $panel: config[0]: $msg" >&2
@@ -144,7 +151,24 @@ case "$mode" in
       echo "$hups" > "$panel.hups"
       delay=$(sed -n 's/^# fake: hup-late //p' "$panel" | head -n 1)
       refuse=$(sed -n 's/^# fake: hup-late-rejected //p' "$panel" | head -n 1)
-      if [ -n "$delay" ]; then
+      download=$(sed -n 's/^# fake: hup-download //p' "$panel" | head -n 1)
+      # `# fake: hup-own-first`: a reload of its own was under way, read
+      # from the old file: its `Servers ready` comes first, then this
+      # SIGHUP's answer.
+      if has hup-own-first; then
+        echo "Servers ready"
+        sleep 0.3
+      fi
+      if [ -n "$download" ]; then
+        # `# fake: hup-download <seconds> <file>`: downloads for that long,
+        # saves the cache <file>, then answers.
+        (
+          sleep "${download%% *}" >/dev/null 2>&1
+          : > "${download#* }"
+          echo "Servers ready"
+        ) &
+        late=$!
+      elif [ -n "$delay" ]; then
         # Answers after <delay> seconds, from the background, so this shell
         # keeps handling signals meanwhile.
         (

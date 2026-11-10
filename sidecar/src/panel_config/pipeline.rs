@@ -20,6 +20,7 @@ use super::disk::DiskState;
 use super::files::{private_file, read_or_empty};
 use super::managed::{ManagedEntry, render_managed};
 use super::names::name_clashes;
+use super::remote::{self, StubFile};
 use super::render::{
     CustomInfo, HEADER, MARKER, redact_main_yaml, render, rendered_hash, validate_custom,
 };
@@ -54,6 +55,14 @@ pub struct PipelineTiming {
     /// After a run ended `unconfirmed`, how long the next run first waits
     /// for that earlier run's late answer before it reads any state.
     pub late_confirm_grace: Duration,
+    /// The confirm timeout of an apply that downloads a remote rule source:
+    /// shoes gives a download 120 s (src/rule_updater/mod.rs:27-33 at
+    /// v0.3.7).
+    pub download_confirm_timeout: Duration,
+    /// With a remote rule source in the old or the new file, how long a
+    /// reload's `Servers ready` waits for a second answer (see
+    /// `Inner::confirm_reload`).
+    pub reload_settle: Duration,
 }
 
 impl PipelineTiming {
@@ -64,6 +73,8 @@ impl PipelineTiming {
             batch_window,
             disk_poll: Duration::from_secs(2),
             late_confirm_grace: Duration::from_secs(2),
+            download_confirm_timeout: Duration::from_secs(150),
+            reload_settle: Duration::from_secs(2),
         }
     }
 }
@@ -335,6 +346,36 @@ impl Pipeline {
 }
 
 /// A revision that holds the disk text as it is.
+/// A checked candidate, and whether applying it downloads (see
+/// `Inner::shoes_check`).
+struct Checked {
+    candidate: Candidate,
+    downloads: bool,
+}
+
+/// What `shoes check` needs beside the rendered text.
+struct CheckInput<'a> {
+    plan: Option<&'a StubPlan>,
+    info: &'a CustomInfo,
+    managed_items: u32,
+}
+
+/// What a stub check renders from: the rows and the custom text of a
+/// request whose rows have a remote rule source.
+struct StubPlan {
+    rows: Vec<ManagedEntry>,
+    custom: String,
+}
+
+impl StubPlan {
+    fn of(rows: &[ManagedEntry], custom: &str) -> Option<Self> {
+        remote::rows_have_remote(rows).then(|| StubPlan {
+            rows: rows.to_vec(),
+            custom: custom.to_owned(),
+        })
+    }
+}
+
 fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
     NewRevision {
         actor: actor.to_owned(),
@@ -668,7 +709,7 @@ impl Inner {
         let info = validate_custom(custom).map_err(ApplyError::Invalid)?;
         let revision = live.map(|r| r.summary);
         // The candidate is a copy of the live file; dropping it removes it.
-        if let Err(problem) = self.shoes_check(&disk, &info, items).await? {
+        if let Err(problem) = self.shoes_check(&disk, None, &info, items).await? {
             let message = problem.message.clone();
             return Ok(ApplyResult {
                 outcome: ApplyOutcome::CheckFailed,
@@ -688,7 +729,7 @@ impl Inner {
             confirm
         } else {
             drop(window);
-            self.restart(None).await?
+            self.restart(None, self.timing.confirm_timeout).await?
         };
         let (outcome, shoes_message) = match confirm {
             Confirm::Ready => (ApplyOutcome::Applied, None),
@@ -751,22 +792,27 @@ impl Inner {
             });
         }
         let rendered = render(&render_managed(&rows), custom);
-        if let Err(problem) = self
-            .shoes_check(&rendered, &info, managed_items(&rows))
+        let plan = StubPlan::of(&rows, custom);
+        let downloads = match self
+            .shoes_check(&rendered, plan.as_ref(), &info, managed_items(&rows))
             .await?
         {
-            return Ok(CheckResult {
-                ok: false,
-                problems: vec![problem],
-                impact: None,
-            });
-        }
+            Ok(checked) => checked.downloads,
+            Err(problem) => {
+                return Ok(CheckResult {
+                    ok: false,
+                    problems: vec![problem],
+                    impact: None,
+                });
+            }
+        };
         let old = match live {
             Some(r) => r.rendered_yaml,
             None => read_or_empty(&self.path(PANEL_FILE)).await?,
         };
         let main = read_or_empty(&self.path(MAIN_FILE)).await?;
         let mut impact = super::impact::impact(&old, &rendered, &main);
+        impact.downloads = downloads;
         // An apply restarts shoes that isn't running and ready.
         if impact.kind != ImpactKind::None
             && self.deps.supervisor.status().state != ShoesState::Ready
@@ -783,21 +829,57 @@ impl Inner {
     /// Writes `rendered` as a candidate and runs `shoes check` on it. On
     /// success the candidate is returned for the swap; otherwise it's removed
     /// and the problem returned.
+    ///
+    /// When shoes refuses only because a remote rule source has no cached
+    /// copy, and the managed rows have remote sources (`plan`), the rows are
+    /// checked again with every remote source swapped for an empty local
+    /// file. That passing, the candidate is the real text, unchecked as far
+    /// as those sources go, and `downloads` is set: shoes fetches them when
+    /// it loads the file.
     async fn shoes_check(
         &self,
         rendered: &str,
+        plan: Option<&StubPlan>,
         info: &CustomInfo,
         managed_items: u32,
-    ) -> anyhow::Result<Result<Candidate, Problem>> {
-        Checker {
+    ) -> anyhow::Result<Result<Checked, Problem>> {
+        let main_file = self.path(MAIN_FILE);
+        let checker = Checker {
             shoes_bin: &self.deps.shoes_bin,
             config_dir: &self.deps.config_dir,
-            main_file: &self.path(MAIN_FILE),
+            main_file: &main_file,
             timeout: self.timing.check_timeout,
             managed_items,
+        };
+        let problem = match checker.run(rendered, info).await? {
+            Ok(candidate) => {
+                return Ok(Ok(Checked {
+                    candidate,
+                    downloads: false,
+                }));
+            }
+            Err(problem) => problem,
+        };
+        let Some(plan) = plan.filter(|_| problem.message.contains(remote::UNCACHED)) else {
+            return Ok(Err(problem));
+        };
+        // shoes wants an absolute path for a source named in a file it
+        // didn't declare the directory of.
+        let stub = StubFile(std::path::absolute(checker.candidate_path(".stub"))?);
+        private_file(&stub.0)
+            .await
+            .with_context(|| format!("writing {}", stub.0.display()))?;
+        let Some(rows) = remote::stub_rows(&plan.rows, &stub.0) else {
+            return Ok(Err(problem));
+        };
+        let stubbed = render(&render_managed(&rows), &plan.custom);
+        if let Err(problem) = checker.run(&stubbed, info).await? {
+            return Ok(Err(problem));
         }
-        .run(rendered, info)
-        .await
+        Ok(Ok(Checked {
+            candidate: checker.write(rendered).await?,
+            downloads: true,
+        }))
     }
 
     /// One apply run. Every check that can refuse the request happens here,
@@ -828,6 +910,7 @@ impl Inner {
             return Err(ApplyError::Invalid(clashes));
         }
         let rendered = render(&render_managed(&rows), &req.custom_yaml);
+        let plan = StubPlan::of(&rows, &req.custom_yaml);
         let items = managed_items(&rows);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash && mode != RunMode::Import {
@@ -885,7 +968,17 @@ impl Inner {
         // It is recorded as interrupted rather than guessed at; `finish`
         // then records whatever file is on disk, so nothing reads as drift.
         let attempted = self
-            .attempt(id, &disk, &running, &rendered, &info, items)
+            .attempt(
+                id,
+                &disk,
+                &running,
+                &rendered,
+                CheckInput {
+                    plan: plan.as_ref(),
+                    info: &info,
+                    managed_items: items,
+                },
+            )
             .await;
         let recorded = match &attempted {
             Ok((outcome, _, message)) => {
@@ -991,11 +1084,18 @@ impl Inner {
         old: &str,
         running: &Running,
         rendered: &str,
-        info: &CustomInfo,
-        managed_items: u32,
+        check: CheckInput<'_>,
     ) -> anyhow::Result<(Outcome, Vec<Problem>, Option<String>)> {
-        let candidate = match self.shoes_check(rendered, info, managed_items).await? {
-            Ok(candidate) => candidate,
+        let CheckInput {
+            plan,
+            info,
+            managed_items,
+        } = check;
+        let checked = match self
+            .shoes_check(rendered, plan, info, managed_items)
+            .await?
+        {
+            Ok(checked) => checked,
             Err(problem) => {
                 let message = problem.message.clone();
                 return Ok((Outcome::CheckFailed, vec![problem], Some(message)));
@@ -1007,7 +1107,19 @@ impl Inner {
             == ImpactKind::Restart
             || sup.status().state != ShoesState::Ready;
         let (old_hash, new_hash) = (rendered_hash(old), rendered_hash(rendered));
-        let had_prev = self.swap(&candidate.0, &new_hash, &old_hash).await?;
+        let had_prev = self
+            .swap(&checked.candidate.0, &new_hash, &old_hash)
+            .await?;
+        let timeout = if checked.downloads {
+            self.timing.download_confirm_timeout
+        } else {
+            self.timing.confirm_timeout
+        };
+        // shoes with a remote source reloads on its own when one refreshes.
+        let settle = [running.text.as_str(), rendered, main.as_str()]
+            .iter()
+            .any(|text| remote::mentions_remote(text));
+        let mut reloaded_uncached = false;
 
         // The window and the subscription come before the signal, so no
         // answer is missed or taken as unprompted. A restart opens its own.
@@ -1015,21 +1127,34 @@ impl Inner {
         let mut rx = sup.subscribe();
         let confirm = if !restart && sup.reload().is_ok() {
             let exit = |code| exit_message(sup, code);
-            let confirm = await_reload(&mut rx, self.timing.confirm_timeout, &exit).await?;
+            // The real check passes once the cache holds every source.
+            let recheck = checked.downloads.then_some((rendered, info, managed_items));
+            let (confirm, uncached) = self
+                .confirm_reload(&mut rx, timeout, settle, &exit, recheck)
+                .await?;
+            reloaded_uncached = uncached;
             self.leave_outstanding(&confirm, Some(id), rx, window);
             confirm
         } else {
             drop(window);
-            self.restart(Some(id)).await?
+            self.restart(Some(id), timeout).await?
         };
         Ok(match confirm {
             Confirm::Ready => (Outcome::Applied, Vec::new(), None),
+            Confirm::Silent if reloaded_uncached => (
+                Outcome::Unconfirmed,
+                Vec::new(),
+                Some(format!(
+                    "shoes reloaded, but {} later its rule cache has no copy of the remote rule source; it may be running the new file",
+                    human(timeout)
+                )),
+            ),
             Confirm::Silent => (
                 Outcome::Unconfirmed,
                 Vec::new(),
                 Some(format!(
                     "shoes did not confirm the change within {}; it may be running the new file",
-                    human(self.timing.confirm_timeout)
+                    human(timeout)
                 )),
             ),
             Confirm::Rejected(msg) => {
@@ -1065,7 +1190,7 @@ impl Inner {
                 } else {
                     self.restore(had_prev, &old_hash).await
                 };
-                let restarted = self.restart(None).await;
+                let restarted = self.restart(None, self.timing.confirm_timeout).await;
                 written?;
                 let after = match restarted? {
                     Confirm::Ready => "Servers ready".to_string(),
@@ -1088,6 +1213,65 @@ impl Inner {
         })
     }
 
+    /// shoes' answer to a SIGHUP, read past the answers that can't be it.
+    ///
+    /// shoes with a remote rule source reloads on its own when one refreshes,
+    /// from the file on disk, and prints the same lines as for a SIGHUP; a SIGHUP
+    /// that arrives meanwhile is handled next (src/process.rs:882-1019 at
+    /// v0.3.7, one loop). So the first `Servers ready` after the signal may be
+    /// that reload's, read from the old file. Two rules keep the outcome true:
+    ///
+    /// - while the apply downloads a source, a `Servers ready` counts only once
+    ///   the cache holds it (shoes saves it before that line), which `recheck`,
+    ///   the file's own `shoes check`, then passes; the wait goes on otherwise;
+    /// - with `settle`, a `Servers ready` waits `reload_settle` for a second
+    ///   answer, and a refusal or an exit then is the answer.
+    ///
+    /// Returns the answer, and whether a `Servers ready` was passed over for an
+    /// empty cache.
+    async fn confirm_reload(
+        &self,
+        rx: &mut broadcast::Receiver<SupervisorEvent>,
+        timeout: Duration,
+        settle: bool,
+        exit_message: &(dyn Fn(Option<i32>) -> String + Sync),
+        recheck: Option<(&str, &CustomInfo, u32)>,
+    ) -> anyhow::Result<(Confirm, bool)> {
+        let deadline = Instant::now() + timeout;
+        let mut uncached = false;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match await_reload(rx, left, exit_message).await? {
+                Confirm::Ready => {
+                    let cached = match recheck {
+                        Some((rendered, info, items)) => {
+                            let checked = self.shoes_check(rendered, None, info, items);
+                            checked.await?.is_ok()
+                        }
+                        None => true,
+                    };
+                    if cached {
+                        break;
+                    }
+                    uncached = true;
+                }
+                other => return Ok((other, uncached)),
+            }
+        }
+        if settle {
+            let deadline = Instant::now() + self.timing.reload_settle;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                match await_reload(rx, left, exit_message).await? {
+                    Confirm::Silent => break,
+                    Confirm::Ready => {}
+                    other => return Ok((other, false)),
+                }
+            }
+        }
+        Ok((Confirm::Ready, false))
+    }
+
     /// Whether the file on disk holds `text`.
     async fn disk_is(&self, text: &str) -> bool {
         read_or_empty(&self.path(PANEL_FILE))
@@ -1097,14 +1281,14 @@ impl Inner {
 
     /// Restarts shoes and waits for the new child's answer. `revision` is
     /// the one a late `Servers ready` would confirm, if any.
-    async fn restart(&self, revision: Option<i64>) -> anyhow::Result<Confirm> {
+    async fn restart(&self, revision: Option<i64>, timeout: Duration) -> anyhow::Result<Confirm> {
         let sup = &self.deps.supervisor;
         // Window and subscription first, so no answer is missed.
         let window = sup.apply_window();
         let mut rx = sup.subscribe();
         let killed = sup.restart_now();
         let exit = |code| exit_message(sup, code);
-        let confirm = await_restart(&mut rx, self.timing.confirm_timeout, killed, &exit).await?;
+        let confirm = await_restart(&mut rx, timeout, killed, &exit).await?;
         self.leave_outstanding(&confirm, revision, rx, window);
         Ok(confirm)
     }
