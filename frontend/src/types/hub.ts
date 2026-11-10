@@ -71,6 +71,29 @@ export interface CheckResult {
   impact: Impact | null
 }
 
+/** One share link of a listener (spec 29; the hub's `share.rs`). A link is a credential. */
+export interface ShareLink {
+  /** Which credential of the listener it is (a target's name, a user's); empty when there is one. */
+  label: string
+  /** The link's scheme: `vless`, `trojan`, `hysteria2`, … */
+  protocol: string
+  uri: string
+  /** Parameters the hub chose rather than read from the entry: `fp`, `sni`. */
+  assumed: string[]
+}
+
+/** A credential the hub has no link for, with a stable reason code. */
+export interface ShareUnsupported {
+  label: string
+  protocol: string
+  reason: string
+}
+
+export interface ShareResult {
+  links: ShareLink[]
+  unsupported: ShareUnsupported[]
+}
+
 export interface ApplyResult {
   outcome: ApplyOutcome
   revision: RevisionSummary | null

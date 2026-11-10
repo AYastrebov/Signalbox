@@ -1,6 +1,7 @@
 // A panel row's More menu on every entries page (specs/27-protocol-forms.md, "Pages"): the
 // actions besides Edit, in one order everywhere. Enable or Disable, Move up and Move down where
-// the page orders its rows, Reload shoes where shoes reads a file of the row's, Edit as YAML,
+// the page orders its rows, Reload shoes where shoes reads a file of the row's, Share for a
+// listener (spec 29), Edit as YAML,
 // then Delete, destructive and last. An action that can't run now stays in place, unavailable
 // (Move up on the first row; Edit as YAML on a disabled row, with the reason).
 import type { ComposerTranslation } from 'vue-i18n'
@@ -8,6 +9,8 @@ import type { ActionMenuItem } from '../common/ActionMenu.vue'
 import type { EntryAction } from '../../composables/useEntriesReview'
 
 export type RowMenuAction = EntryAction | 'reload'
+/** The Listeners page's menu also offers Share (spec 29). */
+export type ListenerMenuAction = RowMenuAction | 'share'
 
 export interface RowMenuOptions {
   /** The row is disabled: it offers Enable, and no Edit as YAML or Reload shoes. */
@@ -31,5 +34,17 @@ export function rowMenuItems(t: ComposerTranslation, o: RowMenuOptions): ActionM
     { id: 'toYaml', label: t('listeners.actions.toYaml'), disabled: o.off, hint: o.off ? t('listeners.toYamlDisabled') : undefined, test: 'action-to-yaml' },
     { id: 'delete', label: t('listeners.actions.delete'), danger: true, test: 'action-delete' },
   )
+  return items
+}
+
+/**
+ * A listener's menu: the same items, with Share ahead of Edit as YAML when the hub makes share
+ * links for the row. A disabled listener isn't running, so there is nothing to connect to.
+ */
+export function listenerMenuItems(t: ComposerTranslation, o: RowMenuOptions & { share: boolean }): ActionMenuItem<ListenerMenuAction>[] {
+  const items: ActionMenuItem<ListenerMenuAction>[] = rowMenuItems(t, o)
+  if (!o.share) return items
+  const at = items.findIndex((i) => i.id === 'toYaml')
+  items.splice(at, 0, { id: 'share', label: t('listeners.actions.share'), disabled: o.off, hint: o.off ? t('listeners.shareDisabled') : undefined, test: 'action-share' })
   return items
 }
