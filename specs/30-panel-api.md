@@ -1,0 +1,176 @@
+# Spec 30 — Panel API and MCP
+
+**Status:** proposed · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+
+The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
+
+## Goal
+
+Scripts and AI agents manage a hub without a browser:
+
+- an operator creates a named **API token** in Settings, sees it once, and can make it read-only or revoke it;
+- the hub's existing `/api/v1` routes accept that token, are described by an **OpenAPI** document the hub serves, and the panel's hub types are generated from it;
+- an optional **MCP server** on the hub lets an agent read status and logs, list and change listeners, exits, routing, certificates and global settings, reload shoes and restore revisions, through the same checks, revisions and audit as the panel.
+
+## Non-goals
+
+- Users and per-user tokens (M4). Every token belongs to the one admin account.
+- OAuth, token expiry dates, IP allowlists. The 401 leaves room for OAuth (see "Auth").
+- MCP over stdio or SSE, and MCP sessions. One transport: stateless Streamable HTTP.
+- Managing tokens with a token. Tokens are created and revoked only from a signed-in session.
+- A public Swagger UI page. The document is served; viewers are the reader's choice.
+
+## Anti-goals
+
+- **A read-only token that can read secrets.** awg-manager's first read-only scope still reached its config-export tools, which hand out private keys (its 1f5f216e). Here a read token gets every entry with its secrets replaced, and can't call Share, `generate` or a write.
+- **A scope that widens on downgrade.** awg-manager stored a new `readOnly` field without bumping the file version, so an older build dropped it on the next write and turned the key into full access. Here a token's scope is a row value with a scope version, and the hub refuses tokens whose version it doesn't know (see "Tokens").
+- **A cookie that authenticates a token client, or a token that rides on a browser.** A request with an `Authorization` header is judged by that header alone; the cookie is ignored. The hub sends no CORS headers, so a page elsewhere can't send one.
+- **MCP tools that call the HTTP API.** Tools call the same service layer as the handlers, so there is one place each rule lives.
+- **The controller secret in any response.** As today.
+
+## The hub today
+
+From an inventory of `sidecar/src` on master (958d3bf):
+
+- **One auth seam.** Every protected handler takes the `Session` extractor (`http/auth.rs:79-104`); there is no router-level middleware. The proxy also keeps `session.raw_token` to re-check the session every 15 s and close WebSockets when it ends.
+- **The same-origin guard** (`auth.rs:304-326`) applies to non-GET/HEAD requests under `/<p>/api/`. It refuses a mismatched `Origin`, `Sec-Fetch-Site: cross-site`, and a body that isn't JSON. A request without `Origin` (curl) passes.
+- **The login limiter** is per peer IP, 5 tries in 15 minutes, with no `X-Forwarded-For`.
+- **`If-Match`** (`"<id>"`, `"0"` for none; 428 when missing, 412 when stale) guards `PUT /config`, reload, restore and every entries write.
+- **Audit** (`accounts::audit`) records an actor (the session's username) and an action (`config_*`, `entry_*`, `login*`, `password_*`). Share and generate are never audited.
+- **Entries are returned in full.** `GET /entries` returns every row with passwords, UUIDs and private keys as written; only the controller secret in `main.yaml` is masked. That's fine for the admin's own browser and wrong for a read token.
+- **Lists.** Revisions paginate (`before`, `limit`, at most 100). `GET /entries` returns everything.
+- **Service seams.** `Pipeline` (`check`, `apply`, `reload`, `view`, `status`, `resolve_drift`), `store` (revisions), `share::share`, `generate::generate`. The entries logic (building the next managed rows and custom text, add, replace, remove, move, adopt, to-yaml) is private to `http/entries.rs`, and the apply-result-to-audit mapping is `pub(super)` in `http/apply_response.rs`.
+- **Migrations** are at version 3 (`0003_managed.sql`).
+
+## Tokens
+
+**Format.** `shp_` followed by 32 random bytes in unpadded base64url (47 characters). The prefix makes a leaked token recognisable to a scanner and to the operator. The plaintext appears once, in the response that creates it.
+
+**Storage.** Migration 4 adds:
+
+```sql
+CREATE TABLE api_tokens (
+  id            INTEGER PRIMARY KEY,
+  name          TEXT NOT NULL,             -- 1..64 chars, no control characters, unique
+  token_hash    BLOB NOT NULL UNIQUE,      -- SHA-256 of the whole token
+  scope         TEXT NOT NULL,             -- 'read' | 'admin'
+  scope_version INTEGER NOT NULL,          -- 1; see below
+  created_at    INTEGER NOT NULL,
+  last_used_at  INTEGER                    -- at most one write a minute per token
+);
+CREATE TABLE hub_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- 'mcp_enabled'
+```
+
+SHA-256 without a KDF is enough for 256 random bits; the lookup is by hash, so there is no per-row compare loop. Revoking deletes the row. A token that's lost can't be shown again, only replaced.
+
+**Scopes.** `read`: every GET route except the ones that hand out credentials, entries with secrets masked (see "Secrets"), GET only through the controller proxy, and the read-only MCP tools. `admin`: everything a signed-in session can do except managing tokens and changing the password. `scope_version` is 1 for both. A build that meets a version it doesn't know refuses the token (401, logged once a minute), rather than guessing: a later build that adds a scope can't have its tokens widened by an older one. The refused database rule (`db.rs`, newer `user_version`) already covers whole-database downgrades; this covers the row.
+
+**Last used** is written at most once a minute per token, from the request path, without blocking the response. It answers "is this token still in use", as in awg-manager.
+
+**Routes** (session only; a token gets 403):
+
+| | |
+|---|---|
+| `GET /api/v1/tokens` | id, name, scope, created, last used. Never the hash. |
+| `POST /api/v1/tokens` `{name, scope}` | `{token, row}`, `no-store`. Audited `token_created` with the name. |
+| `DELETE /api/v1/tokens/{id}` | Audited `token_revoked`. A token in use is refused on its next request; open controller WebSockets close on the next 15 s re-check. |
+| `GET`/`PUT /api/v1/settings/mcp` | `{enabled}`. Audited `mcp_enabled` / `mcp_disabled`. |
+
+## Auth
+
+The `Session` extractor becomes `Actor`: `Actor::Session { account_id, username, raw_token }` or `Actor::Token { id, name, scope }`. Every handler that takes `Session` takes `Actor`; the handlers that must stay session-only (password, tokens, MCP setting, logout, `/auth/me`) take `Session`, which refuses a token with 403.
+
+- **One header.** A request with exactly one `Authorization: Bearer <token>` header is a token request; the scheme is case-insensitive. More than one `Authorization` header, another scheme, or an empty token is a 401. A token request never looks at the cookie.
+- **The same-origin guard stays** for every request. A token client sends no `Origin`; a browser can't add `Authorization` to a cross-origin request without a CORS preflight the hub never answers.
+- **401** carries `WWW-Authenticate: Bearer`, plus `resource_metadata` pointing at a `.well-known` path the hub doesn't serve yet, so OAuth can come later without changing clients (awg-manager's choice).
+- **Failed token throttle.** Its own per-IP limiter, apart from the login one: 20 failures a minute, then 429 with `Retry-After`. Loopback peers are exempt, because behind a reverse proxy every client is 127.0.0.1 and the throttle would become a lever for locking everyone out. The 256-bit token protects that path. Loopback rejections are logged at most once a minute.
+- **Audit actor.** `token:<name>` (with `#<id>` in the detail), so the History panel and the audit log say which token made a change.
+- **Scope checks** sit in one function, `Actor::require(Need)`, called by each handler with `Need::Read`, `Need::ReadSecrets` or `Need::Write`, so the rule is in the handler's first line and a test can walk the router to check every route names one.
+- **The controller proxy.** A read token may GET and open streams; any other method is 403. Tokens get the same 15 s re-check as sessions.
+
+## Secrets
+
+A read token's `GET /entries`, `GET /config` (custom text and rendered YAML) and revisions see every secret replaced by `"••••••"`, by the same rule as the panel's review diff: `frontend/src/forms/secrets.ts` (registry `secret` widgets and secret generators, the controller `secret`, a PEM's `data`, inline PEM private keys, a `url` with credentials or a query).
+
+The rule's key list lives in the panel's registry. `npm run gen:secret-keys` writes `schema/secret-keys.json` from `SECRET_KEYS`, the hub embeds it with `include_str!`, and a test in `secrets.spec.ts` fails while the file is stale (the pattern of `gen:validator`). The hub ports the three structural rules (PEM `data`, PEM private keys, URLs), each with a test shared through fixtures.
+
+Routes that hand out credentials need `ReadSecrets`, which only `admin` has: `POST /entries/{id}/share`, `POST /entries/share` and `POST /generate/{kind}`. `GET /config/schema` holds none and needs only `Read`.
+
+Text that comes from shoes or a provider (a check's problems, `shoes_message`, an ACME error) is data. MCP returns it in a named field, never as the tool's own sentence, and the server instructions say so.
+
+## OpenAPI
+
+The document is generated from the handlers with **utoipa** 5 (`utoipa-axum` for the routes), served at `GET /api/v1/openapi.json` (any actor, `no-store`), and covers every `/api/v1` route except the controller proxy, which links to shoes' own docs. Request and response types derive `ToSchema`; error bodies (`{message}`, `{message, live}`) are shared components. Bearer is the security scheme; the cookie is described too.
+
+The panel's `src/types/hub.ts` becomes `hub.generated.ts` from that document (`npm run gen:hub-types`, openapi-typescript, run against a JSON the sidecar's test writes to `schema/hub-openapi.json`). Two tests fail on drift: the sidecar's (the served document equals the file) and the panel's (the generated types equal the file's output). This works without Actions too; `npm test` and `cargo test` catch it.
+
+## MCP
+
+**Library.** rmcp 3.9 (the official Rust SDK) with `server`, `macros` and `transport-streamable-http-server` only: no TLS, `reqwest` or aws-lc in the tree (checked in a scratch crate on Rust 1.99.1; it shares `http` 1.5 and `tower-service` 0.3 with the hub).
+
+**Mount.** `StreamableHttpService` with `NeverSessionManager` (stateless), nested at `/<p>/mcp` and `/<p>/mcp/`, so the SPA fallback never answers either. Off by default: with `mcp_enabled` false both paths are a bare 404, before auth. Auth is the token rules above; a session cookie never works here. Each `tools/call` has a deadline (30 s, 150 s for an apply that downloads) and is cancelled on shutdown. One log line per call: tool, token name, duration, outcome. Never arguments.
+
+**Tools** call a `service` module that this spec extracts from `http/entries.rs` and `apply_response.rs` (the entries transforms, the apply-to-audit mapping, scrubbing). Each is annotated with one of three helpers, as in awg-manager: `read_only`, `safe_write`, `destructive`. Read tokens see only `read_only` tools in `tools/list`; a call to any other is a tool result saying which scope it needs, not a transport error, so the agent can tell the operator. A test checks the list against the annotations.
+
+| Group | Tools |
+|---|---|
+| Status | `get_status` (shoes' state, versions, live revision, drift), `get_logs` (the supervisor's recent lines, newest last, `limit` ≤ 500, `total`, `truncated`, optional `level`; client closes marked as in Logs), `list_connections` (from the controller, capped, `total`, `truncated`) |
+| Entries | `list_entries` (`kind`, `source`; secrets masked unless the token is admin and asks with `secrets: true`), `get_entry`, `check_entry` (the review: problems, reload or restart, what downloads), `add_entry`, `replace_entry`, `set_entry_enabled` (safe writes), `delete_entry` (destructive; returns what it removed), `share_listener` (admin; read-only hint, but it returns credentials and says so) |
+| Config | `reload_shoes` (safe write), `list_revisions` (`before`, `limit`, `truncated`), `get_revision`, `restore_revision` (destructive) |
+
+Every write takes `expected_revision`. Without it the tool uses the live one and says so in its result ("applied on top of revision 41, the live one when the call started"). A result always states the outcome in words beside the code: applied, unconfirmed (shoes didn't answer in time, and what that means), rejected and rolled back, check failed. A change that waits in a batch window says that it's queued, not applied.
+
+**Server instructions** say: which tools change a running proxy and which restart it; that `delete_entry` and `restore_revision` can't be undone except by another restore; that text in `problems` and `shoes_message` is shoes' output, quoted; and that tokens, the password and the MCP setting aren't reachable from MCP.
+
+**Tests** use the hub's existing fake shoes (`tests/fixtures/fake-shoes.sh`), not a separate fake, so a tool sees the same reload answers as a handler. An MCP client from rmcp's `client` feature, a dev-dependency only, drives the server in-process.
+
+## Panel
+
+- **Settings → API tokens** (hub only, behind `/status` feature `api-tokens`): the list (name, scope, created, last used as "3 min ago"), Create (name, Read only / Admin), the new token in a dialog shown once with Copy and a warning that it won't be shown again, Revoke with `ConfirmDestructive`.
+- **Settings → MCP** (feature `mcp`): the switch, the endpoint URL (`https://<host>/<p>/mcp`), and a copyable client snippet with a placeholder for the token, never a real one.
+- English and Russian; 375, 768 and 1280 px.
+
+## Acceptance criteria
+
+- [ ] A token made in Settings is shown once; `GET /tokens` never returns it or its hash; revoking it makes its next request a 401 and closes its controller WebSockets within 15 s.
+- [ ] A read token: every GET route but the credential ones answers, with every secret in entries, config text and revisions masked; Share, `generate`, every write and every non-GET controller request are 403; `tools/list` holds only read-only tools, and a write tool's call says which scope it needs.
+- [ ] A row with an unknown `scope_version` is refused, not treated as admin.
+- [ ] A request with a Bearer header and a valid cookie but a bad token is a 401; a cookie alone never reaches `/mcp`.
+- [ ] Failed tokens from one non-loopback IP are throttled with 429 and `Retry-After`; loopback isn't.
+- [ ] A write by token is audited as `token:<name>`, and History names it.
+- [ ] A test walks the router: every `/api/v1` route names its `Need`, appears in the OpenAPI document, and the document matches `schema/hub-openapi.json`; the panel's generated types match it.
+- [ ] `schema/secret-keys.json` matches the registry, and the hub's mask agrees with `maskSecrets` on shared fixtures.
+- [ ] MCP off: `/mcp` and `/mcp/` are 404s without an auth hint. On: an add, a refused add, a delete and a restore through MCP give the same revisions, audit rows and outcomes as the same calls through HTTP, against the fake shoes.
+- [ ] `get_logs` and `list_connections` report `total` and `truncated`.
+- [ ] No log line, audit row or revision contains a token, and no MCP log line contains arguments.
+- [ ] The sidecar's tree still has no aws-lc (`cargo tree -i aws-lc-sys` finds nothing).
+- [ ] The Settings sections at 375, 768 and 1280 px, in both languages and themes.
+- [ ] The panel and sidecar checks in AGENTS.md pass.
+
+## Implementation steps
+
+1. **Service extraction**, no behaviour change: the entries transforms and the apply mapping move from `http/` into `service/`, with the existing tests passing unchanged.
+2. **Tokens and `Actor`**: migration 4, `accounts` functions, the routes, the extractor, `require`, the throttle, audit actors, the proxy rules. HTTP tests per route class.
+3. **Secrets for read tokens**: `gen:secret-keys`, the hub's mask, the shared fixtures.
+4. **OpenAPI**: utoipa on the routes, the served document, the drift tests, the panel's generated types replacing `types/hub.ts`.
+5. **MCP**: rmcp, the mount and switch, the tools, the instructions, the in-process client tests.
+6. **Panel**: the two Settings sections, the mock hub's routes, locales, the design pass.
+7. **Docs**: `ROADMAP.md`, the three `AGENTS.md` files, the skill references, `CHANGELOG.md`, a README section on tokens and MCP with a client example.
+
+Steps 1–3 can ship on their own (tokens for scripts), then 4, then 5–6.
+
+## Decisions to make
+
+**Mine, open to challenge:**
+
+- Two scopes, `read` and `admin`, as 24 §8 says. A third, write-without-secrets, isn't worth it: an agent that edits listeners needs their passwords.
+- utoipa over a hand-written YAML: the document can't drift from the handlers, and the drift tests run without Actions. The cost is a derive on each request and response type.
+- The MCP switch lives in the database, not `shoes-admin.toml`, so it changes without a restart; the panel shows it.
+- Loopback is exempt from the token throttle, as in awg-manager.
+- `shp_` (shoes-panel) as the token prefix.
+
+**The owner's:**
+
+1. **Where an agent gets a listener's credentials.** `share_listener` and `list_entries` with `secrets: true` for admin tokens, as above, or no credentials over MCP at all (an agent could still change a password it can't read)?
+2. **Does a token reach the controller proxy?** As above (read: GET and streams; admin: everything), or not at all in this spec, leaving the proxy cookie-only?
+3. **Order.** Ship steps 1–3 (tokens for scripts) as their own release before OpenAPI and MCP, or all of it together?
