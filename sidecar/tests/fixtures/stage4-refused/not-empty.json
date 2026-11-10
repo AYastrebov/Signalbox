@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "rule_group": "r",
+      "rules": [
+        {
+          "masks": [
+            "a.example",
+            {
+              "not": []
+            }
+          ],
+          "action": "allow"
+        }
+      ]
+    }
+  ],
+  "expect": "rule expression list cannot be empty"
+}

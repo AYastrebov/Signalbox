@@ -586,3 +586,21 @@ describe('listenerRuleGroupRules (rule_set/mod.rs:184-195)', () => {
     expect(show(listenerRuleGroupRules({ rules: 'geo' }, groups))).toEqual([`rules:${r('groupIsSource')}`])
   })
 })
+
+// spec 28 B10: the conditions write all, any, not and {masks} leaves.
+describe('nested conditions in a rule', () => {
+  const ctx = { ruleGroups: new Map(), dnsGroups: new Map(), clientGroups: new Map(), tuns: new Map() } as RoutingContext
+  const rule = (masks: unknown) => show(ruleGroupRules({ rule_group: 'g', rules: [{ masks, action: 'block' }] }, ctx))
+
+  it('checks a {masks} leaf as masks', () => {
+    expect(rule({ all: [{ masks: ['a.example', ''] }, { network: 'tcp' }] })).toEqual(['rules.0.masks.all.0.masks.1:forms.problem.required'])
+    expect(rule({ masks: '*.example' })).toEqual(['rules.0.masks.masks:forms.problem.rule.legacyWildcard'])
+    expect(rule({ not: { all: ['a.example', { masks: ['b.example', 'c.example'] }] } })).toEqual([])
+  })
+
+  it('"all/any requires at least one predicate" (rules/config.rs:136-139), standing for the schema’s leftovers across the Match', () => {
+    const problems = ruleGroupRules({ rule_group: 'g', rules: [{ masks: [{ not: { all: [] } }, 'a.example'], action: 'block' }] }, ctx)
+    expect(problems).toEqual([{ path: 'rules.0.masks.0.not.all', messageKey: 'forms.problem.rule.matchEmpty', covers: 'rules.0.masks' }])
+    expect(rule({ not: [] })).toEqual(['rules.0.masks.not:forms.problem.rule.matchEmpty'])
+  })
+})

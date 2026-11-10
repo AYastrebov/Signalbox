@@ -1,0 +1,73 @@
+[
+  {
+    "rule_group": "nested",
+    "rules": [
+      {
+        "masks": {
+          "all": [
+            {
+              "domain_suffix": [
+                "example.com"
+              ]
+            },
+            {
+              "masks": [
+                "a.example",
+                "b.example"
+              ]
+            },
+            "10.0.0.0/8",
+            {
+              "not": {
+                "destination_port": [
+                  80
+                ]
+              }
+            }
+          ]
+        },
+        "action": "block"
+      },
+      {
+        "masks": [
+          "x.example",
+          {
+            "any": [
+              {
+                "network": "tcp"
+              },
+              {
+                "all": [
+                  {
+                    "ip_cidr": [
+                      "192.0.2.0/24"
+                    ]
+                  },
+                  {
+                    "destination_port_range": [
+                      "1000:2000"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "not": [
+              "c.example",
+              "d.example"
+            ]
+          }
+        ],
+        "action": "allow"
+      }
+    ]
+  },
+  {
+    "address": "127.0.0.1:20000",
+    "protocol": {
+      "type": "socks"
+    },
+    "rules": "nested"
+  }
+]

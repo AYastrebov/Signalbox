@@ -112,7 +112,7 @@ export interface Preset {
 }
 
 /** What a Match condition's values are, which picks its editor. */
-export type ConditionValue = 'names' | 'cidrs' | 'ports' | 'ranges' | 'choices' | 'group' | 'source' | 'none' | 'legacy'
+export type ConditionValue = 'names' | 'cidrs' | 'ports' | 'ranges' | 'choices' | 'group' | 'source' | 'none' | 'legacy' | 'composite'
 
 /** One condition type in a rule's Match: a mask predicate key, a rule-set file, or legacy strings. */
 export interface ConditionType {

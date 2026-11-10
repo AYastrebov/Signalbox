@@ -15,6 +15,7 @@ import { DNS_PRESETS } from '../dns-presets'
 import { wrapHop } from '../group-members'
 import { asWritten, ENTRY_DEFS, type EntryKind } from '../entry-kinds'
 import { nameRules } from '../exit-rules'
+import { writeMasks, type Condition } from '../masks'
 import { cacheFileRules, globalSettingsRules } from '../global-rules'
 import { dnsGroupRules, listenerRuleGroupRules, newRemoteSource, ruleGroupRules, ruleSourceGroupRules } from '../routing-rules'
 import { fieldRules, tunRules, type FieldProblem } from '../rules'
@@ -87,6 +88,12 @@ const acme = (name: string, extra: Obj = {}): Obj => ({
 })
 const files = (name: string, extra: Obj = {}): Obj => ({ certificate_source: name, type: 'files', cert: CERT, key: KEY, ...extra })
 
+/** Conditions as the rule card holds them (forms/masks.ts). */
+const cond = (type: string, ...values: Array<string | number>): Condition => ({ type, values })
+const all = (...children: Condition[]): Condition => ({ type: 'all', values: [], children })
+const any = (...children: Condition[]): Condition => ({ type: 'any', values: [], children })
+const not = (...children: Condition[]): Condition => ({ type: 'not', values: [], children })
+
 const ACCEPTED: Record<string, Obj[]> = {
   'policy-through-exit': [
     nl,
@@ -117,6 +124,30 @@ const ACCEPTED: Record<string, Obj[]> = {
       ],
     },
     listener({ rules: 'calls' }),
+  ],
+  // spec 28 B10: conditions inside conditions, as the nested editor writes them (writeMasks):
+  // all with a {masks} leaf and a not inside it; any and all inside a list; not over two masks.
+  'nested-conditions': [
+    {
+      rule_group: 'nested',
+      rules: [
+        {
+          masks: writeMasks(
+            [all(cond('domain_suffix', 'example.com'), cond('legacy', 'a.example', 'b.example'), cond('legacy', '10.0.0.0/8'), not(cond('destination_port', 80)))],
+            undefined,
+          ),
+          action: 'block',
+        },
+        {
+          masks: writeMasks(
+            [cond('legacy', 'x.example'), any(cond('network', 'tcp'), all(cond('ip_cidr', '192.0.2.0/24'), cond('destination_port_range', '1000:2000'))), not(cond('legacy', 'c.example', 'd.example'))],
+            undefined,
+          ),
+          action: 'allow',
+        },
+      ],
+    },
+    listener({ rules: 'nested' }),
   ],
   'rule-set-files': [
     lists,
@@ -284,6 +315,17 @@ const REFUSED: Record<string, Refusal> = {
     entries: [{ rule_source_group: 'remote', rules: [remoteSource({ update_interval: '0s' })] }],
     expect: 'update_interval requires 1s to 365d, using s, m, h or d',
     panel: p('rule.sourceInterval'),
+  },
+  // spec 28 B10: an all or a not the editor was emptied of.
+  'all-empty': {
+    entries: [{ rule_group: 'r', rules: [{ masks: writeMasks([all()], undefined), action: 'allow' }] }],
+    expect: 'all/any requires at least one predicate',
+    panel: p('rule.matchEmpty'),
+  },
+  'not-empty': {
+    entries: [{ rule_group: 'r', rules: [{ masks: writeMasks([cond('legacy', 'a.example'), not()], undefined), action: 'allow' }] }],
+    expect: 'rule expression list cannot be empty',
+    panel: p('rule.matchEmpty'),
   },
   'network-unknown': {
     entries: [{ rule_group: 'r', rules: [{ masks: { network: 'quic' }, action: 'allow' }] }],
@@ -764,7 +806,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 
 describe('stage 4 fixtures', () => {
   it('has an accepted fixture per kind, protocol, challenge and preset', () => {
-    expect(Object.keys(ACCEPTED)).toHaveLength(29)
+    expect(Object.keys(ACCEPTED)).toHaveLength(30)
   })
 
   it('writes an entry read as global_limits under global_settings', () => {

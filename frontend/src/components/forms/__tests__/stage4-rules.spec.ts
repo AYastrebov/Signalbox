@@ -95,16 +95,20 @@ describe('the rules form', () => {
     expect(toRaw((last(w)!.rules as Entry[])[3].masks)).toBe(rules[3].masks)
   })
 
-  it('all and not open as Match as YAML and survive a save of another field', async () => {
+  it('all, any and not open as conditions inside conditions and survive a save of another field (spec 28 B10)', async () => {
     const masks = { all: [{ domain_suffix: ['example.com'] }, { not: { destination_port: [80] } }] }
     const nested = [{ any: [{ domain: ['a.com'] }] }, 'b.com']
     const entry = { rule_group: 'odd', rules: [{ masks, action: 'block' }, { masks: nested }, { masks: { domain: ['c.com'] } }] }
     const w = mountGroup(entry)
-    expect(w.find('[data-rule="0"] [data-match-yaml]').exists()).toBe(true)
-    expect(w.find('[data-rule="1"] [data-match-yaml]').exists()).toBe(true)
-    // The rest of the card stays a form.
-    expect(w.find('[data-rule="0"] [data-rule-action]').exists()).toBe(true)
-    expect(w.find('[data-rule="2"] [data-match-yaml]').exists()).toBe(false)
+    expect(w.find('[data-match-yaml]').exists()).toBe(false)
+    // Rule 1: one condition, All of these, holding a domain and a None of these with a port.
+    const all = w.get('[data-rule="0"] [data-conditions="rules.0.masks.all"]')
+    expect(w.get('[data-rule="0"] [data-conditions="rules.0.masks"] > [data-condition="0"] [data-condition-type]').element).toHaveProperty('value', 'all')
+    expect(all.findAll(':scope > [data-condition]')).toHaveLength(2)
+    expect(all.get('[data-conditions="rules.0.masks.all.1.not"] [data-condition-value]').element).toHaveProperty('value', '80')
+    expect(all.get('[data-conditions="rules.0.masks.all.1.not"] [data-condition-type]').attributes('aria-label')).toBe('Condition 1.2.1 type')
+    expect(w.find('[data-rule="1"] [data-conditions="rules.1.masks.0.any"]').exists()).toBe(true)
+    expect(problems(w)).toEqual([])
     await w.get(`${field('rule_group')} input`).setValue('odder')
     const rules = last(w)!.rules as Entry[]
     expect(toRaw(rules[0].masks)).toBe(masks)
@@ -112,14 +116,55 @@ describe('the rules form', () => {
     expect(last(w)).toEqual({ ...entry, rule_group: 'odder' })
   })
 
-  it('says why a Match is YAML: all or not, or the operator chose it', async () => {
-    const entry = { rule_group: 'why', rules: [{ masks: { not: { domain: ['a.com'] } }, action: 'block' }, { masks: { domain: ['c.com'] } }] }
+  it('edits, adds and removes conditions inside all and not', async () => {
+    const masks = { all: [{ domain_suffix: ['example.com'] }, { not: { destination_port: [80] } }] }
+    const w = mountGroup({ rule_group: 'deep', rules: [{ masks, action: 'block' }] })
+    const mask = () => (last(w)!.rules as Entry[])[0].masks
+    await w.get('[data-conditions="rules.0.masks.all.1.not"] [data-condition-value]').setValue('8080')
+    expect(mask()).toEqual({ all: [{ domain_suffix: ['example.com'] }, { not: { destination_port: [8080] } }] })
+    // Add inside the all: a blank condition, flagged where it sits.
+    await w.get('[data-conditions="rules.0.masks.all"] > .conditions-add [data-condition-add]').trigger('click')
+    expect(mask()).toEqual({ all: [{ domain_suffix: ['example.com'] }, { not: { destination_port: [8080] } }, { domain_suffix: [''] }] })
+    expect(problems(w).map((p) => p.path)).toEqual(['rules.0.masks.all.2.domain_suffix.0'])
+    // Address masks inside all: one is a string, a second makes a {masks} leaf.
+    const third = () => w.get('[data-conditions="rules.0.masks.all"] > [data-condition="2"]')
+    await third().get('[data-condition-type]').setValue('legacy')
+    await third().get('[data-condition-value]').setValue('a.example')
+    expect((mask() as { all: unknown[] }).all[2]).toBe('a.example')
+    await third().get('[data-condition-value-add]').trigger('click')
+    await third().findAll('[data-condition-value]')[1].setValue('b.example')
+    expect((mask() as { all: unknown[] }).all[2]).toEqual({ masks: ['a.example', 'b.example'] })
+    expect(problems(w)).toEqual([])
+    // Remove the not; then empty the all, which the rules flag on the list.
+    await w.get('[data-conditions="rules.0.masks.all"] > [data-condition="1"] [data-condition-remove]').trigger('click')
+    expect(mask()).toEqual({ all: [{ domain_suffix: ['example.com'] }, { masks: ['a.example', 'b.example'] }] })
+    for (let n = 0; n < 2; n++) await w.get('[data-conditions="rules.0.masks.all"] > [data-condition="0"] [data-condition-remove]').trigger('click')
+    expect(mask()).toEqual({ all: [] })
+    expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([['rules.0.masks.all', 'forms.problem.rule.matchEmpty']])
+    expect(w.get('[data-conditions="rules.0.masks.all"]').text()).toContain('Add at least one condition')
+  })
+
+  it('a condition turned into all, any or not goes inside it, and comes back out', async () => {
+    const w = mountGroup({ rule_group: 'wrap', rules: [{ masks: { domain: ['a.example'] }, action: 'block' }] })
+    const mask = () => (last(w)!.rules as Entry[])[0].masks
+    const type = () => w.get('[data-conditions="rules.0.masks"] > [data-condition="0"] [data-condition-type]')
+    await type().setValue('not')
+    expect(mask()).toEqual({ not: { domain: ['a.example'] } })
+    expect(w.get('[data-conditions="rules.0.masks.not"] [data-condition-value]').element).toHaveProperty('value', 'a.example')
+    await type().setValue('all')
+    expect(mask()).toEqual({ all: [{ domain: ['a.example'] }] })
+    await type().setValue('domain')
+    expect(mask()).toEqual({ domain: ['a.example'] })
+  })
+
+  it('says why a Match is YAML: the conditions can’t show it, or the operator chose it', async () => {
+    const entry = { rule_group: 'why', rules: [{ masks: { domain: 'a.com' }, action: 'block' }, { masks: { domain: ['c.com'] } }] }
     const w = mountGroup(entry)
-    expect(w.get('[data-rule="0"] [data-match-yaml]').text()).toContain('all, not or a nested any')
+    expect(w.get('[data-rule="0"] [data-match-yaml]').text()).toContain("The conditions can't show this Match")
     await w.get('[data-rule="1"] [data-match-to-yaml]').trigger('click')
     const chosen = w.get('[data-rule="1"] [data-match-yaml]').text()
     expect(chosen).toContain('Saved exactly as written. Use conditions')
-    expect(chosen).not.toContain('all, not or a nested any')
+    expect(chosen).not.toContain("can't show")
   })
 
   it('a new Match switched to YAML opens clean, and its blank conditions come back', async () => {
