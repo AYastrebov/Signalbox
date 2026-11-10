@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "rule_source_group": "remote",
+      "rules": [
+        {
+          "url": "https://example.net/lists/ads.srs",
+          "download": {
+            "client_chain": "direct",
+            "bootstrap_url": "system"
+          },
+          "update_interval": "0s"
+        }
+      ]
+    }
+  ],
+  "expect": "update_interval requires 1s to 365d, using s, m, h or d"
+}

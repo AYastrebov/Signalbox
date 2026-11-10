@@ -23,7 +23,7 @@ import type { UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
+import { globalRuleCacheDir, kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
 import { dnsGroups, isSourceRow, ruleGroups, summary, usedBy, type GroupKind } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
@@ -188,6 +188,7 @@ const formRuleGroups = computed(() => ruleGroups(otherRows.value))
 const formDnsGroups = computed(() => dnsGroups(otherRows.value))
 const formExits = computed(() => clientGroups(allRows.value))
 /** Every TUN entry from every source, by row: fake IP ranges are checked against their addresses. */
+const ruleCacheDir = computed(() => globalRuleCacheDir(allRows.value))
 const formTuns = computed(() => new Map(allRows.value.flatMap((r) => (r.kind === 'tun' && r.entry ? [[rowKey(r), r.entry] as [string, Obj]] : []))))
 const formTitle = computed(() => {
   const e = editing.value
@@ -319,6 +320,7 @@ const showList = computed(() => desk.value || !editing.value)
             :client-groups="formExits"
             :tuns="formTuns"
             :dirs="session.dirs"
+            :rule-cache-dir="ruleCacheDir"
             :fresh="editing.fresh"
           />
         </div>

@@ -218,6 +218,18 @@ export function globalDefaultDns(rows: EntryRow[]): unknown {
 }
 
 /**
+ * `global_settings.rule_cache_dir` from whichever source holds the settings, null when none
+ * sets it: where shoes keeps downloaded rule sets, which the panel asks for before it offers a
+ * remote rule-set source (spec 28 B11).
+ */
+export function globalRuleCacheDir(rows: EntryRow[]): string | null {
+  const row = rows.find((r) => r.kind === 'global_settings' && r.entry && !(r.source === 'panel' && r.enabled === false))
+  const settings = row?.entry ? (row.entry.global_settings ?? row.entry.global_limits) : undefined
+  const dir = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).rule_cache_dir : undefined
+  return typeof dir === 'string' && dir !== '' ? dir : null
+}
+
+/**
  * Every entry of `kind` by its name key, from every source, first one winning; a disabled panel
  * row isn't rendered, so it's left out. What a form looks across (EntryForm's `ruleGroups`,
  * `dnsGroups`, `clientGroups`, `certificateSources`).

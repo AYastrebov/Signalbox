@@ -74,6 +74,13 @@ describe('ReviewDialog', () => {
     expect(text).toContain('Sessions on these listeners drop: main, edge')
   })
 
+  it('says when shoes downloads a rule set on apply (spec 28 B11)', async () => {
+    const w = await mountDialog({ impact: { kind: 'reload', dropped: [], downloads: true } })
+    expect(w.find('[data-test="impact-downloads"]').text()).toContain('It was checked without that list')
+    const plain = await mountDialog({ impact: { kind: 'reload', dropped: [], downloads: false } })
+    expect(plain.find('[data-test="impact-downloads"]').exists()).toBe(false)
+  })
+
   it('shows no impact in restore mode', async () => {
     const w = await mountDialog({ mode: 'restore', impact: null, revisionId: 3 })
     expect(w.find('[data-test="impact"]').exists()).toBe(false)

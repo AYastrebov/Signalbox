@@ -494,8 +494,8 @@ fn stage4_refusals_match_shoes() {
     let files = fixture_files("stage4-refused");
     assert_eq!(
         files.len(),
-        85,
-        "expected the 71 refused cases of stage 4 (spec 28's rule-set groups, DNS chain and global settings among them), stage 5's Vision one, spec 28 B1's two traffic conditions, B2's four hosts cases B3's six NTP and rule cache cases and B4's unknown default DNS group"
+        88,
+        "expected the 71 refused cases of stage 4 (spec 28's rule-set groups, DNS chain and global settings among them), stage 5's Vision one, spec 28 B1's two traffic conditions, B2's four hosts cases, B3's six NTP and rule cache cases, B4's unknown default DNS group and B11's three remote sources"
     );
     let dir = tempfile::tempdir().unwrap();
     let (main, pem) = stage4_dir(dir.path());
@@ -537,4 +537,171 @@ fn stage4_refusals_match_shoes() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Serves `body` to every request on a loopback port, as plain HTTP.
+fn serve_list(body: &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    port
+}
+
+/// Spec 28 B11 against the pinned shoes: a remote rule source with no cached
+/// copy fails `shoes check`, passes the stub check, applies once shoes has
+/// downloaded it, and is cached; one shoes can't download rolls back.
+#[tokio::test]
+async fn remote_rule_source_with_real_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let bin = PathBuf::from(bin);
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main.yaml");
+    std::fs::write(
+        &main,
+        format!(
+            "- clash_api_address: \"127.0.0.1:{}\"\n  secret: \"e2e-secret\"\n",
+            free_port()
+        ),
+    )
+    .unwrap();
+    let panel = dir.path().join("panel.shoes.yaml");
+    std::fs::write(&panel, "[]\n").unwrap();
+    let cache = dir.path().join("rule-cache");
+
+    let sup = Supervisor::start_with_timing(
+        bin.clone(),
+        vec![
+            OsString::from("--no-reload"),
+            main.into_os_string(),
+            panel.clone().into_os_string(),
+        ],
+        dir.path().to_path_buf(),
+        SupervisorTiming::production(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while sup.status().state != ShoesState::Ready {
+        assert!(Instant::now() < deadline, "not ready: {:?}", sup.status());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let pipeline = Pipeline::start(
+        PipelineDeps {
+            db: Db::open_in_memory().unwrap(),
+            supervisor: sup.clone(),
+            shoes_bin: bin,
+            config_dir: dir.path().to_path_buf(),
+        },
+        PipelineTiming::production(Duration::ZERO),
+    )
+    .await
+    .unwrap();
+
+    let row = |id: u32, entry: serde_json::Value| ManagedEntry {
+        id,
+        enabled: true,
+        note: String::new(),
+        entry,
+    };
+    let source = |port: u16| {
+        serde_json::json!({
+            "url": format!("http://127.0.0.1:{port}/list.txt"),
+            "format": "mihomo_text",
+            "behavior": "domain",
+            "download": {"client_chain": "direct", "bootstrap_url": "system"},
+        })
+    };
+    let listener = row(
+        3,
+        serde_json::json!({
+            "address": format!("127.0.0.1:{}", free_port()),
+            "protocol": {"type": "socks"},
+            "rules": [
+                {"masks": {"rule_source_group": "lists"}, "action": "block"},
+                {"masks": "0.0.0.0/0", "action": "allow"},
+            ],
+        }),
+    );
+    let settings = row(
+        1,
+        serde_json::json!({"global_settings": {"rule_cache_dir": cache.to_string_lossy()}}),
+    );
+    let apply_rows = async |rows: Vec<ManagedEntry>, live: Option<i64>| {
+        pipeline
+            .apply(ApplyRequest {
+                custom_yaml: String::new(),
+                message: "e2e".into(),
+                actor: "e2e".into(),
+                expected_live: live,
+                urgency: Urgency::Now,
+                restored_from: None,
+                managed: Some(rows),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("apply failed: {e}"))
+    };
+
+    // 1. The cache folder first: its own apply, a restart.
+    let r = apply_rows(vec![settings.clone()], None).await;
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    let rev_1 = r.revision.unwrap().id;
+
+    // 2. A source shoes can download: checked through the stub, applied
+    // after the download, and cached.
+    let port = serve_list("+.blocked.example\n");
+    let group = |sources: Vec<serde_json::Value>| {
+        row(
+            2,
+            serde_json::json!({"rule_source_group": "lists", "rules": sources}),
+        )
+    };
+    let rows = vec![
+        settings.clone(),
+        group(vec![source(port)]),
+        listener.clone(),
+    ];
+    let check = pipeline.check("", Some(rows.clone())).await.unwrap();
+    assert!(check.ok, "{check:?}");
+    assert!(check.impact.unwrap().downloads);
+    let r = apply_rows(rows.clone(), Some(rev_1)).await;
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    let rev_2 = r.revision.unwrap().id;
+    let cached = std::fs::read_dir(&cache)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_name().to_string_lossy().ends_with(".rules"));
+    assert!(cached, "no cached rules in {}", cache.display());
+    let check = pipeline
+        .check("# again\n", Some(rows.clone()))
+        .await
+        .unwrap();
+    assert!(check.ok && !check.impact.unwrap().downloads, "cached now");
+    let live = std::fs::read_to_string(&panel).unwrap();
+
+    // 3. A second source nothing serves: the stub check passes, shoes
+    // refuses the reload, and the file goes back.
+    let dead = free_port();
+    let rows = vec![settings, group(vec![source(port), source(dead)]), listener];
+    let check = pipeline.check("", Some(rows.clone())).await.unwrap();
+    assert!(check.ok && check.impact.unwrap().downloads, "stub check");
+    let r = apply_rows(rows, Some(rev_2)).await;
+    assert_eq!(r.outcome, ApplyOutcome::Rejected, "{r:?}");
+    let message = r.shoes_message.unwrap();
+    assert!(message.contains("rule bootstrap"), "{message}");
+    assert_eq!(std::fs::read_to_string(&panel).unwrap(), live);
+    assert_eq!(sup.status().state, ShoesState::Ready);
+
+    sup.shutdown().await;
 }

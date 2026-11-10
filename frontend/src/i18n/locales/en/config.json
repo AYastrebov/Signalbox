@@ -115,7 +115,8 @@
       "none": "This change doesn't alter what shoes runs.",
       "reload": "Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.",
       "restart": "This change needs a full restart of shoes; every connection drops.",
-      "dropped": "Sessions on these listeners drop: {list}"
+      "dropped": "Sessions on these listeners drop: {list}",
+      "downloads": "shoes downloads a rule set while applying, which can take up to two minutes. It was checked without that list; if the download fails, the change is rolled back."
     },
     "outcome": {
       "applied": "Applied revision {id}. shoes confirmed it.",

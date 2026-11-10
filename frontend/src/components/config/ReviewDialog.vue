@@ -115,6 +115,7 @@ const impactText = computed(() => {
   if (!kind) return ''
   return t(`config.impact.${kind}`)
 })
+const downloadsText = computed(() => (props.impact?.downloads ? t('config.impact.downloads') : ''))
 const droppedText = computed(() =>
   props.impact?.dropped.length ? t('config.impact.dropped', { list: props.impact.dropped.join(', ') }) : '',
 )
@@ -281,6 +282,7 @@ function confirm() {
         <div v-if="mode !== 'diff' && impactText" class="review-impact" data-test="impact">
           <p>{{ impactText }}</p>
           <p v-if="droppedText">{{ droppedText }}</p>
+          <p v-if="downloadsText" data-test="impact-downloads">{{ downloadsText }}</p>
         </div>
 
         <label v-if="mode === 'apply'" class="review-message">

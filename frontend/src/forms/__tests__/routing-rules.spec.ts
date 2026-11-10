@@ -192,6 +192,53 @@ describe('ruleGroupWarnings', () => {
 describe('ruleSourceRules', () => {
   const src = (s: unknown) => show(ruleSourceRules(s, 'rules.0'))
 
+  describe('a remote source (spec 28 B11)', () => {
+    const download = { client_chain: 'direct', bootstrap_url: 'system' }
+    const remote = (extra: Record<string, unknown> = {}) => ({ url: 'https://example.net/a.srs', download, ...extra })
+
+    it('takes an http or https URL and both download keys', () => {
+      expect(src(remote())).toEqual([])
+      expect(src(remote({ url: 'http://127.0.0.1:8000/list.txt', behavior: 'domain', update_interval: '7d' }))).toEqual([])
+      expect(src(remote({ url: '' }))).toEqual(['rules.0.url:forms.problem.required'])
+    })
+
+    it('"invalid rule source URL", "rule source requires HTTP(S) without credentials or fragment" (rule_set/mod.rs:223-236)', () => {
+      for (const url of ['not a url', 'ftp://example.net/a.srs', 'https://user@example.net/a.srs', 'https://u:p@example.net/a.srs', 'https://example.net/a.srs#x', 'https://example.net/a.srs#'])
+        expect(src(remote({ url })), url).toEqual([`rules.0.url:${r('sourceUrl')}`])
+    })
+
+    it('"update_interval requires 1s to 365d, using s, m, h or d" (rule_set/mod.rs:192-210)', () => {
+      for (const ok of ['1s', '30m', '24h', '365d']) expect(src(remote({ update_interval: ok })), ok).toEqual([])
+      for (const bad of ['0s', '366d', '1w', '12', 'h', '1.5h', 12]) expect(src(remote({ update_interval: bad })), String(bad)).toEqual([`rules.0.update_interval:${r('sourceInterval')}`])
+    })
+
+    it('"remote rules require explicit download.client_chain and download.bootstrap_url" (rule_set/mod.rs:237-241)', () => {
+      expect(src({ url: 'https://example.net/a.srs' })).toEqual(['rules.0.download.client_chain:forms.problem.required', 'rules.0.download.bootstrap_url:forms.problem.required'])
+      expect(src(remote({ download: { client_chain: 'direct', bootstrap_url: '' } }))).toEqual(['rules.0.download.bootstrap_url:forms.problem.required'])
+    })
+
+    it('the resolver is system, a DNS URL with an IP, or a DNS group', () => {
+      for (const ok of ['system', 'https://1.1.1.1/dns-query', 'udp://9.9.9.9', 'lan']) expect(src(remote({ download: { client_chain: 'direct', bootstrap_url: ok } })), ok).toEqual([])
+      for (const bad of ['https://dns.example/dns-query', 'gopher://1.1.1.1'])
+        expect(src(remote({ download: { client_chain: 'direct', bootstrap_url: bad } })), bad).toEqual([`rules.0.download.bootstrap_url:${r('sourceBootstrap')}`])
+    })
+
+    it('reads the format from the URL path, without its query', () => {
+      expect(src(remote({ url: 'https://example.net/geosite.dat?x=1' }))).toEqual([`rules.0.format:${r('sourceDetect')}`])
+      expect(src(remote({ url: 'https://example.net/list.yaml?x=.srs' }))).toEqual([`rules.0.behavior:${r('sourceBehaviorRequired')}`])
+      expect(src(remote({ url: 'https://example.net/a.srs', behavior: 'domain' }))).toEqual([`rules.0.behavior:${r('sourceBehavior')}`])
+      // No extension: shoes reads the file's signature.
+      expect(src(remote({ url: 'https://example.net/rules' }))).toEqual([])
+    })
+
+    it('needs a rule cache folder, where the page knows there is none', () => {
+      const ctx = (ruleCacheDir: string | null | undefined) => ({ ruleGroups: new Map(), dnsGroups: new Map(), clientGroups: new Map(), tuns: new Map(), ruleCacheDir }) as RoutingContext
+      expect(show(ruleSourceRules(remote(), 'rules.0', ctx(null)))).toEqual([`rules.0.url:${r('sourceNeedsCache')}`])
+      expect(show(ruleSourceRules(remote(), 'rules.0', ctx('rule-cache')))).toEqual([])
+      expect(show(ruleSourceRules(remote(), 'rules.0', ctx(undefined)))).toEqual([])
+    })
+  })
+
   it('"cannot detect rule source format; specify format explicitly (DAT requires geosite_dat or geoip_dat)" (rule_set/mod.rs:93-117)', () => {
     expect(src('geosite.dat')).toEqual([`rules.0:${r('sourceDetect')}`])
     expect(src({ path: 'geoip.DAT' })).toEqual([`rules.0.format:${r('sourceDetect')}`])

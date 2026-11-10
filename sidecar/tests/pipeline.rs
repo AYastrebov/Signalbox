@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
 use shoes_admin::db::Db;
+use shoes_admin::panel_config::managed::ManagedEntry;
 use shoes_admin::panel_config::pipeline::{
     ApplyError, ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
@@ -206,6 +207,8 @@ fn timing() -> PipelineTiming {
         batch_window: Duration::from_millis(300),
         disk_poll: Duration::from_millis(100),
         late_confirm_grace: Duration::from_secs(1),
+        download_confirm_timeout: Duration::from_secs(6),
+        reload_settle: Duration::from_millis(400),
     }
 }
 
@@ -1645,4 +1648,167 @@ async fn unprompted_reload_answers_settle_no_revision() {
     assert_eq!(b.revision.as_ref().unwrap().outcome, Outcome::Applied);
     assert_eq!(outcome_of(&h, rev_id(&a)).await, Outcome::Applied);
     assert_eq!(h.live_id().await, Some(rev_id(&b)));
+}
+
+/// A rule-set group row with one remote source, and the custom text whose
+/// markers make the fake check refuse it until `cache` exists.
+fn remote_rows() -> Vec<ManagedEntry> {
+    vec![ManagedEntry {
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry: serde_json::json!({
+            "rule_source_group": "lists",
+            "rules": [{
+                "url": "https://example.net/list.srs",
+                "download": {"client_chain": "direct", "bootstrap_url": "system"},
+            }],
+        }),
+    }]
+}
+
+fn uncached(h: &Harness, markers: &[&str]) -> String {
+    let cache = h.path("cache.rules");
+    let mut text = format!(
+        "{}# fake: check-uncached {}\n",
+        socks(1080),
+        cache.display()
+    );
+    for marker in markers {
+        text.push_str(&format!("# fake: {marker}\n"));
+    }
+    text
+}
+
+impl Harness {
+    async fn apply_rows(&self, custom: &str, rows: Vec<ManagedEntry>) -> ApplyResult {
+        let mut req = request(custom, self.live_id().await, Urgency::Now);
+        req.managed = Some(rows);
+        self.pipeline.apply(req).await.unwrap()
+    }
+}
+
+/// Spec 28 B11: `shoes check` refuses a remote rule source with no cached
+/// copy, so the row is checked with the source swapped for an empty file,
+/// and the apply waits past the usual confirm timeout for the download.
+#[tokio::test]
+async fn a_remote_source_applies_after_its_download() {
+    let h = Harness::new().await;
+    let cache = h.path("cache.rules");
+    // 3 s: longer than the 2 s confirm timeout, within the download's 6 s.
+    let custom = uncached(&h, &[&format!("hup-download 3 {}", cache.display())]);
+    let check = h
+        .pipeline
+        .check(&custom, Some(remote_rows()))
+        .await
+        .unwrap();
+    assert!(check.ok, "{check:?}");
+    assert!(check.impact.unwrap().downloads);
+    assert!(h.candidates().is_empty(), "{:?}", h.candidates());
+
+    let res = h.apply_rows(&custom, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert!(cache.exists());
+    assert!(h.disk().contains("url: https://example.net/list.srs"));
+    assert!(h.candidates().is_empty(), "{:?}", h.candidates());
+
+    // Cached now: the next check is the real one and downloads nothing.
+    let again = format!("{custom}# again\n");
+    let check = h.pipeline.check(&again, Some(remote_rows())).await.unwrap();
+    assert!(!check.impact.unwrap().downloads);
+}
+
+#[tokio::test]
+async fn a_failed_download_rolls_back() {
+    let h = Harness::new().await;
+    let before = h.disk();
+    let custom = uncached(&h, &["hup-retained"]);
+    let res = h.apply_rows(&custom, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.disk(), before);
+    assert_eq!(h.live_id().await, None);
+}
+
+/// The stub check is a real check of everything but the remote sources.
+#[tokio::test]
+async fn the_stub_check_catches_an_unrelated_error() {
+    let h = Harness::new().await;
+    let before = h.disk();
+    let custom = uncached(&h, &["check-fail bad key"]);
+    let res = h.apply_rows(&custom, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::CheckFailed, "{res:?}");
+    assert!(res.problems[0].message.contains("bad key"), "{res:?}");
+    assert_eq!(h.hups(), "0");
+    assert_eq!(h.disk(), before);
+    assert!(h.candidates().is_empty(), "{:?}", h.candidates());
+}
+
+/// A remote source written by hand isn't stubbed: without a cached copy it
+/// fails the check with shoes' message, as before.
+#[tokio::test]
+async fn a_hand_written_remote_source_is_not_stubbed() {
+    let h = Harness::new().await;
+    let custom = format!(
+        "{}# bootstrap_url\n",
+        uncached(&h, &["hup-download 0 /nonexistent/x"])
+    );
+    let res = h.apply(&custom).await.unwrap();
+    assert_eq!(res.outcome, ApplyOutcome::CheckFailed, "{res:?}");
+    assert!(
+        res.problems[0].message.contains("remote cache unavailable"),
+        "{res:?}"
+    );
+    assert_eq!(h.hups(), "0");
+}
+
+/// shoes was reloading on its own (a remote source refreshed) when the
+/// SIGHUP came: the first `Servers ready` is about the old file. The apply
+/// waits for the answer that follows the download.
+#[tokio::test]
+async fn an_own_reload_does_not_confirm_a_download() {
+    let h = Harness::new().await;
+    let cache = h.path("cache.rules");
+    let custom = uncached(
+        &h,
+        &[
+            "hup-own-first",
+            &format!("hup-download 1 {}", cache.display()),
+        ],
+    );
+    let res = h.apply_rows(&custom, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::Applied, "{res:?}");
+    assert!(cache.exists(), "confirmed before the download finished");
+}
+
+/// The same race with no download: the own reload's `Servers ready`, then
+/// shoes refuses the new file. With a remote source in the file the apply
+/// waits for that second answer and rolls back.
+#[tokio::test]
+async fn an_own_reload_does_not_hide_a_refusal() {
+    let h = Harness::new().await;
+    let cache = h.path("cache.rules");
+    std::fs::write(&cache, "").unwrap();
+    let first = uncached(&h, &[]);
+    let a = h.apply_rows(&first, remote_rows()).await;
+    assert_eq!(a.outcome, ApplyOutcome::Applied, "{a:?}");
+    let live = h.disk();
+
+    let second = uncached(&h, &["hup-own-first", "hup-retained"]);
+    let res = h.apply_rows(&second, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::Rejected, "{res:?}");
+    assert_eq!(h.disk(), live);
+    assert_eq!(h.live_id().await, Some(rev_id(&a)));
+}
+
+/// shoes reloads but never saves the cache: not confirmed, and it says why.
+#[tokio::test]
+async fn a_reload_that_leaves_no_cache_is_unconfirmed() {
+    let h = Harness::new().await;
+    let custom = uncached(&h, &[]);
+    let res = h.apply_rows(&custom, remote_rows()).await;
+    assert_eq!(res.outcome, ApplyOutcome::Unconfirmed, "{res:?}");
+    assert!(
+        res.shoes_message.as_deref().unwrap().contains("rule cache"),
+        "{res:?}"
+    );
 }

@@ -96,6 +96,27 @@ export const RULE_SOURCE_FIELDS: FieldSpec[] = [
   more('attributes', { widget: 'string-list', label: 'sourceAttributes', help: true }),
 ]
 
+/** A remote source's `download` (`Download`, src/rule_set/mod.rs:66-69 at v0.3.7): both keys are required. */
+export const RULE_DOWNLOAD_FIELDS: FieldSpec[] = [
+  main('bootstrap_url', { label: 'sourceBootstrapUrl', help: true }),
+  main('client_chain', { label: 'sourceClientChain', help: true }),
+]
+
+/**
+ * A remote rule-set source (spec 28 B11; mod.rs:192-247): shoes downloads `url`, keeps it in
+ * `global_settings.rule_cache_dir` and refreshes it every `update_interval`. The format keys
+ * are the file's, detected from the URL's path. Its cache `path` is shoes' to name.
+ */
+export const REMOTE_SOURCE_FIELDS: FieldSpec[] = [
+  main('url', { label: 'sourceUrl', help: true }),
+  main('format', { label: 'sourceFormat', help: true }),
+  main('behavior', { label: 'sourceBehavior', help: true }),
+  main('code', { label: 'sourceCode', help: true }),
+  main('update_interval', { label: 'sourceUpdateInterval', help: true }),
+  more('attributes', { widget: 'string-list', label: 'sourceAttributes', help: true }),
+  more('download', { label: 'sourceDownload', help: true, fields: RULE_DOWNLOAD_FIELDS }),
+]
+
 /**
  * The rule-set formats, in the order the picker offers them after Detect (no key). Detection
  * reads the magic bytes, then the extension; a `.dat` never detects (src/rule_set/mod.rs:170-190,
