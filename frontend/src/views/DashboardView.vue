@@ -12,6 +12,7 @@ import RouteFlowCard from '../components/dashboard/RouteFlowCard.vue'
 import TopDestinationsCard from '../components/dashboard/TopDestinationsCard.vue'
 import { useConnectionRates } from '../composables/useConnectionRates'
 import { useInbounds } from '../composables/useInbounds'
+import { useRelays } from '../composables/useRelays'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 
 const { t } = useI18n()
@@ -33,6 +34,8 @@ const open = computed(() => connections.value?.connections ?? [])
 const rates = useConnectionRates(connections)
 /** Listener names from /rules, so idle listeners show too. */
 const { inbounds, error: inboundsError } = useInbounds(generation, connectionsStatus)
+/** Chain members from /proxies, so a connection through one shows as that chain. */
+const { relays } = useRelays(generation, connectionsStatus)
 
 const controller = computed(() => {
   if (useMock) return t('dashboard.controllerMock')
@@ -77,7 +80,7 @@ onMounted(async () => {
     />
 
     <div class="flow-row">
-      <RouteFlowCard :connections="open" :rates="rates" :inbounds="inbounds" :loading="connections === null" />
+      <RouteFlowCard :connections="open" :rates="rates" :inbounds="inbounds" :relays="relays" :loading="connections === null" />
     </div>
 
     <div class="dashboard-grid">

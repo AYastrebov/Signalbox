@@ -43,6 +43,7 @@ frontend/src/
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
 │   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
+│   ├── useRelays.ts                 Relay nodes from /proxies (a group's chain members) for the route flow, loaded the same way
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter

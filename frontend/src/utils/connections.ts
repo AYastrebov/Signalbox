@@ -56,6 +56,7 @@ export function searchText(c: Connection): string {
     c.id,
     m.inboundName,
     m.type,
+    m.sniffProtocol,
     m.destinationPort,
   ]
     .join('\n')

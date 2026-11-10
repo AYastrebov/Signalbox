@@ -112,6 +112,9 @@
       "copyHint": "Clipboard access isn't available here (the panel isn't on HTTPS). The JSON is selected: press Ctrl+C or ⌘C.",
       "connectionClosed": "Connection closed",
       "closeConnection": "Close connection"
+    },
+    "sniffed": {
+      "title": "Traffic type shoes recognised in the first packet"
     }
   }
 }

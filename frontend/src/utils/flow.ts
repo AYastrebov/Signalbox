@@ -5,6 +5,8 @@ import type { Rate } from './rates'
  * Route flow (spec 17): open connections aggregated into paths
  * listener → group? → exit. The group is the outermost one in the chain
  * (the rule's target); nested groups stay visible in the Connections view.
+ * A connection that went through a group's chain member (a Relay node in
+ * /proxies, shoes 0.3.7; spec 28 B9) ends at that chain, not at its last hop.
  */
 
 export type FlowColumn = 'listener' | 'group' | 'exit'
@@ -30,6 +32,55 @@ export interface FlowNode extends FlowStats {
   idle: boolean
   /** The terminal REJECT node. */
   reject: boolean
+  /** For an exit that is a chain (a Relay): its hops, first to last. */
+  hops?: string[]
+  /**
+   * For a chain: the Connections filter that finds its connections, since no
+   * connection names the Relay. The first hop as `group`, and the last hop's
+   * exit when every connection shares it.
+   */
+  filter?: { group: string; exit?: string }
+}
+
+/** A Relay node from /proxies: a group's multi-hop (or named) member. */
+export interface FlowRelay {
+  name: string
+  /** Its hops, first to last (`all`). */
+  hops: string[]
+  /** The groups that have it as a member. */
+  groups: string[]
+}
+
+/** The Relay nodes of /proxies, each with the groups that hold it. */
+export function relaysOf(proxies: Record<string, { type: string; all?: string[] }>): FlowRelay[] {
+  const list = Object.entries(proxies)
+  return list
+    .filter(([, p]) => p.type === 'Relay' && Array.isArray(p.all) && p.all.length > 0)
+    .map(([name, p]) => ({
+      name,
+      hops: p.all!,
+      groups: list.filter(([, g]) => g.type !== 'Relay' && g.all?.includes(name)).map(([g]) => g),
+    }))
+}
+
+/**
+ * The Relay a connection went through. `chains` never names it (shoes lists
+ * the hops instead, each hop group followed by the client it picked), so it
+ * is the Relay whose hops the chain follows in order, under a group that has
+ * the Relay as a member. The one with the most hops wins.
+ */
+export function relayOf(chains: readonly string[], relays: readonly FlowRelay[]): FlowRelay | null {
+  if (relays.length === 0 || chains.length < 2) return null
+  const outward = [...chains].reverse()
+  let best: FlowRelay | null = null
+  for (const r of relays) {
+    if (best && best.hops.length >= r.hops.length) continue
+    if (!r.groups.some((g) => outward.includes(g))) continue
+    let at = 0
+    for (const name of outward) if (name === r.hops[at]) at++
+    if (at === r.hops.length) best = r
+  }
+  return best
 }
 
 export interface FlowPath extends FlowStats {
@@ -77,6 +128,7 @@ export function buildFlow(
   connections: readonly Connection[],
   rates: ReadonlyMap<string, Rate>,
   inbounds: readonly string[] = [],
+  relays: readonly FlowRelay[] = [],
 ): FlowGraph {
   const paths = new Map<string, FlowPath>()
   const nodes = new Map<string, FlowNode>()
@@ -95,6 +147,18 @@ export function buildFlow(
   for (const c of connections) {
     const p = pathOf(c)
     if (!p) continue
+    const relay = relayOf(c.chains, relays)
+    if (relay) {
+      const n = node('exit', relay.name)
+      const lastExit = p.exit
+      if (!n.hops) {
+        n.hops = relay.hops
+        n.filter = { group: relay.hops[0], exit: lastExit }
+      } else if (n.filter && n.filter.exit !== lastExit) {
+        n.filter = { group: n.filter.group }
+      }
+      p.exit = relay.name
+    }
     const r = rates.get(c.id)
     const rate = (r?.upRate ?? 0) + (r?.downRate ?? 0)
     const bytes = c.upload + c.download

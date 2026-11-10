@@ -126,11 +126,16 @@ data arrives.
 `RouteFlowCard` takes `connections`, `rates` (from `useConnectionRates`),
 `inbounds` (from `useInbounds(generation, connectionsStatus)`, which reloads
 when the stream opens or the generation changes and clears on a server
-switch) and `loading`. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
+switch), `relays` (from `useRelays`, the same triggers: the Relay nodes of
+`/proxies`) and `loading`. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
 `utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
 connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
 (≤768 px). Both take `{ graph, metric }`.
 
+- **Chains:** a connection through a group's chain member ends at that chain
+  as its exit (`relayOf`: `chains` lists the hops, never the Relay's name),
+  with `hops` for the tooltip and list and a `filter` that `flowLink` turns
+  into `?group=<first hop>&exit=<last exit>` (spec 28 B9).
 - **Graph:** one path per (listener, outermost group, exit). Idle listeners
   from `/rules` render hollow. `REJECT` is hatched; today it never has data,
   because shoes doesn't track blocked flows.
