@@ -50,6 +50,7 @@ function rate(c: Connection, dir: 'up' | 'down') {
         <span class="line top">
           <span class="dest">{{ destinationLabel(c) }}</span>
           <span v-if="c.metadata.network === 'udp'" class="tag">{{ c.metadata.network }}</span>
+          <span v-if="c.metadata.sniffProtocol" class="tag" data-test="sniff" :title="t('connections.sniffed.title')">{{ c.metadata.sniffProtocol }}</span>
           <span
             v-if="c.shoesGeneration < latestGeneration"
             class="tag muted"

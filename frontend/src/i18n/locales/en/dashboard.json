@@ -73,7 +73,8 @@
         "rate": "Rate",
         "open": "Open connections",
         "moved": "Bytes moved"
-      }
+      },
+      "chain": "{name} ({hops})"
     },
     "top": {
       "title": "Top destinations",

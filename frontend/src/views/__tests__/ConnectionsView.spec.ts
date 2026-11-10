@@ -4,6 +4,7 @@ import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import type { ConnectionsResponse } from '../../types/api'
+import { searchText } from '../../utils/connections'
 import { conn } from '../../utils/__tests__/fixtures'
 
 const frame = shallowRef<ConnectionsResponse | null>(null)
@@ -69,6 +70,19 @@ describe('ConnectionsView', () => {
     await flushPromises()
     expect(hosts(w).sort()).toEqual(['alpha.example:443', 'beta.example:443'])
     expect(w.find('.page-subtitle').text()).toContain('2 open')
+  })
+
+  it('tags a flow shoes sniffed as STUN or DTLS (spec 28 B9)', async () => {
+    const w = await setup()
+    const call = conn({ id: 'c', metadata: { host: 'call.example', network: 'udp', sniffProtocol: 'dtls' } })
+    push(a, call)
+    await flushPromises()
+    const rows = w.findAll('.cbody')
+    expect(rows.find((r) => r.text().includes('call.example'))!.get('[data-test="sniff"]').text()).toBe('dtls')
+    expect(rows.find((r) => r.text().includes('alpha'))!.find('[data-test="sniff"]').exists()).toBe(false)
+    // The search box finds it by that word.
+    expect(searchText(call)).toContain('dtls')
+    expect(searchText(a)).not.toContain('dtls')
   })
 
   it('greys a closed row until a frame drops it', async () => {

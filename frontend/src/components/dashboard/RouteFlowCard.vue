@@ -3,7 +3,7 @@ import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
-import { buildFlow, type FlowMetric } from '../../utils/flow'
+import { buildFlow, type FlowMetric, type FlowRelay } from '../../utils/flow'
 import { useMediaQuery } from '../../composables/useMediaQuery'
 import DataCard from '../common/DataCard.vue'
 import RouteFlow from './RouteFlow.vue'
@@ -13,6 +13,8 @@ const props = defineProps<{
   connections: Connection[]
   rates: Map<string, Rate>
   inbounds: string[]
+  /** Chain members (Relay nodes) from /proxies; none when the page has no list. */
+  relays?: FlowRelay[]
   loading: boolean
 }>()
 
@@ -22,7 +24,7 @@ const metric = shallowRef<FlowMetric>('rate')
 // no hit area there can be 44 px without overlapping its neighbour. Touch
 // screens of any width get the ranked lists, whose rows are 48 px.
 const narrow = useMediaQuery('(max-width: 768px), (pointer: coarse)')
-const graph = computed(() => buildFlow(props.connections, props.rates, props.inbounds))
+const graph = computed(() => buildFlow(props.connections, props.rates, props.inbounds, props.relays))
 const empty = computed(() => graph.value.listeners.length === 0)
 
 const metrics = computed<{ value: FlowMetric; label: string }[]>(() => [

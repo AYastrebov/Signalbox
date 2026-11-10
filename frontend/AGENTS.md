@@ -61,6 +61,7 @@ src/
 │   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
 │   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
+│   ├── useRelays.ts         Relay nodes from /proxies (a group's chain members), loaded the same way, for the route flow
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
 │   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
@@ -116,7 +117,7 @@ src/
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
-│                            flow.ts + flowLayout.ts (route flow), trafficStats.ts,
+│                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
 │                            proxyLoad.ts, delay.ts, rules.ts (spec 19)
 └── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, ConfigView, ListenersView, ExitsView, RoutingView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
