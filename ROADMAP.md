@@ -46,7 +46,7 @@ The panel targets shoes 0.3.7 (research: [shoes-0.3.7](specs/research/shoes-0.3.
 #### M4. Users · **XL** · spec to write
 A spike first, then user templates and placements, limits and their enforcement, and traffic history.
 
-#### M5.0. Share link and QR for a listener · **M** · [spec](specs/29-share-links.md) (proposed)
+#### M5.0. Share link and QR for a listener · **M** · [spec](specs/29-share-links.md) (in progress)
 The first slice of M5, ahead of users: a listener's row offers Share, and the hub's one link builder (with golden tests) gives a standard URI per credential, shown as a QR code and a copyable link. The operator supplies the server address. Proposed after the first real client connected through the test VPS with a hand-made link.
 
 #### M5. Sharing · **L** · spec to write

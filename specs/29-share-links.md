@@ -1,6 +1,6 @@
 # Spec 29 — Share link and QR for a listener
 
-**Status:** proposed ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
+**Status:** accepted, in progress ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
 
 Protocol facts are from [research/shoes-protocols.md](research/shoes-protocols.md) (each protocol's "Share link" line) and [24](24-deep-integration.md) §7. The link formats are client conventions, not shoes'; none is checked by `shoes check`.
 
@@ -99,7 +99,7 @@ Answer:
 
 1. `share.rs`: the builder and its golden tests, from the existing fixtures.
 2. The route, the feature flag, and HTTP tests (auth, same-origin, 404/422, no-store, nothing logged).
-3. The QR encoder for the panel (see the open decision), with tests against known vectors.
+3. The QR encoder for the panel: a small dependency in the dialog's lazy chunk, with a test that its output for a known link decodes back to it.
 4. `ShareDialog`, the row menu item, the mock hub, locales.
 5. The design pass at 375 px in both languages; the check on the VPS with real clients.
 6. Docs: `ROADMAP.md`, the three `AGENTS.md` files, the skill references, `CHANGELOG.md`.
@@ -113,8 +113,8 @@ Answer:
 - `fp=chrome` on every TLS and Reality link, named as an assumption.
 - VMess and XHTTP are left out of the first cut.
 
-**The owner's:**
+**The owner's (answered 2026-11-10, taking the recommendations):**
 
-1. **The QR encoder.** A small dependency loaded only with the dialog (for example `qrcode-generator`, about 10 KB), or a hand-written encoder in the repo (no dependency, a few hundred lines to own and test). The panel has no UI or chart library so far; I'd take the dependency here, since QR encoding is a fixed standard and a subtle bug means a code that silently won't scan.
-2. **Where Share lives.** The row's More menu only, or also a button in the form's header after a save.
-3. **Masking the link text.** Masked until Show, as proposed, or shown at once like the QR.
+1. **The QR encoder** is a small dependency loaded only with the dialog, not a hand-written one.
+2. **Share lives** in the row's More menu only.
+3. **The link text** is masked until Show; the QR is shown at once.
