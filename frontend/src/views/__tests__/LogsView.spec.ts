@@ -77,6 +77,30 @@ describe('LogsView', () => {
     expect(hrefs).toEqual(['/connections?q=127.0.0.1', '/connections?q=github.com'])
   })
 
+  it('tags a client hanging up, and hides those lines on request', async () => {
+    const w = await setup()
+    const close = '203.0.113.7:36734 finished with error: Os { code: 104, kind: ConnectionReset, message: "Connection reset by peer" }'
+    line('info', close, 'error')
+    line('info', 'dial failed: no route', 'error')
+    await flushPromises()
+    const rows = w.findAll('.row')
+    expect(rows[0].classes()).toContain('client-close')
+    expect(rows[0].find('.tag').text()).toBe('Client closed')
+    expect(rows[1].find('.tag').exists()).toBe(false)
+    const hide = w.findAll('button').find((b) => b.text() === 'Hide client closes')!
+    await hide.trigger('click')
+    expect(hide.attributes('aria-pressed')).toBe('true')
+    expect(messages(w)).toEqual(['dial failed: no route'])
+  })
+
+  it('says so when every line is a hidden client close', async () => {
+    const w = await setup()
+    line('info', '203.0.113.7:1 finished with error: Kind(BrokenPipe)', 'error')
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === 'Hide client closes')!.trigger('click')
+    expect(w.find('.empty').text()).toContain('Every line here is a client hanging up')
+  })
+
   it('switching level opens that level’s stream with a fresh buffer', async () => {
     const w = await setup()
     line('info', 'old info line')

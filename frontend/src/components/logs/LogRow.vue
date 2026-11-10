@@ -2,22 +2,24 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { LogEntry } from '../../types/api'
-import { formatLogTime, linkify } from '../../utils/logs'
+import { formatLogTime, isClientClose, linkify } from '../../utils/logs'
 import type { DateFormat } from '../../stores/settings'
 
 const props = defineProps<{ entry: LogEntry; wrap: boolean; dateFormat: DateFormat }>()
 
 const { t } = useI18n()
 const segments = computed(() => linkify(props.entry.message))
+const clientClose = computed(() => isClientClose(props.entry))
 // Log-format level tags, as shoes prints them; not translated.
 const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', trace: 'TRACE' } as const
 </script>
 
 <template>
-  <div class="row" :class="[entry.level, { wrap }]">
+  <div class="row" :class="[entry.level, { wrap, 'client-close': clientClose }]">
     <time class="time" :datetime="entry.time" :title="entry.time">{{ formatLogTime(entry.time, dateFormat) }}</time>
     <span class="level">{{ LABEL[entry.level] }}</span>
     <span class="message" :title="wrap ? undefined : entry.message"
+      ><span v-if="clientClose" class="tag">{{ t('logs.row.clientClose') }}</span
       ><template v-for="(s, i) in segments" :key="i"
         ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr" :title="t('logs.row.addrTitle', { q: s.q })">{{ s.text }}</RouterLink
         ><template v-else>{{ s.text }}</template></template
@@ -90,6 +92,22 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
 
 .error .message {
   color: var(--danger);
+}
+
+/* A client hanging up: shoes says error, the tag says why it's routine. */
+.client-close .level,
+.client-close .message {
+  color: var(--text-secondary);
+}
+
+.tag {
+  margin-right: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
 }
 
 .addr {

@@ -7,7 +7,7 @@ import { useApi } from '../composables/useApi'
 import { useLogTail } from '../composables/useLogTail'
 import { useNow } from '../composables/useNow'
 import { LOG_HISTORY } from '../composables/streams'
-import { QUIET_AFTER_MS, belowProcessLevel, isLogLevel, matchesLog, rustLogLevel, type StreamLevel } from '../utils/logs'
+import { QUIET_AFTER_MS, belowProcessLevel, isClientClose, isLogLevel, matchesLog, rustLogLevel, type StreamLevel } from '../utils/logs'
 import { getAppMode } from '../lib/app-mode'
 import LogsToolbar from '../components/logs/LogsToolbar.vue'
 import LogList from '../components/logs/LogList.vue'
@@ -45,6 +45,8 @@ const paused = shallowRef(false)
 const frozen = shallowRef<readonly LogEntry[]>([])
 const clearedSeq = shallowRef(0)
 const wrap = shallowRef(false)
+// Clients hanging up uncleanly, which shoes logs as errors (utils/logs.ts).
+const hideClientCloses = shallowRef(false)
 
 function togglePause() {
   if (paused.value) {
@@ -68,7 +70,9 @@ const pending = computed(() => {
 
 const buffer = computed(() => (paused.value ? frozen.value : entries.value).filter((e) => e.seq > clearedSeq.value))
 const needle = computed(() => q.value.trim().toLowerCase())
-const shown = computed(() => (needle.value ? buffer.value.filter((e) => matchesLog(e, needle.value)) : buffer.value))
+const shown = computed(() =>
+  buffer.value.filter((e) => (!needle.value || matchesLog(e, needle.value)) && !(hideClientCloses.value && isClientClose(e))),
+)
 
 // A new level is a new stream with an empty buffer; a pause from the old
 // level would show lines the new filter excludes.
@@ -132,12 +136,14 @@ const statusText = computed(() => {
       :q="q"
       :paused="paused"
       :wrap="wrap"
+      :hide-client-closes="hideClientCloses"
       :pending="pending"
       :empty="buffer.length === 0"
       @level="setQuery({ level: $event })"
       @q="setQuery({ q: $event })"
       @toggle-pause="togglePause"
       @toggle-wrap="wrap = !wrap"
+      @toggle-client-closes="hideClientCloses = !hideClientCloses"
       @clear="clear"
     />
 
@@ -164,6 +170,7 @@ const statusText = computed(() => {
       <LogList v-if="shown.length" :entries="shown" :wrap="wrap" />
       <div v-else class="empty" role="status">
         <template v-if="buffer.length && needle">{{ t('logs.noMatch', { q }) }}</template>
+        <template v-else-if="buffer.length && hideClientCloses">{{ t('logs.onlyClientCloses') }}</template>
         <template v-else-if="quiet && !buffer.length">
           <strong>{{ t('logs.quiet.title', { n: QUIET_AFTER_MS / 1000 }) }}</strong>
           <i18n-t v-if="processLevel" keypath="logs.quiet.bodyLevel" scope="global">

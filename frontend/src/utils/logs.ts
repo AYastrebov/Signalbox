@@ -85,3 +85,15 @@ export function linkify(message: string): LogSegment[] {
   if (last < message.length) out.push({ text: message.slice(last) })
   return out
 }
+
+// shoes logs every TCP connection that ends in an I/O error at `error`
+// (src/tcp/tcp_server.rs, `{addr} finished with error: {e:?}`), a client that
+// hangs up without a clean close included. The error's Debug form names its
+// kind: `Custom { kind: UnexpectedEof, … }`, `Os { …, kind: ConnectionReset, … }`
+// or `Kind(BrokenPipe)`.
+const CLIENT_CLOSE = /finished with error: .*(?:kind: |Kind\()(?:UnexpectedEof|ConnectionReset|ConnectionAborted|BrokenPipe)\b/
+
+/** An `error` line that is only a client closing its connection uncleanly: routine, not a fault. */
+export function isClientClose(e: LogEntry): boolean {
+  return e.level === 'error' && CLIENT_CLOSE.test(e.message)
+}
