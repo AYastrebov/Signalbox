@@ -267,6 +267,13 @@ describe('mock hub entries: mutations', () => {
     expect((await share(9, { host: 'vpn.example.com' })).status).toBe(404)
     expect((await send('PUT', '/entries/1', { entry: reality, enabled: false }, await live())).status).toBe(200)
     expect((await share(1, { host: 'vpn.example.com' })).status).toBe(404)
+    // A YAML editor listener, by its item index and the live revision.
+    const put = await send('PUT', '/config', { custom_yaml: '- name: edge\n  address: 0.0.0.0:1080\n  protocol:\n    type: socks\n', message: 'm' }, await live())
+    expect(put.status).toBe(200)
+    const custom = await send('POST', '/entries/share', { index: 0, host: 'vpn.example.com' }, await live())
+    expect(custom.body.links[0].uri).toBe('socks://vpn.example.com:1080#edge')
+    expect((await send('POST', '/entries/share', { index: 5, host: 'vpn.example.com' }, await live())).status).toBe(404)
+    expect((await send('POST', '/entries/share', { index: 0, host: 'vpn.example.com' }, '"0"')).status).toBe(412)
   })
 
   it('accepts client groups and names their revisions', async () => {

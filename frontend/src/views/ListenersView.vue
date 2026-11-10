@@ -110,6 +110,11 @@ function onRowAction(action: ListenerAction, item: ListenerItem) {
   shareUsed.value = true
   sharing.value = item
 }
+const shareTarget = computed(() => {
+  const row = sharing.value?.row
+  if (!row) return null
+  return row.source === 'panel' && typeof row.id === 'number' ? { id: row.id } : { index: row.index }
+})
 function closeShare() {
   sharing.value = null
   void nextTick(() => shareOpener?.focus())
@@ -291,7 +296,7 @@ const showList = computed(() => desk.value || !editing.value)
     <ShareDialog
       v-if="shareUsed"
       :open="!!sharing"
-      :row-id="sharing?.row.id ?? null"
+      :target="shareTarget"
       :name="sharing?.label ?? ''"
       :self-signed="mayBeSelfSigned(sharing?.row.entry ?? null, rows)"
       @close="closeShare"

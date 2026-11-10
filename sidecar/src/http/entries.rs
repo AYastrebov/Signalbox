@@ -8,7 +8,10 @@
 //! `POST entries/{id}/share` (spec 29) is the one read here that isn't a
 //! list: a listener's share links from the hub's builder (`share.rs`). A link
 //! is a credential, so nothing about the request or its answer is logged or
-//! audited, and the answer is `no-store`.
+//! audited, and the answer is `no-store`. `POST entries/share` does the same
+//! for a listener written in the YAML editor, named by its item index as
+//! Adopt names it, with `If-Match` so a moved text can't answer for another
+//! item.
 
 use axum::Json;
 use axum::Router;
@@ -42,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/entries", get(list).post(add))
         .route("/entries/check", post(check))
         .route("/entries/adopt", post(adopt))
+        .route("/entries/share", post(share_custom))
         .route("/entries/{id}", put(replace).delete(remove))
         .route("/entries/{id}/move", post(move_to))
         .route("/entries/{id}/to-yaml", post(to_yaml))
@@ -631,10 +635,48 @@ async fn share(
         port: body.port,
         insecure: body.insecure,
     };
-    let shared = crate::share::share(&row.entry, &req).map_err(|e| match e {
+    shared(&row.entry, &req)
+}
+
+fn shared(entry: &Value, req: &ShareRequest) -> Result<Response, ApiError> {
+    let shared = crate::share::share(entry, req).map_err(|e| match e {
         ShareError::NotServer | ShareError::BadHost | ShareError::NoPort => {
             unprocessable(e.to_string())
         }
     })?;
     Ok(no_store(Json(shared).into_response()))
+}
+
+#[derive(Debug, Deserialize)]
+struct ShareCustomBody {
+    /// The item's index in the YAML editor's text, as the list and Adopt
+    /// number it.
+    index: usize,
+    #[serde(flatten)]
+    share: ShareBody,
+}
+
+/// The share links of a listener written in the YAML editor. It runs as
+/// written (the editor has no off switch), so there is nothing to enable.
+/// `main.yaml` entries aren't served: the panel never reads that file's
+/// secrets back.
+async fn share_custom(
+    _s: Session,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<ShareCustomBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let body = json_body(body)?;
+    let live = live_matching(&state, &headers).await?;
+    let items = yaml_items(&live.custom);
+    let entry = items
+        .get(body.index)
+        .filter(|v| !v.is_null())
+        .ok_or(ApiError::ApiNotFound)?;
+    let req = ShareRequest {
+        host: body.share.host,
+        port: body.share.port,
+        insecure: body.share.insecure,
+    };
+    shared(entry, &req)
 }

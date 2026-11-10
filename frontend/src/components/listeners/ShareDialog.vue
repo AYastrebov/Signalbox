@@ -14,8 +14,8 @@ import ShareQr from './ShareQr.vue'
 
 const props = defineProps<{
   open: boolean
-  /** The panel row's id. */
-  rowId: number | null
+  /** The listener: a panel row by its id, or a YAML editor entry by its item index. */
+  target: { id: number } | { index: number } | null
   /** The listener's label, for the title and the QR code's accessible name. */
   name: string
   /** The listener serves a certificate that may be self-signed: offer the switch. */
@@ -63,10 +63,10 @@ let seq = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 async function load() {
-  const id = props.rowId
+  const target = props.target
   const address = host.value.trim()
   const mine = ++seq
-  if (id === null || address === '' || portNumber.value === null) {
+  if (target === null || address === '' || portNumber.value === null) {
     result.value = null
     error.value = null
     loading.value = false
@@ -75,7 +75,9 @@ async function load() {
   loading.value = true
   try {
     const body = { host: address, ...(portNumber.value ? { port: portNumber.value } : {}), ...(insecure.value ? { insecure: true } : {}) }
-    const out = await entries.share(id, body)
+    // A YAML editor entry is read against the live revision, which this instance must know first.
+    if ('index' in target && entries.view.value === null) await entries.load()
+    const out = 'id' in target ? await entries.share(target.id, body) : await entries.shareCustom(target.index, body)
     if (mine !== seq) return
     result.value = out
     error.value = null

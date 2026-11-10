@@ -767,6 +767,30 @@ describe('ListenersView: share', () => {
     expect(dialog(w).get('[data-test="share-unsupported"]').text()).toContain('snell has no share link that client apps agree on')
   })
 
+  it('shares a YAML editor listener without adopting it', async () => {
+    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+    const custom = '- name: edge\n  address: 0.0.0.0:2083\n  protocol:\n    type: socks\n    username: u\n    password: p\n'
+    await hubWrite('/config', 'PUT', { custom_yaml: custom, message: 'hand-written' })
+    const w = await mountView(FEATURES)
+    const row = rowNamed(w, 'edge')
+    expect(row.get('[data-test="listener-source"]').text()).toBe('YAML editor')
+    // Beside Adopt, since the row has no More menu.
+    expect(row.find('[data-test="action-adopt"]').exists()).toBe(true)
+    await row.get('[data-test="action-share"]').trigger('click')
+    for (let i = 0; i < 4; i++) await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+    const [path, init] = shareCalls()[0]
+    expect(path).toBe('/entries/share')
+    expect(JSON.parse(String(init!.body))).toEqual({ index: 0, host: 'vpn.example.com' })
+    expect(new Headers(init!.headers).get('If-Match')).toMatch(/^"\d+"$/)
+    expect((dialog(w).get('[data-test="share-uri"]').element as HTMLInputElement).value).toBe('socks://u:p@vpn.example.com:2083#edge')
+    // Without the feature the row offers Adopt only.
+    w.unmount()
+    const plain = await mountView()
+    expect(rowNamed(plain, 'edge').find('[data-test="action-share"]').exists()).toBe(false)
+  })
+
   it('shows the hub’s refusal of an address', async () => {
     localStorage.setItem('shoes-panel:share-host', 'not a host')
     await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
