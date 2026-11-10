@@ -7,7 +7,7 @@
 // connections) are here.
 //
 // This route is lazy, and with it the forms (ajv included).
-import { computed, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
@@ -19,13 +19,14 @@ import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddLi
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { certificateSources, pemNames } from '../components/certificates/certificate-info'
 import ListenerList from '../components/listeners/ListenerList.vue'
-import type { ListenerItem } from '../components/listeners/ListenerRow.vue'
+import type { ListenerAction, ListenerItem } from '../components/listeners/ListenerRow.vue'
 import {
   addressText,
   controlNames,
   entriesByName,
   globalDefaultDns,
   layers,
+  mayBeSelfSigned,
   namesInUse,
   portsInUse,
   rangesInUse,
@@ -93,6 +94,26 @@ const adoptable = computed(() => session.features.includes('forms-adopt'))
 /** The hub takes TUN entries in its forms (stage 2). */
 const tunForms = computed(() => session.features.includes('forms-server-all'))
 const panelRows = computed(() => rows.value.filter((r) => r.source === 'panel'))
+
+// ── Share (spec 29) ──
+// The dialog and its QR encoder load on the first Share, in a chunk of their own.
+const ShareDialog = defineAsyncComponent(() => import('../components/listeners/ShareDialog.vue'))
+/** The hub makes share links. */
+const shareable = computed(() => session.features.includes('share-links'))
+const sharing = shallowRef<ListenerItem | null>(null)
+const shareUsed = shallowRef(false)
+let shareOpener: HTMLElement | null = null
+function onRowAction(action: ListenerAction, item: ListenerItem) {
+  if (action !== 'share') return rowAction(action, item)
+  // The menu has closed and focused its button by now: focus goes back there.
+  shareOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  shareUsed.value = true
+  sharing.value = item
+}
+function closeShare() {
+  sharing.value = null
+  void nextTick(() => shareOpener?.focus())
+}
 
 const connectionsByName = computed(() => {
   const out = new Map<string, number>()
@@ -193,7 +214,7 @@ const showList = computed(() => desk.value || !editing.value)
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('listeners.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('listeners.draft.discard') }}</button>
         </div>
-        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :busy="busy || !schema" @action="rowAction" />
+        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :busy="busy || !schema" @action="onRowAction" />
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" :aria-labelledby="'listener-form-title'" data-test="listener-form">
@@ -265,6 +286,15 @@ const showList = computed(() => desk.value || !editing.value)
       :tun-devices="tunDevices"
       @create="openNew"
       @close="addOpen = false"
+    />
+
+    <ShareDialog
+      v-if="shareUsed"
+      :open="!!sharing"
+      :row-id="sharing?.row.id ?? null"
+      :name="sharing?.label ?? ''"
+      :self-signed="mayBeSelfSigned(sharing?.row.entry ?? null, rows)"
+      @close="closeShare"
     />
 
     <!-- Both stay mounted: a dialog mounted already open never runs showModal. -->

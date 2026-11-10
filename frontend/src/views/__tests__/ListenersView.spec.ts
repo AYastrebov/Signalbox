@@ -661,3 +661,118 @@ describe('ListenersView: an edited row\'s draft', () => {
     await expectRowDraft({ page: 'listeners', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'edge') })
   })
 })
+
+// spec 29: a listener's share links, from the hub, as QR codes and masked links.
+describe('ListenersView: share', () => {
+  const FEATURES = ['forms-listeners', 'forms-adopt', 'share-links']
+  const dialog = (w: W) => w.find('.share-dialog')
+  async function openShare(w: W, name: string) {
+    await chooseRowAction(rowNamed(w, name), 'share')
+    // The dialog's chunk loads on the first Share.
+    for (let i = 0; i < 4; i++) await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+  }
+  const shareCalls = () => hub.fetch.mock.calls.filter(([p]) => String(p).endsWith('/share'))
+
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false
+    }
+  })
+
+  it('offers Share only when the hub makes links, and not for a disabled listener', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    const without = await mountView()
+    expect(await rowMenu(rowNamed(without, 'a'))).not.toContain('share')
+    without.unmount()
+
+    await hubWrite('/entries/1', 'PUT', { entry: socks('a', 20001), enabled: false })
+    const w = await mountView(FEATURES)
+    expect(await rowMenu(rowNamed(w, 'a'))).toEqual(['toggle', '(up)', '(down)', '(share)', '(to-yaml)', 'delete'])
+    await rowNamed(w, 'a').get('[data-test="row-menu"]').trigger('click')
+    const item = rowNamed(w, 'a').get('[data-test="action-share"]')
+    expect(rowNamed(w, 'a').get(`#${item.attributes('aria-describedby')}`).text()).toContain('Enable the listener first')
+  })
+
+  it('asks for the address, then shows a QR code and a masked link per credential', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    const w = await mountView(FEATURES)
+    await openShare(w, 'a')
+    expect(dialog(w).get('#share-title').text()).toBe('Share a')
+    // jsdom's page is on localhost: no address to start from, and no request yet.
+    expect((dialog(w).get('[data-test="share-host"]').element as HTMLInputElement).value).toBe('')
+    expect(dialog(w).find('[data-test="share-need-host"]').exists()).toBe(true)
+    expect(shareCalls()).toHaveLength(0)
+
+    // The typed address waits a moment before it is sent. Real time, not fake timers: Vue ignores
+    // an event older than its listener, and fake time would date the links' listeners wrongly.
+    await dialog(w).get('[data-test="share-host"]').setValue('vpn.example.com')
+    expect(shareCalls()).toHaveLength(0)
+    await new Promise((r) => setTimeout(r, 350))
+    await settle()
+    expect(JSON.parse(String(shareCalls()[0][1]!.body))).toEqual({ host: 'vpn.example.com' })
+    const link = dialog(w).get('[data-test="share-link"]')
+    const qr = link.get('[data-test="share-qr"]')
+    expect(qr.attributes('role')).toBe('img')
+    // The code's name says whose it is, never the link.
+    expect(qr.attributes('aria-label')).toBe('QR code to connect to a')
+    const uri = link.get('[data-test="share-uri"]')
+    expect((uri.element as HTMLInputElement).value).toBe('socks://u:p@vpn.example.com:20001#a')
+    expect(uri.attributes('type')).toBe('password')
+    await dialog(w).get('[data-test="share-show"]').trigger('click')
+    await settle()
+    expect(dialog(w).get('[data-test="share-uri"]').attributes('type')).toBe('text')
+    // SOCKS has no certificate: no self-signed switch.
+    expect(dialog(w).find('[data-test="share-insecure"]').exists()).toBe(false)
+    // The address is remembered in this browser; the link is not.
+    expect(localStorage.getItem('shoes-panel:share-host')).toBe('vpn.example.com')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('socks://')
+
+    // Close: the links are dropped and focus is back on the row's menu button.
+    await dialog(w).get('[data-test="share-close"]').trigger('click')
+    await settle()
+    expect(dialog(w).find('[data-test="share-link"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(rowNamed(w, 'a').get('[data-test="row-menu"]').element)
+
+    // Opened again: the remembered address, fetched at once, masked again.
+    await openShare(w, 'a')
+    expect((dialog(w).get('[data-test="share-host"]').element as HTMLInputElement).value).toBe('vpn.example.com')
+    expect(dialog(w).get('[data-test="share-uri"]').attributes('type')).toBe('password')
+  })
+
+  it('offers the self-signed switch for a TLS listener, names what was assumed and what has no link', async () => {
+    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+    const trojan = { name: 't', address: '0.0.0.0:20002', protocol: { type: 'tls', default_tls_target: { cert: 'c.crt', key: 'c.key', protocol: { type: 'trojan', password: 'pw' } } } }
+    await hubWrite('/entries', 'POST', { entry: trojan })
+    await hubWrite('/entries', 'POST', { entry: { name: 's', address: '0.0.0.0:20003', protocol: { type: 'snell', password: 'pw' } } })
+    const w = await mountView(FEATURES)
+    await openShare(w, 't')
+    expect((dialog(w).get('[data-test="share-uri"]').element as HTMLInputElement).value).toContain('security=tls&sni=vpn.example.com&fp=chrome&type=tcp')
+    expect(dialog(w).findAll('[data-test="share-assumed"]').map((p) => p.text().slice(0, 24))).toEqual(['The listener names no se', 'The link asks the client'])
+    await dialog(w).get('[data-test="share-insecure"]').setValue(true)
+    await settle()
+    expect((dialog(w).get('[data-test="share-uri"]').element as HTMLInputElement).value).toContain('allowInsecure=1')
+    // A bad port asks for nothing and says so.
+    await dialog(w).get('[data-test="share-port"]').setValue('99999')
+    expect(dialog(w).get('#share-port-help').text()).toBe('Use a port from 1 to 65535.')
+    await dialog(w).get('[data-test="share-close"]').trigger('click')
+    await settle()
+
+    await openShare(w, 's')
+    expect(dialog(w).find('[data-test="share-link"]').exists()).toBe(false)
+    expect(dialog(w).get('[data-test="share-unsupported"]').text()).toContain('snell has no share link that client apps agree on')
+  })
+
+  it('shows the hub’s refusal of an address', async () => {
+    localStorage.setItem('shoes-panel:share-host', 'not a host')
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    const w = await mountView(FEATURES)
+    await openShare(w, 'a')
+    expect(dialog(w).get('[data-test="share-error"]').text()).toContain('host must be a hostname or an IP address')
+    expect(dialog(w).find('[data-test="share-link"]').exists()).toBe(false)
+  })
+})

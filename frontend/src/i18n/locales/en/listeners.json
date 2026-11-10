@@ -23,9 +23,11 @@
       "down": "Move down",
       "delete": "Delete",
       "toYaml": "Edit as YAML",
-      "adopt": "Adopt"
+      "adopt": "Adopt",
+      "share": "Share…"
     },
     "toYamlDisabled": "Enable it first: the YAML editor has no off switch.",
+    "shareDisabled": "Enable the listener first: a disabled one isn't running.",
     "readOnly": "Read-only: the panel never writes main.yaml.",
     "draft": {
       "found": "An unsaved new listener is waiting.",
@@ -90,6 +92,43 @@
       "socks5": "SOCKS5",
       "http": "HTTP",
       "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together."
+    },
+    "share": {
+      "title": "Share {name}",
+      "secret": "Each code and link below lets a client connect as this listener's user. Treat them as passwords.",
+      "host": "Server address",
+      "hostHelp": "The name or IP address clients reach this server by. The hub can't know it, so check it.",
+      "port": "Port",
+      "portPlaceholder": "Same",
+      "portHelp": "Only when clients use another port than the listener's.",
+      "portBad": "Use a port from 1 to 65535.",
+      "insecure": "The certificate is self-signed",
+      "insecureHelp": "The link then tells the client not to verify the certificate. Leave it off for a certificate from a public authority.",
+      "loading": "Making the links…",
+      "needHost": "Enter the server address to get the links.",
+      "failed": "The hub couldn't make the links: {message}",
+      "qr": "QR code to connect to {name}",
+      "qrLabelled": "QR code to connect to {name}, {label}",
+      "link": "Link",
+      "show": "Show",
+      "hide": "Hide",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Show the link and copy it by hand.",
+      "close": "Close",
+      "assumed": {
+        "fp": "The link asks the client to look like Chrome (fp=chrome). The listener doesn't set this; change it in the client if you need another.",
+        "sni": "The listener names no server name, so the link uses the server address as the name the client asks for."
+      },
+      "reason": {
+        "noLinkFormat": "has no share link that client apps agree on. Set the client up by hand.",
+        "needsTls": "needs TLS around it before client apps take a link for it.",
+        "vlessEncryption": "uses VLESS native encryption, whose client key the hub can't derive from the server's.",
+        "realityMldsa65": "uses Reality's ML-DSA-65 seed, whose verify key only shoes can derive.",
+        "trojanShadowsocks": "has a Shadowsocks layer inside Trojan, which no link can express.",
+        "badKey": "has a Reality private key the hub couldn't read.",
+        "noCredential": "has no user ID or password to share."
+      }
     }
   }
 }

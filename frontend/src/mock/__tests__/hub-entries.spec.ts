@@ -247,6 +247,28 @@ describe('mock hub entries: mutations', () => {
     expect((await check(group('https://example.net/b.srs'), 1)).body.impact.downloads).toBe(true)
   })
 
+  it('gives an enabled listener its share links, as the hub does (spec 29)', async () => {
+    const share = (id: number, body: object) => send('POST', `/entries/${id}/share`, body, null)
+    const reality = { name: 'r', address: '0.0.0.0:2083', protocol: { type: 'tls', reality_targets: { 'www.example.com': { private_key: 'k', short_ids: ['ab'], vision: true, protocol: { type: 'vless', user_id: 'id-1' } } } } }
+    expect((await add(reality)).status).toBe(200)
+    expect((await add({ client_group: 'nl', client_chains: [{ chain: ['direct'] }] })).status).toBe(200)
+    const ok = await share(1, { host: 'vpn.example.com' })
+    expect(ok.status).toBe(200)
+    expect(ok.body.unsupported).toEqual([])
+    expect(ok.body.links).toHaveLength(1)
+    expect(ok.body.links[0]).toMatchObject({ label: '', protocol: 'vless', assumed: ['fp'] })
+    expect(ok.body.links[0].uri).toMatch(/^vless:\/\/id-1@vpn\.example\.com:2083\?encryption=none&security=reality&sni=www\.example\.com&pbk=[^&]+&sid=ab&fp=chrome&flow=xtls-rprx-vision&type=tcp#r$/)
+    // The private key never leaves the hub.
+    expect(JSON.stringify(ok.body)).not.toContain('"k"')
+    expect((await share(1, { host: 'vpn.example.com', port: 443 })).body.links[0].uri).toContain('@vpn.example.com:443?')
+    // Not a listener, a bad address, an unknown row, a disabled one.
+    expect((await share(2, { host: 'vpn.example.com' })).status).toBe(422)
+    expect((await share(1, { host: 'http://x/' })).body).toEqual({ message: 'host must be a hostname or an IP address' })
+    expect((await share(9, { host: 'vpn.example.com' })).status).toBe(404)
+    expect((await send('PUT', '/entries/1', { entry: reality, enabled: false }, await live())).status).toBe(200)
+    expect((await share(1, { host: 'vpn.example.com' })).status).toBe(404)
+  })
+
   it('accepts client groups and names their revisions', async () => {
     const status = await call('/status')
     expect(status.body.features).toContain('forms-exits')

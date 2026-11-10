@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
-import { rowMenuItems, type RowMenuAction } from '../config/row-menu'
+import { listenerMenuItems, type ListenerMenuAction } from '../config/row-menu'
 import type { EntryRow } from '../../types/hub'
 
 export interface ListenerItem {
@@ -25,17 +25,17 @@ export interface ListenerItem {
   canDown: boolean
 }
 
-export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft'
+export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft' | 'share'
 
-const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean }>()
+const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction] }>()
 const { t } = useI18n()
 
 const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
-const menu = computed(() => rowMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown } }))
-const choose = (a: RowMenuAction) => emit('action', a as ListenerAction)
+const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: !!props.shareable && row.value.kind === 'server' }))
+const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
 </script>
 
 <template>

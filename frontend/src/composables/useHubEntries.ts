@@ -4,7 +4,7 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { AcmeTerms, CheckResult, EntriesView, GenerateKind } from '../types/hub'
+import type { AcmeTerms, CheckResult, EntriesView, GenerateKind, ShareResult } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
@@ -35,6 +35,8 @@ export function useHubEntries(): {
   move(id: number, position: number, message?: string): Promise<ApplyResponse>
   adopt(index: number, message?: string): Promise<ApplyResponse>
   toYaml(id: number, message?: string): Promise<ApplyResponse>
+  /** A listener's share links (spec 29); a link is a credential, so keep the answer out of stores and logs. */
+  share(id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult>
   generate: Generate
 } {
   const view = shallowRef<EntriesView | null>(null)
@@ -105,5 +107,9 @@ export function useHubEntries(): {
   const generate = (async (kind: GenerateKind | 'acme-terms', body?: object) =>
     expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))) as Generate
 
-  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate }
+  /** A listener's share links (spec 29). Reads only: no If-Match, no revision, never queued. */
+  const share = async (id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult> =>
+    expectJson(await hubFetch(`/entries/${id}/share`, jsonInit('POST', body)))
+
+  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share }
 }
