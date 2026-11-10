@@ -100,6 +100,14 @@ describe('the secret rule', () => {
     expect(isSecret(['cert'], '-----BEGIN CERTIFICATE-----\n', {})).toBe(false)
   })
 
+  it('marks a URL with credentials or a query, not a plain one', () => {
+    const at = ['rules', 0, 'url']
+    expect(isSecret(at, 'https://lists.example/geo.srs?token=abc', {})).toBe(true)
+    expect(isSecret(at, 'https://me:pw@lists.example/geo.srs', {})).toBe(true)
+    expect(isSecret(at, 'https://lists.example/geo.srs', {})).toBe(false)
+    expect(isSecret(['directory_url'], 'https://acme.example/dir?x=1', {})).toBe(false)
+  })
+
   it('marks users lists’ passwords', () => {
     expect(isSecret(['protocol', 'users', 0, 'password'], 'p', {})).toBe(true)
     expect(isSecret(['protocol', 'users', 0, 'name'], 'alice', {})).toBe(false)
@@ -171,5 +179,16 @@ describe('maskSecrets', () => {
     expect(m.next).not.toContain('hunter2')
     expect(m.next).not.toContain('abc')
     expect(m.next).toContain('name: x')
+  })
+
+  it('hides a list URL’s token, parsed or not', () => {
+    const text = 'rule_source_group: lists\nrules:\n  - url: https://lists.example/a.srs?token=abc\n    download: {}\n  - url: https://lists.example/b.srs\n'
+    const m = maskSecrets('', text, label)
+    expect(m.next).not.toContain('token=abc')
+    expect(m.next).toContain('url: https://lists.example/b.srs')
+    const broken = `${text}  bad: [\n`
+    const b = maskSecrets('', broken, label)
+    expect(b.next).not.toContain('token=abc')
+    expect(b.next).toContain('url: https://lists.example/b.srs')
   })
 })
