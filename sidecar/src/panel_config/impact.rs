@@ -271,8 +271,10 @@ pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact
             downloads: false,
         };
     }
+    // A reload drops the sessions of the listeners running now: the old
+    // text's and main.yaml's. One only the new text has has none yet.
     let mut dropped = BTreeSet::new();
-    for text in [old_rendered, new_rendered, main_yaml] {
+    for text in [old_rendered, main_yaml] {
         dropped_labels(text, &mut dropped);
     }
     let kind = if restart_values(old_rendered) != restart_values(new_rendered) {
@@ -316,22 +318,29 @@ mod tests {
     fn quic_listener_dropped() {
         let q =
             "- name: hy\n  address: 0.0.0.0:443\n  transport: quic\n  protocol:\n    type: socks\n";
-        assert_eq!(run(q, A).dropped, vec!["hy"]);
-        assert_eq!(run(A, q).dropped, vec!["hy"]);
+        assert_eq!(
+            run(q, A).dropped,
+            vec!["hy"],
+            "removing it drops its sessions"
+        );
+        assert!(
+            run(A, q).dropped.is_empty(),
+            "a new listener has none to drop"
+        );
     }
 
     #[test]
     fn hysteria2_and_tuic_by_type() {
         for ty in ["hysteria2", "hy2", "tuic", "tuicv5"] {
             let s = format!("- name: x\n  address: 0.0.0.0:443\n  protocol:\n    type: {ty}\n");
-            assert_eq!(run(A, &s).dropped, vec!["x"], "{ty}");
+            assert_eq!(run(&s, A).dropped, vec!["x"], "{ty}");
         }
     }
 
     #[test]
     fn wireguard_dropped() {
         let s = "- name: wg\n  address: 0.0.0.0:51820\n  protocol:\n    type: wireguard\n";
-        assert_eq!(run(A, s).dropped, vec!["wg"]);
+        assert_eq!(run(s, A).dropped, vec!["wg"]);
     }
 
     /// Values read as shoes reads them: `0123` keeps its text, so it's a
@@ -346,7 +355,7 @@ mod tests {
     #[test]
     fn leading_zero_values_keep_their_text() {
         let s = "- name: 0123\n  address: 0.0.0.0:443\n  protocol:\n    type: hysteria2\n";
-        assert_eq!(run(A, s).dropped, vec!["0123"]);
+        assert_eq!(run(s, A).dropped, vec!["0123"]);
         let tun = |v: &str| format!("- device_name: tun0\n  linux:\n    mark: {v}\n");
         assert_eq!(run(&tun("0123"), &tun("123")).kind, ImpactKind::Restart);
         assert_eq!(run(&tun("0x1F"), &tun("31")).kind, ImpactKind::Reload);
@@ -355,11 +364,11 @@ mod tests {
     #[test]
     fn tun_dropped() {
         let s = "- device_name: tun0\n  address: 10.0.0.1\n";
-        assert_eq!(run(A, s).dropped, vec!["10.0.0.1"]);
+        assert_eq!(run(s, A).dropped, vec!["10.0.0.1"]);
         let s = "- device_name: tun0\n";
-        assert_eq!(run(A, s).dropped, vec!["tun0"]);
+        assert_eq!(run(s, A).dropped, vec!["tun0"]);
         let s = "- name: t\n  device_name: tun0\n";
-        assert_eq!(run(A, s).dropped, vec!["t"]);
+        assert_eq!(run(s, A).dropped, vec!["t"]);
     }
 
     #[test]
@@ -375,7 +384,8 @@ mod tests {
         let t = |r: &str| format!("- device_fd: 3\n  addresses: [{r}]\n");
         let i = run(&t("10.0.0.1/24"), &t("10.0.0.2/24"));
         assert_eq!(i.kind, ImpactKind::Restart);
-        assert_eq!(i.dropped, vec!["10.0.0.1/24", "10.0.0.2/24"]);
+        // The running TUN is the one whose sessions drop.
+        assert_eq!(i.dropped, vec!["10.0.0.1/24"]);
     }
 
     #[test]
@@ -385,7 +395,7 @@ mod tests {
             "- address: 1.1.1.1:1\n  {t}- addresses: [2.2.2.2:2]\n  {t}- device_name: tunx\n- protocol:\n    type: hy2\n"
         );
         assert_eq!(
-            run(A, &s).dropped,
+            run(&s, A).dropped,
             vec!["1.1.1.1:1", "2.2.2.2:2", "config[3]", "tunx"]
         );
     }

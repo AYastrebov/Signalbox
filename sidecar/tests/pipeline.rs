@@ -653,7 +653,8 @@ async fn check_reports_impact() {
     assert!(res.problems.is_empty());
     let impact = res.impact.unwrap();
     assert_eq!(impact.kind, ImpactKind::Reload);
-    assert!(impact.dropped.contains(&"hy".to_string()), "{impact:?}");
+    // A listener that isn't running yet has no sessions to drop (spec 27 follow-up).
+    assert!(impact.dropped.is_empty(), "{impact:?}");
     // A check writes nothing and reloads nothing.
     assert_eq!(h.disk(), "[]\n");
     assert!(h.candidates().is_empty());
