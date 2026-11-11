@@ -94,7 +94,7 @@ Never commit to `master` directly.
 
 ## Releases
 
-Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package.json` and `sidecar/Cargo.toml` (`tools/check-tag-matches-package.mjs`), and `CHANGELOG.md` must have a `## [X.Y.Z]` section (it becomes the release notes). `release.yml` verifies the tag against the owner's GitHub SSH signing keys. It then builds:
+Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package.json` and `sidecar/Cargo.toml` (`tools/check-tag-matches-package.mjs`), and `CHANGELOG.md` must have a `## [X.Y.Z]` section (it becomes the release notes). The version is also the API document's `info.version`, so the bump regenerates `schema/hub-openapi.json` (`cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`). `release.yml` verifies the tag against the owner's GitHub SSH signing keys. It then builds:
 
 - the panel bundle and the cosign-signed `shoes-panel` image;
 - the musl `shoes-admin` tarballs and a baked `install.sh`;
