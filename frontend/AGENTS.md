@@ -100,7 +100,7 @@ src/
 │   ├── routing/             RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
 │   ├── certificates/        CertificateList, CertificateRow, AddCertificateDialog, certificate-info (spec 27, stage 4)
 │   ├── global/              GlobalRow, CacheSwitch, global-info (spec 27, stage 4)
-│   ├── settings/            Servers, Auth, Account (hub), Tokens (hub, `api-tokens`: spec 30's API tokens through `lib/hub-tokens.ts`; a new token lives only in the component until Done), Appearance, About + form pieces
+│   ├── settings/            Servers, Auth, Account (hub), Tokens (hub, `api-tokens`: spec 30's API tokens through `lib/hub-tokens.ts`; a new token lives only in the component until Done), Mcp (hub, `mcp`: the MCP switch, its endpoint and a client config with a placeholder, never a token), Appearance, About + form pieces
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out)
 ├── forms/                   Protocol forms' logic (spec 27): registry/ (the overlay on the JSON Schema:
 │                            fields, widgets, wrap rules; server/ and client/ protocols; routing.ts, certificates.ts and global.ts for stage 4's kinds), rules.ts (cross-field

@@ -65,6 +65,7 @@ interface HubState {
   driftPending: boolean
   /** API tokens (spec 30), as the hub lists them. */
   tokens: Array<{ id: number; name: string; scope: 'read' | 'admin'; created_at: number; last_used_at: number | null }>
+  mcpEnabled: boolean
 }
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
@@ -100,6 +101,7 @@ function fresh(): HubState {
     drift: false,
     driftPending: false,
     tokens: [],
+    mcpEnabled: false,
   }
 }
 
@@ -305,6 +307,7 @@ function status() {
       'forms-global',
       'share-links',
       'api-tokens',
+      'mcp',
     ],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
     dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
@@ -337,6 +340,11 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
 
   // API tokens (spec 30), with the hub's answers: 201 with the token once,
   // 409 for a name in use, 422 for an empty or long name, 404 for an unknown id.
+  if (route === '/settings/mcp' && method === 'GET') return json(200, { enabled: state.mcpEnabled, path: '/mock/mcp' })
+  if (route === '/settings/mcp' && method === 'PUT') {
+    state.mcpEnabled = body<{ enabled?: boolean }>(init).enabled === true
+    return json(200, { enabled: state.mcpEnabled, path: '/mock/mcp' })
+  }
   if (route === '/tokens' && method === 'GET') return json(200, { tokens: state.tokens })
   if (route === '/tokens' && method === 'POST') {
     const b = body<{ name?: string; scope?: string }>(init)
