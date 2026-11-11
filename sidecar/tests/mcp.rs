@@ -192,10 +192,23 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
     let mut sorted = all.clone();
     sorted.sort();
     assert_eq!(all, sorted, "a fixed order");
+    // Only writes that can make shoes fetch a rule list reach outside the hub.
+    let fetching = [
+        "add_entry",
+        "replace_entry",
+        "set_entry_enabled",
+        "reload_shoes",
+        "restore_revision",
+    ];
     for t in v["result"]["tools"].as_array().unwrap() {
         let a = &t["annotations"];
-        assert_eq!(a["openWorldHint"], json!(false), "{}", t["name"]);
-        assert!(a["readOnlyHint"].is_boolean(), "{}", t["name"]);
+        let name = t["name"].as_str().unwrap();
+        assert_eq!(
+            a["openWorldHint"],
+            json!(fetching.contains(&name)),
+            "{name}"
+        );
+        assert!(a["readOnlyHint"].is_boolean(), "{name}");
     }
 
     let v = call(
