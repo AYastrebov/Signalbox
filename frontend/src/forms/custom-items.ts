@@ -51,6 +51,20 @@ export function customItems(text: string): CustomItem[] {
   return items
 }
 
+/**
+ * Whether Adopt would remove a comment with item `index`: in the block directly above it (for
+ * the first item, the top of the text) or inside it. A ` #` inside a quoted value counts too,
+ * which only shows the note when it needn't.
+ */
+export function itemHasComments(text: string, index: number): boolean {
+  const item = customItems(text)[index]
+  if (!item) return false
+  return text
+    .slice(item.from, item.to)
+    .split('\n')
+    .some((line) => /(^|\s)#/.test(line))
+}
+
 /** The custom text without item `index` and the comments directly above it; null when there is no such item. */
 export function cutItem(text: string, index: number): string | null {
   const item = customItems(text)[index]
