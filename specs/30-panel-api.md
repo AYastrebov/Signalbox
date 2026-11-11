@@ -1,6 +1,6 @@
 # Spec 30 — Panel API and MCP
 
-**Status:** building: stage 1 (the service layer) merged ([#127](https://github.com/AYastrebov/shoes-panel/pull/127)); stage 2 (tokens) merged ([#128](https://github.com/AYastrebov/shoes-panel/pull/128)); stage 3 (masked reads) merged ([#129](https://github.com/AYastrebov/shoes-panel/pull/129)); stage 4 (OpenAPI) merged ([#130](https://github.com/AYastrebov/shoes-panel/pull/130)); stage 5 (MCP and the Settings switch) in review · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+**Status:** built: stage 1 [#127](https://github.com/AYastrebov/shoes-panel/pull/127), stage 2 [#128](https://github.com/AYastrebov/shoes-panel/pull/128), stage 3 [#129](https://github.com/AYastrebov/shoes-panel/pull/129), stage 4 [#130](https://github.com/AYastrebov/shoes-panel/pull/130), stage 5 [#131](https://github.com/AYastrebov/shoes-panel/pull/131); unreleased · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
 
 The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
 
@@ -159,7 +159,7 @@ Every write takes `expected_revision`. Without it the tool uses the live one and
 - [x] `get_logs` and `list_connections` report `total` and `truncated`. *Their outputs (`LogsOut`, `ConnectionsOut`); `list_entries` and `list_revisions` too.*
 - [x] No log line, audit row or revision contains a token, and no MCP log line contains arguments. *By construction: the hub logs a token's name only (and the `shp_` prefix of one with an unknown scope), audits `#id name`, and MCP's line has no arguments; `a_token_is_shown_once_and_listed_without_it` checks the audit row.*
 - [x] The sidecar's tree still has no aws-lc (`cargo tree -i aws-lc-sys` finds nothing). *Checked after each stage.*
-- [ ] The Settings sections at 375, 768 and 1280 px, in both languages and themes. *375 px (API tokens: Russian, dark; MCP: English, light) and 1280 px (English, light) checked, no horizontal overflow after the fix above; 768 px and the other language and theme for each section not yet.*
+- [x] The Settings sections at 375, 768 and 1280 px, in both languages and themes. *Both sections at 375 and 768 px in English with the light theme and in Russian with the dark one, and at 1280 px in English, light (in the mock hub, a token made and MCP switched on): no horizontal overflow (after the `.settings-stack` fix), 44 px controls on phones, the Russian copy fits.*
 - [x] The panel and sidecar checks in AGENTS.md pass. *Locally (Actions is blocked by billing).*
 
 ## Implementation steps
