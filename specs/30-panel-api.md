@@ -1,6 +1,6 @@
 # Spec 30 — Panel API and MCP
 
-**Status:** building: stage 1 (the service layer) in progress · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+**Status:** building: stage 1 (the service layer) merged ([#127](https://github.com/AYastrebov/shoes-panel/pull/127)); stage 2 (tokens) in review · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
 
 The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
 
@@ -82,7 +82,7 @@ The `Session` extractor becomes `Actor`: `Actor::Session { account_id, username,
 
 - **One header.** A request with exactly one `Authorization: Bearer <token>` header is a token request; the scheme is case-insensitive. More than one `Authorization` header, another scheme, or an empty token is a 401. A token request never looks at the cookie.
 - **The same-origin guard stays** for every request. A token client sends no `Origin`; a browser can't add `Authorization` to a cross-origin request without a CORS preflight the hub never answers.
-- **401** carries `WWW-Authenticate: Bearer`, plus `resource_metadata` pointing at a `.well-known` path the hub doesn't serve yet, so OAuth can come later without changing clients (awg-manager's choice).
+- **401** carries a plain `WWW-Authenticate: Bearer`. No `resource_metadata` yet: MCP clients must fetch that URL, and its document must name an authorization server, which the hub doesn't have until OAuth exists.
 - **Failed token throttle.** Its own per-IP limiter, apart from the login one: 20 failures a minute, then 429 with `Retry-After`. Loopback peers are exempt, because behind a reverse proxy every client is 127.0.0.1 and the throttle would become a lever for locking everyone out. The 256-bit token protects that path. Loopback rejections are logged at most once a minute.
 - **Audit actor.** `token:<name>` (with `#<id>` in the detail), so the History panel and the audit log say which token made a change.
 - **Scope checks** sit in one function, `Actor::require(Need)`, called by each handler with `Need::Read`, `Need::ReadSecrets` or `Need::Write`, so the rule is in the handler's first line and a test can walk the router to check every route names one.
@@ -124,6 +124,18 @@ Every write takes `expected_revision`. Without it the tool uses the live one and
 
 **Server instructions** say: which tools change a running proxy and which restart it; that `delete_entry` and `restore_revision` can't be undone except by another restore; that text in `problems` and `shoes_message` is shoes' output, quoted; and that tokens, the password and the MCP setting aren't reachable from MCP.
 
+**From current MCP practice** (researched 2026-11-11: the MCP specification 2026-07-28, which rmcp 3.9 implements; rmcp's docs and its DNS-rebinding advisory GHSA-89vp-x53w-74fx). These bind stage 4:
+
+- **Host allowlist.** rmcp's Streamable HTTP service accepts only loopback `Host` values by default, so a real hub would answer 403. Set `allowed_hosts` from the hub's address, or turn the check off and say why (a bearer token already defeats DNS rebinding); test with a non-loopback `Host`.
+- **Origin.** rmcp's `allowed_origins` is empty (off) by default, and the hub's same-origin guard covers only `/<p>/api/`. Run the guard on `/<p>/mcp` too: refuse any `Origin` that isn't the panel's own.
+- **Retries and cancellation.** Under 2026-07-28 a dropped stream means "cancelled", and the client sends the call again. So `expected_revision` is **required** on every write tool (no "the live one"), which makes a retried add a 412-style refusal rather than a second row. An apply that has started runs to its end even if the client goes away or the deadline passes (the call returns "still applying, see revision N"), and it's audited either way.
+- **Stateless configuration.** `legacy_session_mode(false)` and `json_response(true)`, set explicitly, besides `NeverSessionManager`; `max_request_body_bytes` at the hub's 1 MiB.
+- **`tools/list`** varies by token scope, so it is `cacheScope: "private"`, in a fixed order.
+- **Structured output.** Every tool returns `Json<T>` (its `outputSchema`) plus a text block with the outcome in words; shoes' text sits in named fields. A refusal is `CallToolResult::error` with no structured payload.
+- **Rate limits.** Tool calls are limited per token (a small concurrency cap and a per-minute budget), not only failed tokens.
+- **Annotations.** `openWorldHint: false` except an apply that downloads; `idempotentHint` on `set_entry_enabled` and `reload_shoes`. The scope check on the server stays authoritative; clients treat hints as untrusted.
+- **Pagination.** `list_entries` gets `limit`, `total` and `truncated` like the other lists.
+
 **Tests** use the hub's existing fake shoes (`tests/fixtures/fake-shoes.sh`), not a separate fake, so a tool sees the same reload answers as a handler. An MCP client from rmcp's `client` feature, a dev-dependency only, drives the server in-process.
 
 ## Panel
@@ -152,7 +164,7 @@ Every write takes `expected_revision`. Without it the tool uses the live one and
 ## Implementation steps
 
 1. **Service extraction**, no behaviour change: the entries transforms and the apply mapping move from `http/` into `service/`, with the existing tests passing unchanged. *Built: `service/mod.rs` (`Hub`, the HTTP-free `Error`), `service/apply.rs` (scrubbing, `Audit`, `record`), `service/entries.rs` (`list`, `check`, `Edit` planned by a pure `plan` and applied by `edit`, `share`); `http/entries.rs` keeps bodies, `If-Match`, statuses and `no-store`. All 494 tests pass unchanged; `plan` has unit tests of its own.*
-2. **Tokens and `Actor`**: migration 4, `accounts` functions, the routes, the extractor, `require`, the throttle, audit actors, the proxy rules. HTTP tests per route class.
+2. **Tokens and `Actor`**: migration 4, `accounts` functions, the routes, the extractor, `require`, the throttle, audit actors, the proxy rules. HTTP tests per route class. *Built: `tokens.rs` (format, hash, scope and its version, create, list, revoke, lookup with the once-a-minute touch), migration 4 (`api_tokens` only; `hub_settings` comes with MCP), `http/actor.rs` (`Actor`, `Need`, and the extractors `Reads`, `ReadsSecrets` and `Writes`, which a handler takes to say what it needs; `TokenLimiter`), `http/tokens.rs`, the proxy (read tokens GET, HEAD and streams; a revoked token's stream closes on the next re-check), `/status` feature `api-tokens`, and Settings → API tokens in the panel. **Until stage 3 masks secrets, `ReadsSecrets` routes refuse read tokens**: entries, the config text, revisions, both checks, Share and the generators. A read token gets status, the schema and the controller. The 401 carries a plain `WWW-Authenticate: Bearer`, without `resource_metadata` (see "MCP": clients must fetch that URL, and there's nothing to serve there before OAuth).*
 3. **Secrets for read tokens**: `gen:secret-keys`, the hub's mask, the shared fixtures.
 4. **OpenAPI**: utoipa on the routes, the served document, the drift tests, the panel's generated types replacing `types/hub.ts`.
 5. **MCP**: rmcp, the mount and switch, the tools, the instructions, the in-process client tests.
