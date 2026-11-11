@@ -52,6 +52,17 @@ pub struct AppState {
     pub instance_id: Arc<str>,
 }
 
+impl AppState {
+    /// What the service layer needs, borrowed for one call.
+    pub fn hub(&self) -> crate::service::Hub<'_> {
+        crate::service::Hub {
+            db: &self.db,
+            pipeline: &self.pipeline,
+            controller_secret: &self.config.controller_secret,
+        }
+    }
+}
+
 /// A fresh [`AppState::instance_id`]: 16 hex characters from the OS RNG.
 pub fn new_instance_id() -> Arc<str> {
     hex::encode(crate::accounts::random_bytes(8)).into()

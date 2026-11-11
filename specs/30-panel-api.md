@@ -1,6 +1,6 @@
 # Spec 30 — Panel API and MCP
 
-**Status:** proposed · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+**Status:** building: stage 1 (the service layer) in progress · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
 
 The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
 
@@ -10,7 +10,7 @@ Scripts and AI agents manage a hub without a browser:
 
 - an operator creates a named **API token** in Settings, sees it once, and can make it read-only or revoke it;
 - the hub's existing `/api/v1` routes accept that token, are described by an **OpenAPI** document the hub serves, and the panel's hub types are generated from it;
-- an optional **MCP server** on the hub lets an agent read status and logs, list and change listeners, exits, routing, certificates and global settings, reload shoes and restore revisions, through the same checks, revisions and audit as the panel.
+- an optional **MCP server** on the hub lets an agent read status and logs, list and change listeners, exits, routing, certificates and global settings, reload shoes and restore revisions, through the same checks, revisions and audit as the panel. It never hands out credentials.
 
 ## Non-goals
 
@@ -115,8 +115,10 @@ The panel's `src/types/hub.ts` becomes `hub.generated.ts` from that document (`n
 | Group | Tools |
 |---|---|
 | Status | `get_status` (shoes' state, versions, live revision, drift), `get_logs` (the supervisor's recent lines, newest last, `limit` ≤ 500, `total`, `truncated`, optional `level`; client closes marked as in Logs), `list_connections` (from the controller, capped, `total`, `truncated`) |
-| Entries | `list_entries` (`kind`, `source`; secrets masked unless the token is admin and asks with `secrets: true`), `get_entry`, `check_entry` (the review: problems, reload or restart, what downloads), `add_entry`, `replace_entry`, `set_entry_enabled` (safe writes), `delete_entry` (destructive; returns what it removed), `share_listener` (admin; read-only hint, but it returns credentials and says so) |
+| Entries | `list_entries` (`kind`, `source`; secrets always masked), `get_entry` (masked), `check_entry` (the review: problems, reload or restart, what downloads), `add_entry`, `replace_entry`, `set_entry_enabled` (safe writes), `delete_entry` (destructive; returns what it removed, masked) |
 | Config | `reload_shoes` (safe write), `list_revisions` (`before`, `limit`, `truncated`), `get_revision`, `restore_revision` (destructive) |
+
+**No credentials over MCP** (the owner's decision, 2026-11-11). Every entry a tool returns has its secrets masked by the rule under "Secrets", whatever the token's scope, and there is no Share tool. A write that needs a secret (a new listener's password) takes it in its arguments, and the answer masks it again; a `replace_entry` that sends a masked value back keeps the stored one (`"••••••"` means "unchanged"), so an agent can edit a listener it can't read the password of.
 
 Every write takes `expected_revision`. Without it the tool uses the live one and says so in its result ("applied on top of revision 41, the live one when the call started"). A result always states the outcome in words beside the code: applied, unconfirmed (shoes didn't answer in time, and what that means), rejected and rolled back, check failed. A change that waits in a batch window says that it's queued, not applied.
 
@@ -149,7 +151,7 @@ Every write takes `expected_revision`. Without it the tool uses the live one and
 
 ## Implementation steps
 
-1. **Service extraction**, no behaviour change: the entries transforms and the apply mapping move from `http/` into `service/`, with the existing tests passing unchanged.
+1. **Service extraction**, no behaviour change: the entries transforms and the apply mapping move from `http/` into `service/`, with the existing tests passing unchanged. *Built: `service/mod.rs` (`Hub`, the HTTP-free `Error`), `service/apply.rs` (scrubbing, `Audit`, `record`), `service/entries.rs` (`list`, `check`, `Edit` planned by a pure `plan` and applied by `edit`, `share`); `http/entries.rs` keeps bodies, `If-Match`, statuses and `no-store`. All 494 tests pass unchanged; `plan` has unit tests of its own.*
 2. **Tokens and `Actor`**: migration 4, `accounts` functions, the routes, the extractor, `require`, the throttle, audit actors, the proxy rules. HTTP tests per route class.
 3. **Secrets for read tokens**: `gen:secret-keys`, the hub's mask, the shared fixtures.
 4. **OpenAPI**: utoipa on the routes, the served document, the drift tests, the panel's generated types replacing `types/hub.ts`.
@@ -169,8 +171,8 @@ Steps 1–3 can ship on their own (tokens for scripts), then 4, then 5–6.
 - Loopback is exempt from the token throttle, as in awg-manager.
 - `shp_` (shoes-panel) as the token prefix.
 
-**The owner's:**
+**The owner's (answered 2026-11-11):**
 
-1. **Where an agent gets a listener's credentials.** `share_listener` and `list_entries` with `secrets: true` for admin tokens, as above, or no credentials over MCP at all (an agent could still change a password it can't read)?
-2. **Does a token reach the controller proxy?** As above (read: GET and streams; admin: everything), or not at all in this spec, leaving the proxy cookie-only?
-3. **Order.** Ship steps 1–3 (tokens for scripts) as their own release before OpenAPI and MCP, or all of it together?
+1. **Credentials over MCP:** none, for now. MCP masks secrets for every token and has no Share tool (see "MCP"). HTTP with an admin token still reads entries in full, as the panel does.
+2. **Tokens on the controller proxy:** no strong view; built as above (read: GET and streams; admin: everything), since scripts want connections and traffic.
+3. **Order:** no strong view; built as one PR per implementation step, each mergeable on its own. When to release is decided as they land.
