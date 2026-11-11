@@ -4,7 +4,7 @@
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
 import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
-import { customItems, cutItem } from '../forms/custom-items'
+import { itemHasComments, customItems, cutItem } from '../forms/custom-items'
 import { ENTRY_DEFS, asWritten, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
@@ -33,6 +33,8 @@ export interface EntryItem {
   label: string
   /** Whether the entry has a name of its own (an unnamed one is renamed by position on Adopt). */
   named: boolean
+  /** The controller's name for it, when that isn't `label` (an unnamed listener's `inbound-N`). */
+  controlName?: string
 }
 
 type PendingKind = 'form' | 'row' | 'adopt'
@@ -81,8 +83,9 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
   const pending = shallowRef<Pending | null>(null)
   const impact = shallowRef<Impact | null>(null)
-  const adoptInfo = shallowRef<{ first: boolean; rename: { before: string; after: string } | null; renamedKey: { before: string; after: string } | null }>({
+  const adoptInfo = shallowRef<{ first: boolean; comments: boolean; rename: { before: string; after: string } | null; renamedKey: { before: string; after: string } | null }>({
     first: false,
+    comments: false,
     rename: null,
     renamedKey: null,
   })
@@ -305,7 +308,8 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     const position = renderedBeforeCustom(allRows.value) + 1
     adoptInfo.value = {
       first: r.index === 0 && customItems(custom.value).length > 0,
-      rename: item.named ? null : { before: item.label, after: `inbound-${position}` },
+      comments: itemHasComments(custom.value, r.index),
+      rename: item.named ? null : { before: item.controlName ?? item.label, after: `inbound-${position}` },
       renamedKey: entry !== r.entry ? { before: 'global_limits', after: 'global_settings' } : null,
     }
     const unnamed = !item.named
