@@ -14,9 +14,11 @@ export interface ListenerItem {
   row: EntryRow
   /** A draft of the row in this browser: the row shows its marker. */
   draft?: boolean
-  /** The controller's name: `name`, or the default it gets by position. */
+  /** How every page names it: `name`, else where it listens and its layers (`useLabel`). */
   label: string
   named: boolean
+  /** The controller's name: `name`, or the default it gets by position (`inbound-N`). */
+  controlName?: string
   layers: string
   address: string
   connections: number
@@ -48,9 +50,10 @@ const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
       <span class="listener-source" :data-source="row.source" data-test="listener-source">{{ t(`listeners.source.${row.source}`) }}</span>
       <span v-if="disabled" class="listener-off" data-test="listener-disabled"><span class="off-shape" aria-hidden="true" />{{ t('listeners.disabled') }}</span>
     </div>
+    <!-- An unnamed listener's name is already its address and layers. -->
     <p v-if="item.layers || item.address" class="listener-meta">
-      <span v-if="item.layers" class="listener-layers" data-test="listener-layers">{{ item.layers }}</span>
-      <span v-if="item.address" class="listener-address">{{ item.address }}</span>
+      <span v-if="item.layers && item.named" class="listener-layers" data-test="listener-layers">{{ item.layers }}</span>
+      <span v-if="item.address && item.named" class="listener-address">{{ item.address }}</span>
       <span v-if="!disabled && row.kind === 'server'" class="listener-conns">{{ t('listeners.connections', { n: item.connections }, item.connections) }}</span>
     </p>
 
