@@ -6,8 +6,10 @@ mod auth;
 mod config;
 mod entries;
 mod generate;
+mod mcp;
 mod openapi;
 mod proxy;
+mod settings;
 mod status;
 mod tokens;
 mod ui;
@@ -115,7 +117,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(config::routes())
         .merge(entries::routes())
         .merge(generate::routes())
-        .merge(tokens::routes());
+        .merge(tokens::routes())
+        .merge(settings::routes());
     OpenApiRouter::new().nest("/api/v1", api)
 }
 
@@ -150,7 +153,7 @@ pub fn router(state: AppState, assets: Assets) -> Router {
         )
         // axum's nest does not match the bare trailing-slash root.
         .route(&format!("/{p}/"), any(ui::spa))
-        .nest(&format!("/{p}"), panel_router())
+        .nest(&format!("/{p}"), panel_router().merge(mcp::routes(&state)))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),

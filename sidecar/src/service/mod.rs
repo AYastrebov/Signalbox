@@ -3,6 +3,7 @@
 //! share one place for each rule. Nothing here knows about axum.
 
 pub mod apply;
+pub mod config;
 pub mod entries;
 pub mod reads;
 

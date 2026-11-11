@@ -9,6 +9,7 @@ pub mod init;
 pub mod panel_config;
 pub mod secrets;
 pub mod service;
+pub mod settings;
 pub mod share;
 pub mod supervisor;
 pub mod tokens;
