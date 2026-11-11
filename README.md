@@ -162,7 +162,7 @@ Every attempt, including the failed ones, is kept as a revision (the latest 200)
 
 ### API tokens
 
-Settings → **API tokens** makes a token for a script or an agent, shown once. A **read-only** token sees status and the controller's live data (traffic, connections, logs); an **admin** token can change the configuration as you can, but can't manage tokens or your password. The hub stores only a hash, and History names the token that made a change.
+Settings → **API tokens** makes a token for a script or an agent, shown once. A **read-only** token sees status, the controller's live data (traffic, connections, logs) and the configuration with every password, key and token-bearing URL hidden; an **admin** token can change the configuration as you can, but can't manage tokens or your password. The hub stores only a hash, and History names the token that made a change.
 
 ```bash
 curl -H "Authorization: Bearer shp_…" https://hub.example:8443/<panel-path>/api/v1/status
