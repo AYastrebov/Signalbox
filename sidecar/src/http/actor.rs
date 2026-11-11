@@ -129,6 +129,15 @@ impl Actor {
         }
     }
 
+    /// Whether the caller may read secrets: a session or an admin token. A
+    /// read token gets entries, config text and revisions masked.
+    pub fn sees_secrets(&self) -> bool {
+        match self {
+            Actor::Session(_) => true,
+            Actor::Token(t) => t.scope == Scope::Admin,
+        }
+    }
+
     /// Who the audit log and revisions name: the username, or `token:<name>`.
     pub fn audit_name(&self) -> String {
         match self {

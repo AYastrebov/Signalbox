@@ -86,7 +86,7 @@ pub struct EntryList {
 /// The items of a YAML list, as JSON; an item JSON can't hold, or whose
 /// anchors libyaml would read differently, is `null` (it can't be adopted).
 /// Text that isn't a list yields nothing.
-fn yaml_items(text: &str) -> Vec<Value> {
+pub(crate) fn yaml_items(text: &str) -> Vec<Value> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let odd = odd_anchors_by_item(text);
     match load_yaml(text).as_deref() {

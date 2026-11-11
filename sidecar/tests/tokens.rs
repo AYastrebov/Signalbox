@@ -119,10 +119,61 @@ async fn bad_names_and_repeats_are_refused() {
     );
 }
 
-/// Until read tokens get masked secrets (stage 3), every route that returns
-/// entries, config text or shoes' messages needs an admin token.
+/// A read token reads entries, config and revisions with every secret
+/// masked; a session and an admin token see them as written. It can't
+/// check, share, generate or write.
 #[tokio::test]
-async fn a_read_token_reads_status_and_the_schema_only() {
+async fn a_read_token_reads_with_secrets_masked() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    let entry = json!({
+        "name": "t",
+        "address": "127.0.0.1:1090",
+        "protocol": { "type": "socks", "username": "u", "password": "hunter2-very-secret" },
+    });
+    let body = json!({ "entry": entry }).to_string();
+    let r = post(ENTRIES, &body)
+        .cookie(&s)
+        .header("if-match", "\"0\"")
+        .send(&c.app)
+        .await;
+    let rev = json_of(r).await["revision"]["id"].as_i64().unwrap();
+    let (read, _) = make(&c, &s, "ci", "read").await;
+    let (admin, _) = make(&c, &s, "root", "admin").await;
+    let rev_uri = leak(format!("/abc123/api/v1/config/revisions/{rev}"));
+    for uri in [
+        ENTRIES,
+        "/abc123/api/v1/config",
+        "/abc123/api/v1/config/revisions",
+        rev_uri,
+    ] {
+        let r = get(uri)
+            .header("authorization", &bearer(&read))
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::OK, "{uri}");
+        let body = text(r).await;
+        assert!(!body.contains("hunter2-very-secret"), "{uri}: {body}");
+        if uri != "/abc123/api/v1/config/revisions" {
+            assert!(body.contains("••••••"), "{uri}: {body}");
+            assert!(body.contains("127.0.0.1:1090"), "{uri}: {body}");
+        }
+        for auth in [None, Some(&admin)] {
+            let mut req = get(uri);
+            req = match auth {
+                Some(t) => req.header("authorization", &bearer(t)),
+                None => req.cookie(&s),
+            };
+            let body = text(req.send(&c.app).await).await;
+            if uri != "/abc123/api/v1/config/revisions" {
+                assert!(body.contains("hunter2-very-secret"), "{uri} {auth:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_read_token_reads_and_nothing_more() {
     let c = ctx(false).await;
     let s = login(&c).await;
     let (token, _) = make(&c, &s, "ci", "read").await;
@@ -130,9 +181,9 @@ async fn a_read_token_reads_status_and_the_schema_only() {
     for (uri, want) in [
         (STATUS, StatusCode::OK),
         ("/abc123/api/v1/config/schema", StatusCode::OK),
-        (ENTRIES, StatusCode::FORBIDDEN),
-        ("/abc123/api/v1/config", StatusCode::FORBIDDEN),
-        ("/abc123/api/v1/config/revisions", StatusCode::FORBIDDEN),
+        (ENTRIES, StatusCode::OK),
+        ("/abc123/api/v1/config", StatusCode::OK),
+        ("/abc123/api/v1/config/revisions", StatusCode::OK),
     ] {
         let r = get(uri).header("authorization", &auth).send(&c.app).await;
         assert_eq!(r.status(), want, "{uri}");
@@ -144,6 +195,7 @@ async fn a_read_token_reads_status_and_the_schema_only() {
         ("/abc123/api/v1/entries/1/share", r#"{"host":"a.example"}"#),
         ("/abc123/api/v1/generate/uuid", "{}"),
         ("/abc123/api/v1/config/reload", "{}"),
+        ("/abc123/api/v1/config/check", r#"{"custom_yaml":""}"#),
     ] {
         let r = post(uri, body)
             .header("authorization", &auth)
