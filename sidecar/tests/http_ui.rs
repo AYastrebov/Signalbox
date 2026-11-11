@@ -59,6 +59,7 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         supervisor,
         pipeline,
         login_limiter: Arc::new(LoginLimiter::default()),
+        token_limiter: Default::default(),
         http: shoes_admin::http::controller_client(),
         session_recheck: shoes_admin::http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,

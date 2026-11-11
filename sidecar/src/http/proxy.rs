@@ -13,7 +13,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{self, CloseFrame, WebSocket, WebSocketUpgrade};
 use axum::extract::{OriginalUri, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
@@ -23,7 +23,7 @@ use hyper_util::rt::TokioExecutor;
 use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-use super::{AppState, Session, auth};
+use super::{Actor, AppState, Need, auth};
 use crate::accounts;
 use crate::db::Db;
 use crate::error::ApiError;
@@ -159,23 +159,33 @@ fn is_upgrade(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
 }
 
-/// Resolves once `raw_token` no longer names a live session (signed out,
-/// password changed, expired), checking every `every`. A failed lookup keeps
-/// the stream and checks again next time. Lazy: nothing runs until polled.
-async fn session_ended(db: Db, raw_token: String, every: Duration) {
+/// Resolves once the caller is gone: a session signed out, its password
+/// changed or expired; a token revoked. Checks every `every`. A failed
+/// lookup keeps the stream and checks again next time. Lazy: nothing runs
+/// until polled.
+async fn actor_ended(db: Db, actor: Actor, every: Duration) {
     let start = tokio::time::Instant::now() + every;
     let mut tick = tokio::time::interval_at(start, every);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        if let Ok(None) = accounts::session_account(&db, &raw_token, accounts::now_secs()).await {
+        let gone = match &actor {
+            Actor::Session(s) => {
+                matches!(
+                    accounts::session_account(&db, &s.raw_token, accounts::now_secs()).await,
+                    Ok(None)
+                )
+            }
+            Actor::Token(t) => matches!(crate::tokens::exists(&db, t.id).await, Ok(false)),
+        };
+        if gone {
             return;
         }
     }
 }
 
 pub async fn controller(
-    session: Session,
+    actor: Actor,
     State(state): State<AppState>,
     OriginalUri(original): OriginalUri,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
@@ -184,7 +194,12 @@ pub async fn controller(
     let Some(target) = upstream_target(&state, &original) else {
         return ApiError::NotFound.into_response();
     };
-    let ended = session_ended(state.db.clone(), session.raw_token, state.session_recheck);
+    // A read token may look (GET, HEAD, the streams) but not steer.
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    if let Err(e) = actor.require(if reads { Need::Read } else { Need::Write }) {
+        return e.into_response();
+    }
+    let ended = actor_ended(state.db.clone(), actor, state.session_recheck);
     match ws {
         Ok(ws) => websocket(state, target, ws, &original, req.headers(), ended).await,
         // A malformed upgrade gets axum's rejection, not a REST forward.

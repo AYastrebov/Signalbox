@@ -229,7 +229,10 @@ mod tests {
     #[tokio::test]
     async fn migration_creates_tables() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
+        assert_eq!(
+            db.call(|c| schema_version(c)).await.unwrap(),
+            crate::db::LATEST_VERSION
+        );
         let n: i64 = db
             .call(|c| {
                 c.query_row(
@@ -422,7 +425,10 @@ mod tests {
             .unwrap();
         }
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.call(|c| schema_version(c)).await.unwrap(), 3);
+        assert_eq!(
+            db.call(|c| schema_version(c)).await.unwrap(),
+            crate::db::LATEST_VERSION
+        );
         let rev = get_revision(&db, 1).await.unwrap().unwrap();
         assert_eq!(rev.custom_yaml, "x: 1\n");
         assert!(rev.managed.is_empty());

@@ -13,7 +13,7 @@ use super::apply_response::{
     Audit, BODY_LIMIT, bad_request, finish, if_match, invalid, json_body, no_store, scrub_check,
     scrub_revision, scrub_summary,
 };
-use super::{AppState, Session};
+use super::{AppState, Reads, ReadsSecrets, Writes};
 use crate::error::ApiError;
 use crate::panel_config::pipeline::{ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
@@ -38,7 +38,7 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
-async fn get_config(_s: Session, State(state): State<AppState>) -> Result<Response, ApiError> {
+async fn get_config(_a: ReadsSecrets, State(state): State<AppState>) -> Result<Response, ApiError> {
     let mut view = state.pipeline.view().await?;
     if let Some(live) = &mut view.live {
         scrub_summary(live, &state.config.controller_secret);
@@ -57,7 +57,7 @@ struct CheckBody {
 }
 
 async fn check(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     body: Result<Json<CheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
@@ -75,7 +75,7 @@ struct PutBody {
 }
 
 async fn put_config(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<PutBody>, JsonRejection>,
@@ -88,7 +88,7 @@ async fn put_config(
         .apply(ApplyRequest {
             custom_yaml: body.custom_yaml,
             message: body.message.unwrap_or_default(),
-            actor: session.username.clone(),
+            actor: actor.audit_name(),
             expected_live,
             urgency: Urgency::Now,
             restored_from: None,
@@ -96,19 +96,19 @@ async fn put_config(
             managed: None,
         })
         .await;
-    finish(&state, &session.username, Audit::Outcome, result).await
+    finish(&state, &actor.audit_name(), Audit::Outcome, result).await
 }
 
 /// Reloads shoes on the live file, for files it reads that the hub doesn't
 /// write (rule sets, PEM paths). No revision; audited as `config_reloaded`.
 async fn reload(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let expected_live = if_match(&headers)?;
     let result = state.pipeline.reload(expected_live).await;
-    finish(&state, &session.username, Audit::Reload, result).await
+    finish(&state, &actor.audit_name(), Audit::Reload, result).await
 }
 
 #[derive(Deserialize)]
@@ -118,7 +118,7 @@ struct ListQuery {
 }
 
 async fn list_revisions(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     q: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
@@ -132,7 +132,7 @@ async fn list_revisions(
 }
 
 async fn get_revision(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Result<Response, ApiError> {
@@ -145,7 +145,7 @@ async fn get_revision(
 }
 
 async fn restore(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     id: Result<Path<i64>, PathRejection>,
     headers: HeaderMap,
@@ -160,7 +160,7 @@ async fn restore(
         .apply(ApplyRequest {
             custom_yaml: rev.custom_yaml,
             message: format!("Restored revision {id}"),
-            actor: session.username.clone(),
+            actor: actor.audit_name(),
             expected_live,
             urgency: Urgency::Now,
             restored_from: Some(id),
@@ -170,7 +170,7 @@ async fn restore(
         .await;
     finish(
         &state,
-        &session.username,
+        &actor.audit_name(),
         Audit::OnApplied("config_restored"),
         result,
     )
@@ -178,34 +178,31 @@ async fn restore(
 }
 
 async fn resolve(
-    session: Session,
+    actor: Writes,
     state: AppState,
     how: DriftResolution,
     action: &'static str,
 ) -> Result<Response, ApiError> {
-    let result = state.pipeline.resolve_drift(how, &session.username).await;
-    finish(&state, &session.username, Audit::OnApplied(action), result).await
-}
-
-async fn drift_import(
-    session: Session,
-    State(state): State<AppState>,
-) -> Result<Response, ApiError> {
-    resolve(
-        session,
-        state,
-        DriftResolution::Import,
-        "config_drift_import",
+    let result = state.pipeline.resolve_drift(how, &actor.audit_name()).await;
+    finish(
+        &state,
+        &actor.audit_name(),
+        Audit::OnApplied(action),
+        result,
     )
     .await
 }
 
+async fn drift_import(actor: Writes, State(state): State<AppState>) -> Result<Response, ApiError> {
+    resolve(actor, state, DriftResolution::Import, "config_drift_import").await
+}
+
 async fn drift_overwrite(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
 ) -> Result<Response, ApiError> {
     resolve(
-        session,
+        actor,
         state,
         DriftResolution::Overwrite,
         "config_drift_overwrite",
@@ -213,7 +210,7 @@ async fn drift_overwrite(
     .await
 }
 
-async fn schema(_s: Session) -> Response {
+async fn schema(_a: Reads) -> Response {
     let mut res = SCHEMA.to_owned().into_response();
     let h = res.headers_mut();
     h.insert(
