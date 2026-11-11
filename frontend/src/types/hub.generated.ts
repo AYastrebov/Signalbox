@@ -198,6 +198,17 @@ export interface ManagedEntry {
   note: string
 }
 
+/** The MCP server's switch, and where it answers. */
+export interface McpSetting {
+  enabled: boolean
+  /** The endpoint's path on this hub: `/<panel_path>/mcp`. */
+  path: string
+}
+
+export interface McpSwitch {
+  enabled: boolean
+}
+
 export interface MeBody {
   username: string
 }

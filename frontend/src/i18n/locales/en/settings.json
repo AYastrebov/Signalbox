@@ -54,6 +54,18 @@
       "revokeDescription": "Anything using “{name}” stops working at its next request, and its open streams close within 15 seconds.",
       "usedAt": "Last used {at}"
     },
+    "mcp": {
+      "title": "MCP server",
+      "intro": "Lets AI agents (Claude, IDE assistants, other MCP clients) read and change this hub through the Model Context Protocol, with an API token. Off until you turn it on.",
+      "enable": "Answer MCP clients",
+      "endpoint": "Endpoint",
+      "snippet": "Client configuration",
+      "copy": "Copy",
+      "copyManually": "Copy didn't work; select the text and copy it by hand.",
+      "notes": "Use a token from API tokens in place of {placeholder}. A read-only token gets the read tools only. Agents never see passwords, keys or tokens: they're masked, and sending the mask back keeps them. Every change is reviewed by shoes, recorded in History under the token's name, and can be undone by restoring a revision.",
+      "loadFailed": "Could not load the MCP setting",
+      "saveFailed": "Could not change the MCP setting"
+    },
     "servers": {
       "title": "Servers",
       "empty": "No servers configured.",
