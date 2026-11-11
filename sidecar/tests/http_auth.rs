@@ -45,6 +45,32 @@ async fn me_requires_session() {
     assert_eq!(text(r).await, r#"{"username":"admin"}"#);
 }
 
+/// The panel's check on every load: a 200 either way, so a signed-out
+/// browser's console holds no error. A token is never a session here.
+#[tokio::test]
+async fn session_state_answers_200_signed_in_or_out() {
+    const SESSION: &str = "/abc123/api/v1/auth/session";
+    let c = ctx(false).await;
+    for req in [get(SESSION), get(SESSION).cookie("bogus")] {
+        let r = req.send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        assert_eq!(text(r).await, r#"{"username":null}"#);
+    }
+    let t = login(&c).await;
+    let r = get(SESSION).cookie(&t).send(&c.app).await;
+    assert_eq!(text(r).await, r#"{"username":"admin"}"#);
+    let r = get(SESSION)
+        .header("authorization", "Bearer shp_whatever")
+        .send(&c.app)
+        .await;
+    assert_eq!(text(r).await, r#"{"username":null}"#);
+    let r = post(LOGOUT, "{}").cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::NO_CONTENT);
+    let r = get(SESSION).cookie(&t).send(&c.app).await;
+    assert_eq!(text(r).await, r#"{"username":null}"#);
+}
+
 #[tokio::test]
 async fn wrong_password_401_then_429_after_five() {
     let c = ctx(false).await;

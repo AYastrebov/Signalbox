@@ -13,7 +13,8 @@ function json(status: number, body?: unknown): Response {
 
 const fetchMock = vi.fn()
 const meOk = () => json(200, { username: 'admin' })
-const me401 = () => json(401, { message: 'Not signed in' })
+/** Signed out: `/auth/session` answers 200 with no username (never a 401, which the console would show). */
+const signedOut = () => json(200, { username: null })
 
 async function load() {
   vi.resetModules()
@@ -35,7 +36,7 @@ afterEach(() => {
 
 describe('hub guard', () => {
   it('sends signed-out users to login with redirect', async () => {
-    fetchMock.mockResolvedValue(me401())
+    fetchMock.mockResolvedValue(signedOut())
     const router = await load()
     await router.push('/settings')
     expect(router.currentRoute.value.name).toBe('login')
@@ -43,7 +44,7 @@ describe('hub guard', () => {
   })
 
   it('never visits welcome or unlock', async () => {
-    fetchMock.mockResolvedValue(me401())
+    fetchMock.mockResolvedValue(signedOut())
     const router = await load()
     const visited: string[] = []
     router.afterEach((to) => visited.push(String(to.name)))
@@ -83,7 +84,7 @@ describe('hub guard', () => {
     const { useSessionStore } = await import('../../stores/session')
     expect(useSessionStore().unreachable).toBe(true)
 
-    fetchMock.mockResolvedValueOnce(me401())
+    fetchMock.mockResolvedValueOnce(signedOut())
     await router.push('/')
     expect(useSessionStore().unreachable).toBe(false)
   })
@@ -106,7 +107,7 @@ describe('hub guard', () => {
     const router = await load()
     await router.push('/settings')
     await router.push('/')
-    const meCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/me'))
+    const meCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/session'))
     expect(meCalls).toHaveLength(1)
   })
 })
@@ -152,7 +153,7 @@ describe('hub session expiry', () => {
     await router.push('/settings')
     const { useApi, ApiRequestError } = await import('../../composables/useApi')
     fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' })) // the REST call
-    fetchMock.mockResolvedValueOnce(me401()) // the session check
+    fetchMock.mockResolvedValueOnce(signedOut()) // the session check
     await expect(useApi().fetchVersion()).rejects.toBeInstanceOf(ApiRequestError)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
     expect(router.currentRoute.value.query.redirect).toBe('/settings')
@@ -207,7 +208,7 @@ describe('hub session expiry', () => {
     it('stream close with expired session stops reconnecting', async () => {
       const { router, scope, stream } = await startStream()
       vi.useFakeTimers()
-      fetchMock.mockResolvedValueOnce(me401())
+      fetchMock.mockResolvedValueOnce(signedOut())
       FakeWS.last!.onclose!()
       await vi.waitFor(() => expect(stream.status.value).toBe('error'))
       expect(vi.getTimerCount()).toBe(0)

@@ -218,7 +218,9 @@ mod tests {
         assert!(paths.len() > 20, "{}", paths.len());
         for (path, item) in paths {
             for (method, op) in item.as_object().unwrap() {
-                let public = path == "/api/v1/auth/login" || path == "/api/v1/auth/logout";
+                let public = path == "/api/v1/auth/login"
+                    || path == "/api/v1/auth/logout"
+                    || path == "/api/v1/auth/session";
                 assert!(
                     public || op["security"].as_array().is_some_and(|s| !s.is_empty()),
                     "{method} {path} names no security"

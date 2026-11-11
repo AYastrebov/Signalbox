@@ -24,26 +24,27 @@ describe('session store', () => {
     vi.unstubAllEnvs()
   })
 
-  it('refresh sets username on 200 and clears on 401', async () => {
+  it('refresh reads /auth/session: a username when signed in, null when not', async () => {
     const s = useSessionStore()
     fetchMock.mockResolvedValueOnce(json(200, { username: 'admin' }))
     expect(await s.refresh()).toBe(true)
     expect(s.username).toBe('admin')
     expect(s.checked).toBe(true)
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/auth/me')
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/auth/session')
 
-    fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+    fetchMock.mockResolvedValueOnce(json(200, { username: null }))
     expect(await s.refresh()).toBe(false)
     expect(s.username).toBeNull()
+    expect(s.checked).toBe(true)
   })
 
-  it('the expected 401 before sign-in logs nothing; any other failure still rejects', async () => {
-    // Chrome still prints its own network line for the 401: the hub has no signed-out answer that isn't one.
+  it('being signed out is a 200, so a load logs nothing; any other failure still rejects', async () => {
+    // A 401 here would sit in the browser's console as a network error on every signed-out load.
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const s = useSessionStore()
-      fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+      fetchMock.mockResolvedValueOnce(json(200, { username: null }))
       expect(await s.refresh()).toBe(false)
       expect(error).not.toHaveBeenCalled()
       expect(warn).not.toHaveBeenCalled()
@@ -83,20 +84,20 @@ describe('session store', () => {
     expect(s.features).toEqual([])
   })
 
-  it('concurrent refreshes share one /auth/me request, and the next one asks again', async () => {
+  it('concurrent refreshes share one /auth/session request, and the next one asks again', async () => {
     const s = useSessionStore()
-    const meCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/me'))
+    const meCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/session'))
     let answer!: (r: Response) => void
     fetchMock.mockImplementation((url: string) =>
-      String(url).endsWith('/auth/me') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(json(500)),
+      String(url).endsWith('/auth/session') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(json(500)),
     )
     const all = Promise.all([s.refresh(), s.refresh(), s.refresh()])
-    answer(json(401, { message: 'Not signed in' }))
+    answer(json(200, { username: null }))
     expect(await all).toEqual([false, false, false])
     expect(meCalls()).toHaveLength(1)
 
     const again = s.refresh()
-    answer(json(401, { message: 'Not signed in' }))
+    answer(json(200, { username: null }))
     expect(await again).toBe(false)
     expect(meCalls()).toHaveLength(2)
   })
@@ -105,7 +106,7 @@ describe('session store', () => {
     const s = useSessionStore()
     fetchMock.mockRejectedValueOnce(new TypeError('network'))
     await expect(s.refresh()).rejects.toThrow()
-    fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
+    fetchMock.mockResolvedValueOnce(json(200, { username: null }))
     expect(await s.refresh()).toBe(false)
   })
 
