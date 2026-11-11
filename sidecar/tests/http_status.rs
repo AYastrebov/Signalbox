@@ -54,7 +54,8 @@ async fn status_reports_supervisor_state() {
             "forms-certificates",
             "forms-global",
             "share-links",
-            "api-tokens"
+            "api-tokens",
+            "mcp"
         ])
     );
     for dir in ["config", "data"] {

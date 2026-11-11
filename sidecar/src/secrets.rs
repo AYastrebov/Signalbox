@@ -135,6 +135,64 @@ pub fn mask_entry(entry: &Value) -> Value {
     walk(entry, &mut Vec::new(), entry)
 }
 
+/// `next` with each [`MASK`] put back to the value at the same path in
+/// `stored`, when that value is a secret: a caller that never saw a secret
+/// (MCP) sends the mask back to mean "unchanged". A mask anywhere else stays
+/// a mask, and the caller is told so (the second value lists those paths).
+pub fn unmask(next: &Value, stored: &Value) -> (Value, Vec<String>) {
+    fn walk(v: &Value, path: &mut Vec<Step>, stored: &Value, missing: &mut Vec<String>) -> Value {
+        match v {
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| {
+                        path.push(Step::Key(k.clone()));
+                        let out = walk(v, path, stored, missing);
+                        path.pop();
+                        (k.clone(), out)
+                    })
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        path.push(Step::Index(i));
+                        let out = walk(v, path, stored, missing);
+                        path.pop();
+                        out
+                    })
+                    .collect(),
+            ),
+            Value::String(s) if s == MASK => {
+                let old = path.iter().try_fold(stored, |v, step| match step {
+                    Step::Key(k) => v.get(k),
+                    Step::Index(i) => v.get(i),
+                });
+                match old {
+                    Some(old) if is_secret(path, old, stored) => old.clone(),
+                    _ => {
+                        missing.push(
+                            path.iter()
+                                .map(|s| match s {
+                                    Step::Key(k) => k.clone(),
+                                    Step::Index(i) => i.to_string(),
+                                })
+                                .collect::<Vec<_>>()
+                                .join("."),
+                        );
+                        v.clone()
+                    }
+                }
+            }
+            other => other.clone(),
+        }
+    }
+    let mut missing = Vec::new();
+    let out = walk(next, &mut Vec::new(), stored, &mut missing);
+    (out, missing)
+}
+
 /// Every secret string in `entry`, for [`scrub_values`].
 pub fn secret_values(entry: &Value, out: &mut Vec<String>) {
     fn walk(v: &Value, path: &mut Vec<Step>, entry: &Value, out: &mut Vec<String>) {
@@ -365,6 +423,17 @@ mod tests {
     fn a_key_with_a_nested_map_stays_and_its_children_are_checked() {
         let m = mask_yaml("private_key:\n  password: x1234\n");
         assert_eq!(m, format!("private_key:\n  password: {MASK}\n"));
+    }
+
+    #[test]
+    fn a_mask_sent_back_keeps_the_stored_secret() {
+        let stored = json!({ "name": "a", "protocol": { "type": "trojan", "password": "hunter22", "users": [{ "uuid": "u-1" }] } });
+        let next = json!({ "name": "b", "protocol": { "type": "trojan", "password": MASK, "users": [{ "uuid": MASK }, { "uuid": MASK }] } });
+        let (out, missing) = unmask(&next, &stored);
+        assert_eq!(out["protocol"]["password"], "hunter22");
+        assert_eq!(out["protocol"]["users"][0]["uuid"], "u-1");
+        assert_eq!(out["name"], "b");
+        assert_eq!(missing, ["protocol.users.1.uuid"]);
     }
 
     #[test]

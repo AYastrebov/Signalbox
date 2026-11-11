@@ -58,19 +58,24 @@ pub(super) fn if_match(headers: &HeaderMap) -> Result<Option<i64>, ApiError> {
     Ok((id != 0).then_some(id))
 }
 
+/// A finished apply, as `PUT config` answers it: 200, 202 when shoes didn't
+/// confirm in time, 409 otherwise.
+pub(super) fn applied(res: ApplyResult) -> Response {
+    let status = match res.outcome {
+        ApplyOutcome::Applied | ApplyOutcome::Unchanged => StatusCode::OK,
+        ApplyOutcome::Unconfirmed => StatusCode::ACCEPTED,
+        _ => StatusCode::CONFLICT,
+    };
+    no_store((status, Json(res)).into_response())
+}
+
 pub(super) async fn finish(
     state: &AppState,
     actor: &str,
     audit: Audit,
     result: Result<ApplyResult, ApplyError>,
 ) -> Result<Response, ApiError> {
-    let res = record(state.hub(), actor, audit, result).await?;
-    let status = match res.outcome {
-        ApplyOutcome::Applied | ApplyOutcome::Unchanged => StatusCode::OK,
-        ApplyOutcome::Unconfirmed => StatusCode::ACCEPTED,
-        _ => StatusCode::CONFLICT,
-    };
-    Ok(no_store((status, Json(res)).into_response()))
+    Ok(applied(record(state.hub(), actor, audit, result).await?))
 }
 
 /// A JSON body that may be left out: no body reads as `T::default()`.

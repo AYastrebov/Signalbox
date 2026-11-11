@@ -25,6 +25,7 @@ const FEATURES: &[&str] = &[
     "forms-global",
     "share-links",
     "api-tokens",
+    "mcp",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,
