@@ -77,6 +77,7 @@ Add or update tests for the code you change, even if nobody asked.
 - Author commits as `Andrey Yastrebov <ayastrebov@gmail.com>`; the repo-local git config sets this.
 - Indentation: 2 spaces for Vue, TypeScript, CSS, YAML and shell; rustfmt defaults for Rust.
 - Keep docs in step with the code. If a change makes a spec, the README, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
+- When a hub route or a type it sends or takes changes, regenerate its API document and the panel's types in the same PR: `cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`, then `cd frontend && npm run gen:hub-types`. Tests on both sides fail while either is stale.
 - When `SHOES_VERSION` in `deploy/shoes-pins.env` changes, update `schema/` (schema and fixtures) in the same PR, and regenerate the forms' entry validator (`cd frontend && npm run gen:validator`, which writes `frontend/src/forms/entry-validator.generated.js`). `entry-validator.spec.ts` fails while it's stale.
 
 ## Spec-driven workflow

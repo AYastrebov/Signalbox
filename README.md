@@ -168,6 +168,8 @@ Settings → **API tokens** makes a token for a script or an agent, shown once. 
 curl -H "Authorization: Bearer shp_…" https://hub.example:8443/<panel-path>/api/v1/status
 ```
 
+`api/v1/openapi.json` describes every route of the hub's API (OpenAPI 3.1); load it into any OpenAPI viewer or client generator.
+
 ### Hub mode and direct mode
 
 Served by shoes-admin, the panel runs in **hub mode**: cookie sign-in, one local shoes, the controller reached through `/<path>/api/v1`. The standalone Docker image and `npm run dev` run in **direct mode**: no sign-in, you add controller URLs and secrets in the browser, as described above.
