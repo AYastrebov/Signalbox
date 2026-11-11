@@ -7,7 +7,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use super::{AppState, Session};
+use super::{AppState, Reads};
 use crate::panel_config::ConfigStatus;
 use crate::supervisor::ShoesStatus;
 
@@ -23,6 +23,7 @@ const FEATURES: &[&str] = &[
     "forms-certificates",
     "forms-global",
     "share-links",
+    "api-tokens",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,
@@ -46,7 +47,7 @@ struct StatusBody {
     dirs: Dirs,
 }
 
-pub async fn status(_session: Session, State(state): State<AppState>) -> Response {
+pub async fn status(_a: Reads, State(state): State<AppState>) -> Response {
     let body = StatusBody {
         admin_version: env!("CARGO_PKG_VERSION"),
         instance_id: state.instance_id.to_string(),

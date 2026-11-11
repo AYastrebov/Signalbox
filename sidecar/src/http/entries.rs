@@ -25,7 +25,7 @@ use serde_json::Value;
 use super::apply_response::{
     BODY_LIMIT, bad_request, if_match, json_body, no_store, optional_json_body,
 };
-use super::{AppState, Session};
+use super::{AppState, ReadsSecrets, Writes};
 use crate::error::ApiError;
 use crate::panel_config::{ApplyOutcome, ApplyResult};
 use crate::service::entries::{self, Edit, ShareTarget};
@@ -44,7 +44,7 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
-async fn list(_s: Session, State(state): State<AppState>) -> Result<Response, ApiError> {
+async fn list(_a: ReadsSecrets, State(state): State<AppState>) -> Result<Response, ApiError> {
     let list = entries::list(state.hub()).await?;
     let live = list.live;
     let mut res = Json(list).into_response();
@@ -67,12 +67,12 @@ fn applied(res: ApplyResult) -> Response {
 /// `If-Match` first (428 or 400 before anything else), then the edit.
 async fn edit(
     state: &AppState,
-    session: &Session,
+    actor: &Writes,
     headers: &HeaderMap,
     edit: Edit,
 ) -> Result<Response, ApiError> {
     let expected = if_match(headers)?;
-    let res = entries::edit(state.hub(), &session.username, expected, edit).await?;
+    let res = entries::edit(state.hub(), &actor.audit_name(), expected, edit).await?;
     Ok(applied(res))
 }
 
@@ -85,7 +85,7 @@ struct CheckBody {
 }
 
 async fn check(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     body: Result<Json<CheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
@@ -103,7 +103,7 @@ struct AddBody {
 }
 
 async fn add(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<AddBody>, JsonRejection>,
@@ -115,7 +115,7 @@ async fn add(
         position: b.position,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 #[derive(Deserialize)]
@@ -131,7 +131,7 @@ fn row_id(id: Result<Path<u32>, PathRejection>) -> Result<u32, ApiError> {
 }
 
 async fn replace(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     id: Result<Path<u32>, PathRejection>,
     headers: HeaderMap,
@@ -146,7 +146,7 @@ async fn replace(
         enabled: b.enabled,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 #[derive(Deserialize, Default)]
@@ -155,7 +155,7 @@ struct MessageBody {
 }
 
 async fn remove(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     id: Result<Path<u32>, PathRejection>,
     headers: HeaderMap,
@@ -167,7 +167,7 @@ async fn remove(
         id,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 #[derive(Deserialize)]
@@ -177,7 +177,7 @@ struct MoveBody {
 }
 
 async fn move_to(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     id: Result<Path<u32>, PathRejection>,
     headers: HeaderMap,
@@ -190,7 +190,7 @@ async fn move_to(
         position: b.position,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 #[derive(Deserialize)]
@@ -200,7 +200,7 @@ struct AdoptBody {
 }
 
 async fn adopt(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<AdoptBody>, JsonRejection>,
@@ -210,11 +210,11 @@ async fn adopt(
         index: b.index,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 async fn to_yaml(
-    session: Session,
+    actor: Writes,
     State(state): State<AppState>,
     id: Result<Path<u32>, PathRejection>,
     headers: HeaderMap,
@@ -226,7 +226,7 @@ async fn to_yaml(
         id,
         message: b.message,
     };
-    edit(&state, &session, &headers, e).await
+    edit(&state, &actor, &headers, e).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,7 +250,7 @@ impl ShareBody {
 /// The share links of an enabled panel row that is a listener. A POST, so the
 /// address and the links stay out of URLs; it changes nothing.
 async fn share(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     id: Result<Path<u32>, PathRejection>,
     body: Result<Json<ShareBody>, JsonRejection>,
@@ -272,7 +272,7 @@ struct ShareCustomBody {
 
 /// The share links of a listener written in the YAML editor.
 async fn share_custom(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<ShareCustomBody>, JsonRejection>,

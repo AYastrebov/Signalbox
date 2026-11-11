@@ -1,5 +1,6 @@
 //! HTTP server: everything lives under `/<panel_path>/`, all else is 404.
 
+mod actor;
 mod apply_response;
 mod auth;
 mod config;
@@ -7,6 +8,7 @@ mod entries;
 mod generate;
 mod proxy;
 mod status;
+mod tokens;
 mod ui;
 
 use std::net::SocketAddr;
@@ -28,6 +30,7 @@ use crate::error::ApiError;
 use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 
+pub use actor::{Actor, Need, Reads, ReadsSecrets, TokenLimiter, Writes};
 pub use auth::{LoginLimiter, Session};
 pub use proxy::{HttpClient, controller_client, controller_client_with};
 pub use ui::Assets;
@@ -39,6 +42,8 @@ pub struct AppState {
     pub supervisor: Supervisor,
     pub pipeline: Pipeline,
     pub login_limiter: Arc<LoginLimiter>,
+    /// Failed API tokens per IP (spec 30), apart from sign-ins.
+    pub token_limiter: Arc<TokenLimiter>,
     pub http: HttpClient,
     /// How often an open stream (WebSocket relay, streamed REST body)
     /// re-checks its session; it ends once the session is gone.
@@ -108,6 +113,7 @@ fn panel_router() -> Router<AppState> {
                 .merge(config::routes())
                 .merge(entries::routes())
                 .merge(generate::routes())
+                .merge(tokens::routes())
                 // The controller's root (`GET /`, its hello) and everything under it.
                 .route("/hosts/local/controller/", any(proxy::controller))
                 .route("/hosts/local/controller/{*path}", any(proxy::controller)),
