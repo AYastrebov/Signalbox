@@ -18,6 +18,7 @@ use crate::error::ApiError;
 use crate::panel_config::pipeline::{ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
+use crate::service::reads;
 
 /// The JSON Schema for the editor, written against the pinned shoes release.
 const SCHEMA: &str = include_str!("../../../schema/shoes-config.v0.3.7.json");
@@ -38,10 +39,15 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
-async fn get_config(_a: ReadsSecrets, State(state): State<AppState>) -> Result<Response, ApiError> {
+/// The editor's state; a read token gets the text and rows masked.
+async fn get_config(a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
     let mut view = state.pipeline.view().await?;
     if let Some(live) = &mut view.live {
         scrub_summary(live, &state.config.controller_secret);
+    }
+    if !a.sees_secrets() {
+        let secrets = reads::live_secrets(state.hub()).await?;
+        reads::mask_view(&mut view, &secrets);
     }
     let etag = format!("\"{}\"", view.live.as_ref().map_or(0, |l| l.id));
     let mut res = Json(view).into_response();
@@ -118,7 +124,7 @@ struct ListQuery {
 }
 
 async fn list_revisions(
-    _a: ReadsSecrets,
+    a: Reads,
     State(state): State<AppState>,
     q: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
@@ -128,11 +134,16 @@ async fn list_revisions(
     for r in &mut list {
         scrub_summary(r, &state.config.controller_secret);
     }
+    if !a.sees_secrets() {
+        let secrets = reads::live_secrets(state.hub()).await?;
+        list.iter_mut()
+            .for_each(|r| reads::mask_summary(r, &secrets));
+    }
     Ok(no_store(Json(list).into_response()))
 }
 
 async fn get_revision(
-    _a: ReadsSecrets,
+    a: Reads,
     State(state): State<AppState>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Result<Response, ApiError> {
@@ -141,6 +152,10 @@ async fn get_revision(
         .await?
         .ok_or(ApiError::ApiNotFound)?;
     scrub_revision(&mut rev, &state.config.controller_secret);
+    if !a.sees_secrets() {
+        let secrets = reads::live_secrets(state.hub()).await?;
+        reads::mask_revision(&mut rev, &secrets);
+    }
     Ok(no_store(Json(rev).into_response()))
 }
 

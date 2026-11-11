@@ -25,10 +25,11 @@ use serde_json::Value;
 use super::apply_response::{
     BODY_LIMIT, bad_request, if_match, json_body, no_store, optional_json_body,
 };
-use super::{AppState, ReadsSecrets, Writes};
+use super::{AppState, Reads, ReadsSecrets, Writes};
 use crate::error::ApiError;
 use crate::panel_config::{ApplyOutcome, ApplyResult};
 use crate::service::entries::{self, Edit, ShareTarget};
+use crate::service::reads;
 use crate::share::ShareRequest;
 
 pub fn routes() -> Router<AppState> {
@@ -44,8 +45,12 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
-async fn list(_a: ReadsSecrets, State(state): State<AppState>) -> Result<Response, ApiError> {
-    let list = entries::list(state.hub()).await?;
+/// Every entry; a read token gets each one's secrets masked.
+async fn list(a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
+    let mut list = entries::list(state.hub()).await?;
+    if !a.sees_secrets() {
+        reads::mask_list(&mut list);
+    }
     let live = list.live;
     let mut res = Json(list).into_response();
     if let Ok(v) = HeaderValue::from_str(&format!("\"{}\"", live.unwrap_or(0))) {
