@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   ACME_CHALLENGE_FIELDS,
@@ -190,5 +193,56 @@ describe('maskSecrets', () => {
     const b = maskSecrets('', broken, label)
     expect(b.next).not.toContain('token=abc')
     expect(b.next).toContain('url: https://lists.example/b.srs')
+  })
+})
+
+// The hub masks secrets for read-only API tokens (spec 30) by this same rule. It embeds the key
+// list and checks its decisions against these cases (`sidecar/src/secrets.rs`), so both files
+// must stay current. Regenerate with `npm run gen:secret-keys`.
+describe('the files the hub reads', () => {
+  const schemaDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../schema')
+  const pemKey = '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n'
+  const server = { name: 's', address: '0.0.0.0:443', protocol: { type: 'trojan', password: 'p' } }
+  const pem = { pem: 'a', data: pemKey }
+  type Case = { path: Array<string | number>; value: unknown; entry: unknown }
+  const cases: Case[] = [
+    ...[...SECRET_KEYS].sort().map((k) => ({ path: ['protocol', k], value: 'v', entry: server })),
+    ...['name', 'address', 'type', 'short_id', 'public_key', 'encryption', 'sni', 'path', 'server_name'].map((k) => ({
+      path: ['protocol', k],
+      value: 'v',
+      entry: server,
+    })),
+    { path: ['protocol', 'password'], value: '', entry: server },
+    { path: ['protocol', 'password'], value: null, entry: server },
+    { path: ['protocol', 'password'], value: 7, entry: server },
+    { path: ['data'], value: pemKey, entry: pem },
+    { path: ['data'], value: 'plain', entry: pem },
+    { path: ['data'], value: 'plain', entry: { name: 'x' } },
+    { path: ['protocol', 'users', 0, 'data'], value: 'plain', entry: pem },
+    { path: ['protocol', 'tls_targets', 'a', 'key'], value: pemKey, entry: server },
+    { path: ['note'], value: '-----BEGIN EC PRIVATE KEY-----\nx', entry: server },
+    { path: ['cert'], value: '-----BEGIN CERTIFICATE-----\nx', entry: server },
+    { path: ['protocol', 'tls_targets', 'a', 'key'], value: '/etc/ssl/key.pem', entry: server },
+    { path: ['rules', 0, 'url'], value: 'https://lists.example/a.srs?token=t', entry: server },
+    { path: ['rules', 0, 'url'], value: 'https://u:p@lists.example/a.srs', entry: server },
+    { path: ['rules', 0, 'url'], value: 'https://lists.example/a.srs', entry: server },
+    { path: ['rules', 0, 'url'], value: 'https://lists.example/a?', entry: server },
+    { path: ['directory_url'], value: 'https://acme.example/dir?x=1', entry: server },
+  ]
+
+  function check(file: string, text: string) {
+    const path = resolve(schemaDir, file)
+    const current = existsSync(path) ? readFileSync(path, 'utf8') : null
+    if (current !== text && process.env.UPDATE_SECRET_KEYS) writeFileSync(path, text)
+    else expect(current, `${file} is stale: run npm run gen:secret-keys`).toBe(text)
+  }
+
+  it('secret-keys.json is the registry’s list', () => {
+    check('secret-keys.json', `${JSON.stringify({ keys: [...SECRET_KEYS].sort() }, null, 2)}\n`)
+  })
+
+  it('secret-cases.json holds the rule’s decisions', () => {
+    const decided = cases.map((c) => ({ ...c, secret: isSecret(c.path, c.value, c.entry) }))
+    check('secret-cases.json', `${JSON.stringify(decided, null, 2)}\n`)
   })
 })
