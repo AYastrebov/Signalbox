@@ -135,7 +135,7 @@ Every write takes `expected_revision`. Without it the tool uses the live one and
 - **Rate limits.** Tool calls are limited per token (a small concurrency cap and a per-minute budget), not only failed tokens.
 - **Annotations.** `openWorldHint: false` except an apply that downloads; `idempotentHint` on `set_entry_enabled` and `reload_shoes`. The scope check on the server stays authoritative; clients treat hints as untrusted.
 - **Pagination.** `list_entries` gets `limit`, `total` and `truncated` like the other lists.
-- *As built, two differences:* every tool says `openWorldHint: false`, an add that downloads a rule list included (the download is shoes', from a URL the operator wrote); and only applies have a deadline (160 s), since reads are quick and the controller call has its own 30 s.
+- *As built:* the writes that can make shoes fetch a rule list from a URL (add, replace, enable, reload, restore) say `openWorldHint: true`, the rest `false`; reads stop after 30 s (`READ_WAIT`), writes wait 160 s for their apply, which goes on.
 
 **Tests** use the hub's existing fake shoes (`tests/fixtures/fake-shoes.sh`), not a separate fake, so a tool sees the same reload answers as a handler. An MCP client from rmcp's `client` feature, a dev-dependency only, drives the server in-process.
 

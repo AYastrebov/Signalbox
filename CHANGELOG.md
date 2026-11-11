@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A review no longer says a **new QUIC, WireGuard or TUN listener's sessions drop**: it has none yet. Only listeners running now (in the live config and `main.yaml`) are named.
+- The Listeners page names an **unnamed listener** as every other page does, by where it listens and its layers (`0.0.0.0:20010 · SOCKS5`), not the controller's `inbound-21`; its connections still count, and Adopt still says what the controller will call it.
+- A **Certificate** field suggests the PEMs that hold a certificate, and a **Private key** field those that hold a key; a PEM file the panel can't read is offered to both.
+- **Adopt** mentions removing comments only when the entry has some (above it, at the top of the text for the first entry, or inside).
+- Opening the panel while signed out no longer leaves a **401 in the browser's console**: the panel asks the new `GET api/v1/auth/session`, which answers 200 with `username: null` when no one is signed in. `auth/me` is unchanged.
+- MCP: the writes that can make shoes fetch a rule list from a URL (add, replace, enable, reload, restore) say `openWorldHint: true`, and a read gives up after 30 seconds.
+
 ## [0.4.1] — 2026-11-11
 
 ### Added

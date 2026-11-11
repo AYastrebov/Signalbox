@@ -35,7 +35,7 @@ src/
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
     ├── mod.rs       AppState, router, serve (axum-server + rustls)
-    ├── auth.rs      login/logout/me/password, session extractor (refuses any request with an `Authorization` header: 403), same-origin guard, login rate limiter
+    ├── auth.rs      login/logout/me/password and `GET auth/session` (200 with `username` or null: the panel's check, so a signed-out load logs no 401), session extractor (refuses any request with an `Authorization` header: 403), same-origin guard, login rate limiter
     ├── actor.rs     who's calling (spec 30): `Actor` (a session, or a token from exactly one `Authorization: Bearer` header, which then never falls back to the cookie), `Need`, and the extractors a handler takes to say what it needs: `Reads` (any token; `GET entries`, `GET config` and the revisions mask secrets when `!sees_secrets()`, through `service::reads`), `ReadsSecrets` (admin tokens: checks, Share, the generators) and `Writes` (admin tokens); `audit_name()` is the username or `token:<name>`; `TokenLimiter`: 20 failed tokens a minute per IP, 429 with `Retry-After`, loopback exempt
     ├── tokens.rs    /api/v1/tokens: list, create (201, the token once, `no-store`; 409 for a name in use, 422 for a bad one), revoke (204, 404); session only; audited `token_created` / `token_revoked` with the name, never the token
     ├── status.rs    GET /api/v1/status (session required, no-store): `admin_version`, `instance_id` (random per `serve` start, `AppState::instance_id`; not secret: with `admin_version` it lets an open tab tell a restart from an upgrade), shoes' state, `features`, `config`, `dirs`
