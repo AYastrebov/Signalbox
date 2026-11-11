@@ -21,6 +21,7 @@ npm run check:bundle                          # after a build: entry budget, laz
 npm run preview:csp                           # serve dist/ with the hub's Content-Security-Policy
 npm run gen:validator                         # regenerate src/forms/entry-validator.generated.js from schema/
 npm run gen:secret-keys                       # rewrite schema/secret-keys.json and secret-cases.json from the secret rule (the hub masks by them)
+npm run gen:hub-types                         # rewrite src/types/hub.generated.ts from schema/hub-openapi.json (the hub's API document)
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
 ```
 
@@ -118,6 +119,7 @@ src/
 ├── router/                  15 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
+├── types/hub.ts             The hub's API types under the panel's names, each from hub.generated.ts (tools/gen-hub-types.mjs output from the hub's OpenAPI document; never edit it)
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
