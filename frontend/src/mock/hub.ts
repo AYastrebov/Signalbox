@@ -63,6 +63,8 @@ interface HubState {
   customYaml: string
   drift: boolean
   driftPending: boolean
+  /** API tokens (spec 30), as the hub lists them. */
+  tokens: Array<{ id: number; name: string; scope: 'read' | 'admin'; created_at: number; last_used_at: number | null }>
 }
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
@@ -90,7 +92,15 @@ function setSignedIn(on: boolean): void {
 let state: HubState = fresh()
 
 function fresh(): HubState {
-  return { signedIn: storedSignIn(), revisions: [], liveId: null, customYaml: INITIAL_YAML, drift: false, driftPending: false }
+  return {
+    signedIn: storedSignIn(),
+    revisions: [],
+    liveId: null,
+    customYaml: INITIAL_YAML,
+    drift: false,
+    driftPending: false,
+    tokens: [],
+  }
 }
 
 /** Back to the initial state, signed out. For tests. */
@@ -294,6 +304,7 @@ function status() {
       'forms-certificates',
       'forms-global',
       'share-links',
+      'api-tokens',
     ],
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
     dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
@@ -323,6 +334,32 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (!state.signedIn) return json(401, { message: 'Not signed in' })
 
   if (route === '/status' && method === 'GET') return json(200, status())
+
+  // API tokens (spec 30), with the hub's answers: 201 with the token once,
+  // 409 for a name in use, 422 for an empty or long name, 404 for an unknown id.
+  if (route === '/tokens' && method === 'GET') return json(200, { tokens: state.tokens })
+  if (route === '/tokens' && method === 'POST') {
+    const b = body<{ name?: string; scope?: string }>(init)
+    const name = (b.name ?? '').trim()
+    if (b.scope !== 'read' && b.scope !== 'admin') return json(400, { message: 'Invalid request body: unknown scope' })
+    if (!name) return json(422, { message: 'Give the token a name' })
+    if ([...name].length > 64) return json(422, { message: 'The name is longer than 64 characters' })
+    if (state.tokens.some((t) => t.name === name)) return json(409, { message: 'A token with that name exists' })
+    const id = Math.max(0, ...state.tokens.map((t) => t.id)) + 1
+    const scope: 'read' | 'admin' = b.scope
+    const row = { id, name, scope, created_at: Math.floor(Date.now() / 1000), last_used_at: null }
+    state.tokens = [...state.tokens, row]
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const token = `shp_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`
+    return json(201, { token, row }, { 'Cache-Control': 'no-store' })
+  }
+  const tok = /^\/tokens\/(\d+)$/.exec(route)
+  if (tok && method === 'DELETE') {
+    const id = Number(tok[1])
+    if (!state.tokens.some((t) => t.id === id)) return json(404, { message: 'Not found' })
+    state.tokens = state.tokens.filter((t) => t.id !== id)
+    return json(204)
+  }
 
   if (route === '/config' && method === 'GET') {
     const v = view()

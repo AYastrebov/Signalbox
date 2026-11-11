@@ -2,6 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SettingsAccount from '../components/settings/SettingsAccount.vue'
+import SettingsTokens from '../components/settings/SettingsTokens.vue'
+import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import SettingsServers from '../components/settings/SettingsServers.vue'
 import SettingsAuth from '../components/settings/SettingsAuth.vue'
@@ -12,6 +14,7 @@ const { t } = useI18n()
 
 const allSections = [
   { id: 'account', label: () => t('settings.account.title') },
+  { id: 'tokens', label: () => t('settings.tokens.title') },
   { id: 'servers', label: () => t('settings.servers.title') },
   { id: 'auth', label: () => t('settings.auth.title') },
   { id: 'appearance', label: () => t('settings.appearance.title') },
@@ -19,9 +22,14 @@ const allSections = [
 ] as const
 
 // Hub mode: the sidecar owns the controller and sign-in, so no Servers/vault sections.
+// API tokens need a hub that offers them (spec 30).
 const hub = getAppMode() === 'hub'
-const sections = allSections.filter((s) =>
-  hub ? s.id !== 'servers' && s.id !== 'auth' : s.id !== 'account',
+const session = useSessionStore()
+const sections = computed(() =>
+  allSections.filter((s) => {
+    if (s.id === 'tokens') return hub && session.features.includes('api-tokens')
+    return hub ? s.id !== 'servers' && s.id !== 'auth' : s.id !== 'account'
+  }),
 )
 
 const activeSection = ref<string | null>(null)
@@ -71,6 +79,7 @@ function scrollTo(id: string) {
           class="settings-section"
         >
           <SettingsAccount v-if="s.id === 'account'" />
+          <SettingsTokens v-else-if="s.id === 'tokens'" />
           <SettingsServers v-else-if="s.id === 'servers'" />
           <SettingsAuth v-else-if="s.id === 'auth'" />
           <SettingsAppearance v-else-if="s.id === 'appearance'" />
