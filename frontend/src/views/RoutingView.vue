@@ -344,6 +344,7 @@ const showList = computed(() => desk.value || !editing.value)
       :error="review.error.value"
       :error-kind="review.errorKind.value"
       :first="adoptInfo.first"
+      :comments="adoptInfo.comments"
       :rename="adoptInfo.rename"
       @confirm="confirm"
       @close="review.close()"
