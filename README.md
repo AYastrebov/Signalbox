@@ -86,7 +86,7 @@ TLS SHA-256 fingerprint: <fingerprint>
 The compose file uses host networking, so shoes can bind whatever listener ports you configure. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`, signed with cosign). Compose uses `:latest`, the newest stable release; to pin a version, set `SHOES_ADMIN_IMAGE`:
 
 ```bash
-SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.5.0 docker compose -f deploy/docker-compose.yml up -d
+SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.4.1 docker compose -f deploy/docker-compose.yml up -d
 ```
 
 The data and config live in two named volumes. To use host folders instead, the container runs as uid and gid 65532, so the folders must belong to that user or `init` can't write to them:
