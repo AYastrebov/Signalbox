@@ -1,6 +1,6 @@
 # Spec 24 — Deep integration with shoes (design)
 
-**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)), milestone 2 in v0.3.0 ([26](26-apply-pipeline.md)); milestone 3 is [27](27-protocol-forms.md) · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
+**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)), milestone 2 in v0.3.0 ([26](26-apply-pipeline.md)), milestone 3 ([27](27-protocol-forms.md), moved to shoes 0.3.7 by [28](28-shoes-0.3.7.md)) and the first slice of milestone 5 ([29](29-share-links.md)) in v0.4.0, the panel API and MCP ([30](30-panel-api.md), ROADMAP's M7) in v0.4.1 · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
 
 Research this design rests on, all in [research/](research/):
 

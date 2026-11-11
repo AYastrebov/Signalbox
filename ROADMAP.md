@@ -41,7 +41,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 ## Phase 2 and 3 — Manage with shoes-admin (P1)
 
-[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); milestone 3 ([27](specs/27-protocol-forms.md)), its move to shoes 0.3.7 ([28](specs/28-shoes-0.3.7.md)) and the first slice of sharing ([29](specs/29-share-links.md)) are merged (see above); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
+[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); milestone 3 ([27](specs/27-protocol-forms.md)), its move to shoes 0.3.7 ([28](specs/28-shoes-0.3.7.md)) and the first slice of sharing ([29](specs/29-share-links.md)) shipped in 0.4.0, and the panel API and MCP ([30](specs/30-panel-api.md), M7) in 0.4.1 (see above); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
 #### M4. Users · **XL** · spec to write
 A spike first, then user templates and placements, limits and their enforcement, and traffic history.
