@@ -15,7 +15,7 @@ import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import AddCertificateDialog from '../components/certificates/AddCertificateDialog.vue'
-import { certificateSources, isPemFile, pemNames, summary, usedBy } from '../components/certificates/certificate-info'
+import { certificateSources, isPemFile, pemHolds, pemNames, summary, usedBy } from '../components/certificates/certificate-info'
 import CertificateList from '../components/certificates/CertificateList.vue'
 import type { CertificateAction, CertificateItem } from '../components/certificates/CertificateRow.vue'
 import DataCard from '../components/common/DataCard.vue'
@@ -187,6 +187,7 @@ function onSave() {
 const otherRows = computed(() => allRows.value.filter((r) => rowKey(r) !== editing.value?.key))
 const formSources = computed(() => certificateSources(otherRows.value))
 const formPems = computed(() => pemNames(otherRows.value))
+const formPemHolds = computed(() => pemHolds(otherRows.value))
 /** The other entries' names of the edited kind: certificate sources and PEMs are separate namespaces. */
 const existingNames = computed(() => (editing.value ? kindNamesInUse(otherRows.value, editing.value.kind === 'pem' ? 'pem' : 'certificate_source') : []))
 /** Every server entry from every source: HTTP-01 addresses and TLS targets are checked against them. */
@@ -305,6 +306,7 @@ const showList = computed(() => desk.value || !editing.value)
             :used-ports="[]"
             :certificate-sources="formSources"
             :pems="formPems"
+            :pem-holds="formPemHolds"
             :servers="formServers"
             :dirs="session.dirs"
             :fresh="editing.fresh"
@@ -330,6 +332,7 @@ const showList = computed(() => desk.value || !editing.value)
       :error="review.error.value"
       :error-kind="review.errorKind.value"
       :first="adoptInfo.first"
+      :comments="adoptInfo.comments"
       :rename="adoptInfo.rename"
       @confirm="confirm"
       @close="review.close()"

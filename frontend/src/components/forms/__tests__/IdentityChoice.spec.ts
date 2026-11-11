@@ -30,7 +30,10 @@ const SOURCES = new Map<string, Entry>([
   ],
 ])
 
-function mountForm(entry: Entry, extra: Partial<{ certificateSources: Map<string, Entry>; pems: string[]; fresh: boolean }> = {}) {
+function mountForm(
+  entry: Entry,
+  extra: Partial<{ certificateSources: Map<string, Entry>; pems: string[]; pemHolds: Map<string, 'cert' | 'key' | 'both' | 'unknown'>; fresh: boolean }> = {},
+) {
   const wrapper = mount(EntryForm, {
     props: {
       modelValue: entry,
@@ -148,6 +151,16 @@ describe('IdentityChoice', () => {
       const list = w.get(`#${input.attributes('list')}`)
       expect(list.findAll('option').map((o) => o.attributes('value'))).toEqual(['edge-cert', 'edge-key'])
     }
+    // Knowing what each holds, a certificate field isn't offered a private key, nor a key field a
+    // certificate; a PEM file the panel never read is offered to both.
+    const holds = new Map([['edge-cert', 'cert'], ['edge-key', 'key'], ['disk', 'unknown']] as const)
+    const sorted = mountForm(hysteria({ cert: '', key: '' }), { pems: ['edge-cert', 'edge-key', 'disk'], pemHolds: new Map(holds) })
+    const offered = (k: string) => {
+      const input = sorted.get(`${field(`quic_settings.${k}`)} input`)
+      return sorted.get(`#${input.attributes('list')}`).findAll('option').map((o) => o.attributes('value'))
+    }
+    expect(offered('cert')).toEqual(['edge-cert', 'disk'])
+    expect(offered('key')).toEqual(['edge-key', 'disk'])
     // A client CA list takes them too.
     const mtls = mountForm(hysteria({ cert: 'a.crt', key: 'a.key', client_ca_certs: ['ca'] }), { pems: ['ca'] })
     const ca = mtls.get(`${field('quic_settings.client_ca_certs')} input`)
