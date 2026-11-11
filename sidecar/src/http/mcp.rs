@@ -14,7 +14,9 @@
 //!   started runs to its end even if the caller goes away.
 //! - **Shoes' text is data.** Problems and shoes' messages are returned in
 //!   their own fields, with every known secret value scrubbed.
-//! - **Limits.** Per token: 4 calls at once, 120 a minute.
+//! - **Limits.** Per token: 4 calls at once, 120 a minute; a read 30 s.
+//! - **Open world.** The writes that can make shoes fetch a rule list from a
+//!   URL (add, replace, enable, reload, restore) say `openWorldHint: true`.
 //! - **Host and Origin.** rmcp's Host allowlist is off: a hub is reached by
 //!   whatever name the operator uses, often behind a proxy, and a bearer
 //!   token can't ride a DNS-rebound browser page (no CORS is ever answered).
@@ -69,6 +71,9 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// How long a write tool waits for its apply: past the hub's longest
 /// confirm (a downloading rule source, 150 s). The apply goes on regardless.
 const APPLY_WAIT: Duration = Duration::from_secs(160);
+/// How long a read tool may take: the controller call inside has its own
+/// 30 s, and nothing else a read does waits on anything.
+const READ_WAIT: Duration = Duration::from_secs(30);
 /// Read-only tools a read token still can't call: they return shoes' text
 /// about an entry the caller sends, which may quote other entries.
 const ADMIN_ONLY_READS: &[&str] = &["check_entry"];
@@ -859,7 +864,7 @@ impl HubMcp {
             read_only_hint = false,
             destructive_hint = false,
             idempotent_hint = false,
-            open_world_hint = false
+            open_world_hint = true
         )
     )]
     async fn add_entry(
@@ -893,7 +898,7 @@ impl HubMcp {
             read_only_hint = false,
             destructive_hint = false,
             idempotent_hint = true,
-            open_world_hint = false
+            open_world_hint = true
         )
     )]
     async fn replace_entry(
@@ -929,7 +934,7 @@ impl HubMcp {
             read_only_hint = false,
             destructive_hint = false,
             idempotent_hint = true,
-            open_world_hint = false
+            open_world_hint = true
         )
     )]
     async fn set_entry_enabled(
@@ -989,7 +994,7 @@ impl HubMcp {
             read_only_hint = false,
             destructive_hint = false,
             idempotent_hint = true,
-            open_world_hint = false
+            open_world_hint = true
         )
     )]
     async fn reload_shoes(
@@ -1066,7 +1071,7 @@ impl HubMcp {
             read_only_hint = false,
             destructive_hint = true,
             idempotent_hint = false,
-            open_world_hint = false
+            open_world_hint = true
         )
     )]
     async fn restore_revision(
@@ -1142,10 +1147,27 @@ impl ServerHandler for HubMcp {
             .into());
         }
         let started = Instant::now();
-        let res = self
+        let read = tool
+            .annotations
+            .as_ref()
+            .and_then(|a| a.read_only_hint)
+            .unwrap_or(false);
+        let call = self
             .tool_router
-            .call(ToolCallContext::new(self, request, context))
-            .await;
+            .call(ToolCallContext::new(self, request, context));
+        // Writes wait for their apply themselves (`apply`, 160 s, and it goes on).
+        let res = if read {
+            match tokio::time::timeout(READ_WAIT, call).await {
+                Ok(res) => res,
+                Err(_) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                    "{name} took longer than {} s",
+                    READ_WAIT.as_secs()
+                ))])
+                .into()),
+            }
+        } else {
+            call.await
+        };
         let outcome = match &res {
             Ok(CallToolResponse::Complete(r)) if r.is_error == Some(true) => "error",
             Ok(_) => "ok",
