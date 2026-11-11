@@ -7,5 +7,6 @@ pub mod generate;
 pub mod http;
 pub mod init;
 pub mod panel_config;
+pub mod service;
 pub mod share;
 pub mod supervisor;

@@ -10,12 +10,11 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use super::AppState;
-use crate::accounts;
 use crate::error::ApiError;
 use crate::panel_config::pipeline::ApplyError;
-use crate::panel_config::{
-    ApplyOutcome, ApplyResult, CheckResult, Problem, Revision, RevisionSummary,
-};
+use crate::panel_config::{ApplyOutcome, ApplyResult, Problem};
+use crate::service::Error;
+use crate::service::apply::record;
 
 pub(super) const BODY_LIMIT: usize = 1 << 20;
 
@@ -25,47 +24,7 @@ pub(super) fn no_store(mut res: Response) -> Response {
     res
 }
 
-pub(super) const REDACTED: &str = "••••••";
-
-/// Replaces the controller secret in text that came from shoes (its stderr can
-/// quote `main.yaml`).
-pub(super) fn scrub(text: &str, secret: &str) -> String {
-    if secret.is_empty() {
-        text.to_owned()
-    } else {
-        text.replace(secret, REDACTED)
-    }
-}
-
-pub(super) fn scrub_summary(s: &mut RevisionSummary, secret: &str) {
-    if let Some(m) = &mut s.shoes_message {
-        *m = scrub(m, secret);
-    }
-}
-
-pub(super) fn scrub_problems(p: &mut [Problem], secret: &str) {
-    for p in p {
-        p.message = scrub(&p.message, secret);
-    }
-}
-
-pub(super) fn scrub_apply(r: &mut ApplyResult, secret: &str) {
-    if let Some(m) = &mut r.shoes_message {
-        *m = scrub(m, secret);
-    }
-    if let Some(rev) = &mut r.revision {
-        scrub_summary(rev, secret);
-    }
-    scrub_problems(&mut r.problems, secret);
-}
-
-pub(super) fn scrub_check(r: &mut CheckResult, secret: &str) {
-    scrub_problems(&mut r.problems, secret);
-}
-
-pub(super) fn scrub_revision(r: &mut Revision, secret: &str) {
-    scrub_summary(&mut r.summary, secret);
-}
+pub(super) use crate::service::apply::{Audit, scrub_check, scrub_revision, scrub_summary};
 
 pub(super) fn bad_request(e: impl std::fmt::Display) -> ApiError {
     ApiError::BadRequest(format!("Invalid request: {e}"))
@@ -99,68 +58,13 @@ pub(super) fn if_match(headers: &HeaderMap) -> Result<Option<i64>, ApiError> {
     Ok((id != 0).then_some(id))
 }
 
-/// How a finished run is written to the audit log.
-#[derive(Clone, Copy)]
-pub(super) enum Audit {
-    /// `config_<outcome>`.
-    Outcome,
-    /// This action when applied, otherwise as `Outcome` (restores and drift
-    /// resolutions).
-    OnApplied(&'static str),
-    /// `config_reloaded`, or `config_reload_<outcome>`: a reload without a
-    /// revision (`POST config/reload`).
-    Reload,
-}
-
 pub(super) async fn finish(
     state: &AppState,
     actor: &str,
     audit: Audit,
     result: Result<ApplyResult, ApplyError>,
 ) -> Result<Response, ApiError> {
-    let mut res = match result {
-        Ok(r) => r,
-        Err(ApplyError::Stale { live }) => return Err(stale(live)),
-        Err(ApplyError::Invalid(p)) => return Err(invalid(p)),
-        Err(ApplyError::Drift) => {
-            return Err(ApiError::Locked(
-                "panel.shoes.yaml was changed outside the panel".into(),
-            ));
-        }
-        Err(ApplyError::NoDrift) => {
-            return Err(ApiError::Conflict(json!({ "message": "No drift" })));
-        }
-        Err(ApplyError::Internal(e)) => return Err(ApiError::Internal(e)),
-    };
-    scrub_apply(&mut res, &state.config.controller_secret);
-    let action = match (audit, res.outcome) {
-        (_, ApplyOutcome::Unchanged) => None,
-        (Audit::Reload, ApplyOutcome::Applied) => Some("config_reloaded"),
-        (Audit::Reload, ApplyOutcome::Unconfirmed) => Some("config_reload_unconfirmed"),
-        (Audit::Reload, ApplyOutcome::Rejected) => Some("config_reload_rejected"),
-        (Audit::Reload, ApplyOutcome::CheckFailed) => Some("config_reload_check_failed"),
-        (Audit::Reload, ApplyOutcome::FailedRestored) => Some("config_reload_failed"),
-        (Audit::Reload, _) => None,
-        (Audit::OnApplied(a), ApplyOutcome::Applied) => Some(a),
-        (_, ApplyOutcome::Applied) => Some("config_applied"),
-        (_, ApplyOutcome::Unconfirmed) => Some("config_unconfirmed"),
-        (_, ApplyOutcome::Rejected) => Some("config_rejected"),
-        (_, ApplyOutcome::CheckFailed) => Some("config_check_failed"),
-        (_, ApplyOutcome::FailedRestored) => Some("config_failed_restored"),
-        (_, _) => None,
-    };
-    if let Some(action) = action {
-        let detail = match &res.revision {
-            Some(r) => format!("rev={}", r.id),
-            None => "rev=none".to_string(),
-        };
-        // The apply has committed; a failed audit row must not turn it into a 500.
-        if let Err(e) =
-            accounts::audit(&state.db, actor, action, &detail, accounts::now_secs()).await
-        {
-            eprintln!("audit write failed for {action}: {e:#}");
-        }
-    }
+    let res = record(state.hub(), actor, audit, result).await?;
     let status = match res.outcome {
         ApplyOutcome::Applied | ApplyOutcome::Unchanged => StatusCode::OK,
         ApplyOutcome::Unconfirmed => StatusCode::ACCEPTED,
@@ -189,9 +93,21 @@ pub(super) fn optional_json_body<T: DeserializeOwned + Default>(
 
 /// 412 for an edit based on a revision that is no longer live.
 pub(super) fn stale(live: Option<i64>) -> ApiError {
-    let msg = match live {
-        Some(id) => format!("Someone applied revision {id} while you were editing"),
-        None => "Someone changed the configuration while you were editing".to_string(),
-    };
-    ApiError::PreconditionFailed(json!({ "message": msg, "live": live }))
+    ApiError::PreconditionFailed(json!({ "message": Error::stale_message(live), "live": live }))
+}
+
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        match e {
+            Error::NotFound => ApiError::ApiNotFound,
+            Error::Unprocessable(message) => ApiError::Unprocessable(json!({ "message": message })),
+            Error::Invalid(p) => invalid(p),
+            Error::Stale { live } => stale(live),
+            Error::Drift => {
+                ApiError::Locked("panel.shoes.yaml was changed outside the panel".into())
+            }
+            Error::NoDrift => ApiError::Conflict(json!({ "message": "No drift" })),
+            Error::Internal(e) => ApiError::Internal(e),
+        }
+    }
 }

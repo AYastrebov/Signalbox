@@ -1,0 +1,692 @@
+//! Form-managed rows, Adopt and Edit as YAML, below HTTP.
+//!
+//! Each edit reads the live revision, builds the next desired state (the
+//! managed rows and the custom text) and applies it through the pipeline, so
+//! it answers exactly like an apply of the editor's text. Kinds without a
+//! form are refused (see [`require_form_kind`]).
+//!
+//! Share (spec 29) is the one read that isn't a list: a listener's links from
+//! the hub's builder (`share.rs`). A link is a credential, so nothing about
+//! the request or its answer is logged or audited here, and callers mustn't
+//! either.
+
+use saphyr::YamlOwned;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::apply::{Audit, record, scrub, scrub_check};
+use super::{Error, Hub};
+use crate::panel_config::adopt::{append_item, take_item};
+use crate::panel_config::managed::{
+    ManagedEntry, entry_kind, kind_noun, load_yaml, odd_anchors_by_item, yaml_to_json,
+};
+use crate::panel_config::names::own_names;
+use crate::panel_config::pipeline::{ApplyRequest, Urgency};
+use crate::panel_config::{ApplyResult, CheckResult, store};
+use crate::share::{ShareError, ShareRequest, Shared};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Panel,
+    Custom,
+    Main,
+}
+
+/// One entry shoes runs, from whichever source holds it.
+#[derive(Debug, Serialize)]
+pub struct EntryRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
+    pub source: Source,
+    pub index: u32,
+    pub kind: String,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub protocol_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub entry: Value,
+}
+
+impl EntryRow {
+    fn new(source: Source, index: usize, entry: Value) -> EntryRow {
+        let kind = if entry.is_object() {
+            entry_kind(&entry)
+        } else {
+            "unknown"
+        };
+        EntryRow {
+            id: None,
+            source,
+            index: index as u32,
+            kind: kind.to_string(),
+            protocol_type: entry
+                .pointer("/protocol/type")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            name: own_names(&entry).into_iter().next().map(|(_, n)| n),
+            enabled: None,
+            note: None,
+            entry,
+        }
+    }
+}
+
+/// Every entry, with the live revision the list was read from.
+#[derive(Debug, Serialize)]
+pub struct EntryList {
+    pub live: Option<i64>,
+    pub rows: Vec<EntryRow>,
+}
+
+/// The items of a YAML list, as JSON; an item JSON can't hold, or whose
+/// anchors libyaml would read differently, is `null` (it can't be adopted).
+/// Text that isn't a list yields nothing.
+fn yaml_items(text: &str) -> Vec<Value> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let odd = odd_anchors_by_item(text);
+    match load_yaml(text).as_deref() {
+        Ok([YamlOwned::Sequence(items), ..]) => items
+            .iter()
+            .enumerate()
+            .map(|(n, i)| match odd.get(n) {
+                Some(Some(_)) => Value::Null,
+                _ => yaml_to_json(i).unwrap_or(Value::Null),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Belt and braces over `redact_main_yaml`: any string holding the secret.
+fn scrub_value(v: &mut Value, secret: &str) {
+    match v {
+        Value::String(s) if !secret.is_empty() && s.contains(secret) => {
+            *s = scrub(s, secret);
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| scrub_value(v, secret)),
+        Value::Object(m) => m.values_mut().for_each(|v| scrub_value(v, secret)),
+        _ => {}
+    }
+}
+
+/// Every entry from the panel's rows, the YAML editor's text and `main.yaml`
+/// (its controller secret redacted).
+pub async fn list(hub: Hub<'_>) -> anyhow::Result<EntryList> {
+    let view = hub.pipeline.view().await?;
+    let mut rows = Vec::new();
+    for (i, row) in view.managed.into_iter().enumerate() {
+        let mut r = EntryRow::new(Source::Panel, i, row.entry);
+        r.id = Some(row.id);
+        r.enabled = Some(row.enabled);
+        r.note = Some(row.note);
+        rows.push(r);
+    }
+    for (i, entry) in yaml_items(&view.custom_yaml).into_iter().enumerate() {
+        rows.push(EntryRow::new(Source::Custom, i, entry));
+    }
+    // `view.main_yaml` is already redacted.
+    for (i, mut entry) in yaml_items(&view.main_yaml).into_iter().enumerate() {
+        scrub_value(&mut entry, hub.controller_secret);
+        rows.push(EntryRow::new(Source::Main, i, entry));
+    }
+    Ok(EntryList {
+        live: view.live.map(|l| l.id),
+        rows,
+    })
+}
+
+fn unprocessable(message: impl Into<String>) -> Error {
+    Error::Unprocessable(message.into())
+}
+
+/// Forms exist for server entries and TUNs (the Listeners page, stage 2),
+/// client groups (the Exits page, stage 3), and rule groups, rule-set groups,
+/// DNS groups, certificate sources, PEMs, `global_settings` and
+/// `cache_file_path` (the Routing, Certificates and Global pages, stage 4 and
+/// spec 28). The controller entry stays the installer's, in main.yaml. A
+/// `global_limits` entry is refused: shoes 0.3.7 still reads it, as the old
+/// name of `global_settings` (src/config/types/groups.rs:712-730), but warns
+/// that it is going, so nothing is written with it; Adopt renames it.
+fn require_form_kind(entry: &Value) -> Result<(), Error> {
+    if !entry.is_object() {
+        return Err(unprocessable("The entry must be a JSON object"));
+    }
+    if entry.get("global_limits").is_some() {
+        return Err(unprocessable(
+            "Write `global_settings`: `global_limits` is its old name",
+        ));
+    }
+    match entry_kind(entry) {
+        "server" | "tun" | "client_group" | "rule_source_group" | "rule_group" | "dns_group"
+        | "certificate_source" | "pem" | "global_settings" | "cache_file" => Ok(()),
+        "clash_api" => Err(unprocessable("The controller is defined in main.yaml")),
+        kind => Err(unprocessable(format!(
+            "Forms for {kind} entries come in a later stage"
+        ))),
+    }
+}
+
+/// An adopted `global_limits` entry under its 0.3.7 name, `global_settings`,
+/// with its value and its place among the keys kept; `true` if it renamed.
+/// Any other entry is returned as it was.
+fn rename_global_limits(entry: Value) -> (Value, bool) {
+    match entry {
+        Value::Object(map) if map.contains_key("global_limits") => {
+            let renamed = map
+                .into_iter()
+                .map(|(k, v)| match k.as_str() {
+                    "global_limits" => ("global_settings".to_string(), v),
+                    _ => (k, v),
+                })
+                .collect();
+            (Value::Object(renamed), true)
+        }
+        other => (other, false),
+    }
+}
+
+/// How default revision messages name an entry: a named one by kind and name,
+/// a singleton by its kind, otherwise `fallback`.
+fn label(entry: &Value, fallback: String) -> String {
+    match kind_noun(entry) {
+        (kind, None) => kind.to_string(),
+        (kind, Some(key)) => match entry.get(key).and_then(Value::as_str) {
+            Some(name) => format!("{kind} {name}"),
+            None => fallback,
+        },
+    }
+}
+
+/// What an unnamed new entry is called in its revision message.
+fn new_label(entry: &Value) -> String {
+    kind_noun(entry).0.to_string()
+}
+
+fn message_or(given: Option<String>, default: String) -> String {
+    given.filter(|m| !m.trim().is_empty()).unwrap_or(default)
+}
+
+fn next_id(rows: &[ManagedEntry]) -> u32 {
+    rows.iter().map(|r| r.id).max().unwrap_or(0) + 1
+}
+
+fn find(rows: &[ManagedEntry], id: u32) -> Result<usize, Error> {
+    rows.iter().position(|r| r.id == id).ok_or(Error::NotFound)
+}
+
+/// The live desired state an edit is based on.
+struct Live {
+    id: Option<i64>,
+    custom: String,
+    rows: Vec<ManagedEntry>,
+}
+
+async fn read_live(hub: Hub<'_>) -> Result<Live, Error> {
+    let live = store::live_revision(hub.db).await?;
+    Ok(match live {
+        Some(r) => Live {
+            id: Some(r.summary.id),
+            custom: r.custom_yaml,
+            rows: r.managed,
+        },
+        None => Live {
+            id: None,
+            custom: String::new(),
+            rows: Vec::new(),
+        },
+    })
+}
+
+/// The live state, if it is `expected`; stale otherwise, before anything (a
+/// row id, an item index) is looked up in it.
+async fn live_matching(hub: Hub<'_>, expected: Option<i64>) -> Result<Live, Error> {
+    let live = read_live(hub).await?;
+    if live.id != expected {
+        return Err(Error::Stale { live: live.id });
+    }
+    Ok(live)
+}
+
+/// A row turned off or on for [`check`], or a new one.
+pub async fn check(
+    hub: Hub<'_>,
+    entry: Value,
+    id: Option<u32>,
+    enabled: Option<bool>,
+) -> Result<CheckResult, Error> {
+    require_form_kind(&entry)?;
+    let live = read_live(hub).await?;
+    let mut rows = live.rows;
+    match id {
+        Some(id) => {
+            let at = find(&rows, id)?;
+            rows[at].entry = entry;
+            // Checked as it would run, even while the row is disabled, unless the
+            // check is for turning it off.
+            rows[at].enabled = enabled.unwrap_or(true);
+        }
+        None => rows.push(ManagedEntry {
+            id: next_id(&rows),
+            enabled: true,
+            note: String::new(),
+            entry,
+        }),
+    }
+    let mut result = hub.pipeline.check(&live.custom, Some(rows)).await?;
+    scrub_check(&mut result, hub.controller_secret);
+    Ok(result)
+}
+
+/// One change to the entries. `message` is the revision's; each has a default.
+#[derive(Debug)]
+pub enum Edit {
+    Add {
+        entry: Value,
+        note: Option<String>,
+        position: Option<usize>,
+        message: Option<String>,
+    },
+    Replace {
+        id: u32,
+        entry: Value,
+        note: Option<String>,
+        enabled: Option<bool>,
+        message: Option<String>,
+    },
+    Remove {
+        id: u32,
+        message: Option<String>,
+    },
+    Move {
+        id: u32,
+        position: usize,
+        message: Option<String>,
+    },
+    /// Item `index` of the YAML editor's text becomes a panel row.
+    Adopt {
+        index: usize,
+        message: Option<String>,
+    },
+    /// A panel row goes back to the YAML editor's text.
+    ToYaml {
+        id: u32,
+        message: Option<String>,
+    },
+}
+
+/// The next desired state, its revision message and its audit action.
+struct Planned {
+    custom: String,
+    rows: Vec<ManagedEntry>,
+    message: String,
+    action: &'static str,
+}
+
+fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
+    let mut rows = live.rows;
+    let mut custom = live.custom;
+    let (message, action) = match edit {
+        Edit::Add {
+            entry,
+            note,
+            position,
+            message,
+        } => {
+            require_form_kind(&entry)?;
+            let id = next_id(&rows);
+            let position = position.unwrap_or(rows.len());
+            if position > rows.len() {
+                return Err(unprocessable(format!(
+                    "Position {position} is out of range (0 to {})",
+                    rows.len()
+                )));
+            }
+            let message = message_or(message, format!("Add {}", label(&entry, new_label(&entry))));
+            rows.insert(
+                position,
+                ManagedEntry {
+                    id,
+                    enabled: true,
+                    note: note.unwrap_or_default(),
+                    entry,
+                },
+            );
+            (message, "entry_added")
+        }
+        Edit::Replace {
+            id,
+            entry,
+            note,
+            enabled,
+            message,
+        } => {
+            require_form_kind(&entry)?;
+            let at = find(&rows, id)?;
+            let row = &mut rows[at];
+            let verb = match enabled {
+                Some(false) if row.enabled => "Disable",
+                Some(true) if !row.enabled => "Enable",
+                // A singleton has no name to edit: "Change global settings".
+                _ if kind_noun(&entry).1.is_none() => "Change",
+                _ => "Edit",
+            };
+            let message = message_or(
+                message,
+                format!("{verb} {}", label(&entry, format!("entry {id}"))),
+            );
+            row.entry = entry;
+            if let Some(note) = note {
+                row.note = note;
+            }
+            if let Some(enabled) = enabled {
+                row.enabled = enabled;
+            }
+            (message, "entry_updated")
+        }
+        Edit::Remove { id, message } => {
+            let row = rows.remove(find(&rows, id)?);
+            let message = message_or(
+                message,
+                format!("Delete {}", label(&row.entry, format!("entry {id}"))),
+            );
+            (message, "entry_deleted")
+        }
+        Edit::Move {
+            id,
+            position,
+            message,
+        } => {
+            let at = find(&rows, id)?;
+            if position >= rows.len() {
+                return Err(unprocessable(format!(
+                    "Position {position} is out of range (0 to {})",
+                    rows.len() - 1
+                )));
+            }
+            let row = rows.remove(at);
+            let message = message_or(
+                message,
+                format!("Move {}", label(&row.entry, format!("entry {id}"))),
+            );
+            rows.insert(position, row);
+            (message, "entry_moved")
+        }
+        Edit::Adopt { index, message } => {
+            let (rest, entry) = take_item(&custom, index).map_err(Error::Invalid)?;
+            let (entry, renamed) = rename_global_limits(entry);
+            require_form_kind(&entry)?;
+            let id = next_id(&rows);
+            let adopted = label(&entry, format!("entry {index}"));
+            let message = message_or(
+                message,
+                if renamed {
+                    format!("Adopt {adopted}, renaming global_limits to global_settings")
+                } else {
+                    format!("Adopt {adopted}")
+                },
+            );
+            // Last among the panel rows: entry order doesn't change what shoes
+            // 0.3.7 runs (spec 27, Adopt step 3).
+            rows.push(ManagedEntry {
+                id,
+                enabled: true,
+                note: String::new(),
+                entry,
+            });
+            custom = rest;
+            (message, "entry_adopted")
+        }
+        Edit::ToYaml { id, message } => {
+            let at = find(&rows, id)?;
+            if !rows[at].enabled {
+                // The YAML editor has no off switch: the entry would start running.
+                return Err(unprocessable(format!(
+                    "Entry {id} is disabled; enable it before moving it to YAML"
+                )));
+            }
+            let row = rows.remove(at);
+            let message = message_or(
+                message,
+                format!("Move {} to YAML", label(&row.entry, format!("entry {id}"))),
+            );
+            custom = append_item(&custom, &row.entry);
+            (message, "entry_to_yaml")
+        }
+    };
+    Ok(Planned {
+        custom,
+        rows,
+        message,
+        action,
+    })
+}
+
+/// Applies `edit` on top of revision `expected` (`None`: no live revision),
+/// audited as `actor`. The worker refuses it as stale if another apply came
+/// first.
+pub async fn edit(
+    hub: Hub<'_>,
+    actor: &str,
+    expected: Option<i64>,
+    edit: Edit,
+) -> Result<ApplyResult, Error> {
+    let live = live_matching(hub, expected).await?;
+    let base = live.id;
+    let planned = plan(live, edit)?;
+    let result = hub
+        .pipeline
+        .apply(ApplyRequest {
+            custom_yaml: planned.custom,
+            message: planned.message,
+            actor: actor.to_owned(),
+            expected_live: base,
+            urgency: Urgency::Now,
+            restored_from: None,
+            managed: Some(planned.rows),
+        })
+        .await;
+    record(hub, actor, Audit::OnApplied(planned.action), result).await
+}
+
+/// Whose links to make.
+#[derive(Debug, Clone, Copy)]
+pub enum ShareTarget {
+    /// An enabled panel row.
+    Row(u32),
+    /// Item `index` of the YAML editor's text, read at revision `expected`,
+    /// so a moved text can't answer for another item. It runs as written (the
+    /// editor has no off switch). `main.yaml` entries aren't served: the
+    /// panel never reads that file's secrets back.
+    Custom { index: usize, expected: Option<i64> },
+}
+
+/// A listener's share links. Changes nothing, logs nothing.
+pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Result<Shared, Error> {
+    let entry = match target {
+        ShareTarget::Row(id) => {
+            let live = read_live(hub).await?;
+            let row = live.rows.into_iter().find(|r| r.id == id);
+            match row {
+                // A disabled row isn't running: there is nothing to connect to.
+                Some(r) if r.enabled => r.entry,
+                _ => return Err(Error::NotFound),
+            }
+        }
+        ShareTarget::Custom { index, expected } => {
+            let live = live_matching(hub, expected).await?;
+            yaml_items(&live.custom)
+                .into_iter()
+                .nth(index)
+                .filter(|v| !v.is_null())
+                .ok_or(Error::NotFound)?
+        }
+    };
+    crate::share::share(&entry, req).map_err(|e| match e {
+        ShareError::NotServer | ShareError::BadHost | ShareError::NoPort => {
+            unprocessable(e.to_string())
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn row(id: u32, enabled: bool, entry: Value) -> ManagedEntry {
+        ManagedEntry {
+            id,
+            enabled,
+            note: String::new(),
+            entry,
+        }
+    }
+
+    fn live(rows: Vec<ManagedEntry>, custom: &str) -> Live {
+        Live {
+            id: Some(7),
+            custom: custom.to_owned(),
+            rows,
+        }
+    }
+
+    fn group(name: &str) -> Value {
+        json!({ "client_group": name, "client_chains": [{ "chain": ["direct"] }] })
+    }
+
+    #[test]
+    fn add_names_the_entry_and_takes_the_next_id() {
+        let p = plan(
+            live(vec![row(4, true, group("a"))], ""),
+            Edit::Add {
+                entry: group("b"),
+                note: None,
+                position: Some(0),
+                message: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(p.action, "entry_added");
+        assert_eq!(p.rows[0].id, 5);
+        assert!(p.message.ends_with(" b"), "{}", p.message);
+    }
+
+    #[test]
+    fn positions_past_the_end_are_refused() {
+        let add = plan(
+            live(vec![], ""),
+            Edit::Add {
+                entry: group("a"),
+                note: None,
+                position: Some(1),
+                message: None,
+            },
+        );
+        assert!(matches!(add, Err(Error::Unprocessable(m)) if m.contains("out of range")));
+        let mv = plan(
+            live(vec![row(1, true, group("a"))], ""),
+            Edit::Move {
+                id: 1,
+                position: 1,
+                message: None,
+            },
+        );
+        assert!(matches!(mv, Err(Error::Unprocessable(_))));
+    }
+
+    #[test]
+    fn replace_says_disable_and_enable() {
+        let off = plan(
+            live(vec![row(1, true, group("a"))], ""),
+            Edit::Replace {
+                id: 1,
+                entry: group("a"),
+                note: None,
+                enabled: Some(false),
+                message: None,
+            },
+        )
+        .unwrap();
+        assert!(off.message.starts_with("Disable "), "{}", off.message);
+        assert!(!off.rows[0].enabled);
+    }
+
+    #[test]
+    fn kinds_without_a_form_and_old_names_are_refused() {
+        for entry in [
+            json!({ "clash_api_address": "127.0.0.1:9090" }),
+            json!({ "global_limits": {} }),
+            json!("a string"),
+        ] {
+            let p = plan(
+                live(vec![], ""),
+                Edit::Add {
+                    entry,
+                    note: None,
+                    position: None,
+                    message: None,
+                },
+            );
+            assert!(matches!(p, Err(Error::Unprocessable(_))));
+        }
+    }
+
+    #[test]
+    fn adopt_renames_global_limits_and_takes_the_item() {
+        let p = plan(
+            live(vec![], "- global_limits:\n    max_connections: 10\n"),
+            Edit::Adopt {
+                index: 0,
+                message: None,
+            },
+        )
+        .unwrap();
+        assert!(p.rows[0].entry.get("global_settings").is_some());
+        assert!(
+            p.message.contains("renaming global_limits"),
+            "{}",
+            p.message
+        );
+        assert!(!p.custom.contains("global_limits"), "{}", p.custom);
+    }
+
+    #[test]
+    fn a_disabled_row_stays_out_of_the_yaml_editor() {
+        let p = plan(
+            live(vec![row(1, false, group("a"))], ""),
+            Edit::ToYaml {
+                id: 1,
+                message: None,
+            },
+        );
+        assert!(matches!(p, Err(Error::Unprocessable(m)) if m.contains("disabled")));
+    }
+
+    #[test]
+    fn an_unknown_row_is_not_found_and_a_given_message_wins() {
+        let missing = plan(
+            live(vec![], ""),
+            Edit::Remove {
+                id: 9,
+                message: None,
+            },
+        );
+        assert!(matches!(missing, Err(Error::NotFound)));
+        let p = plan(
+            live(vec![row(1, true, group("a"))], ""),
+            Edit::Remove {
+                id: 1,
+                message: Some("cleanup".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(p.message, "cleanup");
+        assert!(p.rows.is_empty());
+    }
+}
