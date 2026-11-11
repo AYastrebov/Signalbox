@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SettingsAccount from '../components/settings/SettingsAccount.vue'
 import SettingsTokens from '../components/settings/SettingsTokens.vue'
+import SettingsMcp from '../components/settings/SettingsMcp.vue'
 import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import SettingsServers from '../components/settings/SettingsServers.vue'
@@ -15,6 +16,7 @@ const { t } = useI18n()
 const allSections = [
   { id: 'account', label: () => t('settings.account.title') },
   { id: 'tokens', label: () => t('settings.tokens.title') },
+  { id: 'mcp', label: () => t('settings.mcp.title') },
   { id: 'servers', label: () => t('settings.servers.title') },
   { id: 'auth', label: () => t('settings.auth.title') },
   { id: 'appearance', label: () => t('settings.appearance.title') },
@@ -28,6 +30,7 @@ const session = useSessionStore()
 const sections = computed(() =>
   allSections.filter((s) => {
     if (s.id === 'tokens') return hub && session.features.includes('api-tokens')
+    if (s.id === 'mcp') return hub && session.features.includes('mcp')
     return hub ? s.id !== 'servers' && s.id !== 'auth' : s.id !== 'account'
   }),
 )
@@ -80,6 +83,7 @@ function scrollTo(id: string) {
         >
           <SettingsAccount v-if="s.id === 'account'" />
           <SettingsTokens v-else-if="s.id === 'tokens'" />
+          <SettingsMcp v-else-if="s.id === 'mcp'" />
           <SettingsServers v-else-if="s.id === 'servers'" />
           <SettingsAuth v-else-if="s.id === 'auth'" />
           <SettingsAppearance v-else-if="s.id === 'appearance'" />
@@ -117,8 +121,10 @@ function scrollTo(id: string) {
   align-items: flex-start;
 }
 
+/* min-width: 0, or the widest section (a code block) widens the page on phones. */
 .settings-stack {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 24px;

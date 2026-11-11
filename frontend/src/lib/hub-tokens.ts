@@ -3,6 +3,10 @@
 // panel shows it once and keeps it nowhere.
 import { hubFetch } from './hub-api'
 import { ApiRequestError } from './api-error'
+import type { McpSetting } from '../types/hub.generated'
+
+/** The hub's MCP server switch (spec 30), and the path it answers on. */
+export type { McpSetting }
 
 export type TokenScope = 'read' | 'admin'
 
@@ -38,4 +42,17 @@ export async function createToken(name: string, scope: TokenScope): Promise<{ to
 export async function revokeToken(id: number): Promise<void> {
   const res = await hubFetch(`/tokens/${id}`, { method: 'DELETE' })
   if (!res.ok) return fail(res)
+}
+
+
+export async function getMcp(): Promise<McpSetting> {
+  const res = await hubFetch('/settings/mcp')
+  if (!res.ok) return fail(res)
+  return (await res.json()) as McpSetting
+}
+
+export async function setMcp(enabled: boolean): Promise<McpSetting> {
+  const res = await hubFetch('/settings/mcp', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ enabled }) })
+  if (!res.ok) return fail(res)
+  return (await res.json()) as McpSetting
 }
