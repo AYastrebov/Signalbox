@@ -21,6 +21,29 @@ export const certificateSources = (rows: EntryRow[]) => entriesByName(rows, 'cer
 /** Every PEM entry's name, from every source. */
 export const pemNames = (rows: EntryRow[]) => [...entriesByName(rows, 'pem').keys()]
 
+/** What a PEM entry holds, as far as the panel can tell: a `path` names a file it never reads. */
+export type PemHolds = 'cert' | 'key' | 'both' | 'unknown'
+
+/** Every PEM by name and what it holds, so a certificate field isn't offered a private key. */
+export function pemHolds(rows: EntryRow[]): Map<string, PemHolds> {
+  const out = new Map<string, PemHolds>()
+  for (const [name, e] of entriesByName(rows, 'pem')) {
+    const data = typeof e.data === 'string' ? e.data : null
+    if (data === null) {
+      out.set(name, 'unknown')
+      continue
+    }
+    const cert = /-----BEGIN CERTIFICATE-----/.test(data)
+    const key = /-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----/.test(data)
+    out.set(name, cert && key ? 'both' : cert ? 'cert' : key ? 'key' : 'unknown')
+  }
+  return out
+}
+
+/** Whether a PEM that holds `holds` fits a field that wants a certificate or a key. */
+export const pemFits = (holds: PemHolds | undefined, want: 'cert' | 'key') =>
+  holds === undefined || holds === 'unknown' || holds === 'both' || holds === want
+
 /** What a PEM's text holds, without showing it: `1 certificate`, `a private key`. */
 export function pemContents(data: string): string {
   const certs = (data.match(/-----BEGIN CERTIFICATE-----/g) ?? []).length

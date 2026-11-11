@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
 import { resolvedPath } from '../../../lib/paths'
-import { isPemFile, pemContents, summary, usedBy } from '../certificate-info'
+import { isPemFile, pemContents, pemFits, pemHolds, summary, usedBy } from '../certificate-info'
 
 const row = (kind: string, entry: Record<string, unknown>, source: EntryRow['source'] = 'panel', id = 1): EntryRow =>
   ({ source, id, index: id - 1, kind, entry, enabled: true }) as EntryRow
@@ -33,5 +33,20 @@ describe('certificate-info', () => {
     expect(resolvedPath('', DIRS)).toBeNull()
     expect(isPemFile(row('pem', { pem: 'a', path: 'a.pem' }))).toBe(true)
     expect(isPemFile(row('pem', { pem: 'a', data: chain }))).toBe(false)
+  })
+
+  it('knows what each PEM holds, so a field is offered only what fits', () => {
+    const cert = '-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n'
+    const key = '-----BEGIN EC PRIVATE KEY-----\nCCC\n-----END EC PRIVATE KEY-----\n'
+    const holds = pemHolds([
+      row('pem', { pem: 'c', data: cert }, 'panel', 1),
+      row('pem', { pem: 'k', data: key }, 'panel', 2),
+      row('pem', { pem: 'both', data: cert + key }, 'custom', 3),
+      row('pem', { pem: 'file', path: 'x.pem' }, 'main', 4),
+    ])
+    expect(Object.fromEntries(holds)).toEqual({ c: 'cert', k: 'key', both: 'both', file: 'unknown' })
+    const offered = (want: 'cert' | 'key') => [...holds.keys()].filter((n) => pemFits(holds.get(n), want))
+    expect(offered('cert')).toEqual(['c', 'both', 'file'])
+    expect(offered('key')).toEqual(['k', 'both', 'file'])
   })
 })

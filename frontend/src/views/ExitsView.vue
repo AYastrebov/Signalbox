@@ -23,7 +23,7 @@ import type { ExitItem, UseRef } from '../components/exits/ExitRow.vue'
 import { clientGroups, inSelector, memberLine, membersOf, usedBy } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { pemNames } from '../components/certificates/certificate-info'
+import { pemHolds, pemNames } from '../components/certificates/certificate-info'
 import { namesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
 import type { EntryAction } from '../composables/useEntriesPage'
 import { useEntriesPage } from '../composables/useEntriesPage'
@@ -197,6 +197,7 @@ const existingNames = computed(() => namesInUse(allRows.value, editing.value?.ke
 const formGroups = computed(() => clientGroups(allRows.value.filter((r) => rowKey(r) !== editing.value?.key)))
 /** Every PEM's name from every source: offered in a client's mTLS certificate and key. */
 const formPems = computed(() => pemNames(allRows.value))
+const formPemHolds = computed(() => pemHolds(allRows.value))
 const formTitle = computed(() =>
   editing.value?.id === null ? t('exits.form.new') : t('exits.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
 )
@@ -285,6 +286,7 @@ const showList = computed(() => desk.value || !editing.value)
             :used-ports="[]"
             :client-groups="formGroups"
             :pems="formPems"
+            :pem-holds="formPemHolds"
             :fresh="editing.fresh"
           />
         </div>
@@ -308,6 +310,7 @@ const showList = computed(() => desk.value || !editing.value)
       :error="review.error.value"
       :error-kind="review.errorKind.value"
       :first="adoptInfo.first"
+      :comments="adoptInfo.comments"
       :rename="adoptInfo.rename"
       @confirm="confirm"
       @close="review.close()"
