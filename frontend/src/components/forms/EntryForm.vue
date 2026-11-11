@@ -57,6 +57,7 @@ import RulesSection from './RulesSection.vue'
 import RuleSourcesSection from './RuleSourcesSection.vue'
 import SchemaField from './SchemaField.vue'
 import ViewYaml from './ViewYaml.vue'
+import type { PemHolds } from '../certificates/certificate-info'
 
 const props = defineProps<{
   modelValue: Record<string, unknown>
@@ -88,6 +89,8 @@ const props = defineProps<{
   certificateSources?: Map<string, Obj>
   /** Every PEM entry's name, from every source (this one's previous name excluded). */
   pems?: string[]
+  /** What each of them holds (`certificate-info.ts` `pemHolds`). */
+  pemHolds?: Map<string, PemHolds>
   /** Every server entry, from every source: an ACME source is checked against their addresses and targets. */
   servers?: Obj[]
   /** `global_settings.default_dns` from any source: what a listener or TUN without `dns` inherits (spec 28 B4). */
@@ -109,6 +112,7 @@ const ctx = provideForm(root, props.side, {
   ruleCacheDir: props.ruleCacheDir,
   certificateSources: props.certificateSources,
   pems: props.pems,
+  pemHolds: props.pemHolds,
   servers: props.servers,
 })
 const formEl = shallowRef<HTMLFormElement | null>(null)

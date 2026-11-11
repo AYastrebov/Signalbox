@@ -4,6 +4,7 @@ import { inject, onScopeDispose, provide, reactive, shallowRef, toRaw, watchEffe
 import { problemId, type FieldProblem } from '../../forms/rules'
 import type { Side } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
+import type { PemHolds } from '../certificates/certificate-info'
 import type { HubDirs } from '../../types/hub'
 
 type Obj = Record<string, unknown>
@@ -46,6 +47,8 @@ export interface FormContext {
   certificateSources: Map<string, Obj> | null
   /** Every PEM entry's name, from every source: offered in certificate and key fields. */
   pems: string[]
+  /** What each PEM holds, so a certificate field offers certificates and a key field keys. */
+  pemHolds: Map<string, PemHolds>
   /** Every server entry, from every source: an ACME source's listen addresses and domains are checked against them. */
   servers: Obj[]
   /** The hub's config and data dirs (`/status` `dirs`), where relative paths resolve; null when unknown. */
@@ -73,6 +76,7 @@ export interface FormEntries {
   tuns?: Map<string, Obj>
   certificateSources?: Map<string, Obj>
   pems?: string[]
+  pemHolds?: Map<string, PemHolds>
   servers?: Obj[]
   dirs?: HubDirs | null
   defaultDns?: unknown
@@ -93,6 +97,7 @@ export function provideForm(root: Schema, side: Side, groups: FormEntries = {}):
     tuns: groups.tuns ?? new Map(),
     certificateSources: groups.certificateSources ?? null,
     pems: groups.pems ?? [],
+    pemHolds: groups.pemHolds ?? new Map(),
     servers: groups.servers ?? [],
     dirs: groups.dirs ?? null,
     defaultDns: groups.defaultDns ?? undefined,
