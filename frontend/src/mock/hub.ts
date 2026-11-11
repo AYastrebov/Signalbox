@@ -331,6 +331,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     setSignedIn(false)
     return json(204)
   }
+  if (route === '/auth/session') return json(200, { username: state.signedIn ? 'admin' : null })
   if (route === '/auth/me') {
     return state.signedIn ? json(200, { username: 'admin' }) : json(401, { message: 'Not signed in' })
   }

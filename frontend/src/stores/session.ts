@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { fetchHubStatus, hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
+import type { SessionState } from '../types/hub.generated'
 import { clearEntryDrafts } from '../composables/useEntryDraft'
 import { noteHubStatus } from '../lib/app-update'
 import type { HubDirs } from '../types/hub'
@@ -44,12 +45,12 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
-   * Ask the sidecar who we are. Resolves true when signed in, false on 401.
+   * Ask the sidecar who we are. Resolves true when signed in, false when not.
    * Rejects on network failure or other errors, leaving state untouched, so
    * callers can tell "signed out" from "hub unreachable".
    *
    * Concurrent callers (several 401s or dropped sockets at once) share one
-   * in-flight check instead of each asking `/auth/me`.
+   * in-flight check instead of each asking `/auth/session`.
    */
   let refreshing: Promise<boolean> | null = null
   function refresh(): Promise<boolean> {
@@ -61,21 +62,21 @@ export const useSessionStore = defineStore('session', () => {
     return refreshing
   }
 
+  /**
+   * `/auth/session` answers 200 signed in or not (`username` null when not), so a signed-out
+   * load leaves no 401 in the browser's console; anything else means the hub couldn't tell.
+   */
   async function checkSession(): Promise<boolean> {
     try {
-      const res = await authFetch('/auth/me')
-      username.value = ((await res.json()) as { username: string }).username
+      const res = await authFetch('/auth/session')
+      const who = ((await res.json()) as SessionState).username
+      username.value = who
       checked.value = true
       unreachable.value = false
+      if (who === null) return false
       await loadFeatures()
       return true
     } catch (e) {
-      if (e instanceof ApiRequestError && e.status === 401) {
-        username.value = null
-        checked.value = true
-        unreachable.value = false
-        return false
-      }
       unreachable.value = true
       throw e
     }

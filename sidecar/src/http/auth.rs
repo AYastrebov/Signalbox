@@ -207,6 +207,40 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
         .into_response())
 }
 
+/// Whether this browser is signed in, as a 200 either way: the panel asks on
+/// every load, and a 401 would sit in the browser's console as an error.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct SessionState {
+    /// The signed-in account; null when the cookie names no live session.
+    #[schema(required = true)]
+    username: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/auth/session",
+    tag = "auth",
+    responses(
+        (status = 200, description = "The signed-in account, or null", body = SessionState)
+    ),
+    security(())
+)]
+async fn session_state(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let username = match token_from_headers(&headers) {
+        Some(token) => accounts::session_account(&state.db, &token, accounts::now_secs())
+            .await?
+            .map(|(_, name)| name),
+        None => None,
+    };
+    let mut res = Json(SessionState { username }).into_response();
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
 #[utoipa::path(
     get,
     path = "/auth/me",
@@ -302,6 +336,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(login))
         .routes(routes!(logout))
         .routes(routes!(me))
+        .routes(routes!(session_state))
         .routes(routes!(change_password))
 }
 
