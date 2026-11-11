@@ -1,45 +1,57 @@
 //! `/api/v1/config*`: thin HTTP adapters over the apply pipeline.
 
 use axum::Json;
-use axum::Router;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use serde::Deserialize;
 
 use super::apply_response::{
     Audit, BODY_LIMIT, bad_request, finish, if_match, invalid, json_body, no_store, scrub_check,
     scrub_revision, scrub_summary,
 };
+use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, ReadsSecrets, Writes};
 use crate::error::ApiError;
 use crate::panel_config::pipeline::{ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
+use crate::panel_config::{ApplyResult, CheckResult, ConfigView, Revision, RevisionSummary};
 use crate::service::reads;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 /// The JSON Schema for the editor, written against the pinned shoes release.
 const SCHEMA: &str = include_str!("../../../schema/shoes-config.v0.3.7.json");
 
 const DEFAULT_LIMIT: u32 = 50;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/config", get(get_config).put(put_config))
-        .route("/config/check", post(check))
-        .route("/config/revisions", get(list_revisions))
-        .route("/config/revisions/{id}", get(get_revision))
-        .route("/config/revisions/{id}/restore", post(restore))
-        .route("/config/drift/import", post(drift_import))
-        .route("/config/drift/overwrite", post(drift_overwrite))
-        .route("/config/reload", post(reload))
-        .route("/config/schema", get(schema))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(get_config, put_config))
+        .routes(routes!(check))
+        .routes(routes!(list_revisions))
+        .routes(routes!(get_revision))
+        .routes(routes!(restore))
+        .routes(routes!(drift_import))
+        .routes(routes!(drift_overwrite))
+        .routes(routes!(reload))
+        .routes(routes!(schema))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
 /// The editor's state; a read token gets the text and rows masked.
+#[utoipa::path(
+    get,
+    path = "/config",
+    tag = "config",
+    responses(
+        (status = 200, description = "The editor's state. A read token gets secrets masked. `ETag` is the live revision.", body = ConfigView),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
 async fn get_config(a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
     let mut view = state.pipeline.view().await?;
     if let Some(live) = &mut view.live {
@@ -57,15 +69,27 @@ async fn get_config(a: Reads, State(state): State<AppState>) -> Result<Response,
     Ok(no_store(res))
 }
 
-#[derive(Deserialize)]
-struct CheckBody {
+#[derive(Deserialize, utoipa::ToSchema)]
+struct ConfigCheckBody {
     custom_yaml: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/config/check",
+    tag = "config",
+    request_body = ConfigCheckBody,
+    responses(
+        (status = 200, description = "What shoes says about the text", body = CheckResult),
+        (status = 422, description = "The text doesn't parse", body = InvalidBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn check(
     _a: ReadsSecrets,
     State(state): State<AppState>,
-    body: Result<Json<CheckBody>, JsonRejection>,
+    body: Result<Json<ConfigCheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     validate_custom(&body.custom_yaml).map_err(invalid)?;
@@ -74,12 +98,29 @@ async fn check(
     Ok(no_store(Json(result).into_response()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct PutBody {
     custom_yaml: String,
     message: Option<String>,
 }
 
+#[utoipa::path(
+    put,
+    path = "/config",
+    tag = "config",
+    request_body = PutBody, params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn put_config(
     actor: Writes,
     State(state): State<AppState>,
@@ -107,6 +148,23 @@ async fn put_config(
 
 /// Reloads shoes on the live file, for files it reads that the hub doesn't
 /// write (rule sets, PEM paths). No revision; audited as `config_reloaded`.
+#[utoipa::path(
+    post,
+    path = "/config/reload",
+    tag = "config",
+    params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn reload(
     actor: Writes,
     State(state): State<AppState>,
@@ -117,12 +175,23 @@ async fn reload(
     finish(&state, &actor.audit_name(), Audit::Reload, result).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct ListQuery {
     before: Option<i64>,
     limit: Option<u32>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/config/revisions",
+    tag = "config",
+    params(ListQuery),
+    responses(
+        (status = 200, description = "Newest first, at most `limit` (100)", body = Vec<RevisionSummary>),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
 async fn list_revisions(
     a: Reads,
     State(state): State<AppState>,
@@ -142,6 +211,18 @@ async fn list_revisions(
     Ok(no_store(Json(list).into_response()))
 }
 
+#[utoipa::path(
+    get,
+    path = "/config/revisions/{id}",
+    tag = "config",
+    params(("id" = i64, Path, description = "The revision")),
+    responses(
+        (status = 200, description = "A read token gets secrets masked", body = Revision),
+        (status = 404, description = "No such revision", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
 async fn get_revision(
     a: Reads,
     State(state): State<AppState>,
@@ -159,6 +240,23 @@ async fn get_revision(
     Ok(no_store(Json(rev).into_response()))
 }
 
+#[utoipa::path(
+    post,
+    path = "/config/revisions/{id}/restore",
+    tag = "config",
+    params(("id" = i64, Path, description = "The revision to restore"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn restore(
     actor: Writes,
     State(state): State<AppState>,
@@ -208,10 +306,42 @@ async fn resolve(
     .await
 }
 
+#[utoipa::path(
+    post,
+    path = "/config/drift/import",
+    tag = "config",
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn drift_import(actor: Writes, State(state): State<AppState>) -> Result<Response, ApiError> {
     resolve(actor, state, DriftResolution::Import, "config_drift_import").await
 }
 
+#[utoipa::path(
+    post,
+    path = "/config/drift/overwrite",
+    tag = "config",
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn drift_overwrite(
     actor: Writes,
     State(state): State<AppState>,
@@ -225,6 +355,16 @@ async fn drift_overwrite(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/config/schema",
+    tag = "config",
+    responses(
+        (status = 200, description = "The JSON Schema of the pinned shoes' config"),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
 async fn schema(_a: Reads) -> Response {
     let mut res = SCHEMA.to_owned().into_response();
     let h = res.headers_mut();

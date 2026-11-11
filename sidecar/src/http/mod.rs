@@ -6,6 +6,7 @@ mod auth;
 mod config;
 mod entries;
 mod generate;
+mod openapi;
 mod proxy;
 mod status;
 mod tokens;
@@ -23,6 +24,9 @@ use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{any, get};
+
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::config::AdminConfig;
 use crate::db::Db;
@@ -103,20 +107,33 @@ async fn not_found() -> ApiError {
     ApiError::NotFound
 }
 
-/// Routes under `/<panel_path>`. Later tasks add to the `/api/v1` nest.
+/// The hub's own API, every route described (`openapi.rs`), under `/api/v1`.
+fn api_router() -> OpenApiRouter<AppState> {
+    let api = auth::routes()
+        .routes(routes!(status::status))
+        .routes(routes!(openapi::serve))
+        .merge(config::routes())
+        .merge(entries::routes())
+        .merge(generate::routes())
+        .merge(tokens::routes());
+    OpenApiRouter::new().nest("/api/v1", api)
+}
+
+/// The API's document, as the routes describe it.
+pub(crate) fn api_doc() -> utoipa::openapi::OpenApi {
+    api_router().into_openapi()
+}
+
+/// Routes under `/<panel_path>`.
 fn panel_router() -> Router<AppState> {
-    Router::new()
-        .nest(
-            "/api/v1",
-            auth::routes()
-                .route("/status", get(status::status))
-                .merge(config::routes())
-                .merge(entries::routes())
-                .merge(generate::routes())
-                .merge(tokens::routes())
-                // The controller's root (`GET /`, its hello) and everything under it.
-                .route("/hosts/local/controller/", any(proxy::controller))
-                .route("/hosts/local/controller/{*path}", any(proxy::controller)),
+    let (api, _doc) = api_router().split_for_parts();
+    api
+        // The controller's root (`GET /`, its hello) and everything under it:
+        // shoes' own API, forwarded, so not in the hub's document.
+        .route("/api/v1/hosts/local/controller/", any(proxy::controller))
+        .route(
+            "/api/v1/hosts/local/controller/{*path}",
+            any(proxy::controller),
         )
         .route("/config.json", get(ui::config_json))
         .route("/assets/{*path}", get(ui::asset))

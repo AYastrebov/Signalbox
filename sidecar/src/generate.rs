@@ -33,7 +33,7 @@ pub const SS2022_CIPHERS: &[&str] = &[
 const MAX_AUTH: usize = 8;
 
 /// What a generator made, serialized as the variant's fields (snake_case).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(untagged)]
 pub enum Generated {
     RealityKeypair {
