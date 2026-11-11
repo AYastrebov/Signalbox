@@ -6,26 +6,28 @@
 //! (`acme_terms.rs`).
 
 use axum::Json;
-use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderValue, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
 use serde::Deserialize;
 use serde_json::json;
 
 use super::apply_response::{BODY_LIMIT, no_store, optional_json_body};
+use super::openapi::ErrorBody;
 use super::{AppState, ReadsSecrets};
 use crate::acme_terms::AcmeTermsError;
 use crate::error::ApiError;
+use crate::generate::Generated;
 use crate::generate::{GenerateError, GenerateRequest, generate_with};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/generate/{kind}", post(run))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(run))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         // Every response, errors included, so no cache keeps a key or a reply.
         // (A 401 or 403 from the same-origin guard outside this router isn't
@@ -38,8 +40,8 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Every option any kind takes; each kind reads what it needs.
-#[derive(Debug, Default, Deserialize)]
-struct Options {
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+struct GenerateOptions {
     private_key: Option<String>,
     cipher: Option<String>,
     auth: Option<Vec<String>>,
@@ -49,6 +51,20 @@ struct Options {
     directory_url: Option<String>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/generate/{kind}",
+    tag = "generate",
+    request_body(content = Option<GenerateOptions>, description = "What the kind needs"), params(("kind" = String, Path, description = "reality-keypair, reality-public-key, reality-mldsa65-keypair, ss2022-password, uuid, vless-encryption, wireguard-keypair, wireguard-public-key, short-id, acme-terms")),
+    responses(
+        (status = 200, description = "What the generator made (`acme-terms`: `{terms_of_service}`). `no-store`, never logged.", body = Generated),
+        (status = 404, description = "No such generator", body = ErrorBody),
+        (status = 422, description = "A bad option", body = ErrorBody),
+        (status = 502, description = "shoes or the ACME directory failed", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn run(
     _a: ReadsSecrets,
     State(state): State<AppState>,
@@ -56,7 +72,7 @@ async fn run(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let Path(kind) = kind.map_err(|_| ApiError::ApiNotFound)?;
-    let opts: Options = optional_json_body(body)?;
+    let opts: GenerateOptions = optional_json_body(body)?;
     if kind == "acme-terms" {
         let url = opts.directory_url.unwrap_or_default();
         return match state.acme.terms(&url).await {

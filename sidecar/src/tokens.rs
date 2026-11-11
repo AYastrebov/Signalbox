@@ -24,7 +24,7 @@ const TOUCH_EVERY_SECS: i64 = 60;
 
 const MAX_NAME_CHARS: usize = 64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     /// Reads, with the routes that hand out credentials refused.
@@ -51,12 +51,13 @@ impl Scope {
 }
 
 /// A token as listed: never the token or its hash.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct TokenRow {
     pub id: i64,
     pub name: String,
     pub scope: Scope,
     pub created_at: i64,
+    #[schema(required = true)]
     pub last_used_at: Option<i64>,
 }
 

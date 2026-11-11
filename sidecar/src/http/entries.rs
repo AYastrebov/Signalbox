@@ -12,40 +12,54 @@
 //! `If-Match` so a moved text can't answer for another item.
 
 use axum::Json;
-use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::apply_response::{
     BODY_LIMIT, bad_request, if_match, json_body, no_store, optional_json_body,
 };
+use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, ReadsSecrets, Writes};
 use crate::error::ApiError;
+use crate::panel_config::CheckResult;
 use crate::panel_config::{ApplyOutcome, ApplyResult};
+use crate::service::entries::EntryList;
 use crate::service::entries::{self, Edit, ShareTarget};
 use crate::service::reads;
 use crate::share::ShareRequest;
+use crate::share::Shared;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/entries", get(list).post(add))
-        .route("/entries/check", post(check))
-        .route("/entries/adopt", post(adopt))
-        .route("/entries/share", post(share_custom))
-        .route("/entries/{id}", put(replace).delete(remove))
-        .route("/entries/{id}/move", post(move_to))
-        .route("/entries/{id}/to-yaml", post(to_yaml))
-        .route("/entries/{id}/share", post(share))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list, add))
+        .routes(routes!(check))
+        .routes(routes!(adopt))
+        .routes(routes!(share_custom))
+        .routes(routes!(replace, remove))
+        .routes(routes!(move_to))
+        .routes(routes!(to_yaml))
+        .routes(routes!(share))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
 /// Every entry; a read token gets each one's secrets masked.
+#[utoipa::path(
+    get,
+    path = "/entries",
+    tag = "entries",
+    responses(
+        (status = 200, description = "Every entry from the panel's rows, the YAML editor and main.yaml. A read token gets secrets masked. `ETag` is the live revision.", body = EntryList),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
 async fn list(a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
     let mut list = entries::list(state.hub()).await?;
     if !a.sees_secrets() {
@@ -81,25 +95,38 @@ async fn edit(
     Ok(applied(res))
 }
 
-#[derive(Deserialize)]
-struct CheckBody {
+#[derive(Deserialize, utoipa::ToSchema)]
+struct EntryCheckBody {
     entry: Value,
     id: Option<u32>,
     /// With `id`, `false` checks the row turned off (the Disable review's impact).
     enabled: Option<bool>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/entries/check",
+    tag = "entries",
+    request_body = EntryCheckBody,
+    responses(
+        (status = 200, description = "What shoes says about the entry beside the live ones", body = CheckResult),
+        (status = 404, description = "No such row", body = ErrorBody),
+        (status = 422, description = "Not an entry with a form", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn check(
     _a: ReadsSecrets,
     State(state): State<AppState>,
-    body: Result<Json<CheckBody>, JsonRejection>,
+    body: Result<Json<EntryCheckBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     let result = entries::check(state.hub(), body.entry, body.id, body.enabled).await?;
     Ok(no_store(Json(result).into_response()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct AddBody {
     entry: Value,
     note: Option<String>,
@@ -107,6 +134,23 @@ struct AddBody {
     message: Option<String>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/entries",
+    tag = "entries",
+    request_body = AddBody, params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn add(
     actor: Writes,
     State(state): State<AppState>,
@@ -123,7 +167,7 @@ async fn add(
     edit(&state, &actor, &headers, e).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct ReplaceBody {
     entry: Value,
     note: Option<String>,
@@ -135,6 +179,23 @@ fn row_id(id: Result<Path<u32>, PathRejection>) -> Result<u32, ApiError> {
     id.map(|Path(id)| id).map_err(bad_request)
 }
 
+#[utoipa::path(
+    put,
+    path = "/entries/{id}",
+    tag = "entries",
+    request_body = ReplaceBody, params(("id" = u32, Path, description = "The panel row's id"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn replace(
     actor: Writes,
     State(state): State<AppState>,
@@ -154,11 +215,28 @@ async fn replace(
     edit(&state, &actor, &headers, e).await
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, utoipa::ToSchema)]
 struct MessageBody {
     message: Option<String>,
 }
 
+#[utoipa::path(
+    delete,
+    path = "/entries/{id}",
+    tag = "entries",
+    request_body(content = Option<MessageBody>, description = "Optional"), params(("id" = u32, Path, description = "The panel row's id"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn remove(
     actor: Writes,
     State(state): State<AppState>,
@@ -175,12 +253,29 @@ async fn remove(
     edit(&state, &actor, &headers, e).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct MoveBody {
     position: usize,
     message: Option<String>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/entries/{id}/move",
+    tag = "entries",
+    request_body = MoveBody, params(("id" = u32, Path, description = "The panel row's id"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn move_to(
     actor: Writes,
     State(state): State<AppState>,
@@ -198,12 +293,29 @@ async fn move_to(
     edit(&state, &actor, &headers, e).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct AdoptBody {
     index: usize,
     message: Option<String>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/entries/adopt",
+    tag = "entries",
+    request_body = AdoptBody, params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn adopt(
     actor: Writes,
     State(state): State<AppState>,
@@ -218,6 +330,23 @@ async fn adopt(
     edit(&state, &actor, &headers, e).await
 }
 
+#[utoipa::path(
+    post,
+    path = "/entries/{id}/to-yaml",
+    tag = "entries",
+    request_body(content = Option<MessageBody>, description = "Optional"), params(("id" = u32, Path, description = "The panel row's id"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "The desired state doesn't parse or check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn to_yaml(
     actor: Writes,
     State(state): State<AppState>,
@@ -234,7 +363,7 @@ async fn to_yaml(
     edit(&state, &actor, &headers, e).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct ShareBody {
     host: String,
     port: Option<u16>,
@@ -254,6 +383,19 @@ impl ShareBody {
 
 /// The share links of an enabled panel row that is a listener. A POST, so the
 /// address and the links stay out of URLs; it changes nothing.
+#[utoipa::path(
+    post,
+    path = "/entries/{id}/share",
+    tag = "entries",
+    request_body = ShareBody, params(("id" = u32, Path, description = "The panel row's id")),
+    responses(
+        (status = 200, description = "Share links: credentials. Never logged; `no-store`.", body = Shared),
+        (status = 404, description = "No such enabled row", body = ErrorBody),
+        (status = 422, description = "Not a listener, or a bad host", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn share(
     _a: ReadsSecrets,
     State(state): State<AppState>,
@@ -266,7 +408,7 @@ async fn share(
     Ok(no_store(Json(shared).into_response()))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct ShareCustomBody {
     /// The item's index in the YAML editor's text, as the list and Adopt
     /// number it.
@@ -276,6 +418,20 @@ struct ShareCustomBody {
 }
 
 /// The share links of a listener written in the YAML editor.
+#[utoipa::path(
+    post,
+    path = "/entries/share",
+    tag = "entries",
+    request_body = ShareCustomBody, params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
+    responses(
+        (status = 200, description = "Share links of a YAML editor listener: credentials. `no-store`.", body = Shared),
+        (status = 404, description = "No such item", body = ErrorBody),
+        (status = 412, description = "The text changed", body = StaleBody),
+        (status = 422, description = "Not a listener, or a bad host", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
 async fn share_custom(
     _a: ReadsSecrets,
     State(state): State<AppState>,

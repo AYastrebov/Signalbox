@@ -25,8 +25,9 @@ use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::{ApplyResult, CheckResult, store};
 use crate::share::{ShareError, ShareRequest, Shared};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = EntrySource)]
 pub enum Source {
     Panel,
     Custom,
@@ -34,20 +35,25 @@ pub enum Source {
 }
 
 /// One entry shoes runs, from whichever source holds it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct EntryRow {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub id: Option<u32>,
     pub source: Source,
     pub index: u32,
     pub kind: String,
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub protocol_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub note: Option<String>,
     pub entry: Value,
 }
@@ -77,8 +83,9 @@ impl EntryRow {
 }
 
 /// Every entry, with the live revision the list was read from.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct EntryList {
+    #[schema(required = true)]
     pub live: Option<i64>,
     pub rows: Vec<EntryRow>,
 }
