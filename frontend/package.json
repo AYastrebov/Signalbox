@@ -11,7 +11,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "gen:validator": "node ../tools/gen-entry-validator.mjs"
+    "gen:validator": "node ../tools/gen-entry-validator.mjs",
+    "gen:secret-keys": "UPDATE_SECRET_KEYS=1 vitest run src/forms/__tests__/secrets.spec.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
