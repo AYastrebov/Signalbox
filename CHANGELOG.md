@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-11-11
+
 ### Added
 - **API tokens** for scripts and agents (spec 30). Settings → API tokens makes a named token, shown once, either **read only** (status, the controller's traffic, connections and logs, and the entries, config text and History with every password, key and token-bearing URL hidden by the same rule as the review diff; no checks, Share, generators or changes) or **admin** (what you can do in the panel, except managing tokens and your password). Send it as `Authorization: Bearer <token>`. The hub keeps only a hash, records when a token was last used, writes `token:<name>` as the author of its changes in History and the audit log, and closes a revoked token's open streams within 15 seconds. Failed tokens are throttled per address (20 a minute), apart from sign-ins; requests from the hub's own host aren't, since a reverse proxy makes every client look local.
 
@@ -286,7 +288,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.0...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.4...v0.3.5
