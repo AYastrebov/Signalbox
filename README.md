@@ -168,6 +168,15 @@ Settings → **API tokens** makes a token for a script or an agent, shown once. 
 curl -H "Authorization: Bearer shp_…" https://hub.example:8443/<panel-path>/api/v1/status
 ```
 
+Settings → **MCP server** lets AI agents manage the hub through the Model Context Protocol. Turn it on, make a token, and give your MCP client the endpoint and the token; the section shows a configuration to copy:
+
+```json
+{ "mcpServers": { "shoes": { "type": "http", "url": "https://hub.example:8443/<panel-path>/mcp",
+  "headers": { "Authorization": "Bearer shp_…" } } } }
+```
+
+An agent never sees a password, key or token over MCP, and each change it makes is checked by shoes, recorded in History under the token's name, and can be undone by restoring a revision.
+
 `api/v1/openapi.json` describes every route of the hub's API (OpenAPI 3.1); load it into any OpenAPI viewer or client generator.
 
 ### Hub mode and direct mode
