@@ -10,3 +10,4 @@ pub mod panel_config;
 pub mod service;
 pub mod share;
 pub mod supervisor;
+pub mod tokens;

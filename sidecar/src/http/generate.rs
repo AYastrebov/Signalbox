@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::apply_response::{BODY_LIMIT, no_store, optional_json_body};
-use super::{AppState, Session};
+use super::{AppState, ReadsSecrets};
 use crate::acme_terms::AcmeTermsError;
 use crate::error::ApiError;
 use crate::generate::{GenerateError, GenerateRequest, generate_with};
@@ -50,7 +50,7 @@ struct Options {
 }
 
 async fn run(
-    _s: Session,
+    _a: ReadsSecrets,
     State(state): State<AppState>,
     kind: Result<Path<String>, PathRejection>,
     body: Result<Bytes, BytesRejection>,

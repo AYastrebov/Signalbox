@@ -1,5 +1,6 @@
 mod common;
 
+use shoes_admin::tokens::Scope;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -239,11 +240,17 @@ fn put_json(uri: &str, token: &str, body: &str) -> axum::http::Request<Body> {
 
 #[tokio::test]
 async fn proxies_get_with_bearer_and_no_origin() {
-    let (c, log, t) = setup().await;
+    let (c, log, _t) = setup().await;
+    // An API token (spec 30): the client's Authorization never reaches the
+    // controller, which gets the hub's own secret instead.
+    let (token, _) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+        .await
+        .unwrap()
+        .unwrap();
     let uri = format!("{BASE}/proxies/x?token=leak&foo=a%20b&%74oken=leak2");
-    let r = req("GET", &uri, Some(&t))
+    let r = req("GET", &uri, None)
         .header("origin", "https://hub.example")
-        .header("authorization", "Bearer browser-supplied")
+        .header("authorization", format!("Bearer {token}"))
         .header("accept", "application/json")
         .header("x-custom", "nope")
         .body(Body::empty())
@@ -265,6 +272,32 @@ async fn proxies_get_with_bearer_and_no_origin() {
         assert!(s.headers.get(h).is_none(), "{h} leaked: {:?}", s.headers);
     }
     assert_ne!(s.headers["host"], "panel.example:8443");
+    assert!(!format!("{:?}", s.headers).contains(&token), "token leaked");
+}
+
+/// A read token looks but doesn't steer; a cookie with a bad token is a 401,
+/// never a session (spec 30).
+#[tokio::test]
+async fn a_read_token_only_reads_the_controller() {
+    let (c, log, t) = setup().await;
+    let (token, _) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let put = req("PUT", &format!("{BASE}/proxies/x"), None)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"name":"a"}"#))
+        .unwrap();
+    assert_eq!(send(&c, put).await.status(), StatusCode::FORBIDDEN);
+    let bad = req("GET", &format!("{BASE}/proxies/x"), Some(&t))
+        .header("authorization", "Bearer shp_not-a-token")
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&c, bad).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(r.headers()["www-authenticate"], "Bearer");
+    assert!(log.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -734,6 +767,34 @@ async fn websocket_closes_1008_when_the_session_ends() {
     while log.lock().unwrap().last().map(|s| s.method.as_str()) != Some("CLOSED") {
         assert!(std::time::Instant::now() < deadline, "upstream not closed");
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A token's stream ends once the token is revoked (spec 30).
+#[tokio::test]
+async fn websocket_closes_when_its_token_is_revoked() {
+    let (c, _log, _t) = setup_recheck().await;
+    let (token, row) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    let panel = serve(&c).await;
+    let mut r = format!("ws://{panel}{BASE}/traffic?interval=1000")
+        .into_client_request()
+        .unwrap();
+    r.headers_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(r).await.unwrap();
+    next_text(&mut ws).await;
+    next_text(&mut ws).await;
+    assert!(
+        tokio::time::timeout(RECHECK * 3, ws.next()).await.is_err(),
+        "relay ended with a live token"
+    );
+    shoes_admin::tokens::revoke(&c.db, row.id).await.unwrap();
+    match next_text(&mut ws).await {
+        Message::Close(Some(f)) => assert_eq!(f.code, CloseCode::Policy),
+        other => panic!("expected close 1008, got {other:?}"),
     }
 }
 

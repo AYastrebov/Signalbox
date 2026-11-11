@@ -53,7 +53,8 @@ async fn status_reports_supervisor_state() {
             "forms-routing",
             "forms-certificates",
             "forms-global",
-            "share-links"
+            "share-links",
+            "api-tokens"
         ])
     );
     for dir in ["config", "data"] {

@@ -14,6 +14,11 @@ pub enum ApiError {
     /// JSON 404 for the API namespace: `{"message":"Not found"}`.
     ApiNotFound,
     TooManyRequests,
+    /// 401 with `WWW-Authenticate: Bearer`: an `Authorization` header that
+    /// names no token of this hub (spec 30).
+    BadToken(String),
+    /// 429 with `Retry-After` (seconds): too many failed tokens from one IP.
+    Throttled(u64),
     BadRequest(String),
     Upstream(String),
     /// 504 `{message}`: the upstream did not answer in time.
@@ -59,6 +64,24 @@ impl IntoResponse for ApiError {
             ApiError::WrongCredentials(m) => (StatusCode::UNAUTHORIZED, m),
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
             ApiError::NotFound => return StatusCode::NOT_FOUND.into_response(),
+            ApiError::BadToken(m) => {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    [(axum::http::header::WWW_AUTHENTICATE, "Bearer")],
+                    Json(serde_json::json!({ "message": m })),
+                )
+                    .into_response();
+            }
+            ApiError::Throttled(secs) => {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, secs.to_string())],
+                    Json(
+                        serde_json::json!({ "message": "Too many failed tokens, try again later" }),
+                    ),
+                )
+                    .into_response();
+            }
             ApiError::ApiNotFound => (StatusCode::NOT_FOUND, "Not found".to_string()),
             ApiError::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,

@@ -154,6 +154,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         supervisor: supervisor.clone(),
         pipeline,
         login_limiter: Default::default(),
+        token_limiter: Default::default(),
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,

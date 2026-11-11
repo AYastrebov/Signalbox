@@ -90,6 +90,12 @@ impl FromRequestParts<AppState> for Session {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        // A token request never falls back to the cookie (spec 30).
+        if parts.headers.contains_key(header::AUTHORIZATION) {
+            return Err(ApiError::Forbidden(
+                "This needs a signed-in session, not an API token".into(),
+            ));
+        }
         let raw_token = token_from_headers(&parts.headers).ok_or(ApiError::Unauthorized)?;
         let (account_id, username) =
             accounts::session_account(&state.db, &raw_token, accounts::now_secs())
