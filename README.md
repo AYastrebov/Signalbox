@@ -160,6 +160,14 @@ If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and A
 
 Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. History lets you view a revision, diff it against the live one and restore it through the same review. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.
 
+### API tokens
+
+Settings → **API tokens** makes a token for a script or an agent, shown once. A **read-only** token sees status and the controller's live data (traffic, connections, logs); an **admin** token can change the configuration as you can, but can't manage tokens or your password. The hub stores only a hash, and History names the token that made a change.
+
+```bash
+curl -H "Authorization: Bearer shp_…" https://hub.example:8443/<panel-path>/api/v1/status
+```
+
 ### Hub mode and direct mode
 
 Served by shoes-admin, the panel runs in **hub mode**: cookie sign-in, one local shoes, the controller reached through `/<path>/api/v1`. The standalone Docker image and `npm run dev` run in **direct mode**: no sign-in, you add controller URLs and secrets in the browser, as described above.

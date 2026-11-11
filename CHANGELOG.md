@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **API tokens** for scripts and agents (spec 30). Settings → API tokens makes a named token, shown once, either **read only** (status, the controller's traffic, connections and logs; nothing that holds a password or key, and no changes) or **admin** (what you can do in the panel, except managing tokens and your password). Send it as `Authorization: Bearer <token>`. The hub keeps only a hash, records when a token was last used, writes `token:<name>` as the author of its changes in History and the audit log, and closes a revoked token's open streams within 15 seconds. Failed tokens are throttled per address (20 a minute), apart from sign-ins; requests from the hub's own host aren't, since a reverse proxy makes every client look local.
+
+### Changed
+- The hub's database moves to schema version 4 (the tokens table). Going back to 0.4.0 afterwards means restoring `admin.db.pre-v3`, as "Upgrading and going back" in the README describes.
+
 ## [0.4.0] — 2026-11-10
 
 ### Added
