@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
   fetchMock.mockImplementation(async (url: string) =>
-    new Response(JSON.stringify(String(url).endsWith('/auth/me') ? { username: 'admin' } : { admin_version: '0.3.4', features: [] }), {
+    new Response(JSON.stringify(String(url).endsWith('/auth/session') ? { username: 'admin' } : { admin_version: '0.3.4', features: [] }), {
       status: 200,
     }),
   )

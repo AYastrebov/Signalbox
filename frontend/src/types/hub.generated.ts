@@ -271,6 +271,15 @@ export interface RevisionSummary {
 
 export type Scope = 'read' | 'admin'
 
+/**
+ * Whether this browser is signed in, as a 200 either way: the panel asks on
+ * every load, and a 401 would sit in the browser's console as an error.
+ */
+export interface SessionState {
+  /** The signed-in account; null when the cookie names no live session. */
+  username: string | null
+}
+
 export interface ShareBody {
   host: string
   insecure?: boolean
