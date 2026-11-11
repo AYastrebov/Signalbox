@@ -20,6 +20,7 @@ npm run lint                                  # ESLint, scoped to i18n (raw text
 npm run check:bundle                          # after a build: entry budget, lazy chunks and locale areas, no eval (the hub's CSP)
 npm run preview:csp                           # serve dist/ with the hub's Content-Security-Policy
 npm run gen:validator                         # regenerate src/forms/entry-validator.generated.js from schema/
+npm run gen:secret-keys                       # rewrite schema/secret-keys.json and secret-cases.json from the secret rule (the hub masks by them)
 npx vue-tsc --noEmit -p tsconfig.app.json     # type-check only
 ```
 
