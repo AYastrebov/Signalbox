@@ -32,6 +32,7 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **Protocol forms (M3):** forms for every protocol shoes 0.3.6 supported (M3.1 moves them to 0.3.7 and stage B adds its new ones), built from its JSON Schema with an overlay registry, and Adopt and Edit as YAML for hand-written entries. Pages: Listeners (server sides with presets, TUN), Exits (client groups, inline clients, chains), Routing (rule groups, rule-set files with Reload shoes, DNS groups with fake IP and presets), Certificates (files and ACME sources, PEMs, the certificate picker) and Global (limits, the selection cache). Every save is reviewed with a diff that hides secrets and its reload impact, then applied through the M2 pipeline; English and Russian, phone-first. Merged in five stages and tagged in 0.3.3. A real client has connected through the VLESS + Reality preset on the test VPS; the other stage 1 presets are still untried with real clients. Follow-ups are recorded in the spec: [27](specs/27-protocol-forms.md), [#70](https://github.com/AYastrebov/shoes-panel/issues/70).
 - **shoes 0.3.7 (M3.1):** the pins, schema, fixtures and hub kinds (`rule_source_group`, `global_settings`) in 0.3.4, then forms for 0.3.7's new options: traffic conditions and conditions inside conditions (`all`, `any`, `not`), static DNS hosts, NTP and the rule cache folder, a default DNS, Hysteria2 and TUIC exits, WebSocket early data, AnyTLS session reuse, remote rule sources (the pipeline's stub check, download wait and settle), and chains and sniffed protocols on the dashboard. Deferred: managed TUN forms, `sudoku_mask`, multi-hop group members: [28](specs/28-shoes-0.3.7.md), [#88](https://github.com/AYastrebov/shoes-panel/issues/88).
 - **Share link and QR for a listener (M5.0):** a listener's row (a YAML editor listener too) offers Share: the hub's one link builder, pinned by golden tests, gives a standard URI per credential, shown as a QR code and a masked, copyable link, for the address the operator gives. A real client connected from the panel's QR through VLESS + Reality on the test VPS; a QUIC and a TLS preset are still untried with real clients: [29](specs/29-share-links.md), [#114](https://github.com/AYastrebov/shoes-panel/issues/114).
+- **Panel API and MCP (M7):** API tokens made in Settings (shown once, read or admin, hashed, revocable; read tokens see entries, config and revisions with secrets masked by the panel's own rule), the hub's API described by a generated OpenAPI 3.1 document (`api/v1/openapi.json`) that the panel's types are generated from, and an MCP server (`/<panel_path>/mcp`, off by default, token only, never hands out credentials, writes through the same checks, revisions and audit as the panel): [30](specs/30-panel-api.md), [#120](https://github.com/AYastrebov/shoes-panel/issues/120).
 
 ## Phase 1 — Observe & steer (P1, no shoes changes)
 
@@ -50,20 +51,6 @@ Building on M5.0's link builder and QR: the formats it doesn't cover, subscripti
 
 #### M6. Fleet · **XL** · spec to write
 Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
-
-#### M7. Panel API and MCP · **L** · [spec](specs/30-panel-api.md) (proposed)
-A public API and an MCP server in shoes-admin, so scripts and AI agents can manage the hub without the browser, modelled on awg-manager's (`~/VibeProjects/awg-manager`: `openapi.md`, `internal/mcp/`).
-- **API tokens:** named, created in Settings and shown once. Only a hash is stored. Each token can be read-only, records when it was last used, and can be revoked. Tokens are separate from the session cookie, and the cookie never authenticates a token client.
-- **The HTTP API:** the hub's existing `/api/v1` routes, documented by an OpenAPI file that the hub serves. The panel's types are generated from it, and CI fails when they drift. Writes keep the pipeline's rules: `entries/check` before apply, `If-Match` revisions, and audit entries that name the token.
-- **The MCP server:** off by default. It uses Streamable HTTP at `/<panel_path>/mcp` (with `/mcp/` too, so the SPA fallback never answers) and token auth. Its tools are grouped by page: status and logs; listeners, exits, routing, certificates and global settings (list, check, add, change, enable, delete); reload; revisions. Each tool is annotated read-only, safe write or destructive. Read-only tokens are enforced on the server. The tools call the same service layer as the routes, not the HTTP API.
-- **Secrets:** the API and MCP never return the controller secret. Passwords, keys and PEM text are left out unless a token is allowed to read them, using the rule in `forms/secrets.ts`, ported to the hub. Error text that comes from providers or files is treated as data.
-- **awg-manager's lessons to carry over:**
-  - a list that was cut short says so (`total`, `truncated`);
-  - a staged change says so in words;
-  - MCP has its own failure throttle, apart from the login throttle, because a reverse proxy makes every client look the same;
-  - a fake used in tests copies the real behaviour and cites it;
-  - a token's scope is versioned when it's stored, so a downgrade can't widen it.
-- **Depends on:** spec 26 (the pipeline) and spec 27 (the entry kinds). M4 (Users) later adds per-user tokens and scopes. Until then, every token belongs to the single admin.
 
 ## Phase 4 — Polish (P3, to be specced)
 
