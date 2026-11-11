@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use managed::ManagedEntry;
 
 /// What happened to a revision after it was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Pending,
@@ -60,7 +60,7 @@ impl Outcome {
 }
 
 /// An apply's result: a revision outcome, or `unchanged` when nothing was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplyOutcome {
     Pending,
@@ -87,7 +87,7 @@ impl From<Outcome> for ApplyOutcome {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemSource {
     Yaml,
@@ -95,15 +95,17 @@ pub enum ProblemSource {
     Shoes,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Problem {
     pub source: ProblemSource,
+    #[schema(required = true)]
     pub line: Option<u32>,
+    #[schema(required = true)]
     pub entry: Option<u32>,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ImpactKind {
     None,
@@ -111,7 +113,7 @@ pub enum ImpactKind {
     Restart,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Impact {
     pub kind: ImpactKind,
     pub dropped: Vec<String>,
@@ -121,7 +123,7 @@ pub struct Impact {
     pub downloads: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RevisionSummary {
     pub id: i64,
     /// Unix seconds.
@@ -129,11 +131,13 @@ pub struct RevisionSummary {
     pub actor: String,
     pub message: String,
     pub outcome: Outcome,
+    #[schema(required = true)]
     pub shoes_message: Option<String>,
+    #[schema(required = true)]
     pub restored_from: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Revision {
     #[serde(flatten)]
     pub summary: RevisionSummary,
@@ -146,8 +150,9 @@ pub struct Revision {
 /// The shoes version the embedded schema was written against.
 pub const SCHEMA_VERSION: &str = "0.3.7";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConfigView {
+    #[schema(required = true)]
     pub live: Option<RevisionSummary>,
     pub custom_yaml: String,
     /// The live revision's managed rows; empty without one.
@@ -158,24 +163,29 @@ pub struct ConfigView {
     pub schema_version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CheckResult {
     pub ok: bool,
     pub problems: Vec<Problem>,
+    #[schema(required = true)]
     pub impact: Option<Impact>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ApplyResult {
     pub outcome: ApplyOutcome,
+    #[schema(required = true)]
     pub revision: Option<RevisionSummary>,
     pub problems: Vec<Problem>,
+    #[schema(required = true)]
     pub shoes_message: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConfigStatus {
+    #[schema(required = true)]
     pub live_revision: Option<i64>,
+    #[schema(required = true)]
     pub outcome: Option<Outcome>,
     pub drift: bool,
 }

@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// One form-managed row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ManagedEntry {
     pub id: u32,
     pub enabled: bool,
+    // Old stored rows may lack it; the hub always sends it.
     #[serde(default)]
+    #[schema(required = true)]
     pub note: String,
     /// A JSON object, in shoes' own shape.
     pub entry: Value,

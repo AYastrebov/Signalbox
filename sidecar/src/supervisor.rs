@@ -119,7 +119,7 @@ pub enum SupervisorEvent {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ShoesState {
     Starting,
@@ -127,12 +127,15 @@ pub enum ShoesState {
     Exited,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct ShoesStatus {
     pub state: ShoesState,
+    #[schema(required = true)]
     pub pid: Option<u32>,
     pub restarts: u32,
+    #[schema(required = true)]
     pub version: Option<String>,
+    #[schema(required = true)]
     pub last_error: Option<String>,
 }
 

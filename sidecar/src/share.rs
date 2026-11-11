@@ -24,7 +24,7 @@ pub struct ShareRequest {
     pub insecure: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Link {
     /// Which credential of the listener this is: a target's name, a user's.
     /// Empty when the listener has one.
@@ -36,7 +36,7 @@ pub struct Link {
     pub assumed: Vec<&'static str>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct Unsupported {
     pub label: String,
     /// shoes' protocol type, as written.
@@ -47,7 +47,7 @@ pub struct Unsupported {
     pub reason: &'static str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default, utoipa::ToSchema)]
 pub struct Shared {
     pub links: Vec<Link>,
     pub unsupported: Vec<Unsupported>,

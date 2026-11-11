@@ -7,7 +7,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::Json;
-use axum::Router;
 use axum::body::HttpBody as _;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
@@ -15,12 +14,14 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use serde::Deserialize;
 
 use super::AppState;
+use super::openapi::ErrorBody;
 use crate::accounts;
 use crate::error::ApiError;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 pub const COOKIE_NAME: &str = "shoes_admin_session";
 const MAX_FAILURES: usize = 5;
@@ -130,12 +131,24 @@ fn json_body<T>(r: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
         .map_err(|_| ApiError::BadRequest("Invalid request body".into()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct LoginBody {
     username: String,
     password: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/login",
+    tag = "auth",
+    request_body = LoginBody,
+    responses(
+        (status = 204, description = "Signed in; the session cookie is set"),
+        (status = 401, description = "Wrong username or password", body = ErrorBody),
+        (status = 429, description = "Too many attempts from this address", body = ErrorBody)
+    ),
+    security(())
+)]
 async fn login(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -174,6 +187,15 @@ async fn login(
         .into_response())
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/logout",
+    tag = "auth",
+    responses(
+        (status = 204, description = "Signed out; the cookie is cleared")
+    ),
+    security(())
+)]
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     if let Some(token) = token_from_headers(&headers) {
         accounts::delete_session(&state.db, &token).await?;
@@ -185,16 +207,46 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
         .into_response())
 }
 
-async fn me(session: Session) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "username": session.username }))
+#[utoipa::path(
+    get,
+    path = "/auth/me",
+    tag = "auth",
+    responses(
+        (status = 200, description = "The signed-in account", body = MeBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []))
+)]
+async fn me(session: Session) -> Json<MeBody> {
+    Json(MeBody {
+        username: session.username,
+    })
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct MeBody {
+    username: String,
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
 struct PasswordBody {
     current: String,
     new: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/password",
+    tag = "auth",
+    request_body = PasswordBody,
+    responses(
+        (status = 204, description = "Changed; other sessions are signed out"),
+        (status = 400, description = "The new password is too short", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody),
+        (status = 429, description = "Too many wrong passwords from this address", body = ErrorBody)
+    ),
+    security(("session" = []))
+)]
 async fn change_password(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -245,12 +297,12 @@ async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/auth/login", post(login))
-        .route("/auth/logout", post(logout))
-        .route("/auth/me", get(me))
-        .route("/auth/password", post(change_password))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(login))
+        .routes(routes!(logout))
+        .routes(routes!(me))
+        .routes(routes!(change_password))
 }
 
 /// Lowercase host[:port] with default ports (80/443) dropped.
