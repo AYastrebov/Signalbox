@@ -8,8 +8,8 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::apply_response::{
-    Audit, BODY_LIMIT, bad_request, finish, if_match, invalid, json_body, no_store, scrub_check,
-    scrub_revision, scrub_summary,
+    Audit, BODY_LIMIT, applied, bad_request, finish, if_match, invalid, json_body, no_store,
+    scrub_check, scrub_revision, scrub_summary,
 };
 use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, ReadsSecrets, Writes};
@@ -18,6 +18,7 @@ use crate::panel_config::pipeline::{ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
 use crate::panel_config::{ApplyResult, CheckResult, ConfigView, Revision, RevisionSummary};
+use crate::service::config as service_config;
 use crate::service::reads;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -171,8 +172,8 @@ async fn reload(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let expected_live = if_match(&headers)?;
-    let result = state.pipeline.reload(expected_live).await;
-    finish(&state, &actor.audit_name(), Audit::Reload, result).await
+    let res = service_config::reload(state.hub(), &actor.audit_name(), expected_live).await?;
+    Ok(applied(res))
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -265,29 +266,8 @@ async fn restore(
 ) -> Result<Response, ApiError> {
     let Path(id) = id.map_err(bad_request)?;
     let expected_live = if_match(&headers)?;
-    let rev = store::get_revision(&state.db, id)
-        .await?
-        .ok_or(ApiError::ApiNotFound)?;
-    let result = state
-        .pipeline
-        .apply(ApplyRequest {
-            custom_yaml: rev.custom_yaml,
-            message: format!("Restored revision {id}"),
-            actor: actor.audit_name(),
-            expected_live,
-            urgency: Urgency::Now,
-            restored_from: Some(id),
-            // Pre-0003 revisions read back with no rows.
-            managed: Some(rev.managed),
-        })
-        .await;
-    finish(
-        &state,
-        &actor.audit_name(),
-        Audit::OnApplied("config_restored"),
-        result,
-    )
-    .await
+    let res = service_config::restore(state.hub(), &actor.audit_name(), id, expected_live).await?;
+    Ok(applied(res))
 }
 
 async fn resolve(

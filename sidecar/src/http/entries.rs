@@ -15,19 +15,19 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::apply_response::{
-    BODY_LIMIT, bad_request, if_match, json_body, no_store, optional_json_body,
+    BODY_LIMIT, applied, bad_request, if_match, json_body, no_store, optional_json_body,
 };
 use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, ReadsSecrets, Writes};
 use crate::error::ApiError;
+use crate::panel_config::ApplyResult;
 use crate::panel_config::CheckResult;
-use crate::panel_config::{ApplyOutcome, ApplyResult};
 use crate::service::entries::EntryList;
 use crate::service::entries::{self, Edit, ShareTarget};
 use crate::service::reads;
@@ -71,16 +71,6 @@ async fn list(a: Reads, State(state): State<AppState>) -> Result<Response, ApiEr
         res.headers_mut().insert(header::ETAG, v);
     }
     Ok(no_store(res))
-}
-
-/// An applied edit, as `PUT config` answers it.
-fn applied(res: ApplyResult) -> Response {
-    let status = match res.outcome {
-        ApplyOutcome::Applied | ApplyOutcome::Unchanged => StatusCode::OK,
-        ApplyOutcome::Unconfirmed => StatusCode::ACCEPTED,
-        _ => StatusCode::CONFLICT,
-    };
-    no_store((status, Json(res)).into_response())
 }
 
 /// `If-Match` first (428 or 400 before anything else), then the edit.

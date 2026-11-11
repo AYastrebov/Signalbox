@@ -42,6 +42,7 @@ saphyr-parser = "0.3"
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = { version = "0.3.0", default-features = false }
+rmcp = { version = "3.9.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

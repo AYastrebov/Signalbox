@@ -481,6 +481,49 @@ async fn relay(
     .await;
 }
 
+/// What a hub-side caller (an MCP tool) may read from one controller answer.
+const CONTROLLER_JSON_LIMIT: usize = 8 << 20;
+
+/// `GET <path>` on the controller with the hub's secret, as JSON. For tools
+/// inside the hub; the browser's requests go through [`controller`].
+pub(crate) async fn controller_get_json(
+    state: &AppState,
+    path: &str,
+) -> Result<serde_json::Value, ApiError> {
+    let req = axum::http::Request::builder()
+        .method(Method::GET)
+        .uri(format!("http://{}{path}", state.config.controller_addr))
+        .header(header::ACCEPT, "application/json")
+        .header(
+            header::AUTHORIZATION,
+            bearer(&state.config.controller_secret)?,
+        )
+        .body(Body::empty())
+        .map_err(|e| ApiError::Internal(e.into()))?;
+    let res =
+        match tokio::time::timeout(state.http.response_timeout, state.http.client.request(req))
+            .await
+        {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => return Err(ApiError::Upstream(UNREACHABLE.into())),
+            Err(_) => return Err(ApiError::GatewayTimeout(TIMED_OUT.into())),
+        };
+    if !res.status().is_success() {
+        return Err(ApiError::Upstream(format!(
+            "The controller answered {}",
+            res.status()
+        )));
+    }
+    let body = Limited::new(res.into_body(), CONTROLLER_JSON_LIMIT);
+    let bytes = tokio::time::timeout(state.http.response_timeout, body.collect())
+        .await
+        .map_err(|_| ApiError::GatewayTimeout(TIMED_OUT.into()))?
+        .map_err(|_| ApiError::Upstream("The controller's answer was too large".into()))?
+        .to_bytes();
+    serde_json::from_slice(&bytes)
+        .map_err(|_| ApiError::Upstream("The controller's answer wasn't JSON".into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
