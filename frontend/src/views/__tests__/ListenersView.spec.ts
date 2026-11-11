@@ -99,7 +99,9 @@ describe('ListenersView', () => {
       view.rows.push({ source: 'main', index: 1, kind: 'server', type: 'socks', name: 'ops', entry: socks('ops', 1080) })
       return new Response(JSON.stringify(view), { status: 200 })
     })
-    frame.value = { connections: [{ metadata: { inboundName: 'edge' } }, { metadata: { inboundName: 'edge' } }] }
+    frame.value = {
+      connections: [{ metadata: { inboundName: 'edge' } }, { metadata: { inboundName: 'edge' } }, { metadata: { inboundName: 'inbound-4' } }],
+    }
     const w = await mountView()
     const rows = rowsOf(w)
     // Render order: main.yaml, panel, YAML editor.
@@ -108,8 +110,13 @@ describe('ListenersView', () => {
     expect(rowNamed(w, 'edge').text()).toContain('2 connections')
     expect(rows[0].text()).toContain('Read-only')
     expect(rows[0].find('button').exists()).toBe(false)
-    // The unnamed custom listener shows its default controller name (the controller, ops and edge come first: fourth).
-    expect(rows[2].text()).toContain('inbound-4')
+    // The unnamed custom listener is named as every page names it, by where it listens and its layers,
+    // not the controller's `inbound-4`; its connections still count under that name (fourth entry).
+    const unnamed = rows[2].get('.listener-name').text()
+    expect(unnamed).toMatch(/^0\.0\.0\.0:\d+ · /)
+    expect(rows[2].text()).not.toContain('inbound-4')
+    expect(rows[2].find('[data-test="listener-layers"]').exists()).toBe(false)
+    expect(rows[2].text()).toContain('1 connection')
     expect(rows[2].find('[data-test="action-adopt"]').exists()).toBe(true)
   })
 

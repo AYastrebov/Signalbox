@@ -17,10 +17,10 @@ import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { certificateSources, pemNames } from '../components/certificates/certificate-info'
+import { certificateSources, pemHolds, pemNames } from '../components/certificates/certificate-info'
 import ListenerList from '../components/listeners/ListenerList.vue'
 import type { ListenerAction, ListenerItem } from '../components/listeners/ListenerRow.vue'
-import {
+import { useLabel,
   addressText,
   controlNames,
   entriesByName,
@@ -126,11 +126,14 @@ const connectionsByName = computed(() => {
   return out
 })
 
-/** One label for a row everywhere: its control name (its `name`, or `inbound-N` while rendered), else `#<id>`. */
+/**
+ * One label for a row everywhere, as the other pages name it (`useLabel`): its `name`, or for an
+ * unnamed listener where it listens and its layers (`0.0.0.0:443 · Trojan · TLS`), not the
+ * controller's internal `inbound-N`. A row JSON can't hold keeps its position.
+ */
 function labelFor(r: EntryRow): string {
-  const key = rowKey(r)
-  if (r.source === 'panel' && r.enabled === false && !r.entry?.name) return `#${r.id}`
-  return names.value.get(key) ?? (r.source === 'panel' ? `#${r.id}` : r.name ?? `#${r.index + 1}`)
+  if (!r.entry) return r.source === 'panel' ? `#${r.id}` : `#${r.index + 1}`
+  return useLabel(r)
 }
 
 const items = computed<ListenerItem[]>(() =>
@@ -146,9 +149,11 @@ const items = computed<ListenerItem[]>(() =>
         draft: hasDraft(r),
         label,
         named: typeof r.entry?.name === 'string' && r.entry.name !== '',
+        controlName: names.value.get(key),
         layers: layers(r.entry),
         address: addressText(r.entry),
-        connections: connectionsByName.value.get(label) ?? 0,
+        // The controller counts connections by its own name for the listener.
+        connections: connectionsByName.value.get(names.value.get(key) ?? '') ?? 0,
         canUp: at > 0,
         canDown: at >= 0 && at < panelRows.value.length - 1,
       }
@@ -175,6 +180,7 @@ const exitNames = computed(() => [...exitGroups.value.keys()])
 /** Every certificate source and PEM from every source: what a TLS or QUIC identity can name. */
 const certSources = computed(() => certificateSources(rows.value))
 const pems = computed(() => pemNames(rows.value))
+const pemKinds = computed(() => pemHolds(rows.value))
 const tunDevices = computed(() => rows.value.flatMap((r) => (r.kind === 'tun' && typeof r.entry?.device_name === 'string' ? [r.entry.device_name] : [])))
 const formTitle = computed(() =>
   editing.value?.id === null ? t('listeners.form.new') : t('listeners.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
@@ -268,6 +274,7 @@ const showList = computed(() => desk.value || !editing.value)
           :client-groups="exitGroups"
           :certificate-sources="certSources"
           :pems="pems"
+          :pem-holds="pemKinds"
           :dirs="session.dirs"
           :kind="editing.kind"
           :fresh="editing.fresh"
@@ -313,6 +320,7 @@ const showList = computed(() => desk.value || !editing.value)
       :error="review.error.value"
       :error-kind="review.errorKind.value"
       :first="adoptInfo.first"
+      :comments="adoptInfo.comments"
       :rename="adoptInfo.rename"
       @confirm="confirm"
       @close="review.close()"
