@@ -21,6 +21,8 @@ defineProps<{
   errorKind: 'interrupted' | null
   /** The first custom item: the comments at the top of the text go with it. */
   first: boolean
+  /** Adopt removes a comment with it (above it, at the top for the first, or inside); no note otherwise. */
+  comments: boolean
   /** Set for an unnamed listener: its default name before and after. */
   rename: { before: string; after: string } | null
   /** Set when the hub writes a key under its current name: `global_limits` as `global_settings`. */
@@ -49,7 +51,7 @@ const { t } = useI18n()
   >
     <template #notes>
       <ul class="adopt-notes" data-test="adopt-notes">
-        <li data-test="adopt-comments">{{ first ? `${t('listeners.adopt.comments')} ${t('listeners.adopt.commentsFirst')}` : t('listeners.adopt.comments') }}</li>
+        <li v-if="comments" data-test="adopt-comments">{{ first ? `${t('listeners.adopt.comments')} ${t('listeners.adopt.commentsFirst')}` : t('listeners.adopt.comments') }}</li>
         <li>{{ t('listeners.adopt.moves') }}</li>
         <li v-if="rename" data-test="adopt-unnamed">
           <i18n-t v-if="rename.before === rename.after" keypath="listeners.adopt.unnamedSame" scope="global">
