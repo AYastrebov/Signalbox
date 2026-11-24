@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-11-24
+
 ### Changed
 - The hub runs **shoes 0.3.8** (pinned with its SHA-256 sums), and the YAML editor's schema and the forms follow it. 0.3.8 adds no config keys. A TUN's TCP buffer now defaults to 128 KiB (WireGuard's stays 32 KiB), so a TUN that sets `tcp_memory_bytes` below 512 KiB without a `tcp_buffer_size` no longer passes `shoes check`. The forms now flag a TCP memory too small for four buffers, on a TUN or WireGuard, before the review.
 - The panel moves to Pinia 4.
@@ -300,7 +302,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.1...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.5...v0.3.6
