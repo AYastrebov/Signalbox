@@ -282,6 +282,8 @@ What we can do: attribute each connection to a user by **where it arrived**.
 
 The results decide which placements ship. They also decide whether upstream contribution U1 (§10) is necessary.
 
+**Run on 2026-11-24** against shoes 0.3.8: [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md). In short: a listener per user, a per-user WebSocket path and a per-user SNI all tell users apart, but a shared target must carry its own `override_rules` (an inheriting target reports the listener's scope); long connections are counted in full and connections shorter than the sampling interval mostly aren't, so U1 is worth proposing; a reload takes under 100 ms with 500 listeners, and cancels every older TCP connection when `reload_grace_secs` runs out. [Spec 31](31-users.md) builds on these.
+
 ## 7. Sharing and subscriptions
 
 **One link builder.** It lives in the agent (Rust), with serde enums per protocol. It's built from the rendered config plus the template's **public address overrides**: host, port, SNI, path and a label, possibly several per template, one link each. This is for CDN and NAT setups. Each protocol × format combination has golden tests.
