@@ -115,7 +115,7 @@ adding a chart library.
 
 ### InstanceCard
 
-Label/value list (`<dl>`): version (`shoes 0.3.7`, as `/version` reports it),
+Label/value list (`<dl>`): version (`shoes 0.3.8`, as `/version` reports it),
 controller host (or `mock`), memory RSS, open connections, config generation
 (highest `shoesGeneration` among open connections; it rises on every reload)
 and log level from `/configs`. All props are nullable and render "—" until

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.7.json'
+import shoes from '../../../../schema/shoes-config.v0.3.8.json'
 import { clientGroups, oneServerExit } from '../../components/exits/exit-info'
 import { wrapHop } from '../group-members'
 import { routeProblems, routeThroughChain, routeThroughExit } from '../../components/forms/RouteChoice.vue'

@@ -37,7 +37,7 @@ async fn status_reports_supervisor_state() {
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{id}");
     assert_eq!(v["mode"], "hub");
     assert_eq!(v["shoes"]["state"], "ready");
-    assert_eq!(v["shoes"]["version"], "shoes 0.3.7");
+    assert_eq!(v["shoes"]["version"], "shoes 0.3.8");
     assert_eq!(v["shoes"]["restarts"], 0);
     assert!(v["shoes"]["pid"].is_u64());
     assert!(v["shoes"]["last_error"].is_null());

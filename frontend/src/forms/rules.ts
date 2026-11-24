@@ -235,6 +235,19 @@ const literalSocket = (v: unknown) => {
   return !!m && Number(m[1]) > 0 && Number(m[1]) < 65536
 }
 
+/**
+ * A TUN's or WireGuard's `resource_limits`: the TCP memory holds at least four TCP buffers
+ * (TunResourceLimits::validate, config/types/tun.rs:79-96 at v0.3.8). An unset buffer is the
+ * kind's default, 128 KiB on a TUN since 0.3.8 and 32 KiB on WireGuard.
+ */
+function resourceLimitsRules(limits: unknown, base: string, defaultBuffer: number, out: FieldProblem[]) {
+  if (!isObj(limits) || typeof limits.tcp_memory_bytes !== 'number') return
+  const buffer = typeof limits.tcp_buffer_size === 'number' ? limits.tcp_buffer_size : defaultBuffer
+  if (limits.tcp_memory_bytes / 4 < buffer) {
+    out.push({ path: join(base, 'tcp_memory_bytes'), messageKey: msg('resourceTcpMemoryBuffers'), params: { min: buffer * 4 } })
+  }
+}
+
 /** WireGuard's listener rules (config/types/wireguard.rs:184-231, :309-417, validate.rs:1203-1242 at v0.3.7). */
 function wireguardRules(entry: Obj, out: FieldProblem[]) {
   const p = isObj(entry.protocol) ? entry.protocol : {}
@@ -256,6 +269,7 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
   if (Array.isArray(p.peers) && p.peers.length === 0) out.push({ path: 'protocol.peers', messageKey: msg('wireguardPeers') })
   if (Array.isArray(p.addresses) && p.addresses.length === 0) out.push({ path: 'protocol.addresses', messageKey: msg('wireguardAddresses') })
   if (typeof p.mtu === 'number' && (p.mtu < 1280 || p.mtu > 1420)) out.push({ path: 'protocol.mtu', messageKey: msg('wireguardMtu') })
+  resourceLimitsRules(p.resource_limits, 'protocol.resource_limits', 32 * 1024, out)
   if (chain && present(p.bind_interface)) out.push({ path: 'protocol.bind_interface', messageKey: msg('wireguardChainBind') })
   if (Array.isArray(p.peers)) {
     p.peers.forEach((peer, i) => {
@@ -354,5 +368,6 @@ export function tunRules(entry: Obj): FieldProblem[] {
   if (entry.segmentation_offload === true && (fd || entry.packet_information === true)) {
     out.push({ path: 'segmentation_offload', messageKey: msg('tunOffload') })
   }
+  resourceLimitsRules(entry.resource_limits, 'resource_limits', 128 * 1024, out)
   return out
 }

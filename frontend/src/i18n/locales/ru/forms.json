@@ -565,7 +565,7 @@
       "xhttpPoolConnections": "Соединений в пуле. По умолчанию 3.",
       "xhttpPoolH1Connections": "Соединений HTTP/1.1 в пуле. По умолчанию 64.",
       "xhttpPoolIdleTimeout": "Через сколько секунд закрывается простаивающее соединение пула. По умолчанию 60.",
-      "resourceTcpBuffer": "Буфер TCP каждого соединения, от 1024 байт до 16 МиБ. По умолчанию 32 КиБ.",
+      "resourceTcpBuffer": "Буфер TCP каждого соединения, от 1024 байт до 16 МиБ. Пусто — 128 КиБ для TUN, 32 КиБ для WireGuard.",
       "resourceTcpMemory": "Память для всех буферов TCP, не меньше 4 буферов TCP; ограничивает число соединений величиной память / 4 / буфер. Пусто — без ограничения для TUN, 32 МиБ для WireGuard.",
       "resourceTcpConnections": "Одновременных соединений TCP. Пусто — без ограничения для TUN, 256 для WireGuard.",
       "resourceUdpSessions": "Одновременных сеансов UDP. Пусто — без ограничения для TUN, 1024 для WireGuard.",
@@ -671,6 +671,7 @@
       "wireguardChainKeepalive": "С цепочкой до пиров у каждого пира должен быть keepalive больше 0.",
       "wireguardFamilies": "Не больше одного адреса интерфейса на семейство: один IPv4 и один IPv6.",
       "tunDeviceRequired": "На Linux для TUN нужны имя устройства и адрес.",
+      "resourceTcpMemoryBuffers": "Нужно место хотя бы для 4 буферов TCP: не меньше {min} байт — или задайте буфер TCP поменьше.",
       "tunIcmpNeedsTcp": "ICMP требует TCP. Выключите и ICMP или снова включите TCP.",
       "tunOffload": "Аппаратной сегментации нужно устройство, которое создаёт shoes, без packet information.",
       "exit": {
