@@ -4,6 +4,7 @@
 #   run.sh <shoes-binary> <lab-dir with gen.py and sample.py> <out-dir>
 #
 # Needs python3, curl and openssl. Everything talks over 127.0.0.1.
+# COUNTS_ONLY=1 stops after the counting runs, skipping the reload tests.
 set -eu
 SHOES=$1
 LAB=$2
@@ -132,6 +133,7 @@ EOF
   stop
   pkill curl 2>/dev/null || true
 }
+[ -z "${COUNTS_ONLY:-}" ] || { kill "$ORIGIN" 2>/dev/null || true; echo "done"; exit 0; }
 reload_test fifty 50
 reload_test five-hundred 500
 reload_test fifty-grace5 50 5
