@@ -103,6 +103,16 @@ shoes already keeps what is needed in one place: `FlowGuard`'s `Drop` adds a clo
 
 A second, larger change would let user lists be told apart: naming the authenticated user of an AnyTLS or NaiveProxy connection in its metadata. Nothing in milestone 4 needs it.
 
+**Tried.** The change is written on a branch of shoes (`feat/scope-totals`, off upstream master): each `/connections` snapshot gains `shoesScopeTotals`, a list of `{inbound, scope, upload, download}` that counts open and closed connections, bounded at 16,384 scopes. The same lab against that build (`COUNTS_ONLY=1`, natively on macOS), with `sample.py` reading the new field beside its sampling:
+
+| Workload | Sampled at 1 s | From `shoesScopeTotals`, each user |
+|---|---|---|
+| One 100 MiB download | 99.7–99.9% | 100.00% |
+| 300 downloads of 10 KiB | 0–0.2% | 100.00% |
+| 100 downloads of 50 KiB, about 0.5 s each | 17.5–20% | 100.00% |
+
+The same for the dedicated, per-path and per-SNI placements. The user list still reports one scope for everyone.
+
 The hub would use the per-scope totals when shoes offers them and fall back to snapshots when it doesn't, as the panel already detects features. Nothing should be opened upstream before the owner agrees to it (24 §10).
 
 ## 6. Not answered here
