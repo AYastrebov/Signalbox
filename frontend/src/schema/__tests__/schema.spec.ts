@@ -37,8 +37,16 @@ describe('shoes config schema', () => {
   })
 
   it('has every example from the shoes release', () => {
-    // shoes v0.3.7 ships 62 example configs.
+    // shoes v0.3.8 ships 62 example configs.
     expect(fixtures.length).toBeGreaterThanOrEqual(62)
+  })
+
+  it('gives a TUN and WireGuard their own TCP buffer default', () => {
+    // shoes 0.3.8 raised the TUN default to 128 KiB; WireGuard keeps 32 KiB.
+    const defs = schema.$defs as Record<string, { properties: Record<string, { default?: unknown }> }>
+    expect(defs.tunResourceLimits.properties.tcp_buffer_size.default).toBe(131072)
+    expect(defs.resourceLimits.properties.tcp_buffer_size.default).toBe(32768)
+    expect(JSON.stringify(defs.tunEntry)).toContain('"#/$defs/tunResourceLimits"')
   })
 
   it('describes every property for hover', () => {
@@ -70,7 +78,7 @@ describe('shoes config schema', () => {
     expect(validate.errors ?? null).toBeNull()
   })
 
-  // Each of these fails `shoes check` at v0.3.7, so the schema must flag it too.
+  // Each of these fails `shoes check` at v0.3.8, so the schema must flag it too.
   // This keeps the fixture test from passing against a schema that accepts anything.
   // Each names the error that says why, so a schema rejecting it for another
   // reason doesn't pass for the right one.
@@ -113,7 +121,7 @@ describe('shoes config schema', () => {
     expect(validate.errors).toContainEqual(expect.objectContaining({ ...expected, params: expect.objectContaining(expected.params ?? {}) }))
   })
 
-  // shoes v0.3.7 ignores unknown keys in protocols without deny_unknown_fields.
+  // shoes v0.3.8 ignores unknown keys in protocols without deny_unknown_fields.
   it('accepts an unknown key where shoes ignores it', () => {
     validate([{ address: '0.0.0.0:1080', protocol: { type: 'socks', bogus: 1 } }])
     expect(validate.errors ?? null).toBeNull()

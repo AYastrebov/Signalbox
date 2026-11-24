@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.7 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Users and share links come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Users and share links come next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -64,7 +64,7 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ## Install with shoes-admin
 
-`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.7) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
+`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.8) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
 
 ### Docker Compose
 
@@ -189,7 +189,7 @@ The panel listens on 8443 by default; change it with `--listen` at install time.
 
 ## Setting up shoes
 
-Any recent [shoes](https://github.com/cfal/shoes) release works (tested with 0.3.7). The controller is built in; add an entry for it to your config:
+Any recent [shoes](https://github.com/cfal/shoes) release works (tested with 0.3.8). The controller is built in; add an entry for it to your config:
 
 ```yaml
 - clash_api_address: "0.0.0.0:9090"
@@ -280,7 +280,7 @@ You'll go through the welcome flow and add the controller URL and secret there. 
 | TypeScript | Controller types in `src/types/api.ts` |
 | Vite 8 | Dev server and build |
 | Vue Router 5 | Lazy-loaded routes |
-| Pinia 3 | Auth, server registry, hub session and settings stores |
+| Pinia 4 | Auth, server registry, hub session and settings stores |
 | Vitest | Unit tests (`npm test`) |
 | CSS custom properties | Dark/light themes, no component library |
 

@@ -148,7 +148,7 @@ pub struct Revision {
 }
 
 /// The shoes version the embedded schema was written against.
-pub const SCHEMA_VERSION: &str = "0.3.7";
+pub const SCHEMA_VERSION: &str = "0.3.8";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConfigView {

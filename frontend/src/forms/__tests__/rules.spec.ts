@@ -201,6 +201,9 @@ describe('stage 2 protocols and wrappers', () => {
     has(wg({ tcp_settings: { no_delay: true } }), 'tcp_settings', 'wireguardUdp')
     expect(keys(wg({ tcp_settings: {} }))).not.toContain('tcp_settings:forms.problem.tcpSettingsTcpOnly')
     has(wg({}, { mtu: 1500 }), 'protocol.mtu', 'wireguardMtu')
+    // WireGuard keeps a 32 KiB buffer: 128 KiB of memory holds four.
+    expect(keys(wg({}, { resource_limits: { tcp_memory_bytes: 131072 } }))).not.toContain('protocol.resource_limits.tcp_memory_bytes:forms.problem.resourceTcpMemoryBuffers')
+    has(wg({}, { resource_limits: { tcp_memory_bytes: 131071 } }), 'protocol.resource_limits.tcp_memory_bytes', 'resourceTcpMemoryBuffers')
     has(wg({}, { peers: [] }), 'protocol.peers', 'wireguardPeers')
     has(wg({}, { addresses: ['10.0.0.1/24', '10.1.0.1/24'] }), 'protocol.addresses', 'wireguardFamilies')
     clean(wg({}, { addresses: ['10.0.0.1/24', 'fd00::1/64'] }))
@@ -268,6 +271,16 @@ describe('TUN rules (resolve_tun_config, validate.rs:2559-2617 at v0.3.7)', () =
     expect(tunKeys({ device_fd: 3 })).toEqual([])
     expect(tunKeys({ auto_route: true })).toEqual([])
     expect(tunKeys({ auto_route: false })).toHaveLength(2)
+  })
+
+  it('needs TCP memory for four TCP buffers, 128 KiB each by default since 0.3.8', () => {
+    const tun = (limits: E) => tunKeys({ device_fd: 3, resource_limits: limits })
+    const problem = 'resource_limits.tcp_memory_bytes:forms.problem.resourceTcpMemoryBuffers'
+    expect(tun({ tcp_memory_bytes: 524288 })).toEqual([])
+    expect(tun({ tcp_memory_bytes: 131072 })).toEqual([problem])
+    expect(tun({ tcp_memory_bytes: 131072, tcp_buffer_size: 32768 })).toEqual([])
+    expect(tunRules({ device_fd: 3, resource_limits: { tcp_memory_bytes: 131072 } })[0].params).toEqual({ min: 524288 })
+    expect(tun({ max_tcp_connections: 9 })).toEqual([])
   })
 })
 

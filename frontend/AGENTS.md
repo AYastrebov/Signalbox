@@ -5,7 +5,7 @@ The Vue panel. Repo-wide rules (commits, specs, releases, security) are in the [
 ## Stack
 
 - Vue 3.5 with the Composition API (`<script setup lang="ts">`), TypeScript strict
-- Vue Router 5 (lazy-loaded routes), Pinia 3 (setup stores)
+- Vue Router 5 (lazy-loaded routes), Pinia 4 (setup stores)
 - Vite 8, Vitest 5 (jsdom) with `@vue/test-utils`
 - No UI or chart library: a custom CSS design system with dark and light themes, and a hand-written SVG chart
 

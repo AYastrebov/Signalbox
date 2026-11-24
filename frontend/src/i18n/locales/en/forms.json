@@ -565,7 +565,7 @@
       "xhttpPoolConnections": "Connections kept in the pool. 3 by default.",
       "xhttpPoolH1Connections": "HTTP/1.1 connections kept in the pool. 64 by default.",
       "xhttpPoolIdleTimeout": "Seconds before an idle connection in the pool closes. 60 by default.",
-      "resourceTcpBuffer": "The TCP buffer of each connection, 1024 bytes to 16 MiB. 32 KiB by default.",
+      "resourceTcpBuffer": "The TCP buffer of each connection, 1024 bytes to 16 MiB. Empty: 128 KiB on a TUN, 32 KiB on WireGuard.",
       "resourceTcpMemory": "Memory for every TCP buffer, at least 4 TCP buffers; it caps the connections at memory / 4 / buffer. Empty: unlimited on a TUN, 32 MiB on WireGuard.",
       "resourceTcpConnections": "TCP connections at once. Empty: unlimited on a TUN, 256 on WireGuard.",
       "resourceUdpSessions": "UDP sessions at once. Empty: unlimited on a TUN, 1024 on WireGuard.",
@@ -671,6 +671,7 @@
       "wireguardChainKeepalive": "With a chain to peers, every peer needs a keepalive above 0.",
       "wireguardFamilies": "At most one interface address per family: one IPv4 and one IPv6.",
       "tunDeviceRequired": "On Linux a TUN needs a device name and an address.",
+      "resourceTcpMemoryBuffers": "Room for at least 4 TCP buffers: {min} bytes or more, or set a smaller TCP buffer.",
       "tunIcmpNeedsTcp": "ICMP needs TCP. Turn ICMP off too, or turn TCP back on.",
       "tunOffload": "Segmentation offload needs a device shoes creates, without packet information.",
       "exit": {

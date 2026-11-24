@@ -42,7 +42,7 @@ async fn reaches_ready_with_fake_shoes() {
     assert_eq!(sup.status().state, ShoesState::Starting);
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
     let status = sup.status();
-    assert_eq!(status.version.as_deref(), Some("shoes 0.3.7"));
+    assert_eq!(status.version.as_deref(), Some("shoes 0.3.8"));
     assert!(status.pid.is_some());
     assert!(sup.recent_lines().contains(&"Servers ready".to_string()));
     sup.shutdown().await;
