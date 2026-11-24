@@ -21,7 +21,7 @@ import type {
 // mutates in place on `tick()` so snapshots and streams agree with each other.
 // Shapes were captured from shoes 0.3.7 (cfal/shoes).
 
-export const mockVersion: VersionInfo = { version: 'shoes 0.3.7', meta: false }
+export const mockVersion: VersionInfo = { version: 'shoes 0.3.8', meta: false }
 
 // The mock "process" logs at debug: the Logs view's debug level has lines,
 // and trace shows the "shoes is logging at debug" note.

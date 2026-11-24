@@ -66,7 +66,7 @@ Every error is JSON `{"message": "..."}`.
 | Method | Path | Response |
 |---|---|---|
 | GET | `/` | `{"hello":"shoes"}` |
-| GET | `/version` | `{"version":"shoes 0.3.7","meta":false}` |
+| GET | `/version` | `{"version":"shoes 0.3.8","meta":false}` |
 | GET | `/configs` | `{"mode":"rule","mode-list":["rule"],"log-level":"error"}`. Read-only; `log-level` is the process default. |
 | GET | `/proxies` | `{"proxies": {name: Proxy}}`: every catalog node, including `DIRECT` and `REJECT` |
 | GET | `/proxies/:name` | `Proxy` |

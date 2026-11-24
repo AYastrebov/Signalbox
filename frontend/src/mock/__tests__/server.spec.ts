@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe('mock controller', () => {
   it('reports the upstream version string', async () => {
-    expect((await call('/version')).body).toEqual({ version: 'shoes 0.3.7', meta: false })
+    expect((await call('/version')).body).toEqual({ version: 'shoes 0.3.8', meta: false })
   })
 
   it('switches a selector and rejects non-selectors and non-members', async () => {

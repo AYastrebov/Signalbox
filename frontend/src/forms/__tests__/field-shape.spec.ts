@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.7.json'
+import shoes from '../../../../schema/shoes-config.v0.3.8.json'
 import { knownKeys, renameKey, shapeOf, sourceKey, withKey } from '../field-shape'
 import { LISTENER_FIELDS } from '../registry'
 import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'

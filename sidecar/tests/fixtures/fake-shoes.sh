@@ -1,18 +1,18 @@
 #!/bin/sh
 # Stand-in for the shoes binary, driven by FAKE_SHOES_MODE.
-# As shoes 0.3.7: `-V` prints one line, `--version` three.
+# As shoes 0.3.8: `-V` prints one line, `--version` three.
 if [ "$1" = "-V" ]; then
   # Run through a symlink named shoes-version-hang, the probe never answers.
   if [ "${0##*/}" = "shoes-version-hang" ]; then
     exec sleep 100000
   fi
-  echo "shoes 0.3.7"
+  echo "shoes 0.3.8"
   exit 0
 fi
 if [ "$1" = "--version" ]; then
-  echo "shoes 0.3.7"
+  echo "shoes 0.3.8"
   echo "target: x86_64-unknown-linux-musl"
-  echo "compiler: rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  echo "compiler: rustc 1.100.0 (0ef1bc386 2026-11-09)"
   exit 0
 fi
 # Tests that run in parallel pass the mode as $1 instead of the environment.

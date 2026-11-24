@@ -1,17 +1,17 @@
-// Generates schema/shoes-config.v0.3.7.json, the JSON Schema the panel's YAML
+// Generates schema/shoes-config.v0.3.8.json, the JSON Schema the panel's YAML
 // editor uses for hints. The generator is the source of truth: edit it, never
 // the JSON, and regenerate with
 //
 //   node tools/gen-shoes-schema.mjs [output-path]
 //
-// The default output is schema/shoes-config.v0.3.7.json in this repo. The
+// The default output is schema/shoes-config.v0.3.8.json in this repo. The
 // schema follows the serde types in shoes' src/config/ at the tag below;
 // schema/README.md has the procedure for a new shoes version.
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SHOES_VERSION = '0.3.7'
+const SHOES_VERSION = '0.3.8'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const defaultOut = resolve(repoRoot, `schema/shoes-config.v${SHOES_VERSION}.json`)
 
@@ -69,12 +69,15 @@ defs.xhttpRange = {
   description: 'An integer or a "min-max" range string.',
   anyOf: [{ type: 'integer' }, { type: 'string' }],
 }
-defs.resourceLimits = {
+// TunResourceLimits (config/types/tun.rs). Since v0.3.8 the TCP buffer defaults to
+// 128 KiB on a TUN, while WireGuard keeps 32 KiB (`default_resource_limits`,
+// config/types/wireguard.rs), so each gets a def with its own default.
+const resourceLimits = (description, tcpBuffer) => ({
   type: 'object',
-  description: 'Userspace network stack limits (TUN and WireGuard).',
+  description,
   additionalProperties: false,
   properties: {
-    tcp_buffer_size: int('Per-connection TCP buffer size in bytes, 1024 to 16 MiB.', { default: 32768 }),
+    tcp_buffer_size: int(`Per-connection TCP buffer size in bytes, 1024 to 16 MiB; ${tcpBuffer / 1024} KiB by default.`, { default: tcpBuffer }),
     tcp_memory_bytes: nullable(int('Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size.')),
     max_tcp_connections: nullable(int('Maximum TCP connections. Omit for unlimited.', { minimum: 1 })),
     max_udp_sessions: nullable(int('Maximum UDP sessions. Omit for unlimited.', { minimum: 1 })),
@@ -82,7 +85,9 @@ defs.resourceLimits = {
     max_udp_destinations_per_session: nullable(int('Maximum UDP destinations per session. Omit for unlimited.', { minimum: 1 })),
     max_udp_queued_bytes: nullable(int('Shared outbound UDP payload allowance in bytes, at least 65535.')),
   },
-}
+})
+defs.resourceLimits = resourceLimits('Userspace network stack limits (WireGuard).', 32768)
+defs.tunResourceLimits = resourceLimits('Userspace network stack limits (TUN).', 131072)
 defs.h2mux = {
   type: ['object', 'null'],
   description: 'HTTP/2 multiplexing (sing-box h2mux) over this client.',
@@ -1253,7 +1258,7 @@ defs.tunEntry = discriminated('tun', {
     name: str('Label for this listener in the dashboard.'),
     sniff: bool('Sniff TLS SNI and HTTP Host to recover hostnames.', false),
     segmentation_offload: { type: ['boolean', 'null'], description: 'TCP segmentation offload; automatic for owned Linux devices.' },
-    resource_limits: ref('resourceLimits'),
+    resource_limits: ref('tunResourceLimits'),
     packet_information: { type: ['boolean', 'null'], description: 'The fd carries a 4-byte packet information header (iOS sockets).' },
     device_name: str('TUN device name, such as tun0 (Linux).'),
     device_fd: { type: 'integer', description: 'File descriptor of an existing TUN device (iOS, Android).' },
@@ -1383,6 +1388,7 @@ const protocolBranch = (def, name) => {
 const optionalFields = {
   // Shared shapes.
   resourceLimits: ['tcp_memory_bytes', 'max_tcp_connections', 'max_udp_sessions', 'max_udp_destinations', 'max_udp_destinations_per_session', 'max_udp_queued_bytes'],
+  tunResourceLimits: ['tcp_memory_bytes', 'max_tcp_connections', 'max_udp_sessions', 'max_udp_destinations', 'max_udp_destinations_per_session', 'max_udp_queued_bytes'],
   h2mux: ['max_connections', 'min_streams', 'max_streams'],
   xhttpLimits: ['max_sessions', 'max_pending_sessions', 'max_buffered_bytes', 'max_session_buffered_bytes', 'max_requests_per_session', 'max_requests', 'h2_connection_window_bytes'],
   dnsServerSpec: ['bootstrap_url', 'server_name'],

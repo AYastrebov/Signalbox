@@ -8,7 +8,7 @@
 | Language | TypeScript (strict) |
 | Bundler | Vite 8 |
 | Router | Vue Router 5 |
-| State | Pinia 3 (setup stores) |
+| State | Pinia 4 (setup stores) |
 | Tests | Vitest 5 + jsdom, `@vue/test-utils` |
 | Styling | Scoped CSS + CSS custom properties |
 | Fonts | IBM Plex Mono (data), Outfit with Onest for Cyrillic (display), bundled via Fontsource |
@@ -248,7 +248,7 @@ replaced (late `onclose` after a server switch, token resolved after unmount).
 
 ### Mock controller
 
-`mock/data.ts` simulates one upstream shoes 0.3.7 instance: four named
+`mock/data.ts` simulates one upstream shoes 0.3.8 instance: four named
 listeners (`reality`, `hy2`, `trojan`, `local-socks`), leaves plus `DIRECT`
 and `REJECT`, a Selector (`proxy`), a URLTest (`auto`) and a LoadBalance
 (`asia`) group, two Relay nodes (the selector's named two-hop member

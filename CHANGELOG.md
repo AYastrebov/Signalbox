@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The hub runs **shoes 0.3.8** (pinned with its SHA-256 sums), and the YAML editor's schema and the forms follow it. 0.3.8 adds no config keys. A TUN's TCP buffer now defaults to 128 KiB (WireGuard's stays 32 KiB), so a TUN that sets `tcp_memory_bytes` below 512 KiB without a `tcp_buffer_size` no longer passes `shoes check`. The forms now flag a TCP memory too small for four buffers, on a TUN or WireGuard, before the review.
+- The panel moves to Pinia 4.
+
 ### Fixed
 - A review no longer says a **new QUIC, WireGuard or TUN listener's sessions drop**: it has none yet. Only listeners running now (in the live config and `main.yaml`) are named.
 - The Listeners page names an **unnamed listener** as every other page does, by where it listens and its layers (`0.0.0.0:20010 · SOCKS5`), not the controller's `inbound-21`; its connections still count, and Adopt still says what the controller will call it.
