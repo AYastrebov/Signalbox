@@ -43,8 +43,8 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); milestone 3 ([27](specs/27-protocol-forms.md)), its move to shoes 0.3.7 ([28](specs/28-shoes-0.3.7.md)) and the first slice of sharing ([29](specs/29-share-links.md)) shipped in 0.4.0, and the panel API and MCP ([30](specs/30-panel-api.md), M7) in 0.4.1 (see above); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
-#### M4. Users · **XL** · spec to write
-A spike first, then user templates and placements, limits and their enforcement, and traffic history.
+#### M4. Users · **XL** · [spec](specs/31-users.md) (draft)
+The spike is done ([research](specs/research/users-on-stock-shoes.md)): stock shoes can tell users apart by listener, WebSocket path or SNI, and counts long connections right but short ones low. Then, in stages: users on a listener each with Share and expiry, usage, quotas, the shared path placement, and exact counts through an upstream change.
 
 #### M5. Sharing · **L** · spec to write
 Building on M5.0's link builder and QR: the formats it doesn't cover, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).
