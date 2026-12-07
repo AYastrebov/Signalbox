@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { amneziaRules, amneziaVersion, amneziaWarnings } from '../../forms/amnezia'
 import { mockHubFetch, resetMockHub } from '../hub'
 
 async function call(path: string, init?: RequestInit) {
@@ -480,6 +481,18 @@ describe('mock hub generators', () => {
     const enc = (await gen('vless-encryption')).body
     expect(enc.encryption).toMatch(/^mlkem768x25519plus\./)
     expect(enc.decryption).toMatch(/^mlkem768x25519plus\./)
+  })
+
+  it('makes an AmneziaWG set the forms accept, per version', async () => {
+    for (const version of [undefined, '2.0', '3.1'] as const) {
+      const res = await gen('amnezia-params', version ? { version } : undefined)
+      expect(res.status).toBe(200)
+      const block = (res.body as unknown as { amnezia: Record<string, unknown> }).amnezia
+      expect(amneziaRules(block, 'a')).toEqual([])
+      expect(amneziaWarnings(block, true)).toEqual([])
+      expect(amneziaVersion(block)).toBe(version ?? '2.0')
+    }
+    expect((await gen('amnezia-params', { version: '1.0' })).status).toBe(422)
   })
 
   it('derives a Reality public key and refuses malformed private keys', async () => {

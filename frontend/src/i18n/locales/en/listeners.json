@@ -56,7 +56,8 @@
       "move": "Move {name}",
       "delete": "Delete {name}",
       "toYaml": "Move {name} to the YAML editor",
-      "adopt": "Adopt {name}"
+      "adopt": "Adopt {name}",
+      "newConfigs": "This listener's one client needs a new config: the old one stops working. | All {count} clients of this listener need new configs: the old ones stop working."
     },
     "addDialog": {
       "title": "Add a listener",
@@ -91,7 +92,9 @@
       "anytls": "AnyTLS",
       "socks5": "SOCKS5",
       "http": "HTTP",
-      "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together."
+      "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together.",
+      "amneziawg": "AmneziaWG",
+      "amneziawgNote": "Add a peer for your first client below: shoes needs at least one. Let this listener's UDP port through the host's firewall."
     },
     "share": {
       "title": "Share {name}",

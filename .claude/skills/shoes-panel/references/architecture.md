@@ -84,11 +84,15 @@ frontend/src/
 │   │                                DNS_PROTOCOLS, fake IP), certificates.ts (sources by type, ACME challenge, PEM) and
 │   │                                global.ts (GLOBAL_LIMIT_FIELDS with unit and range, the cache), nested.ts (the
 │   │                                `fields` of nested groups: tcp_settings, h2mux, XHTTP limits and pool, resource
-│   │                                and encryption limits, Trojan's Shadowsocks layer, users); coverage test (walks
+│   │                                and encryption limits, Trojan's Shadowsocks layer, users, AmneziaWG and Phobos); coverage test (walks
 │   │                                every def from $defs/entry; COVERAGE_EXCEPTIONS lists what stays YAML)
 │   ├── rules.ts                     fieldRules(), effectiveTransport(), FieldProblem, problemId
 │   ├── exit-rules.ts                Client, client group and chain checks (clientRules, clientGroupRules, chainRules),
 │   │                                groupReferences (what uses a group, from every source)
+│   ├── amnezia.ts                   An `amnezia` or `phobos` block: what shoes refuses, warnings, plain or which version
+│   ├── guard.ts                     splitGuard/withGuard: the block rule ahead of a listener's routing (addresses clients can't reach)
+│   ├── wireguard.ts                 nextPeerAddress, freeTunnel
+│   ├── wireguard-clients.ts         clientsNeedingConfigs: how many clients a listener's change leaves with a dead config
 │   ├── masks.ts                     readMasks/writeMasks: a rule's Match as conditions (all/any/not hold conditions) or Match as YAML; no-op saves byte-equal
 │   ├── secrets.ts                   isSecret (the one secret rule: registry secret widgets and generators, PEM data, inline keys),
 │   │                                maskSecrets (the review diff's "[hidden N]" mask, both sides); loaded lazily by ReviewDialog

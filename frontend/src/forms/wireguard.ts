@@ -1,4 +1,5 @@
-// Helpers for the WireGuard server form: the next free IPv4 tunnel address for a new peer.
+// Helpers for the WireGuard server form: a free IPv4 network for a new listener, and the next free
+// tunnel address in it for a new peer.
 
 const toInt = (ip: string): number | null => {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip.trim())
@@ -37,4 +38,22 @@ export function nextPeerAddress(interfaceAddresses: unknown, peers: unknown): st
   // Skip the network and broadcast addresses.
   for (let n = network + 1; n < network + size - 1; n++) if (!used.has(n)) return `${toIp(n)}/32`
   return null
+}
+
+/** The server's address in the first 10.77.x.0/24 that overlaps none of `used` (addresses in CIDR). */
+export function freeTunnel(used: string[]): string {
+  const taken = used.flatMap((u) => {
+    const c = cidr(u)
+    if (!c) return []
+    const size = 2 ** (32 - c.prefix)
+    const from = Math.floor(c.ip / size) * size
+    return [[from, from + size - 1]]
+  })
+  const first = toInt('10.77.0.0')!
+  for (let n = 0; n < 256; n++) {
+    const from = first + n * 256
+    if (!taken.some(([a, b]) => a <= from + 255 && from <= b)) return `${toIp(from + 1)}/24`
+  }
+  // All taken (or 10/8 whole): the operator picks another, and the form shows this one.
+  return '10.77.0.1/24'
 }

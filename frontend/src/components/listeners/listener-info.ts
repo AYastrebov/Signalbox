@@ -1,5 +1,6 @@
 // What the Listeners page derives from `GET entries` rows: render order, the controller's
 // default names, protocol layers, addresses and ports, names in use and rule groups.
+import { isPlain } from '../../forms/amnezia'
 import { entryToYaml } from '../../forms/entry-yaml'
 import { inlineClientNames } from '../../forms/exit-rules'
 import type { EntryRow, ManagedEntry } from '../../types/hub'
@@ -101,7 +102,7 @@ export function layers(entry: Obj | null): string {
       p = isObj(first) ? first.protocol : undefined
       continue
     }
-    outer.push(LAYER_NAMES[type] ?? type)
+    outer.push(type === 'wireguard' && isObj(p.amnezia) && !isPlain(p.amnezia) ? 'AmneziaWG' : (LAYER_NAMES[type] ?? type))
     if (p.vision === true) vision = true
     p = p.protocol
   }
@@ -164,6 +165,17 @@ export function entryRanges(r: EntryRow): Array<[number, number]> {
 
 /** Port ranges other listeners and the controller hold, in any source. */
 export const rangesInUse = (rows: EntryRow[], except?: string) => rows.filter((r) => !except || rowKey(r) !== except).flatMap(entryRanges)
+
+/** The tunnel networks of every WireGuard listener and TUN, in any source: a new listener's must be another. */
+export function networksInUse(rows: EntryRow[]): string[] {
+  return rows.flatMap((r) => {
+    const e = r.entry
+    if (!e) return []
+    const list = r.kind === 'tun' ? e.address : isObj(e.protocol) && e.protocol.type === 'wireguard' ? e.protocol.addresses : []
+    // A TUN's address has its netmask beside it: the /24 the panel gives one.
+    return (Array.isArray(list) ? list : [list]).filter((a): a is string => typeof a === 'string').map((a) => (a.includes('/') ? a : `${a}/24`))
+  })
+}
 
 /** Control names other entries define (servers' and TUNs' `name`, `client_group`, inline clients' `name`), for the form's name check. */
 export function namesInUse(rows: EntryRow[], except?: string): string[] {

@@ -1,6 +1,7 @@
 // The small mappings that sit under one field of a listener, a protocol or a TUN: TCP options,
 // H2mux, the XHTTP limits and pool, the userspace stack's limits, VLESS encryption limits, the
-// Shadowsocks layer inside Trojan, and the AnyTLS and NaiveProxy user lists. Each is a field
+// Shadowsocks layer inside Trojan, the AnyTLS and NaiveProxy user lists, and AmneziaWG and Phobos on
+// WireGuard. Each is a field
 // whose `fields` FieldGroup renders as a nested group (SubgroupField.vue), so the coverage test
 // can check every key under it. Facts from shoes v0.3.7, paths under src/.
 import { main } from './fields'
@@ -93,4 +94,51 @@ export const NAIVE_USER_FIELDS: FieldSpec[] = [
   main('name', { label: 'userName', help: true }),
   main('username', { label: 'naiveUsername', help: true }),
   main('password', { widget: 'secret', label: 'userPassword', help: true }),
+]
+
+/**
+ * `amnezia` on a WireGuard listener or exit (AmneziaSettings, config/types/wireguard_obfuscation.rs
+ * at panel-0.3.8-1). AmneziaFields.vue renders them in the groups of AMNEZIA_GROUPS. Labels carry
+ * the `.conf` name of each value, for an operator matching an existing server.
+ */
+const amnezia = (key: string, o: { widget?: 'range' | 'secret'; help?: boolean } = {}) => main(key, { ...o, label: `amnezia.${key.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}` })
+
+export const AMNEZIA_GROUPS: Array<{ id: 'junk' | 'headers' | 'signatures' | 'v3'; fields: FieldSpec[] }> = [
+  { id: 'junk', fields: [amnezia('jc'), amnezia('jmin'), amnezia('jmax')] },
+  {
+    id: 'headers',
+    fields: [
+      ...['s1', 's2', 's3'].map((k) => amnezia(k)),
+      amnezia('s4', { help: true }),
+      ...['h1', 'h2', 'h3', 'h4'].map((k) => amnezia(k, { widget: 'range' })),
+    ],
+  },
+  { id: 'signatures', fields: ['i1', 'i2', 'i3', 'i4', 'i5'].map((k) => amnezia(k)) },
+  {
+    id: 'v3',
+    fields: [
+      amnezia('header_protection_key', { widget: 'secret', help: true }),
+      amnezia('random_trailers', { help: true }),
+      amnezia('content_padding_addition', { widget: 'range', help: true }),
+      ...['rekey_after_time', 'rekey_timeout', 'reject_after_time', 'keepalive_timeout', 'max_handshake_attempts'].map((k) => amnezia(k, { widget: 'range' })),
+      amnezia('disable_cookies', { help: true }),
+    ],
+  },
+]
+
+export const AMNEZIA_FIELDS: FieldSpec[] = AMNEZIA_GROUPS.flatMap((g) => g.fields)
+
+/**
+ * A WireGuard exit's `phobos` (PhobosSettings, same file): the client of a Phobos proxy. shoes has
+ * no server side. `key` is masked here and hidden in diffs by its path (forms/secrets.ts): under
+ * any other key it is a certificate's key file.
+ */
+export const PHOBOS_FIELDS: FieldSpec[] = [
+  main('key', { widget: 'masked', label: 'phobosKey', help: true }),
+  main('masking', { label: 'phobosMasking', help: true }),
+  main('max_dummy', { label: 'phobosMaxDummy', help: true }),
+  main('obfuscate_bytes', { label: 'phobosObfuscateBytes', help: true }),
+  main('media_pt', { label: 'phobosMediaPt', help: true }),
+  main('media_ssrc', { label: 'phobosMediaSsrc', help: true }),
+  main('media_clock', { label: 'phobosMediaClock', help: true }),
 ]

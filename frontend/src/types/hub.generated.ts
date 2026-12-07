@@ -13,6 +13,32 @@ export interface AdoptBody {
   message?: string | null
 }
 
+/**
+ * A generated `amnezia` block, under shoes' key names.
+ *
+ * `content_padding_addition` is never set (it costs about 22% of the download speed), nor
+ * `disable_cookies`.
+ */
+export interface AmneziaParams {
+  /** An inclusive range, `lo-hi`. */
+  h1: string
+  h2: string
+  h3: string
+  h4: string
+  /** 3.1 only: base64 of 32 random bytes. */
+  header_protection_key?: string | null
+  i1: string
+  jc: number
+  jmax: number
+  jmin: number
+  /** 3.1 only. */
+  random_trailers?: boolean | null
+  s1: number
+  s2: number
+  s3: number
+  s4: number
+}
+
 /** An apply's result: a revision outcome, or `unchanged` when nothing was written. */
 export type ApplyOutcome = 'pending' | 'applied' | 'unconfirmed' | 'check_failed' | 'rejected' | 'failed_restored' | 'interrupted' | 'unchanged'
 
@@ -103,6 +129,8 @@ export interface GenerateOptions {
   mode?: string | null
   private_key?: string | null
   rtt?: string | null
+  /** `amnezia-params`: `2.0` (the default) or `3.1`. */
+  version?: string | null
 }
 
 /** What a generator made, serialized as the variant's fields (snake_case). */
@@ -128,6 +156,8 @@ export type Generated = {
   public_key: string
 } | {
   short_id: string
+} | {
+  amnezia: AmneziaParams
 }
 
 /**

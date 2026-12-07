@@ -1,0 +1,76 @@
+[
+  {
+    "client_group": "awg2",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "awg2-1",
+            "address": "203.0.113.19:51820",
+            "protocol": {
+              "type": "wireguard",
+              "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+              "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+              "addresses": [
+                "10.8.0.2/32"
+              ],
+              "amnezia": {
+                "jc": 4,
+                "jmin": 40,
+                "jmax": 80,
+                "s1": 20,
+                "s2": 130,
+                "s3": 12,
+                "s4": 12,
+                "h1": "100-200",
+                "h2": "300-400",
+                "h3": 500,
+                "h4": "700-800",
+                "i1": "<b 0xc300><r 8><t>"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "client_group": "awg3",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "awg3-1",
+            "address": "203.0.113.20:51820",
+            "protocol": {
+              "type": "wireguard",
+              "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+              "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+              "addresses": [
+                "10.8.0.2/32"
+              ],
+              "amnezia": {
+                "jc": 4,
+                "jmin": 40,
+                "jmax": 80,
+                "s1": 14,
+                "s2": 14,
+                "s3": 14,
+                "s4": 14,
+                "h1": "100-200",
+                "h2": "300-400",
+                "h3": 500,
+                "h4": "700-800",
+                "i1": "<b 0xc300><r 8><t>",
+                "header_protection_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+                "rekey_after_time": "100-140",
+                "random_trailers": true,
+                "disable_cookies": true
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

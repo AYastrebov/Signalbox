@@ -38,7 +38,7 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone gets its own numbered spec, issue and PR. Milestones 1, 2, 3, 5.0 and 7 are above. What's left, in order:
 
-#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (draft)
+#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (stage 1 of 4 built)
 Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Then the fork learns to change clients without interrupting the others, and to count each one's traffic, which M4 builds on. Last, importing existing `.conf` files.
 
 #### M4. Users · **XL** · [spec](specs/31-users.md) (draft)

@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import shoes from '../../../../schema/shoes-config.panel-0.3.8-1.json'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
+import { amneziaVersion } from '../amnezia'
+import { splitGuard } from '../guard'
 import { FIRST_FREE_PORT, freeName, freePort, PRESETS, presetById } from '../presets'
-import type { Generators } from '../registry'
+import type { Generators, PresetContext } from '../registry'
 import { fieldRules } from '../rules'
 import { validateEntry } from '../validate'
 
@@ -22,7 +24,7 @@ function fakeGenerators(): Generators & { calls: string[] } {
   const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`
   return {
     calls,
-    async generate(kind, body): Promise<Record<string, string>> {
+    async generate(kind: string, body?: object) {
       calls.push(kind)
       switch (kind) {
         case 'reality-keypair':
@@ -36,14 +38,19 @@ function fakeGenerators(): Generators & { calls: string[] } {
           if (cipher !== '2022-blake3-aes-256-gcm') throw new Error(`unexpected cipher ${cipher}`)
           return { password: btoa('0123456789abcdef0123456789abcdef') }
         }
+        case 'wireguard-keypair':
+          return { private_key: btoa('0123456789abcdef0123456789abcdef'), public_key: 'p' }
+        case 'amnezia-params':
+          // A set the hub's generator could have drawn (sidecar/src/amnezia.rs, version 2.0).
+          return { amnezia: { jc: 5, jmin: 60, jmax: 140, s1: 37, s2: 88, s3: 21, s4: 14, h1: '104729-1104729', h2: '600000000-601000000', h3: '1200000000-1201000000', h4: '1900000000-1901000000' } }
         default:
           throw new Error(`unexpected generator ${kind}`)
       }
     },
-  }
+  } as unknown as Generators & { calls: string[] }
 }
 
-const ctx = { usedPorts: [] as number[], existingNames: [] as string[] }
+const ctx: PresetContext = { usedPorts: [], usedNetworks: [], existingNames: [] }
 const build = (id: string, c = ctx) => presetById(id)!.build(fakeGenerators(), c) as Promise<Obj>
 
 /** The object of an entry that needs a TLS identity from the operator, if any. */
@@ -53,12 +60,12 @@ function identityHolder(entry: Obj): Obj | null {
 }
 
 describe('PRESETS', () => {
-  it('has the stage 1 presets, in order', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(['vless-reality-vision', 'hysteria2', 'tuic', 'trojan-tls', 'ss2022', 'anytls', 'socks5', 'http'])
+  it('lists the presets in order', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual(['vless-reality-vision', 'amneziawg', 'hysteria2', 'tuic', 'trojan-tls', 'ss2022', 'anytls', 'socks5', 'http'])
   })
 
   for (const preset of PRESETS) {
-    it(`${preset.id}: the schema and the field rules accept it, but for the certificate it can't invent`, async () => {
+    it(`${preset.id}: the schema and the field rules accept it, but for the certificate or client it can't invent`, async () => {
       const entry = await build(preset.id)
       expect(validateEntry(entry)).toEqual([])
       const rules = fieldRules(entry)
@@ -67,6 +74,12 @@ describe('PRESETS', () => {
         expect(rules.map((p) => p.messageKey)).toEqual(['forms.problem.identityMissing'])
         const holder = identityHolder(entry)!
         Object.assign(holder, { cert: 'cert.pem', key: 'key.pem' })
+        expect(fieldRules(entry)).toEqual([])
+        expect(validateEntry(entry)).toEqual([])
+      } else if (preset.peers) {
+        // shoes refuses a WireGuard server without a client, and a client's key is its own to make.
+        expect(rules.map((p) => p.messageKey)).toEqual(['forms.problem.wireguardPeers'])
+        entry.protocol.peers.push({ public_key: btoa('fedcba9876543210fedcba9876543210'), allowed_ips: ['10.77.0.2/32'] })
         expect(fieldRules(entry)).toEqual([])
         expect(validateEntry(entry)).toEqual([])
       } else {
@@ -99,6 +112,15 @@ describe('PRESETS', () => {
     }
   })
 
+  it('amneziawg has its own key and values, on a free tunnel, with private networks out of reach', async () => {
+    const gen = fakeGenerators()
+    const entry = (await presetById('amneziawg')!.build(gen, { ...ctx, usedNetworks: ['10.77.0.0/23'] })) as Obj
+    expect(gen.calls.sort()).toEqual(['amnezia-params', 'wireguard-keypair'])
+    expect(entry.protocol).toMatchObject({ type: 'wireguard', addresses: ['10.77.2.1/24'], mtu: 1280, peers: [] })
+    expect(amneziaVersion(entry.protocol.amnezia)).toBe('2.0')
+    expect(splitGuard(entry.rules)).toEqual({ guard: 'private', rest: ['allow-all-direct'] })
+  })
+
   it('asks the generators for its keys and IDs', async () => {
     const gen = fakeGenerators()
     await presetById('vless-reality-vision')!.build(gen, ctx)
@@ -116,7 +138,7 @@ describe('PRESETS', () => {
     expect(freePort([[10000, 30000]])).toBe(30001)
     expect(freePort([[20005, 20010], 20000, [19990, 20003]])).toBe(20004)
     expect(freeName('http', ['http', 'http-2'])).toBe('http-3')
-    const entry = await build('http', { usedPorts: [20000, 20001], existingNames: ['http'] })
+    const entry = await build('http', { ...ctx, usedPorts: [20000, 20001], existingNames: ['http'] })
     expect(entry.address).toBe('0.0.0.0:20002')
     expect(entry.name).toBe('http-2')
   })

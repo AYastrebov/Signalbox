@@ -1,6 +1,7 @@
 // Cross-field rules a form enforces up front, from specs/research/shoes-config-model.md §8
 // (the table is cited per rule) and shoes-protocols.md. The JSON Schema covers shapes; these
 // are the checks it can't express. Every rule treats an alias as its canonical key.
+import { amneziaRules } from './amnezia'
 import { earlyDataRules } from './early-data'
 import { identityRules } from './certificate-rules'
 import { protocolSpec } from './registry'
@@ -269,6 +270,9 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
   if (Array.isArray(p.addresses) && p.addresses.length === 0) out.push({ path: 'protocol.addresses', messageKey: msg('wireguardAddresses') })
   if (typeof p.mtu === 'number' && (p.mtu < 1280 || p.mtu > 1420)) out.push({ path: 'protocol.mtu', messageKey: msg('wireguardMtu') })
   resourceLimitsRules(p.resource_limits, 'protocol.resource_limits', out)
+  out.push(...amneziaRules(p.amnezia, 'protocol.amnezia'))
+  // shoes has no Phobos server (wireguard.rs:273 at panel-0.3.8-1).
+  if (present(p.phobos)) out.push({ path: 'protocol.phobos', messageKey: msg('amnezia.phobosServer') })
   if (chain && present(p.bind_interface)) out.push({ path: 'protocol.bind_interface', messageKey: msg('wireguardChainBind') })
   if (Array.isArray(p.peers)) {
     p.peers.forEach((peer, i) => {

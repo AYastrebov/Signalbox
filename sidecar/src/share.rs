@@ -686,22 +686,22 @@ mod tests {
                 format!("http://user:{UUID1}@vpn.example.com:20000#http"),
             ),
         ];
-        for (name, uri) in golden {
-            assert_eq!(uris(&preset(name), &r), vec![uri], "{name}");
+        for (name, uri) in &golden {
+            assert_eq!(uris(&preset(name), &r), vec![uri.clone()], "{name}");
         }
+        // AmneziaWG clients take a config, not a link (spec 32, stage 2).
+        let shared = share(&preset("amneziawg"), &r).unwrap();
+        assert!(shared.links.is_empty());
+        assert_eq!(shared.unsupported[0].reason, "no_link_format");
         assert_eq!(
             std::fs::read_dir(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets")
             )
             .unwrap()
             .count(),
-            golden_count(),
+            golden.len() + 1,
             "a preset without a golden link"
         );
-    }
-
-    fn golden_count() -> usize {
-        8
     }
 
     #[test]

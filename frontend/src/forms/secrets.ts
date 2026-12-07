@@ -6,8 +6,7 @@
 // keys) or with a `generate` widget whose generator makes a secret (private keys, the ML-DSA-65
 // seed, the Shadowsocks 2022 password, user UUIDs, VLESS `decryption`). UUIDs count: a VLESS,
 // VMess or TUIC `user_id`/`uuid` is what a client authenticates with. Beside the registry, the
-// rule names a PEM entry's `data` (it may hold a private key), the controller `secret`, AmneziaWG's
-// `header_protection_key`, Phobos's `key` (only under `phobos`: elsewhere `key` is a file), and any
+// rule names a PEM entry's `data` (it may hold a private key), the controller `secret`, Phobos's `key` (only under `phobos`: elsewhere `key` is a file), and any
 // string holding a PEM private key (an inline `key`). A `url` is secret when it carries
 // credentials or a query (a remote rule source's list URL often holds a token there). Public
 // keys, short IDs and VLESS `encryption` (the client's public half) are not secret.
@@ -81,11 +80,8 @@ function topLevelLists(): FieldSpec[][] {
 export const isSecretField = (f: FieldSpec) =>
   f.widget === 'secret' || (f.widget === 'generate' && !!f.generate && SECRET_GENERATORS.has(f.generate))
 
-/**
- * Secrets with no form field: the controller's bearer secret (`clash_api` entries) and
- * AmneziaWG's header protection key.
- */
-const EXTRA_KEYS = ['secret', 'header_protection_key']
+/** A secret with no form field: the controller's bearer secret (`clash_api` entries). */
+const EXTRA_KEYS = ['secret']
 
 /** The keys whose values are secret wherever they sit, from the registry plus EXTRA_KEYS. */
 export const SECRET_KEYS: ReadonlySet<string> = new Set([
