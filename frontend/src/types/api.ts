@@ -221,10 +221,26 @@ export interface Connection {
   notes?: ConnectionNote[]
 }
 
+/**
+ * A WireGuard listener's client: its bytes since shoes started, in open and closed connections,
+ * and when it last shook hands. One that has done neither isn't listed.
+ */
+export interface PeerTotals {
+  /** The listener, as `inboundName` in its connections. */
+  inbound: string
+  publicKey: string
+  upload: number
+  download: number
+  /** RFC 3339 UTC. */
+  lastHandshake?: string
+}
+
 /** GET /connections snapshot and every /connections stream frame. */
 export interface ConnectionsResponse {
   downloadTotal: number
   uploadTotal: number
   connections: Connection[]
   memory: number
+  /** Only the fork's shoes, which the hub runs, has it. */
+  shoesPeerTotals?: PeerTotals[]
 }

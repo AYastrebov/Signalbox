@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-1](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-1) from the owner's fork: upstream shoes plus AmneziaWG, Phobos and per-scope traffic totals. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
+Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-2](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-2) from the owner's fork: upstream shoes plus AmneziaWG, Phobos, WireGuard listeners that survive reloads, and traffic totals per scope and WireGuard peer. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
 
 Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 
@@ -38,8 +38,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone gets its own numbered spec, issue and PR. Milestones 1, 2, 3, 5.0 and 7 are above. What's left, in order:
 
-#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (stages 1 and 2 of 4 built)
-Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Then the fork learns to change clients without interrupting the others, and to count each one's traffic, which M4 builds on. Last, importing existing `.conf` files.
+#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (stages 1 to 3 of 4 built)
+Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. Last, importing existing `.conf` files.
 
 #### M4. Users · **XL** · [spec](specs/31-users.md) (draft)
 A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
@@ -62,8 +62,8 @@ The hub's shoes is the `panel` branch of the owner's fork, so a feature may need
 |---|---|---|
 | AmneziaWG and Phobos | M8 | in panel-0.3.8-1; cfal/shoes#275 |
 | Traffic totals per listener and scope | M4 | in panel-0.3.8-1; cfal/shoes#294 |
-| A reload that keeps WireGuard listeners running and changes their peers in place | M8, M4 | planned, spec 32 |
-| Traffic and last handshake per WireGuard peer | M8, M4 | planned, spec 32 |
+| A reload that keeps WireGuard listeners running and changes their peers in place | M8, M4 | in panel-0.3.8-2; not proposed yet |
+| Traffic and last handshake per WireGuard peer (`shoesPeerTotals`) | M8, M4 | in panel-0.3.8-2; not proposed yet |
 
 ## Phase 4 — Polish (P3, to be specced)
 

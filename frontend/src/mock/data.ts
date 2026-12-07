@@ -1,3 +1,4 @@
+import { mockPeerTotals } from './peers'
 import type {
   Configs,
   Connection,
@@ -301,6 +302,7 @@ export function mockConnections(): ConnectionsResponse {
     uploadTotal,
     downloadTotal,
     memory: rss,
+    shoesPeerTotals: mockPeerTotals(),
     connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains], notes: c.notes && [...c.notes] })),
   }
 }

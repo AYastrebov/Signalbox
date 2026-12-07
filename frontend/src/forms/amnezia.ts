@@ -1,6 +1,6 @@
 // AmneziaWG and Phobos on a WireGuard listener or exit (specs/32-amneziawg.md, stage 1): the
 // checks shoes makes, and warnings for what it accepts and shouldn't be used. Facts are from
-// shoes panel-0.3.8-1 (config/types/wireguard_obfuscation.rs) and the gotatun it builds on
+// shoes panel-0.3.8-2 (config/types/wireguard_obfuscation.rs) and the gotatun it builds on
 // (amnezia/config.rs, amnezia/cps.rs, phobos/codec.rs).
 import type { FieldProblem } from './rules'
 

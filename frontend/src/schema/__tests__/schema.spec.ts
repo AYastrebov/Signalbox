@@ -37,7 +37,7 @@ describe('shoes config schema', () => {
   })
 
   it('has every example from the shoes release', () => {
-    // panel-0.3.8-1 ships 65: upstream 0.3.8's 62, two for AmneziaWG and one for Phobos.
+    // panel-0.3.8-2 ships 65: upstream 0.3.8's 62, two for AmneziaWG and one for Phobos.
     expect(fixtures.length).toBeGreaterThanOrEqual(65)
   })
 

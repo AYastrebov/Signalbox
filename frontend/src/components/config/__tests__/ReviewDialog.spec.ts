@@ -53,7 +53,7 @@ describe('ReviewDialog', () => {
     expect(w.find('.diff-stub').text()).toBe('a: 1\n=>a: 2')
     expect(w.text()).toContain('Custom entries')
     expect(w.find('[data-test="impact"]').text()).toBe(
-      'Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.',
+      'Applying reloads shoes. TCP and WireGuard listeners on unchanged addresses keep their connections.',
     )
     await w.find('[data-test="message"]').setValue('  open 2083  ')
     await w.find('[data-test="confirm"]').trigger('click')

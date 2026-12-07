@@ -3,6 +3,7 @@ import { customItems, entryKind } from '../forms/custom-items'
 import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
 import { nextPeerAddress } from '../forms/wireguard'
+import { provideMockPeers } from './peers'
 import type {
   ApplyResult,
   CheckResult,
@@ -285,7 +286,7 @@ function view(): ConfigView {
     rendered_yaml: rendered(liveManaged(), state.customYaml),
     main_yaml: MAIN_YAML,
     drift: state.drift,
-    schema_version: 'panel-0.3.8-1',
+    schema_version: 'panel-0.3.8-2',
   }
 }
 
@@ -426,7 +427,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')
   if (route === '/config/drift/overwrite' && method === 'POST') return resolveDrift('overwrite')
   if (route === '/config/schema' && method === 'GET') {
-    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-1.json')).default
+    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-2.json')).default
     return json(200, schema)
   }
   const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
@@ -829,6 +830,8 @@ const peersOf = (entry: unknown): Array<Record<string, any>> => {
   return p.type === 'wireguard' && Array.isArray(p.peers) ? p.peers : []
 }
 const isWireguard = (entry: unknown) => isObject(entry) && 'address' in entry && isObject(entry.protocol) && entry.protocol.type === 'wireguard'
+
+provideMockPeers(() => entriesView().rows.flatMap((r) => (isWireguard(r.entry) && r.enabled !== false ? peersOf(r.entry).map((p) => ({ inbound: r.name ?? '', publicKey: String(p.public_key) })) : [])))
 
 /** `/wireguard-clients` (spec 32, sidecar/src/http/clients.rs): the list, one more client for an entry, and a rename. */
 function clientsRoute(method: string, init: RequestInit): Response {

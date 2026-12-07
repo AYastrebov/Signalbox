@@ -54,9 +54,10 @@ const CACHE_FILE_KEY: &str = "cache_file_path";
 /// whether it's added, changed or removed. One per config, so no identity.
 const GLOBAL_KEYS: &[&str] = &["global_settings", "global_limits"];
 const RULE_CACHE_DIR_KEY: &str = "rule_cache_dir";
-/// Protocol types that run on QUIC/UDP or WireGuard, which a reload cannot
-/// carry over.
-const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5", "wireguard"];
+/// The global setting a running WireGuard listener can't change.
+const WIREGUARD_BUFFER_KEY: &str = "wireguard_socket_buffer";
+/// Protocol types that run on QUIC/UDP, which a reload cannot carry over.
+const DROPPING_TYPES: &[&str] = &["hysteria2", "hy2", "tuic", "tuicv5"];
 
 /// The top-level items, with scalars read as shoes reads them.
 fn entries(text: &str) -> Vec<MarkedYamlOwned> {
@@ -152,11 +153,52 @@ fn drops(entry: &MarkedYamlOwned) -> bool {
     if is_tun(entry) {
         return true;
     }
-    let ty = get(entry, "protocol").and_then(|p| match &p.data {
+    protocol_type(entry).is_some_and(|t| DROPPING_TYPES.contains(&t.as_str()))
+}
+
+fn protocol_type(entry: &MarkedYamlOwned) -> Option<String> {
+    let p = get(entry, "protocol")?;
+    match &p.data {
         YamlDataOwned::Mapping(_) => get(p, "type").and_then(scalar),
         _ => scalar(p),
-    });
-    ty.is_some_and(|t| DROPPING_TYPES.contains(&t.as_str()))
+    }
+}
+
+fn is_wireguard(entry: &MarkedYamlOwned) -> bool {
+    protocol_type(entry).as_deref() == Some("wireguard")
+}
+
+/// What of a WireGuard listener a reload can't change while it runs: all but
+/// its peers, name, rules, DNS and sniffing (`EndpointRuntime::can_become` in
+/// src/wireguard/reload.rs at
+/// panel-0.3.8-2). `None` when it never survives one.
+fn wireguard_device(entry: &MarkedYamlOwned) -> Option<String> {
+    let p = get(entry, "protocol").filter(|_| is_wireguard(entry))?;
+    let YamlDataOwned::Mapping(map) = &p.data else {
+        return None;
+    };
+    if get(p, "peer_client_chain").is_some() {
+        return None;
+    }
+    let mut parts: Vec<String> = map
+        .iter()
+        .filter(|(k, _)| scalar(k).as_deref() != Some("peers"))
+        .map(|(k, v)| format!("{}:{}", canon(k), canon(v)))
+        .collect();
+    parts.sort();
+    for key in ["address", "addresses", "bind_interface"] {
+        parts.push(get(entry, key).map_or_else(String::new, canon));
+    }
+    Some(parts.join("\n"))
+}
+
+/// The WireGuard socket buffer of the global settings in `text`.
+fn wireguard_buffer(text: &str) -> Option<String> {
+    let entries = entries(text);
+    let mut globals = entries
+        .iter()
+        .flat_map(|e| GLOBAL_KEYS.iter().filter_map(|key| get(e, key)));
+    globals.find_map(|g| get(g, WIREGUARD_BUFFER_KEY).map(canon))
 }
 
 /// Record every `fake_ip` mapping's startup-only keys, wherever it sits.
@@ -251,9 +293,16 @@ fn restart_values(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-fn dropped_labels(text: &str, out: &mut BTreeSet<String>) {
+/// Adds the listeners of `text` that drop their sessions. A WireGuard listener
+/// keeps them when `kept` has its device.
+fn dropped_labels(text: &str, kept: &BTreeSet<String>, out: &mut BTreeSet<String>) {
     for (i, entry) in entries(text).iter().enumerate() {
-        if drops(entry) {
+        let dropped = if is_wireguard(entry) {
+            wireguard_device(entry).is_none_or(|d| !kept.contains(&d))
+        } else {
+            drops(entry)
+        };
+        if dropped {
             out.insert(label(entry, i));
         }
     }
@@ -271,17 +320,26 @@ pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact
             downloads: false,
         };
     }
-    // A reload drops the sessions of the listeners running now: the old
-    // text's and main.yaml's. One only the new text has has none yet.
-    let mut dropped = BTreeSet::new();
-    for text in [old_rendered, main_yaml] {
-        dropped_labels(text, &mut dropped);
-    }
     let kind = if restart_values(old_rendered) != restart_values(new_rendered) {
         ImpactKind::Restart
     } else {
         ImpactKind::Reload
     };
+    // The WireGuard listeners a reload leaves running.
+    let mut kept = BTreeSet::new();
+    if kind == ImpactKind::Reload
+        && wireguard_buffer(old_rendered) == wireguard_buffer(new_rendered)
+    {
+        for text in [new_rendered, main_yaml] {
+            kept.extend(entries(text).iter().filter_map(wireguard_device));
+        }
+    }
+    // A reload drops the sessions of the listeners running now: the old
+    // text's and main.yaml's. One only the new text has has none yet.
+    let mut dropped = BTreeSet::new();
+    for text in [old_rendered, main_yaml] {
+        dropped_labels(text, &kept, &mut dropped);
+    }
     Impact {
         kind,
         dropped: dropped.into_iter().collect(),
@@ -337,10 +395,66 @@ mod tests {
         }
     }
 
+    fn wg(name: &str, device: &str, peers: &str) -> String {
+        format!(
+            "- name: {name}\n  address: 0.0.0.0:51820\n  protocol:\n    type: wireguard\n    private_key: k\n{device}    peers: [{peers}]\n"
+        )
+    }
+
     #[test]
-    fn wireguard_dropped() {
-        let s = "- name: wg\n  address: 0.0.0.0:51820\n  protocol:\n    type: wireguard\n";
-        assert_eq!(run(s, A).dropped, vec!["wg"]);
+    fn wireguard_survives_changes_around_it() {
+        let old = wg("wg", "    mtu: 1408\n", "a");
+        let survives = |new: &str| {
+            let i = run(&old, new);
+            assert_eq!(i.kind, ImpactKind::Reload);
+            assert!(i.dropped.is_empty(), "{new}");
+        };
+        survives(&wg("wg", "    mtu: 1408\n", "a, b"));
+        survives(&wg("renamed", "    mtu: 1408\n", "b"));
+        survives(&format!("{A}{old}"));
+        survives(&format!("{old}  rules: allow-all-direct\n"));
+        survives(&old.replace(
+            "    mtu: 1408\n    peers: [a]\n",
+            "    peers: [a]\n    mtu: 1408\n",
+        ));
+    }
+
+    #[test]
+    fn wireguard_dropped_when_its_device_changes_or_goes() {
+        let old = wg("wg", "", "a");
+        for new in [
+            A.to_string(),
+            wg("wg", "    mtu: 1300\n", "a"),
+            wg("wg", "    amnezia:\n      jc: 4\n", "a"),
+            old.replace("51820", "51821"),
+            old.replace("private_key: k", "private_key: other"),
+        ] {
+            assert_eq!(run(&old, &new).dropped, vec!["wg"], "{new}");
+        }
+        let chained = wg("wg", "    peer_client_chain: direct\n", "a");
+        assert_eq!(run(&chained, &format!("{A}{chained}")).dropped, vec!["wg"]);
+    }
+
+    #[test]
+    fn wireguard_dropped_when_shoes_restarts_or_its_buffer_changes() {
+        let old = wg("wg", "", "a");
+        let main = wg("main", "", "b");
+        let restart = format!("{old}- cache_file_path: /tmp/a.json\n");
+        assert_eq!(impact(&old, &restart, &main).dropped, vec!["main", "wg"]);
+        for global in GLOBAL_KEYS {
+            let set = |v: &str| format!("{old}- {global}:\n    {v}\n");
+            let buffer = set("wireguard_socket_buffer: 4194304");
+            assert_eq!(impact(&old, &buffer, &main).dropped, vec!["main", "wg"]);
+            let other = impact(&old, &set("max_connections: 10"), &main);
+            assert!(other.dropped.is_empty(), "{global}");
+        }
+    }
+
+    #[test]
+    fn main_yaml_wireguard_survives() {
+        let i = impact(A, B, &wg("main", "", "a"));
+        assert_eq!(i.kind, ImpactKind::Reload);
+        assert!(i.dropped.is_empty());
     }
 
     /// Values read as shoes reads them: `0123` keeps its text, so it's a

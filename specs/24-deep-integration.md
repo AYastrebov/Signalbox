@@ -164,7 +164,7 @@ If any step fails, both files are restored.
 
 **Batching.** Edits mark the desired state dirty. The agent applies at most once per short window (default 3 s, configurable), so ten user additions cost one reload.
 
-**Reload impact warning.** Every reload stops and restarts all QUIC (Hysteria2, TUIC), WireGuard and TUN services, and their sessions drop. TCP listeners on unchanged addresses keep their sockets and drain for `reload_grace_secs`. Some changes need a full process restart rather than a reload: fake-DNS pool, capacity or `state_file` changes, and managed-TUN topology. Before applying, the UI states which applies to the pending change. It also offers "apply now" or "apply at <time>" for changes that would drop QUIC or WireGuard users.
+**Reload impact warning.** (The fork the hub runs now keeps a WireGuard listener running when only its peers or rules, or other entries, change: [32](32-amneziawg.md), stage 3.) Every reload stops and restarts all QUIC (Hysteria2, TUIC), WireGuard and TUN services, and their sessions drop. TCP listeners on unchanged addresses keep their sockets and drain for `reload_grace_secs`. Some changes need a full process restart rather than a reload: fake-DNS pool, capacity or `state_file` changes, and managed-TUN topology. Before applying, the UI states which applies to the pending change. It also offers "apply now" or "apply at <time>" for changes that would drop QUIC or WireGuard users.
 
 **Supervision: the agent always launches shoes as its child process,** in both supported install modes. That way it can send signals, capture output, restart shoes, and act as the watchdog (3x-ui's restart-if-dead). Never supervising an externally started shoes keeps one code path; see §8a.
 
@@ -249,7 +249,7 @@ What we can do: attribute each connection to a user by **where it arrived**.
 | **Dedicated** | One server entry per user, named `<template>.<user-slug>`, on a port from the template's port pool | Yes, via `inboundName` | Works for every protocol. Costs one open port per user, and adding a user means a reload. |
 | **Shared, per-user path** | One TLS (or plain) listener with one WebSocket target per user, each on its own `matching_path`, all on one port | Yes, via rule scope `…/websocket/<index>`, mapped to the user at render time | Works for VLESS, VMess, Trojan, Shadowsocks over WebSocket, and behind a CDN. **Must pass the spike first (below).** |
 | **Shared, per-user SNI** | One TLS listener with one `tls_targets` entry per user subdomain (wildcard certificate) | Yes, via rule scope `…/tls/<sni>` | Not usable with Reality, whose SNI is a camouflage site. **Must pass the spike first.** |
-| **Peer** (added 2026-12-07) | One WireGuard or AmneziaWG listener with one peer per user, all on one port | Yes, per peer, with a change to the fork ([32](32-amneziawg.md), F2) | Until the fork's F1, each change interrupts every peer. Spec 31 builds this placement first. |
+| **Peer** (added 2026-12-07) | One WireGuard or AmneziaWG listener with one peer per user, all on one port | Yes, per peer, with a change to the fork ([32](32-amneziawg.md), F2) | A change leaves the other peers alone (32, F1). Spec 31 builds this placement first. |
 | **Shared, user list** | AnyTLS or NaiveProxy `users:` | **No**: total traffic only | The UI says quotas aren't available in this mode. |
 
 **User model (hub):**
@@ -383,7 +383,7 @@ Client-side config (chains, groups, rules, DNS, TUN) is per host. It's part of t
 |---|---|---|---|
 | U1 | No per-user (or per-scope) byte counters, including closed connections | Snapshot deltas, attributed by inbound name or scope (§6) | The spike shows quota under-counting large enough to matter, or shared-port attribution doesn't work |
 | U2 | No reload-status API | The agent supervises shoes as its child and reads its `Servers ready` / `Reload rejected` lines | We need to manage a shoes process the agent didn't start |
-| U3 | Every reload restarts all QUIC, WireGuard and TUN services | Batching plus scheduled applies | User churn on Hysteria2, TUIC or WireGuard listeners causes visible disruption |
+| U3 | Every reload restarts all QUIC, WireGuard and TUN services (the fork's WireGuard listeners excepted, 32's F1) | Batching plus scheduled applies | User churn on Hysteria2, TUIC or WireGuard listeners causes visible disruption |
 | U4 | No Hysteria2 server obfuscation or port hopping | Not offered | Users demand it |
 
 Each one needs a written case in this repo before anyone opens an upstream PR.

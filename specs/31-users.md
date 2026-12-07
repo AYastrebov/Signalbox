@@ -4,7 +4,7 @@
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
-**Revised 2026-12-07** for the shoes the hub runs now (panel-0.3.8-1, the owner's fork). It counts traffic exactly, so usage and quotas no longer read low and the sampler is gone. It has AmneziaWG, so a user can be a client of one shared listener.
+**Revised 2026-12-07** for the shoes the hub runs now (the owner's fork, since panel-0.3.8-1). It counts traffic exactly, so usage and quotas no longer read low and the sampler is gone. It has AmneziaWG, so a user can be a client of one shared listener.
 
 ## Goal
 
