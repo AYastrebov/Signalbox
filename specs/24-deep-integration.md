@@ -249,6 +249,7 @@ What we can do: attribute each connection to a user by **where it arrived**.
 | **Dedicated** | One server entry per user, named `<template>.<user-slug>`, on a port from the template's port pool | Yes, via `inboundName` | Works for every protocol. Costs one open port per user, and adding a user means a reload. |
 | **Shared, per-user path** | One TLS (or plain) listener with one WebSocket target per user, each on its own `matching_path`, all on one port | Yes, via rule scope `…/websocket/<index>`, mapped to the user at render time | Works for VLESS, VMess, Trojan, Shadowsocks over WebSocket, and behind a CDN. **Must pass the spike first (below).** |
 | **Shared, per-user SNI** | One TLS listener with one `tls_targets` entry per user subdomain (wildcard certificate) | Yes, via rule scope `…/tls/<sni>` | Not usable with Reality, whose SNI is a camouflage site. **Must pass the spike first.** |
+| **Peer** (added 2026-12-07) | One WireGuard or AmneziaWG listener with one peer per user, all on one port | Yes, per peer, with a change to the fork ([32](32-amneziawg.md), F2) | Until the fork's F1, each change interrupts every peer. Spec 31 builds this placement first. |
 | **Shared, user list** | AnyTLS or NaiveProxy `users:` | **No**: total traffic only | The UI says quotas aren't available in this mode. |
 
 **User model (hub):**
@@ -282,7 +283,7 @@ What we can do: attribute each connection to a user by **where it arrived**.
 
 The results decide which placements ship. They also decide whether upstream contribution U1 (§10) is necessary.
 
-**Run on 2026-11-24** against shoes 0.3.8: [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md). In short: a listener per user, a per-user WebSocket path and a per-user SNI all tell users apart, but a shared target must carry its own `override_rules` (an inheriting target reports the listener's scope); long connections are counted in full and connections shorter than the sampling interval mostly aren't, so U1 is worth proposing; a reload takes under 100 ms with 500 listeners, and cancels every older TCP connection when `reload_grace_secs` runs out. [Spec 31](31-users.md) builds on these.
+**Run on 2026-11-24** against shoes 0.3.8: [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md). In short: a listener per user, a per-user WebSocket path and a per-user SNI all tell users apart, but a shared target must carry its own `override_rules` (an inheriting target reports the listener's scope); long connections are counted in full and connections shorter than the sampling interval mostly aren't, so U1 is worth proposing; a reload takes under 100 ms with 500 listeners, and cancels every older TCP connection when `reload_grace_secs` runs out. [Spec 31](31-users.md) builds on these. Since the pin moved to the fork (2026-12-07), usage comes from its exact totals, not from sampling; spec 31 says how.
 
 ## 7. Sharing and subscriptions
 
@@ -295,7 +296,7 @@ The results decide which placements ship. They also decide whether upstream cont
 - **Clash Meta / mihomo proxy YAML.**
 - **shoes client YAML:** a chain plus a local SOCKS listener, or TUN.
 
-A matrix in the builder records which protocols each format supports. Sudoku, Snell, ShadowTLS, WireGuard, Mixed and Direct have no URI form. The export UI names the formats that work and says why the others don't.
+A matrix in the builder records which protocols each format supports. Sudoku, Snell, ShadowTLS, WireGuard, Mixed and Direct have no URI form. WireGuard and AmneziaWG get a `.conf` file and its QR code instead ([32](32-amneziawg.md)). The export UI names the formats that work and says why the others don't.
 
 **Subscriptions.** The hub serves `GET|HEAD /<sub-path>/<token>`:
 
@@ -387,7 +388,7 @@ Client-side config (chains, groups, rules, DNS, TUN) is per host. It's part of t
 
 Each one needs a written case in this repo before anyone opens an upstream PR.
 
-U1 is cfal/shoes#294 (open), and the shoes the hub pins has it.
+U1 is cfal/shoes#294 (open), and the shoes the hub pins has it. U3's WireGuard part is planned for the fork in [32](32-amneziawg.md) (F1): users who come and go make the disruption visible. ROADMAP's "Changes to shoes" has the rules and the list.
 
 ## 11. Borrowed from prior art (summary)
 

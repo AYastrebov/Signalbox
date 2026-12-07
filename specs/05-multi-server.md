@@ -1,8 +1,10 @@
 # Spec 05 — Multiple Server Support
 
-**Status:** planned · **Priority:** P1 · **Difficulty:** L · **Depends on:** [01-auth.md](01-auth.md), [04-settings.md](04-settings.md)
+**Status:** superseded by milestone 6 of [ROADMAP](../ROADMAP.md) · **Priority:** P1 · **Difficulty:** L · **Depends on:** [01-auth.md](01-auth.md), [04-settings.md](04-settings.md)
 
 > **Note (2026-10-12):** written when this panel targeted docker-amneziawg. The design carries over to shoes, but "peers", "tunnels" and the `/api/v1` paths need translating to the shoes concepts in [16-clash-api-client.md](16-clash-api-client.md) before implementation.
+
+> **Folded into milestone 6 (2026-12-07).** The switcher, ⌘K and the fleet view are built with the fleet, on the hub, not as a browser-side registry. Milestone 6's spec takes what it needs from here.
 
 ## Goal
 

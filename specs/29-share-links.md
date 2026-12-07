@@ -38,7 +38,7 @@ An operator who has made a listener with the panel can hand it to a client app w
 | AnyTLS in a TLS target | `anytls://<password>@<host>:<port>?sni=<target name>#<name>` | each user's `password` | host |
 | SOCKS5, HTTP | `socks://…`, `http://user:pass@host:port` | `username`, `password` | host |
 
-No link: Snell, ShadowTLS, WireGuard, `sudoku_mask`, port forward, Mixed, NaiveProxy behind anything but plain TLS, XHTTP (its `extra` JSON isn't portable), VMess (stage 2 of this spec if wanted). The dialog names the protocol and says there is no link convention for it, as 24 §7 asks.
+No link: Snell, ShadowTLS, WireGuard, `sudoku_mask`, port forward, Mixed, NaiveProxy behind anything but plain TLS, XHTTP (its `extra` JSON isn't portable), VMess (stage 2 of this spec if wanted). The dialog names the protocol and says there is no link convention for it, as 24 §7 asks. ([Spec 32](32-amneziawg.md) plans config files with a QR code for WireGuard and AmneziaWG.)
 
 **Several credentials.** A listener with several TLS or Reality targets, or an AnyTLS or NaiveProxy `users` list, gives one link per target and user. The dialog lists them by target name and user name.
 
@@ -103,7 +103,7 @@ Answer:
 - **Panel.** `ShareDialog.vue` and `ShareQr.vue` load on the first Share, in a chunk of their own (about 10 KB gzip with the encoder, `qrcode-generator` 2.0.4); `listenerMenuItems` (`row-menu.ts`) adds Share ahead of Edit as YAML; `listener-info.ts` `mayBeSelfSigned` decides whether the self-signed switch shows. The address is remembered under `shoes-panel:share-host`.
 - **Checked in Chromium against the mock hub** at 1280 px (light) and 375 px (dark): the QR images cut from both screenshots decode back to the exact link (`zbarimg`), the code is 272 px wide on the phone, inputs and buttons are 44 px there, no horizontal overflow, no console errors, focus returns to the row's More button.
 - **Not done yet:** the rest of the real-client criterion (a QUIC preset and a TLS one). The 768 px width, the Russian pass and the dialog with two links were checked later (above).
-- **Found in use:** the first listener the owner wanted to share was a YAML editor entry, so it had to be adopted first, as the non-goals say. The hub already reads those entries into the same shape for the list, so Share could serve them without adopting; not built.
+- **Found in use:** the first listener the owner wanted to share was a YAML editor entry, so it had to be adopted first, as the non-goals say. The hub already reads those entries into the same shape for the list, so Share now serves them too ("YAML editor listeners" above).
 
 ## Implementation steps
 

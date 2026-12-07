@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Users and share links come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Listeners have share links, and there is an API with an MCP server. AmneziaWG servers come next, then users. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -137,7 +137,7 @@ Saving goes through the same review, check and apply as the Config page. You can
 
 ### Editing the config
 
-In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of shoes v0.3.7, and the schema only gives hints: `shoes check` decides.
+In hub mode the **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides.
 
 shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages and your text in the editor. Don't edit it by hand.
 
