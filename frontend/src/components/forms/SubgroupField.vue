@@ -5,7 +5,7 @@
 // - a mapping: an emptied group writes no key, which shoes reads the same as `{}`;
 // - `presence` (`h2mux`, Trojan's `shadowsocks`): a switch adds or removes the key, since shoes
 //   turns the feature on whenever the key is there, even empty. Switched off, the values wait in
-//   memory, so switching back brings them back;
+//   memory, so switching back brings them back. The slot replaces its fields (AmneziaFields.vue);
 // - `item` (`users`): a list of such mappings, one card each, or one on its own (OneOrSome,
 //   kept single while it's the only one, card-list.ts).
 // A value of another shape (adopted, or typed in YAML) falls back to SchemaField's YAML block.
@@ -99,7 +99,9 @@ function legend(item: unknown, i: number) {
   <div v-else-if="spec.presence" class="presence" :data-subgroup="path">
     <SchemaField :spec="switchSpec" :schemas="BOOLEAN" :value="on" :required="true" :segments="segments" :siblings="{}" @update="toggle" />
     <div v-if="on" class="subgroup" role="group" :aria-label="label">
-      <FieldGroup nested :value="obj" :fields="fields" :parts="partsOf(schemas, obj)" :segments="segments" :name="spec.key" @update="emit('update', $event)" />
+      <slot :value="obj" :parts="partsOf(schemas, obj)">
+        <FieldGroup nested :value="obj" :fields="fields" :parts="partsOf(schemas, obj)" :segments="segments" :name="spec.key" @update="emit('update', $event)" />
+      </slot>
     </div>
   </div>
 

@@ -49,13 +49,15 @@ struct GenerateOptions {
     rtt: Option<String>,
     lifetime: Option<String>,
     directory_url: Option<String>,
+    /// `amnezia-params`: `2.0` (the default) or `3.1`.
+    version: Option<String>,
 }
 
 #[utoipa::path(
     post,
     path = "/generate/{kind}",
     tag = "generate",
-    request_body(content = Option<GenerateOptions>, description = "What the kind needs"), params(("kind" = String, Path, description = "reality-keypair, reality-public-key, reality-mldsa65-keypair, ss2022-password, uuid, vless-encryption, wireguard-keypair, wireguard-public-key, short-id, acme-terms")),
+    request_body(content = Option<GenerateOptions>, description = "What the kind needs"), params(("kind" = String, Path, description = "reality-keypair, reality-public-key, reality-mldsa65-keypair, ss2022-password, uuid, vless-encryption, wireguard-keypair, wireguard-public-key, short-id, amnezia-params, acme-terms")),
     responses(
         (status = 200, description = "What the generator made (`acme-terms`: `{terms_of_service}`). `no-store`, never logged.", body = Generated),
         (status = 404, description = "No such generator", body = ErrorBody),
@@ -107,6 +109,9 @@ async fn run(
             private_key: opts.private_key.unwrap_or_default(),
         },
         "short-id" => GenerateRequest::ShortId,
+        "amnezia-params" => GenerateRequest::AmneziaParams {
+            version: opts.version.unwrap_or_else(|| "2.0".into()),
+        },
         _ => return Err(ApiError::ApiNotFound),
     };
     match generate_with(&state.config.shoes_bin, req, state.generate_timeout).await {

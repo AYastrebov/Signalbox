@@ -402,7 +402,7 @@ describe('stage 4 registry coverage against the shoes 0.3.7 schema', () => {
     for (const f of GLOBAL_LIMIT_FIELDS) {
       const s = props[f.key]
       expect([f.min, f.max, f.default], f.key).toEqual([s.minimum, s.maximum, s.default])
-      const unit = f.key.endsWith('_secs') ? 'seconds' : f.key.startsWith('quic_') ? 'bytes' : 'count'
+      const unit = f.key.endsWith('_secs') ? 'seconds' : /^(quic|wireguard)_/.test(f.key) ? 'bytes' : 'count'
       expect(f.unit, f.key).toBe(unit)
     }
   })
@@ -500,16 +500,6 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     def: 'rule',
     property,
     reason: 'A flat rule-set source beside the action (types/rules.rs:300-322 at v0.3.7). The rule card writes a source as a condition, and a group with a flat source opens its items as YAML (spec 27, Stage 4; EntryForm `isRuleItem`). Sources, remote ones included, have their cards in a rule-set group (spec 28 B11).',
-  })),
-  ...([
-    ['serverProtocol', 'amnezia'],
-    ['clientProtocol', 'amnezia'],
-    ['clientProtocol', 'phobos'],
-    ['globalSettings', 'wireguard_socket_buffer'],
-  ] as const).map(([def, property]) => ({
-    def,
-    property,
-    reason: 'New in shoes panel-0.3.8-1 and left to YAML: the forms have no AmneziaWG, Phobos or WireGuard socket buffer fields yet.',
   })),
   ...SPEC28_EXCEPTIONS(),
 ]
@@ -765,15 +755,16 @@ describe('every kind against the shoes 0.3.7 schema', () => {
 
   it('gives every nested group a frame of its own fields, shown by default', () => {
     const nested = walked.placed.filter((f) => f.fields)
-    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp', 'obfs', 'hopping', 'download']))
+    expect(new Set(nested.map((f) => f.key))).toEqual(new Set(['tcp_settings', 'h2mux', 'limits', 'pool', 'resource_limits', 'encryption_limits', 'shadowsocks', 'users', 'ntp', 'obfs', 'hopping', 'download', 'amnezia', 'phobos']))
     for (const f of nested) {
       expect(f.fields!.every((x) => x.section === 'main'), f.key).toBe(true)
       expect(f.fields!.some((x) => x.fields), `${f.key} nests no deeper`).toBe(false)
     }
     // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192);
     // NTP is on when the key is there, with its required server (ntp.rs:8-16), and so are a
-    // Hysteria2 client's Salamander and port hopping (quic_client.rs at v0.3.7).
-    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp', 'obfs', 'hopping']))
+    // Hysteria2 client's Salamander and port hopping (quic_client.rs at v0.3.7), and WireGuard's
+    // AmneziaWG and Phobos (wireguard_obfuscation.rs at panel-0.3.8-1).
+    expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp', 'obfs', 'hopping', 'amnezia', 'phobos']))
     expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
   })
 

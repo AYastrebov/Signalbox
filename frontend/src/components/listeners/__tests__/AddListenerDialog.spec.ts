@@ -5,9 +5,12 @@ import type { Generators } from '../../../forms/registry'
 
 enableAutoUnmount(afterEach)
 
-const generators: Generators = {
-  generate: vi.fn(async (kind: string): Promise<Record<string, string>> => (kind === 'uuid' ? { uuid: '00000000-0000-4000-8000-000000000001' } : {})),
+const ANSWERS: Record<string, object> = {
+  uuid: { uuid: '00000000-0000-4000-8000-000000000001' },
+  'wireguard-keypair': { private_key: 'cGFuZWwtdGVzdC13aXJlZ3VhcmQtcHJpdmF0ZS1rZXk=', public_key: 'p' },
+  'amnezia-params': { amnezia: { jc: 4, jmin: 40, jmax: 80, s1: 20, h1: '100-200' } },
 }
+const generators = { generate: vi.fn(async (kind: string) => ANSWERS[kind] ?? {}) } as unknown as Generators
 
 function mountDialog(ruleGroups: string[] = ['streaming'], usedPorts: Array<number | [number, number]> = [], extra: Record<string, unknown> = {}) {
   return mount(AddListenerDialog, {
@@ -75,6 +78,19 @@ describe('AddListenerDialog', () => {
     expect(wireguard.rules).toEqual([{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'nl' }])
   })
 
+  it("keeps the AmneziaWG preset's block on private networks ahead of the route", async () => {
+    const w = mountDialog(['streaming'], [], { exitGroups: ['nl'], usedNetworks: ['10.77.0.1/24'] })
+    const guard = expect.objectContaining({ action: 'block', masks: expect.arrayContaining(['127.0.0.0/8', '10.0.0.0/8', '::1/128']) })
+    const [direct, from] = await pick(w, 'preset-amneziawg', 'route-direct')
+    expect(direct).toMatchObject({ protocol: { type: 'wireguard', addresses: ['10.77.1.1/24'], amnezia: { jc: 4 } } })
+    expect(direct.rules).toEqual([guard, 'allow-all-direct'])
+    expect(from.noteKey).toBe('listeners.preset.amneziawgNote')
+    const [exit] = await pick(w, 'preset-amneziawg', 'route-exit-nl')
+    expect(exit.rules).toEqual([guard, { masks: '0.0.0.0/0', action: 'allow', client_chain: 'nl' }])
+    const [group] = await pick(w, 'preset-amneziawg', 'route-streaming')
+    expect(group.rules).toEqual([guard, 'streaming'])
+  })
+
   it('builds a preset on a free port, past any range in use, with a name no one has', async () => {
     const w = mountDialog([], [[20000, 20500], 19090])
     const [entry, from] = await pick(w, 'preset-http', 'route-direct')
@@ -93,7 +109,7 @@ describe('AddListenerDialog', () => {
   })
 
   it('shows a generator failure and stays open', async () => {
-    const failing: Generators = { generate: vi.fn(async () => Promise.reject(new Error('shoes timed out'))) }
+    const failing = { generate: vi.fn(async () => Promise.reject(new Error('shoes timed out'))) } as unknown as Generators
     const w = mount(AddListenerDialog, { props: { open: false, generators: failing, ruleGroups: [], usedPorts: [], existingNames: [] }, attachTo: document.body })
     await w.setProps({ open: true })
     await flushPromises()

@@ -2260,7 +2260,7 @@
           {
             "name": "kind",
             "in": "path",
-            "description": "reality-keypair, reality-public-key, reality-mldsa65-keypair, ss2022-password, uuid, vless-encryption, wireguard-keypair, wireguard-public-key, short-id, acme-terms",
+            "description": "reality-keypair, reality-public-key, reality-mldsa65-keypair, ss2022-password, uuid, vless-encryption, wireguard-keypair, wireguard-public-key, short-id, amnezia-params, acme-terms",
             "required": true,
             "schema": {
               "type": "string"
@@ -2750,6 +2750,91 @@
           }
         }
       },
+      "AmneziaParams": {
+        "type": "object",
+        "description": "A generated `amnezia` block, under shoes' key names.\n\n`content_padding_addition` is never set (it costs about 22% of the download speed), nor\n`disable_cookies`.",
+        "required": [
+          "jc",
+          "jmin",
+          "jmax",
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "h1",
+          "h2",
+          "h3",
+          "h4",
+          "i1"
+        ],
+        "properties": {
+          "h1": {
+            "type": "string",
+            "description": "An inclusive range, `lo-hi`."
+          },
+          "h2": {
+            "type": "string"
+          },
+          "h3": {
+            "type": "string"
+          },
+          "h4": {
+            "type": "string"
+          },
+          "header_protection_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "3.1 only: base64 of 32 random bytes."
+          },
+          "i1": {
+            "type": "string"
+          },
+          "jc": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "jmax": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "jmin": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "random_trailers": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "3.1 only."
+          },
+          "s1": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "s2": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "s3": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "s4": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "ApplyOutcome": {
         "type": "string",
         "description": "An apply's result: a revision outcome, or `unchanged` when nothing was written.",
@@ -3103,6 +3188,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`amnezia-params`: `2.0` (the default) or `3.1`."
           }
         }
       },
@@ -3223,6 +3315,18 @@
             "properties": {
               "short_id": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A whole `amnezia` block (shoes' key names).",
+            "required": [
+              "amnezia"
+            ],
+            "properties": {
+              "amnezia": {
+                "$ref": "#/components/schemas/AmneziaParams"
               }
             }
           }

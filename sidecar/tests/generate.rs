@@ -73,6 +73,27 @@ async fn every_kind_answers_with_its_fields_and_no_store() {
 }
 
 #[tokio::test]
+async fn amnezia_params_are_a_block_of_the_asked_version() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    for (body, v3) in [
+        ("", false),
+        (r#"{"version":"2.0"}"#, false),
+        (r#"{"version":"3.1"}"#, true),
+    ] {
+        let r = post("/abc123/api/v1/generate/amnezia-params", body)
+            .cookie(&t)
+            .send(&c.app)
+            .await;
+        assert_eq!(r.status(), StatusCode::OK, "{body}");
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        let v = json(r).await;
+        assert!(v["amnezia"]["jc"].is_u64(), "{v}");
+        assert_eq!(v["amnezia"]["header_protection_key"].is_string(), v3, "{v}");
+    }
+}
+
+#[tokio::test]
 async fn bad_arguments_are_422_and_unknown_kinds_404() {
     let c = ctx(false).await;
     let t = login(&c).await;
@@ -80,6 +101,7 @@ async fn bad_arguments_are_422_and_unknown_kinds_404() {
         ("ss2022-password", r#"{"cipher":"rc4"}"#),
         ("ss2022-password", "{}"),
         ("vless-encryption", r#"{"mode":"nope"}"#),
+        ("amnezia-params", r#"{"version":"1.5"}"#),
     ] {
         let uri: &'static str = Box::leak(format!("{G}/{kind}").into_boxed_str());
         let r = post(uri, body).cookie(&t).send(&c.app).await;

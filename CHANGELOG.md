@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- WireGuard can run as **AmneziaWG** (2.0, 3.0 and 3.1, listeners and exits) or behind **Phobos** (exits only), with an `amnezia` or `phobos` block. Write it as YAML for now: the editor completes and checks the keys, and the forms have no fields for them yet. AmneziaWG's header protection key and the Phobos key are hidden like other secrets, in the panel, from read-only tokens and over MCP.
+- **AmneziaWG**: the new **AmneziaWG** preset makes a server, with its key and obfuscation values generated, a free tunnel network, and the server's localhost and private networks out of its clients' reach. Add a peer for each client; making the client's config comes next. On any WireGuard listener, **AmneziaWG** is a switch with **Generate** (version 2.0, or 3.1 on request), and an exit takes a server's values. The form flags what shoes refuses and warns of values that connect but run slowly. A **review** says how many clients need a new config.
+- A WireGuard listener's routing has **Addresses clients can't reach**: nothing, the server's localhost, or that and private networks.
+- **Phobos** on WireGuard exits, and the **WireGuard UDP buffer** on the Global page.
+- API: `POST generate/amnezia-params` makes a set of AmneziaWG values.
+- AmneziaWG's header protection key and the Phobos key are hidden like other secrets, in the panel, from read-only tokens and over MCP.
 
 ### Changed
 - The hub runs **shoes [panel-0.3.8-1](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-1)** (pinned with its SHA-256 sums), from a fork of shoes: upstream master as of 2026-12-06, with AmneziaWG, Phobos and per-listener traffic totals. The panel on its own still works with upstream shoes.

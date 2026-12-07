@@ -7,6 +7,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use shoes_admin::amnezia::{AmneziaVersion, generate};
 use shoes_admin::db::Db;
 use shoes_admin::panel_config::managed::{ManagedEntry, render_managed};
 use shoes_admin::panel_config::names::name_clashes;
@@ -304,7 +305,11 @@ fn presets_pass_shoes_check() {
         return;
     };
     let files = fixture_files("presets");
-    assert_eq!(files.len(), 8, "expected the eight stage 1 presets");
+    assert_eq!(
+        files.len(),
+        9,
+        "expected spec 27's eight presets and AmneziaWG"
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let rcgen::CertifiedKey { cert, signing_key } =
@@ -323,6 +328,7 @@ fn presets_pass_shoes_check() {
             cert_path.to_str().unwrap(),
             key_path.to_str().unwrap(),
         );
+        add_wireguard_client(&mut entry);
         let check = shoes_check(&bin, dir.path(), &main, vec![entry]);
         if !check.ok {
             failures.push(format!(
@@ -336,6 +342,38 @@ fn presets_pass_shoes_check() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Gives a WireGuard preset the client it starts without: shoes refuses a server of none.
+fn add_wireguard_client(entry: &mut serde_json::Value) {
+    if entry["protocol"]["type"] == "wireguard" {
+        entry["protocol"]["peers"] = serde_json::json!([{
+            "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+            "allowed_ips": ["10.77.0.2/32"],
+        }]);
+    }
+}
+
+/// The hub's generated AmneziaWG sets pass the pinned `shoes check` (spec 32, stage 1).
+#[test]
+fn generated_amnezia_sets_pass_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let main = write_main(dir.path());
+    let mut entry = read_json(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets/amneziawg.json"),
+    );
+    add_wireguard_client(&mut entry);
+    for version in [AmneziaVersion::V2_0, AmneziaVersion::V3_1] {
+        for _ in 0..20 {
+            entry["protocol"]["amnezia"] = serde_json::to_value(generate(version)).unwrap();
+            let check = shoes_check(&bin, dir.path(), &main, vec![entry.clone()]);
+            assert!(check.ok, "{}\n{}", check.output, check.rendered);
+        }
+    }
+}
+
 /// Exits, groups and routing modes the panel's forms build (`exit-fixtures.spec.ts` writes
 /// them): each fixture is a list of entries rendered after the controller entry.
 #[test]
@@ -347,8 +385,8 @@ fn exits_pass_shoes_check() {
     let files = fixture_files("exits");
     assert_eq!(
         files.len(),
-        26,
-        "expected three group types, the wrapped members (group-chains), two routing modes, 19 client protocols and WebSocket early data"
+        29,
+        "expected three group types, the wrapped members (group-chains), two routing modes, 19 client protocols, WebSocket early data, AmneziaWG and Phobos exits and guarded WireGuard listeners"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());
@@ -381,8 +419,8 @@ fn exit_refusals_match_shoes() {
     let files = fixture_files("exits-refused");
     assert_eq!(
         files.len(),
-        28,
-        "expected the 28 refused exit cases (the reserved names, shoes 0.3.7's member rules, the native QUIC and WebSocket early data ones among them)"
+        33,
+        "expected the 33 refused exit cases (the reserved names, shoes 0.3.7's member rules, the native QUIC, WebSocket early data and AmneziaWG ones among them)"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());

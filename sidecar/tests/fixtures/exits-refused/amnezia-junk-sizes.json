@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "client_group": "awg",
+      "client_chains": [
+        {
+          "chain": [
+            {
+              "name": "awg-1",
+              "address": "203.0.113.19:51820",
+              "protocol": {
+                "type": "wireguard",
+                "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+                "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+                "addresses": [
+                  "10.8.0.2/32"
+                ],
+                "amnezia": {
+                  "jc": 4,
+                  "jmin": 90,
+                  "jmax": 80,
+                  "s1": 20,
+                  "s2": 130,
+                  "s3": 12,
+                  "s4": 12,
+                  "h1": "100-200",
+                  "h2": "300-400",
+                  "h3": 500,
+                  "h4": "700-800",
+                  "i1": "<b 0xc300><r 8><t>"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expect": "junk min 90 exceeds junk max 80"
+}

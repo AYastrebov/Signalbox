@@ -1030,6 +1030,30 @@ function vlessEncryptionError(auth: unknown, mode: string, rtt: string, lifetime
   return null
 }
 
+const between = (lo: number, hi: number) => lo + Math.floor(Math.random() * (hi - lo + 1))
+
+/** An `amnezia` block in the hub's ranges (sidecar/src/amnezia.rs). */
+function amneziaParams(v3: boolean): Record<string, unknown> {
+  const jmin = between(40, 80)
+  const s = between(12, 20)
+  const header = (q: number) => {
+    const lo = q * 2 ** 30 + between(5, 2 ** 30 - 50_000_000)
+    return `${lo}-${lo + 49_999_999}`
+  }
+  return {
+    jc: between(3, 8),
+    jmin,
+    jmax: jmin + between(50, 250),
+    ...(v3 ? { s1: s, s2: s, s3: s, s4: s } : { s1: between(15, 70), s2: between(130, 150), s3: between(8, 55), s4: between(4, 20) }),
+    h1: header(0),
+    h2: header(1),
+    h3: header(2),
+    h4: header(3),
+    i1: '<b 0xc3><b 0x00000001><b 0x08><r 8><b 0x00><b 0x00><b 0x449e><r 4><r 1000><r 178>',
+    ...(v3 ? { header_protection_key: b64(randomBytes(32)), random_trailers: true } : {}),
+  }
+}
+
 /** Well-formed fake values: nothing here is a real keypair (the public half is not derived from the private). */
 function generateRoute(kind: string, init: RequestInit): Response {
   const noStore = { 'Cache-Control': 'no-store' }
@@ -1065,6 +1089,11 @@ function generateRoute(kind: string, init: RequestInit): Response {
       return reply(200, { uuid: uuid() })
     case 'short-id':
       return reply(200, { short_id: hex(randomBytes(8)) })
+    case 'amnezia-params': {
+      const version = o.version ?? '2.0'
+      if (version !== '2.0' && version !== '3.1') return reply(422, { message: 'version must be 2.0 or 3.1' })
+      return reply(200, { amnezia: amneziaParams(version === '3.1') })
+    }
     case 'vless-encryption': {
       const mode = o.mode ?? 'native'
       const rtt = o.rtt ?? '0rtt'

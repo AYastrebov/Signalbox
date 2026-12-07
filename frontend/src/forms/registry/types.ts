@@ -1,4 +1,4 @@
-import type { GenerateKind } from '../../types/hub'
+import type { AmneziaVersion, GenerateKind } from '../../types/hub'
 
 export type Side = 'server' | 'client'
 
@@ -13,9 +13,11 @@ export type Parent = 'tls' | 'reality' | 'shadowtls' | 'websocket' | 'xhttp'
  * form renders it from the schema alone (text, number, switch, enum, or a
  * nested editor for objects and lists). `identity` sits on a TLS target's or `quic_settings`'
  * `certificate_source`: one choice between it and the `cert`/`key` pair beside it, which the
- * field group then doesn't render on their own (IdentityChoice.vue).
+ * field group then doesn't render on their own (IdentityChoice.vue). `range` is a number or a
+ * `lo-hi` string. `masked` hides the text as `secret` does, for a secret whose key isn't secret
+ * everywhere (Phobos's `key`): forms/secrets.ts knows it by its path.
  */
-export type Widget = 'address' | 'certificate' | 'generate' | 'secret' | 'string-list' | 'modifier' | 'identity'
+export type Widget = 'address' | 'certificate' | 'generate' | 'secret' | 'masked' | 'string-list' | 'modifier' | 'identity' | 'range'
 
 export interface FieldSpec {
   /** The key as shoes writes it (snake_case). */
@@ -86,7 +88,9 @@ export interface Generators {
    * `reality-keypair` and `reality-mldsa65-keypair` give `private_key` / `public_key`;
    * `wireguard-keypair` the same; `ss2022-password` gives `password`; `uuid` gives `uuid`;
    * `vless-encryption` gives `decryption` / `encryption`; `short-id` gives `short_id`.
+   * `amnezia-params` gives a whole `amnezia` block.
    */
+  generate(kind: 'amnezia-params', body?: { version: AmneziaVersion }): Promise<{ amnezia: Record<string, unknown> }>
   generate(kind: GenerateKind, body?: object): Promise<Record<string, string>>
 }
 
@@ -95,6 +99,8 @@ export interface PresetContext {
   /** Ports and inclusive port ranges (`[20000, 20010]`). */
   usedPorts: Array<number | [number, number]>
   existingNames: string[]
+  /** The tunnel networks of other WireGuard listeners and TUN devices, in CIDR. */
+  usedNetworks: string[]
 }
 
 /** A named starting point that fills several layers of an entry at once. */
@@ -106,6 +112,8 @@ export interface Preset {
    * (`cert` and `key`, or `certificate_source`), and the form opens with that field flagged.
    */
   certificate?: boolean
+  /** A WireGuard listener with no client yet, which shoes refuses: the form opens with that flagged. */
+  peers?: boolean
   /** A note the form shows when it opens from this preset (an i18n key). */
   noteKey?: string
   build(gen: Generators, ctx: PresetContext): Promise<Record<string, unknown>>

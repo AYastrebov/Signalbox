@@ -1,6 +1,7 @@
 <script lang="ts">
 import { isObj } from '../../forms/field-shape'
 import { chainRules } from '../../forms/exit-rules'
+import { splitGuard } from '../../forms/guard'
 import { isPolicyGroup } from '../../forms/routing-rules'
 import type { FieldProblem } from '../../forms/rules'
 
@@ -55,12 +56,14 @@ export function routeThrough(v: unknown): { mode: 'exit'; name: string } | { mod
 
 /**
  * The hop checks for a listener's or TUN's `rules` routed through an exit or a chain (chainRules,
- * each group expanded to its members from every source), at `<fieldKey>.0.client_chain`.
+ * each group expanded to its members from every source), at `<fieldKey>.0.client_chain`, or `.1.`
+ * behind a guard.
  */
 export function routeProblems(v: unknown, groups: Map<string, Obj>, fieldKey: string): FieldProblem[] {
-  const through = routeThrough(v)
+  const { guard, rest } = splitGuard(v)
+  const through = routeThrough(rest)
   if (!through) return []
-  const path = `${fieldKey}.0.client_chain`
+  const path = `${fieldKey}.${guard === 'none' ? 0 : 1}.client_chain`
   if (through.mode === 'chain') return chainRules(through.hops, groups, path)
   // An exit is a one-hop chain written as the name itself: its problems sit on the name.
   return chainRules([through.name], groups, path).map((p) => (p.path === `${path}.0` ? { ...p, path } : p))
@@ -119,11 +122,14 @@ export function dnsName(v: unknown): string | null {
 // group, or custom YAML. With a global default DNS (spec 28 B4), no key means that default, and
 // the system resolver is written out (`servers: system`). In the Global form itself (`global`),
 // no key is "no default". A WireGuard listener has no implicit default (validate.rs:1229-1234 at
-// v0.3.7), so its direct choice is written as `allow-all-direct`.
+// v0.3.7), so its direct choice is written as `allow-all-direct`, and it has a second choice, the
+// addresses its clients can't reach (forms/guard.ts): a block rule ahead of the routing. Custom
+// rules show the whole value, that rule included.
 import { getActivePinia } from 'pinia'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { withGuard, type Guard } from '../../forms/guard'
 import type { FieldSpec } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
@@ -157,12 +163,15 @@ const routingPage = getActivePinia() ? useSessionStore().features.includes('form
 const groups = computed(() =>
   props.kind === 'rules' ? [...form.ruleGroups].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])) : [...form.dnsGroups.keys()],
 )
-const detected = computed(() => (props.kind === 'rules' ? rulesMode(props.value, groups.value) : dnsMode(props.value, groups.value)))
+/** A listener's `rules` apart from the guard ahead of them; a `dns` value as it is. */
+const guarded = computed(() => (props.kind === 'rules' ? splitGuard(props.value) : { guard: 'none' as const, rest: props.value }))
+const rest = computed(() => guarded.value.rest)
+const detected = computed(() => (props.kind === 'rules' ? rulesMode(rest.value, groups.value) : dnsMode(props.value, groups.value)))
 // Custom stays custom while the operator is typing, even when the YAML happens to read as another mode.
 const forcedCustom = shallowRef(false)
 const mode = computed(() => (forcedCustom.value ? 'custom' : detected.value))
 const groupName = computed(() => {
-  if (props.kind === 'rules') return typeof props.value === 'string' ? props.value : Array.isArray(props.value) ? String(props.value[0] ?? '') : ''
+  if (props.kind === 'rules') return typeof rest.value === 'string' ? rest.value : Array.isArray(rest.value) ? String(rest.value[0] ?? '') : ''
   const v = isObj(props.value) ? (props.value.servers ?? props.value.server) : undefined
   return typeof v === 'string' ? v : ''
 })
@@ -177,17 +186,17 @@ const MODES = computed<readonly string[]>(() =>
       : (['system', 'group', 'custom'] as const),
 )
 const exits = computed(() => [...form.clientGroups.keys()])
-const through = computed(() => (props.kind === 'rules' ? routeThrough(props.value) : null))
+const through = computed(() => (props.kind === 'rules' ? routeThrough(rest.value) : null))
 const exitName = computed(() => (through.value?.mode === 'exit' ? through.value.name : ''))
 /** The exits to pick from, with the current one even when no source defines it (it is flagged). */
 const exitChoices = computed(() => (exitName.value === '' || exits.value.includes(exitName.value) ? exits.value : [...exits.value, exitName.value]))
 const hops = computed(() => (through.value?.mode === 'chain' ? through.value.hops : []))
-const chainSegments = computed(() => [...props.segments, '0', 'client_chain'])
+const chainSegments = computed(() => [...props.segments, guarded.value.guard === 'none' ? '0' : '1', 'client_chain'])
 const disabled = (m: string) => (m === 'group' && !groups.value.length) || ((m === 'exit' || m === 'chain') && !exits.value.length && m !== mode.value)
 
 /** The value with its one rule's chain replaced, keeping the rule's own spelling (`mask`, no action). */
 function withChain(chain: unknown): unknown {
-  const rule = Array.isArray(props.value) && isObj(props.value[0]) ? props.value[0] : null
+  const rule = Array.isArray(rest.value) && isObj(rest.value[0]) ? rest.value[0] : null
   return rule && through.value ? [{ ...rule, client_chain: chain }] : null
 }
 function label(m: string) {
@@ -201,6 +210,12 @@ function label(m: string) {
   return t(`forms.route.${props.kind}.${m}`)
 }
 
+/** Writes the routing, behind the guard it has. */
+const route = (next: unknown) => emit('update', withGuard(guarded.value.guard, next))
+const setGuard = (guard: Guard) => emit('update', withGuard(guard, rest.value))
+const GUARDS: Guard[] = ['none', 'local', 'private']
+const showGuard = computed(() => props.kind === 'rules' && mode.value !== 'custom' && (!!props.explicit || guarded.value.guard !== 'none'))
+
 // The last custom value, so switching to a preset mode and back loses nothing.
 let customMemory: unknown
 function pick(next: string) {
@@ -208,14 +223,14 @@ function pick(next: string) {
   if (mode.value === 'custom') customMemory = props.value
   forcedCustom.value = next === 'custom'
   if (props.kind === 'rules') {
-    if (next === 'direct') emit('update', props.explicit ? ALLOW_ALL : undefined)
-    else if (next === 'block') emit('update', BLOCK_ALL)
-    else if (next === 'group') emit('update', groups.value.length ? [groups.value[0]] : undefined)
+    if (next === 'direct') route(props.explicit ? ALLOW_ALL : undefined)
+    else if (next === 'block') route(BLOCK_ALL)
+    else if (next === 'group') route(groups.value.length ? [groups.value[0]] : undefined)
     // Exit and chain carry the pick across: an exit is a chain's first hop, and back.
     else if (next === 'exit') {
       const first = hops.value[0]
-      emit('update', routeThroughExit(typeof first === 'string' ? first : exits.value[0]))
-    } else if (next === 'chain') emit('update', routeThroughChain([exitName.value || exits.value[0]]))
+      route(routeThroughExit(typeof first === 'string' ? first : exits.value[0]))
+    } else if (next === 'chain') route(routeThroughChain([exitName.value || exits.value[0]]))
     else if (customMemory !== undefined) emit('update', customMemory)
   } else {
     if (next === 'system') emit('update', undefined)
@@ -226,10 +241,11 @@ function pick(next: string) {
   // Custom with nothing remembered keeps the value as it is: the YAML block opens with it.
 }
 function pickGroup(name: string) {
-  emit('update', props.kind === 'rules' ? [name] : { servers: name })
+  if (props.kind === 'rules') route([name])
+  else emit('update', { servers: name })
 }
-const setChain = (hops: unknown[]) => emit('update', withChain(hops) ?? routeThroughChain(hops))
-const pickExit = (name: string) => emit('update', withChain(name) ?? routeThroughExit(name))
+const setChain = (hops: unknown[]) => route(withChain(hops) ?? routeThroughChain(hops))
+const pickExit = (name: string) => route(withChain(name) ?? routeThroughExit(name))
 
 const path = computed(() => pathOf(props.segments))
 // In custom mode the YAML field shows the problems; here only otherwise, and in chain mode the
@@ -305,6 +321,20 @@ const customSpec = computed<FieldSpec>(() => ({ ...props.spec, labelKey: `forms.
       <RouterLink :to="{ name: 'routing' }" class="route-manage-link touch-target" data-route-manage>{{ t(`forms.route.${kind}.manage`) }}</RouterLink>
     </p>
     <ChainEditor v-if="mode === 'chain'" :hops="hops" :segments="chainSegments" @update="setChain" />
+    <FieldShell v-if="showGuard" :path="`${path}.(guard)`" :label="t('forms.route.guard.label')" :help="t(`forms.route.guard.help.${guarded.guard}`)" :problems="[]" :submitted="false">
+      <template #default="{ id, describedby }">
+        <select
+          :id="id"
+          class="form-input"
+          :value="guarded.guard"
+          :aria-describedby="describedby"
+          data-route-guard
+          @change="setGuard(($event.target as HTMLSelectElement).value as Guard)"
+        >
+          <option v-for="g in GUARDS" :key="g" :value="g">{{ t(`forms.route.guard.${g}`) }}</option>
+        </select>
+      </template>
+    </FieldShell>
     <SchemaField
       v-if="mode === 'custom'"
       :spec="customSpec"

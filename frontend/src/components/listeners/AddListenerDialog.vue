@@ -6,6 +6,7 @@
 // the fields.
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { splitGuard, withGuard } from '../../forms/guard'
 import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
 import { protocolSpec, SERVER_PROTOCOLS, type Generators } from '../../forms/registry'
 import { routeThroughExit } from '../forms/RouteChoice.vue'
@@ -20,6 +21,8 @@ const props = defineProps<{
   /** Every port and range in use, in any source (the controller's included). */
   usedPorts: PortUse[]
   existingNames: string[]
+  /** Tunnel networks other listeners and devices use, in CIDR. */
+  usedNetworks?: string[]
   /** The hub has TUN forms (`forms-server-all`). */
   tunForms?: boolean
   /** Device names other TUN entries use. */
@@ -68,7 +71,7 @@ watch(
   { flush: 'post' },
 )
 
-const ctx = computed(() => ({ usedPorts: props.usedPorts, existingNames: props.existingNames }))
+const ctx = computed(() => ({ usedPorts: props.usedPorts, existingNames: props.existingNames, usedNetworks: props.usedNetworks ?? [] }))
 
 async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFrom }> {
   const [kind, id] = start.value.split(':')
@@ -105,11 +108,12 @@ async function next() {
   try {
     const { entry, from } = await build()
     // A rule group by name, as a `rules` list (shoes-config-model.md §5); an exit as one
-    // match-all rule through it; direct is no `rules` key (WireGuard's explicit one stays).
+    // match-all rule through it; direct is no `rules` key (WireGuard's explicit one stays). A
+    // preset's guard stays ahead of either.
     const [how, ...rest] = route.value.split(':')
     const name = rest.join(':')
     const rules = how === 'group' ? [name] : how === 'exit' ? routeThroughExit(name) : undefined
-    emit('create', rules ? { ...entry, rules } : entry, from)
+    emit('create', rules ? { ...entry, rules: withGuard(splitGuard(entry.rules).guard, rules) } : entry, from)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {

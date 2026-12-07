@@ -1,0 +1,184 @@
+[
+  {
+    "client_group": "nl",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "nl-1",
+            "address": "203.0.113.7:443",
+            "protocol": {
+              "type": "reality",
+              "public_key": "LxYAM_MeghcaVsB7mJFVPSFDKuXurwaRyOt8B0fTLCw",
+              "short_id": "0123456789abcdef",
+              "sni_hostname": "www.example.com",
+              "vision": true,
+              "protocol": {
+                "type": "vless",
+                "user_id": "00000000-0000-4000-8000-000000000007"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "awg-1",
+    "address": "0.0.0.0:20101",
+    "protocol": {
+      "type": "wireguard",
+      "wireguard_name": "awg-1",
+      "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+      "addresses": [
+        "10.77.1.1/24"
+      ],
+      "peers": [
+        {
+          "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+          "allowed_ips": [
+            "10.77.1.2/32"
+          ]
+        }
+      ],
+      "amnezia": {
+        "jc": 4,
+        "jmin": 40,
+        "jmax": 80,
+        "s1": 20,
+        "s2": 130,
+        "s3": 12,
+        "s4": 12,
+        "h1": "100-200",
+        "h2": "300-400",
+        "h3": 500,
+        "h4": "700-800",
+        "i1": "<b 0xc300><r 8><t>"
+      }
+    },
+    "rules": [
+      {
+        "masks": [
+          "0.0.0.0/8",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "::/128",
+          "::1/128",
+          "fe80::/10"
+        ],
+        "action": "block"
+      },
+      "block-all"
+    ]
+  },
+  {
+    "name": "awg-2",
+    "address": "0.0.0.0:20102",
+    "protocol": {
+      "type": "wireguard",
+      "wireguard_name": "awg-2",
+      "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+      "addresses": [
+        "10.77.2.1/24"
+      ],
+      "peers": [
+        {
+          "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+          "allowed_ips": [
+            "10.77.2.2/32"
+          ]
+        }
+      ],
+      "amnezia": {
+        "jc": 4,
+        "jmin": 40,
+        "jmax": 80,
+        "s1": 20,
+        "s2": 130,
+        "s3": 12,
+        "s4": 12,
+        "h1": "100-200",
+        "h2": "300-400",
+        "h3": 500,
+        "h4": "700-800",
+        "i1": "<b 0xc300><r 8><t>"
+      }
+    },
+    "rules": [
+      {
+        "masks": [
+          "0.0.0.0/8",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "::/128",
+          "::1/128",
+          "fe80::/10",
+          "10.0.0.0/8",
+          "100.64.0.0/10",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "fc00::/7"
+        ],
+        "action": "block"
+      },
+      {
+        "masks": "0.0.0.0/0",
+        "action": "allow",
+        "client_chain": "nl"
+      }
+    ]
+  },
+  {
+    "name": "awg-3",
+    "address": "0.0.0.0:20103",
+    "protocol": {
+      "type": "wireguard",
+      "wireguard_name": "awg-3",
+      "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+      "addresses": [
+        "10.77.3.1/24"
+      ],
+      "peers": [
+        {
+          "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+          "allowed_ips": [
+            "10.77.3.2/32"
+          ]
+        }
+      ],
+      "amnezia": {
+        "jc": 4,
+        "jmin": 40,
+        "jmax": 80,
+        "s1": 20,
+        "s2": 130,
+        "s3": 12,
+        "s4": 12,
+        "h1": "100-200",
+        "h2": "300-400",
+        "h3": 500,
+        "h4": "700-800",
+        "i1": "<b 0xc300><r 8><t>"
+      }
+    },
+    "rules": [
+      {
+        "masks": [
+          "0.0.0.0/8",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "::/128",
+          "::1/128",
+          "fe80::/10",
+          "10.0.0.0/8",
+          "100.64.0.0/10",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "fc00::/7"
+        ],
+        "action": "block"
+      },
+      "allow-all-direct"
+    ]
+  }
+]

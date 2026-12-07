@@ -10,6 +10,7 @@ import { namesInUse, rowKey } from '../../components/listeners/listener-info'
 import { sortKeys, type Schema } from '../../lib/schema-walk'
 import type { EntryRow } from '../../types/hub'
 import { clientGroupRules, nameRules } from '../exit-rules'
+import { withGuard } from '../guard'
 import { fieldRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
 
@@ -39,6 +40,9 @@ const vmess = (): Obj => ({ type: 'vmess', cipher: 'aes-128-gcm', user_id: uuid(
 const inTls = (protocol: Obj, extra: Obj = {}): Obj => ({ type: 'tls', sni_hostname: SNI, ...extra, protocol })
 const realityVision = (n = 1): Obj => ({ type: 'reality', public_key: REALITY_PUBLIC_KEY, short_id: '0123456789abcdef', sni_hostname: SNI, vision: true, protocol: vless(n) })
 const wireguard = (): Obj => ({ type: 'wireguard', private_key: KEY_32, public_key: OTHER_KEY_32, addresses: ['10.8.0.2/32'] })
+// AmneziaWG and Phobos (spec 32): a set of each kind an exit may copy from a server.
+const AMNEZIA = { jc: 4, jmin: 40, jmax: 80, s1: 20, s2: 130, s3: 12, s4: 12, h1: '100-200', h2: '300-400', h3: 500, h4: '700-800', i1: '<b 0xc300><r 8><t>' }
+const amneziawg = (extra: Obj = {}): Obj => ({ ...wireguard(), amnezia: { ...AMNEZIA, ...extra } })
 // Native QUIC (spec 28 B5): Hysteria2 with Salamander and port hopping, and TUIC.
 const hysteria2 = (extra: Obj = {}): Obj => ({ type: 'hysteria2', password: 'hy2-secret', ...extra })
 const tuic = (extra: Obj = {}): Obj => ({ type: 'tuic', uuid: uuid(5), password: 'tuic-secret', ...extra })
@@ -87,6 +91,14 @@ const wsListener = (targets: Obj[]): Obj => ({ name: 'ws-in', address: '0.0.0.0:
 const wsClient = (extra: Obj = {}): Obj => ({ type: 'websocket', matching_path: '/ws', matching_headers: { Host: 'cdn.example.com' }, max_early_data: 2048, early_data_header_name: 'Sec-WebSocket-Protocol', ...extra, protocol: vmess() })
 const h3Exit = oneServerExit('h3', server(26, 443, { type: 'xhttp', path: '/x', protocol: vless() }, { transport: 'quic', quic_settings: { sni_hostname: SNI } }))
 
+/** A WireGuard listener of one client, its key and values shoes' own to check. */
+const wgListener = (n: number, rules: unknown, amnezia: Obj = AMNEZIA): Obj => ({
+  name: `awg-${n}`,
+  address: `0.0.0.0:2010${n}`,
+  protocol: { type: 'wireguard', wireguard_name: `awg-${n}`, private_key: KEY_32, addresses: [`10.77.${n}.1/24`], peers: [{ public_key: OTHER_KEY_32, allowed_ips: [`10.77.${n}.2/32`] }], amnezia },
+  rules,
+})
+
 const ACCEPTED: Record<string, Obj[]> = {
   'websocket-early-data': [
     wsListener([
@@ -96,6 +108,18 @@ const ACCEPTED: Record<string, Obj[]> = {
     oneServerExit('ws-ed', server(24, 80, wsClient())),
     // The largest size one header line takes with this header (earlyDataCeiling); 3054 is refused.
     oneServerExit('ws-ed-max', server(27, 80, wsClient({ max_early_data: 3053 }))),
+  ],
+  'wireguard-amnezia': [
+    oneServerExit('awg2', server(19, 51820, amneziawg())),
+    oneServerExit('awg3', server(20, 51820, amneziawg({ s1: 14, s2: 14, s3: 14, s4: 14, header_protection_key: OTHER_KEY_32, random_trailers: true, disable_cookies: true, rekey_after_time: '100-140' }))),
+  ],
+  'wireguard-phobos': [oneServerExit('phobos', server(19, 51820, { ...wireguard(), phobos: { key: 'phobos-secret', masking: 'stun', max_dummy: 64 } }))],
+  // Spec 32: a listener with a block rule ahead of a named group of rules and of an exit.
+  'wireguard-guarded': [
+    nl,
+    wgListener(1, withGuard('local', ['block-all'])),
+    wgListener(2, withGuard('private', routeThroughExit('nl'))),
+    wgListener(3, withGuard('private', undefined)),
   ],
   'group-round-robin': [socksExit],
   'group-selector': [
@@ -127,6 +151,7 @@ interface Refusal {
 }
 
 const exitKey = (k: string) => `forms.problem.exit.${k}`
+const amneziaKey = (k: string) => `forms.problem.amnezia.${k}`
 const REFUSED: Record<string, Refusal> = {
   'selector-unnamed-member': {
     entries: [{ client_group: 'pick', type: 'selector', client_chains: wrap(server(7, 443, realityVision(7)), 'direct') }],
@@ -247,6 +272,32 @@ const REFUSED: Record<string, Refusal> = {
     expect: 'WebSocket path early data does not support query strings',
     messageKey: 'forms.problem.earlyData.pathQuery',
   },
+  // gotatun's amnezia/config.rs at the revision shoes panel-0.3.8-1 builds on.
+  'amnezia-headers-overlap': {
+    entries: [oneServerExit('awg', server(19, 51820, amneziawg({ h2: '150-250' })))],
+    expect: 'header ranges overlap',
+    messageKey: amneziaKey('headersOverlap'),
+  },
+  'amnezia-junk-sizes': {
+    entries: [oneServerExit('awg', server(19, 51820, amneziawg({ jmin: 90 })))],
+    expect: 'junk min 90 exceeds junk max 80',
+    messageKey: amneziaKey('junkSizes'),
+  },
+  'amnezia-prefix-too-short': {
+    entries: [wgListener(1, ['allow-all-direct'], { ...AMNEZIA, s4: 11, header_protection_key: OTHER_KEY_32 })],
+    expect: 'S4 padding 11 is below the header-protection minimum 12',
+    messageKey: amneziaKey('prefixTooShort'),
+  },
+  'amnezia-signature-tag': {
+    entries: [wgListener(1, ['allow-all-direct'], { ...AMNEZIA, i1: '<r 8><x 1>' })],
+    expect: 'unsupported CPS tag',
+    messageKey: amneziaKey('signature'),
+  },
+  'amnezia-with-phobos': {
+    entries: [oneServerExit('both', server(19, 51820, { ...amneziawg(), phobos: { key: 'phobos-secret' } }))],
+    expect: 'WireGuard',
+    messageKey: amneziaKey('withPhobos'),
+  },
   'xhttp-h3-past-hop-0': {
     entries: [nl, h3Exit, listener(routeThroughChain(['nl', 'h3']))],
     expect: 'XHTTP H3 is only supported at hop 0',
@@ -306,7 +357,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
     expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(19)
-    expect(Object.keys(ACCEPTED)).toHaveLength(26)
+    expect(Object.keys(ACCEPTED)).toHaveLength(29)
   })
 
   it('writes every group with wrapped client_chains, never client_proxies', () => {

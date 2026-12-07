@@ -1,0 +1,43 @@
+{
+  "entries": [
+    {
+      "name": "awg-1",
+      "address": "0.0.0.0:20101",
+      "protocol": {
+        "type": "wireguard",
+        "wireguard_name": "awg-1",
+        "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+        "addresses": [
+          "10.77.1.1/24"
+        ],
+        "peers": [
+          {
+            "public_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=",
+            "allowed_ips": [
+              "10.77.1.2/32"
+            ]
+          }
+        ],
+        "amnezia": {
+          "jc": 4,
+          "jmin": 40,
+          "jmax": 80,
+          "s1": 20,
+          "s2": 130,
+          "s3": 12,
+          "s4": 11,
+          "h1": "100-200",
+          "h2": "300-400",
+          "h3": 500,
+          "h4": "700-800",
+          "i1": "<b 0xc300><r 8><t>",
+          "header_protection_key": "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA="
+        }
+      },
+      "rules": [
+        "allow-all-direct"
+      ]
+    }
+  ],
+  "expect": "S4 padding 11 is below the header-protection minimum 12"
+}

@@ -320,7 +320,8 @@ const rulesSpec = computed(() => ({ ...specOf('rules'), labelKey: 'forms.route.r
 function submit(): FieldProblem[] {
   ctx.submitted.value = true
   void nextTick(() => {
-    const el = formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    // A list's own problem has no field: the button that mends it stands in (`data-invalid`).
+    const el = formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]')
     if (!el) return
     for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true
     el.focus()

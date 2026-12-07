@@ -80,6 +80,25 @@ afterEach(() => {
 })
 
 describe('ListenersView', () => {
+  it('says how many clients need a new config when the listener of them changes', async () => {
+    const peer = (n: number) => ({ public_key: btoa('0123456789abcdef0123456789abcde' + n), allowed_ips: [`10.77.0.${n}/32`] })
+    const protocol = { type: 'wireguard', wireguard_name: 'awg', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.77.0.1/24'], mtu: 1280, peers: [peer(2), peer(3)] }
+    await hubWrite('/entries', 'POST', { entry: { name: 'awg', address: '0.0.0.0:51820', protocol, rules: ['allow-all-direct'] } })
+    const w = await mountView()
+    await rowNamed(w, 'awg').find('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.find('[data-field="name"] input').setValue('awg-2')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect($(w, 'new-configs').exists()).toBe(false)
+    await w.get('dialog.review-dialog[open]').trigger('cancel')
+    await settle()
+    await w.find('[data-field="protocol.mtu"] input').setValue('1300')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect($(w, 'new-configs').text()).toContain('2')
+  })
+
   it('lists panel, YAML editor and main.yaml rows with labels, layers and connections', async () => {
     await hubWrite('/entries', 'POST', {
       entry: {

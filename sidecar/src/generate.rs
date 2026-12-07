@@ -1,6 +1,6 @@
 //! Keys and IDs for the forms: shoes' own generators (a fixed argument list, no
 //! shell, parsed strictly) and the ones the hub makes itself (WireGuard
-//! keypairs, Reality short ids and the public key of a stored Reality or
+//! keypairs, AmneziaWG parameters, Reality short ids and the public key of a stored Reality or
 //! WireGuard private key, for which shoes has no command).
 //!
 //! Output of shoes that does not parse, or a failed run, is reported with
@@ -17,6 +17,7 @@ use serde::Serialize;
 use tokio::process::Command;
 
 use crate::accounts::random_bytes;
+use crate::amnezia::{AmneziaParams, AmneziaVersion};
 
 /// The cap on one run of a shoes generator.
 pub const GENERATE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -70,6 +71,10 @@ pub enum Generated {
     ShortId {
         short_id: String,
     },
+    /// A whole `amnezia` block (shoes' key names).
+    Amnezia {
+        amnezia: AmneziaParams,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +101,10 @@ pub enum GenerateRequest {
         private_key: String,
     },
     ShortId,
+    /// AmneziaWG parameters, made in-process.
+    AmneziaParams {
+        version: String,
+    },
 }
 
 #[derive(Debug)]
@@ -125,6 +134,14 @@ pub async fn generate_with(
         GenerateRequest::ShortId => Ok(Generated::ShortId {
             short_id: hex::encode(random_bytes(8)),
         }),
+        GenerateRequest::AmneziaParams { version } => {
+            let Some(version) = AmneziaVersion::parse(&version) else {
+                return Err(GenerateError::Invalid("version must be 2.0 or 3.1".into()));
+            };
+            Ok(Generated::Amnezia {
+                amnezia: crate::amnezia::generate(version),
+            })
+        }
         GenerateRequest::RealityKeypair => {
             let out = run(shoes_bin, &["generate-reality-keypair"], timeout).await?;
             parse_reality(&out)

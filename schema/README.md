@@ -24,7 +24,7 @@ The schema follows the serde types in shoes' `src/config/` at tag `panel-0.3.8-1
 - `types/{dns,tun,transport,tls,wireguard,wireguard_obfuscation,xhttp,vless,quic_client,global,ntp,clash_api}.rs`;
 - `src/certificates/mod.rs` for certificate sources, `src/rules/config.rs` for masks, and `src/rule_set/mod.rs` for rule-set files.
 
-It covers every key, including the ones the forms don't place yet (spec 28's stage B and its deferred items: `sudoku_mask`, managed TUN, `ntp`, `default_dns`, remote rule sources and the rest; AmneziaWG, Phobos and `wireguard_socket_buffer`), so the YAML editor completes them. The forms' coverage test lists those under `COVERAGE_EXCEPTIONS`.
+It covers every key, including the ones the forms don't place yet (spec 28's stage B and its deferred items: `sudoku_mask`, managed TUN, `ntp`, `default_dns`, remote rule sources and the rest), so the YAML editor completes them. The forms' coverage test lists those under `COVERAGE_EXCEPTIONS`.
 
 `specs/research/shoes-config-model.md` describes v0.3.7, and `specs/research/shoes-0.3.7.md` has what 0.3.7 changed from 0.3.6. Where either differs from the pinned source, the source wins.
 
