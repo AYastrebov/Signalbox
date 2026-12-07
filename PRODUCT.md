@@ -33,7 +33,8 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 ## Capabilities and Constraints
 
 - **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Proxies (selector switching, latency tests), Rules (per-listener, live hits), Logs (live tail, level and search), Settings, hub sign-in; English and Russian.
-- **Planned:** multiple servers (spec 05), then the shoes-admin milestones: apply pipeline and YAML editor, protocol forms, users, sharing, fleet.
+- **Shipped in hub mode:** the checked YAML editor with revisions, protocol forms, share links, API tokens and MCP.
+- **Planned, in order:** AmneziaWG servers (spec 32), users (spec 31), sharing, fleet.
 - **The owner's shoes build.** Hub mode runs the `panel` release of the owner's fork: upstream master plus a short stack of changes proposed upstream (AmneziaWG and Phobos, per-scope traffic totals). Direct mode works with upstream shoes, so features that need the fork are hub-only or detected.
 - **Terminology** follows shoes: listener (inbound), rule, group (Selector / URL test / Load balance), exit (outbound), chain, generation (config reload counter).
 - **Current practice, not a commitment:** no UI component or chart libraries; a hand-written CSS design system and SVG charts.
