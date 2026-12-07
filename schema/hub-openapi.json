@@ -1504,7 +1504,7 @@
         },
         "responses": {
           "200": {
-            "description": "Share links of a YAML editor listener: credentials. `no-store`.",
+            "description": "Share links and client configs of a YAML editor listener: credentials. `no-store`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2039,7 +2039,7 @@
         },
         "responses": {
           "200": {
-            "description": "Share links: credentials. Never logged; `no-store`.",
+            "description": "Share links and client configs: credentials. Never logged; `no-store`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2069,7 +2069,7 @@
             }
           },
           "404": {
-            "description": "No such enabled row",
+            "description": "No such enabled row, or the row has no such client",
             "content": {
               "application/json": {
                 "schema": {
@@ -2700,6 +2700,185 @@
           }
         ]
       }
+    },
+    "/api/v1/wireguard-clients": {
+      "get": {
+        "tags": [
+          "entries"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The clients of every WireGuard listener in the panel's rows and the YAML editor, with no secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireguardClientList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "entries"
+        ],
+        "operationId": "rename",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameClientBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Renamed. The config doesn't change."
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "entries"
+        ],
+        "operationId": "prepare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClientBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The listener with the new client, to add or replace as an entry. Nothing is applied yet. `no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedClient"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a WireGuard listener, no free address, or a bad name or key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2911,6 +3090,27 @@
             "items": {
               "$ref": "#/components/schemas/Problem"
             }
+          }
+        }
+      },
+      "ClientConfig": {
+        "type": "object",
+        "description": "One client's config file.",
+        "required": [
+          "label",
+          "filename",
+          "text"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "The client's name, or its address when it has none."
+          },
+          "text": {
+            "type": "string"
           }
         }
       },
@@ -3575,6 +3775,28 @@
           }
         }
       },
+      "NewClientBody": {
+        "type": "object",
+        "required": [
+          "entry",
+          "name"
+        ],
+        "properties": {
+          "entry": {
+            "description": "The WireGuard listener, as it is or is about to be."
+          },
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's own public key. Without it the hub makes the key pair,\nand can show the client's config."
+          }
+        }
+      },
       "Outcome": {
         "type": "string",
         "description": "What happened to a revision after it was written.",
@@ -3600,6 +3822,21 @@
           },
           "new": {
             "type": "string"
+          }
+        }
+      },
+      "PreparedClient": {
+        "type": "object",
+        "description": "A listener with one more client, to apply as an entry edit.",
+        "required": [
+          "entry",
+          "public_key"
+        ],
+        "properties": {
+          "entry": {},
+          "public_key": {
+            "type": "string",
+            "description": "The new client's."
           }
         }
       },
@@ -3658,6 +3895,21 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "RenameClientBody": {
+        "type": "object",
+        "required": [
+          "public_key",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
           }
         }
       },
@@ -3792,6 +4044,13 @@
           "host"
         ],
         "properties": {
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only the config of this WireGuard client (its public key)."
+          },
           "host": {
             "type": "string"
           },
@@ -3832,9 +4091,17 @@
         "type": "object",
         "required": [
           "links",
+          "configs",
           "unsupported"
         ],
         "properties": {
+          "configs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientConfig"
+            },
+            "description": "Config files, for protocols whose clients take one (WireGuard)."
+          },
           "links": {
             "type": "array",
             "items": {
@@ -3983,7 +4250,94 @@
           },
           "reason": {
             "type": "string",
-            "description": "A stable code the panel words: `no_link_format`, `needs_tls`,\n`vless_encryption`, `reality_mldsa65`, `trojan_shadowsocks`,\n`bad_key`, `no_credential`."
+            "description": "A stable code the panel words: `no_link_format`, `needs_tls`,\n`vless_encryption`, `reality_mldsa65`, `trojan_shadowsocks`,\n`bad_key`, `no_credential`, `client_key_unknown`."
+          }
+        }
+      },
+      "WireguardClient": {
+        "type": "object",
+        "required": [
+          "public_key",
+          "addresses",
+          "has_config"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its addresses inside the tunnel."
+          },
+          "has_config": {
+            "type": "boolean",
+            "description": "The hub keeps its private key, so Share has its config."
+          },
+          "name": {
+            "type": "string",
+            "description": "Absent for a peer nobody named."
+          },
+          "public_key": {
+            "type": "string",
+            "description": "What identifies the client."
+          }
+        }
+      },
+      "WireguardClientList": {
+        "type": "object",
+        "required": [
+          "live",
+          "listeners"
+        ],
+        "properties": {
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WireguardListener"
+            }
+          },
+          "live": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "WireguardListener": {
+        "type": "object",
+        "description": "A WireGuard listener and its clients.",
+        "required": [
+          "source",
+          "index",
+          "clients"
+        ],
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WireguardClient"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntrySource"
           }
         }
       }

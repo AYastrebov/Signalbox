@@ -1,6 +1,6 @@
 # Spec 32 — AmneziaWG servers
 
-**Status:** stage 1 built (tracking issue #149); the rest agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+**Status:** stages 1 and 2 built (tracking issue #149); 3 and 4 agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
 
 Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
 
@@ -94,6 +94,17 @@ With shoes' defaults, 194 of the 450 were refused: 256 is a hard limit. So the p
 - **Access:** session or admin token. Read tokens see names and addresses. Over MCP a client can be listed, added and removed, and its config is never in the answer.
 - **Feature flag:** `wireguard-clients` in `/status`.
 
+### As built
+
+- **Adding is two steps.** `POST /api/v1/wireguard-clients` takes an entry (saved or not) and a name, makes the keys, keeps the private one, and answers the entry with the new peer and nothing applied. The panel reviews and saves that entry like any change, so a client can be added to a listener that isn't saved yet: the preset's form adds its first one by name. Over MCP, `add_client` does both at once.
+- **Records outlive a change by a day.** One whose public key is in no kept revision is dropped after 24 hours, checked when a config is applied, so a review left open keeps its client.
+- **Routes:** `GET` lists every listener's clients, `PUT` renames one (no revision; audited as `client_renamed`). Public keys go in bodies, since base64 has slashes. The Share routes take `client`, a public key, for one client's config.
+- **DNS** in a config is `1.1.1.1, 1.0.0.1`, reached through the tunnel. `MTU` is the listener's, or what shoes uses without one. A 3.x key that sets nothing is left out, since an older client refuses a config that names it.
+- **A listener in the YAML editor** shows its clients and their configs, and renames them. Adopt it to add or remove one.
+- On a WireGuard row, **Clients** takes Share's place.
+
+Checked 2026-12-07 in a Linux VM with shoes panel-0.3.8-1, the hub and amneziawg-go v3.1.20261116 as the client, given the hub's configs as they came (2.0, 3.1 and plain WireGuard; a 2.0 config also through amneziawg-tools v1.0.20260618-2, from before 3.x): two clients connected at once and Connections showed each one's tunnel address; a removed client was cut off; restoring brought back its name and the same config, which connected again. The clients' private keys were in the hub's table of them and in no log, audit row, revision or read token's answer. Not yet checked: a phone app.
+
 ## Stage 3 — The fork: clients that survive a change
 
 Until this stage, adding a client, or saving any other listener, interrupts every AmneziaWG client. It comes before spec 31, where users come and go without anyone watching. Two changes to shoes, each on its own branch of the fork and written so it can be proposed upstream, as 24 §10 asks:
@@ -115,13 +126,13 @@ Each stage is its own PR. Stages 1 and 2 ship together.
 
 - [ ] From a fresh hub: the preset, one client, its QR code scanned by the AmneziaWG app on a phone, and traffic through the tunnel, with nothing typed but names. The same config imported by the AmneziaVPN app and by KVN.
 - [x] Every set the generator makes, a thousand of each version, satisfies its constraints, and `shoes check` accepts a sample of each.
-- [ ] Two clients on one listener work at once, and Connections tells them apart.
+- [x] Two clients on one listener work at once, and Connections tells them apart.
 - [x] A client can't reach the hub's own loopback services through the preset.
-- [ ] Removing a client ends its access, and restoring the earlier revision brings back its name and config.
-- [ ] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
+- [x] Removing a client ends its access, and restoring the earlier revision brings back its name and config.
+- [x] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
 - [x] Stage 1's measurements are in this spec and the preset's limits follow from them.
 - [ ] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
-- [ ] Every screen at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
+- [x] Every screen of stages 1 and 2 at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
 
 ## Implementation steps
 

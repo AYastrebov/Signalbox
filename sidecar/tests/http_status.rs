@@ -54,6 +54,7 @@ async fn status_reports_supervisor_state() {
             "forms-certificates",
             "forms-global",
             "share-links",
+            "wireguard-clients",
             "api-tokens",
             "mcp"
         ])

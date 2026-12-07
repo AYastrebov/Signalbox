@@ -24,6 +24,7 @@ const FEATURES: &[&str] = &[
     "forms-certificates",
     "forms-global",
     "share-links",
+    "wireguard-clients",
     "api-tokens",
     "mcp",
 ];

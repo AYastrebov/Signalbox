@@ -51,6 +51,8 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 
 **Share (spec 29).** With the hub's `share-links` feature, a server row's More menu on the Listeners page has Share (`row-menu.ts` `listenerMenuItems`; unavailable for a disabled row). A YAML editor server row has a Share button beside Adopt, since such an entry runs as written. `ShareDialog` asks the hub for the links (`useHubEntries().share(id, { host, port?, insecure? })`, `POST entries/{id}/share`, or `shareCustom(index, …)`, `POST entries/share` with `If-Match`, for a YAML editor entry; its `target` prop is `{ id }` or `{ index }`): the panel never assembles a link. The hub doesn't know the address clients use, so the dialog asks for it, starting from the page's host (empty on localhost) and remembering the last one in `localStorage` (`shoes-panel:share-host`). A link is a credential: it lives only in the dialog's state, its text is masked until Show, and `ShareQr` draws it in the browser as inline SVG with fixed dark-on-light colours (a camera reads it; the one place hex colours are right) and an accessible name that never holds the link. `ShareDialog` is a `defineAsyncComponent` in `ListenersView`, mounted on the first Share, so `qrcode-generator` stays out of every other chunk; its inputs carry their own style, since `.form-input` is FieldShell's and only loads inside a form. The self-signed switch shows when `listener-info.ts` `mayBeSelfSigned` says the listener serves a certificate no ACME source issued. In a test, don't use fake timers around the dialog: Vue ignores an event older than its listener, and fake time dates the listeners wrongly.
 
+**WireGuard clients (spec 32).** With the hub's `wireguard-clients` feature, a WireGuard listener's row has Clients in place of Share. `ClientsDialog` lists the clients (`useHubEntries().clients()`), renames them, and emits `add`, `remove` and `show`; `ListenersView` reviews a change to the peers and saves it with `PUT entries/{id}` like any other, closing a form that holds the old listener. A new client comes from `prepareClient(entry, name, publicKey?)`: the hub makes its keys and answers the entry with its peer, so the browser never generates a client's key. Its config is ShareDialog's, with `client`. `WireguardPeers` adds one to an unsaved form the same way.
+
 ## Layout
 
 ```
@@ -95,7 +97,7 @@ src/
 │   │                        OtherFields, ViewYaml
 │   ├── config/              YamlEditor, ReviewDialog, DiffView, HistoryPanel, ProblemsPanel, DriftBanner, MainYamlPanel,
 │   │                        ConfigStatusStrip; EntryStaleBanner, EntryApplyStatus, EntryRowDraft, row-menu (every entries page)
-│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own)
+│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy)
 │   ├── exits/               ExitList, ExitRow, ExitWarning, AddExitDialog, exit-info (spec 27, stage 3)
 │   ├── routing/             RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
 │   ├── certificates/        CertificateList, CertificateRow, AddCertificateDialog, certificate-info (spec 27, stage 4)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientsNeedingConfigs } from '../wireguard-clients'
+import { clientsNeedingConfigs, isWireguardListener, withoutClient } from '../wireguard-clients'
 
 const peers = [{ public_key: 'a', allowed_ips: ['10.77.0.2/32'] }, { public_key: 'b', allowed_ips: ['10.77.0.3/32'] }]
 const entry = (protocol: Record<string, unknown> = {}, top: Record<string, unknown> = {}) => ({
@@ -33,5 +33,21 @@ describe('clientsNeedingConfigs', () => {
     const socks = { address: '0.0.0.0:1080', protocol: { type: 'socks' } }
     expect(clientsNeedingConfigs(socks, { ...socks, address: '0.0.0.0:1081' })).toBe(0)
     expect(clientsNeedingConfigs(entry(), socks)).toBe(0)
+  })
+})
+
+describe('a listener and its clients', () => {
+  it('knows a WireGuard listener from an exit and from other listeners', () => {
+    expect(isWireguardListener(entry())).toBe(true)
+    expect(isWireguardListener(entry({ type: 'socks' }))).toBe(false)
+    expect(isWireguardListener({ client_group: 'a', client_chains: [] })).toBe(false)
+    expect(isWireguardListener(null)).toBe(false)
+  })
+
+  it('takes one client out and leaves the rest as it was', () => {
+    const before = entry()
+    expect(withoutClient(before, 'a')).toEqual(entry({ peers: [peers[1]] }))
+    expect(before).toEqual(entry())
+    expect(withoutClient(before, 'nobody')).toEqual(before)
   })
 })

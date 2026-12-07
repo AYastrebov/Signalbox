@@ -5,8 +5,10 @@
 // standard's four modules. The accessible name says whose code it is, never the link.
 import qrcode from 'qrcode-generator'
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ text: string; label: string }>()
+const { t } = useI18n()
 
 const QUIET = 4
 
@@ -14,7 +16,12 @@ const code = computed(() => {
   // Type 0 picks the smallest version that fits; M recovers 15 % of a damaged code.
   const qr = qrcode(0, 'M')
   qr.addData(props.text, 'Byte')
-  qr.make()
+  try {
+    qr.make()
+  } catch {
+    // Past what the largest code holds, 2331 bytes: a config with long signature packets.
+    return null
+  }
   const n = qr.getModuleCount()
   let d = ''
   for (let r = 0; r < n; r++) {
@@ -27,10 +34,11 @@ const code = computed(() => {
 </script>
 
 <template>
-  <svg class="qr" :viewBox="`0 0 ${code.size} ${code.size}`" role="img" :aria-label="label" shape-rendering="crispEdges" data-test="share-qr">
+  <svg v-if="code" class="qr" :viewBox="`0 0 ${code.size} ${code.size}`" role="img" :aria-label="label" shape-rendering="crispEdges" data-test="share-qr">
     <rect class="qr-plate" :width="code.size" :height="code.size" />
     <path class="qr-modules" :d="code.d" />
   </svg>
+  <p v-else class="qr-none" data-test="share-qr-none">{{ t('listeners.share.tooLong') }}</p>
 </template>
 
 <style scoped>
@@ -39,6 +47,12 @@ const code = computed(() => {
   width: min(100%, 17rem);
   height: auto;
   border-radius: var(--radius-sm);
+}
+
+.qr-none {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
 }
 
 /* Fixed, not theme tokens: a QR code is read by a camera, dark on light. */

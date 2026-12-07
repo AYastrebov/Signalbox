@@ -344,5 +344,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, adoptInfo, starting, busy, status, clearStatus, ask, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, adoptInfo, starting, busy, status, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

@@ -5,10 +5,12 @@
 // on and the last one used is remembered in this browser (it's no secret). A link is a
 // credential: it lives only in this dialog's state and is dropped when the dialog closes, and
 // its text stays masked until Show. The QR code shows at once, since showing it is the point.
+// A WireGuard client (spec 32) has a config file instead of a link: the same, with Download.
 import { computed, nextTick, onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import { copyText } from '../../lib/clipboard'
+import { downloadText } from '../../lib/download'
 import type { ShareResult } from '../../types/hub'
 import ShareQr from './ShareQr.vue'
 
@@ -20,6 +22,8 @@ const props = defineProps<{
   name: string
   /** The listener serves a certificate that may be self-signed: offer the switch. */
   selfSigned: boolean
+  /** One WireGuard client of the listener: only its config. */
+  client?: { key: string; name: string } | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -74,7 +78,7 @@ async function load() {
   }
   loading.value = true
   try {
-    const body = { host: address, ...(portNumber.value ? { port: portNumber.value } : {}), ...(insecure.value ? { insecure: true } : {}) }
+    const body = { host: address, ...(portNumber.value ? { port: portNumber.value } : {}), ...(insecure.value ? { insecure: true } : {}), ...(props.client ? { client: props.client.key } : {}) }
     // A YAML editor entry is read against the live revision, which this instance must know first.
     if ('index' in target && entries.view.value === null) await entries.load()
     const out = 'id' in target ? await entries.share(target.id, body) : await entries.shareCustom(target.index, body)
@@ -156,6 +160,13 @@ async function copy(i: number, uri: string) {
   copyFailed.value = ok ? null : i
 }
 
+/** The dialog's wording: about links, or about one client's config. */
+const say = (key: 'secret' | 'needHost' | 'loading') => t(props.client ? `listeners.share.config.${key}` : `listeners.share.${key}`)
+const titleText = computed(() => (props.client ? t('listeners.share.config.title', { name: props.client.name }) : t('listeners.share.title', { name: props.name })))
+const failedText = (message: string) => t(props.client ? 'listeners.share.config.failed' : 'listeners.share.failed', { message })
+/** Configs follow the links in `shown` and `copied`. */
+const configAt = (i: number) => (result.value?.links.length ?? 0) + i
+
 /** The hub's reason codes (`share.rs`) and their message keys; an unknown one reads as no link format. */
 const REASONS: Record<string, string> = {
   no_link_format: 'noLinkFormat',
@@ -165,6 +176,7 @@ const REASONS: Record<string, string> = {
   trojan_shadowsocks: 'trojanShadowsocks',
   bad_key: 'badKey',
   no_credential: 'noCredential',
+  client_key_unknown: 'clientKeyUnknown',
 }
 const reasonText = (reason: string) => t(`listeners.share.reason.${REASONS[reason] ?? 'noLinkFormat'}`)
 const ASSUMED = ['fp', 'sni']
@@ -175,8 +187,8 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
 <template>
   <dialog ref="dialog" class="share-dialog" aria-labelledby="share-title" @cancel.prevent="emit('close')" @close="open && emit('close')">
     <div v-if="open" class="share">
-      <h2 id="share-title" ref="heading" class="share-title" tabindex="-1">{{ t('listeners.share.title', { name }) }}</h2>
-      <p class="share-note">{{ t('listeners.share.secret') }}</p>
+      <h2 id="share-title" ref="heading" class="share-title" tabindex="-1">{{ titleText }}</h2>
+      <p class="share-note">{{ say('secret') }}</p>
 
       <div class="share-fields">
         <label class="share-field">
@@ -221,9 +233,9 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
         </span>
       </label>
 
-      <p class="share-status" role="status" aria-live="polite">{{ loading ? t('listeners.share.loading') : '' }}</p>
-      <p v-if="!host.trim()" class="share-empty" data-test="share-need-host">{{ t('listeners.share.needHost') }}</p>
-      <p v-if="error" class="share-error" role="alert" data-test="share-error">{{ t('listeners.share.failed', { message: error }) }}</p>
+      <p class="share-status" role="status" aria-live="polite">{{ loading ? say('loading') : '' }}</p>
+      <p v-if="!host.trim()" class="share-empty" data-test="share-need-host">{{ say('needHost') }}</p>
+      <p v-if="error" class="share-error" role="alert" data-test="share-error">{{ failedText(error) }}</p>
 
       <template v-if="result">
         <section v-for="(link, i) in result.links" :key="i" class="share-link" data-test="share-link">
@@ -252,6 +264,24 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
             </div>
           </div>
           <p v-for="(line, k) in assumedText(link.assumed)" :key="k" class="share-help" data-test="share-assumed">{{ line }}</p>
+        </section>
+
+        <section v-for="(c, i) in result.configs" :key="`config-${i}`" class="share-link" data-test="share-config">
+          <h3 v-if="!client" class="share-link-title">{{ c.label }}</h3>
+          <ShareQr :text="c.text" :label="qrLabel(c.label)" />
+          <div class="share-uri">
+            <pre v-if="shown.has(configAt(i))" class="share-conf" tabindex="0" :aria-label="c.filename" data-test="share-conf">{{ c.text }}</pre>
+            <div class="share-uri-actions">
+              <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="share-download" @click="downloadText(c.filename, c.text)">{{ t('listeners.share.config.download') }}</button>
+              <button type="button" class="ui-btn ui-btn--small" data-test="share-copy" @click="copy(configAt(i), c.text)">{{ t('listeners.share.copy') }}</button>
+              <button type="button" class="ui-btn ui-btn--small" :aria-pressed="shown.has(configAt(i))" data-test="share-show" @click="toggle(configAt(i))">
+                {{ shown.has(configAt(i)) ? t('listeners.share.hide') : t('listeners.share.show') }}
+              </button>
+              <span class="share-copied" role="status" aria-live="polite">
+                {{ copied === configAt(i) ? t('listeners.share.copied') : copyFailed === configAt(i) ? t('listeners.share.copyFailed') : '' }}
+              </span>
+            </div>
+          </div>
         </section>
 
         <ul v-if="result.unsupported.length" class="share-unsupported" data-test="share-unsupported">
@@ -409,6 +439,18 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
 .share-uri-input {
   font-family: var(--font-mono);
   font-size: 0.78rem;
+}
+
+.share-conf {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
 
 .share-uri-actions {

@@ -226,6 +226,15 @@ pub fn reality_public(private_key: &str) -> Option<String> {
     }
 }
 
+/// The public key of a WireGuard private key, for callers that only need the
+/// string; `None` when the key isn't one.
+pub fn wireguard_public(private_key: &str) -> Option<String> {
+    match wireguard_public_key(private_key) {
+        Ok(Generated::WireguardPublicKey { public_key }) => Some(public_key),
+        _ => None,
+    }
+}
+
 /// The public key of a WireGuard private key (standard base64 of 32 bytes, as
 /// `wg pubkey` reads it). The error never echoes the input.
 fn wireguard_public_key(private_key: &str) -> Result<Generated, GenerateError> {
@@ -244,6 +253,15 @@ fn wireguard_public_key(private_key: &str) -> Result<Generated, GenerateError> {
 }
 
 fn wireguard_keypair() -> Generated {
+    let (private_key, public_key) = wireguard_pair();
+    Generated::WireguardKeypair {
+        private_key,
+        public_key,
+    }
+}
+
+/// A new private key and its public key.
+pub fn wireguard_pair() -> (String, String) {
     let mut raw = [0u8; 32];
     raw.copy_from_slice(&random_bytes(32));
     wireguard_from_bytes(raw)
@@ -251,15 +269,15 @@ fn wireguard_keypair() -> Generated {
 
 /// The keypair for 32 random bytes. The private key is clamped as `wg genkey`
 /// does (RFC 7748 §5), so it is canonical and not just equivalent.
-fn wireguard_from_bytes(mut raw: [u8; 32]) -> Generated {
+fn wireguard_from_bytes(mut raw: [u8; 32]) -> (String, String) {
     raw[0] &= 248;
     raw[31] = (raw[31] & 127) | 64;
     let secret = x25519_dalek::StaticSecret::from(raw);
     let public = x25519_dalek::PublicKey::from(&secret);
-    Generated::WireguardKeypair {
-        private_key: STANDARD.encode(secret.to_bytes()),
-        public_key: STANDARD.encode(public.as_bytes()),
-    }
+    (
+        STANDARD.encode(secret.to_bytes()),
+        STANDARD.encode(public.as_bytes()),
+    )
 }
 
 /// shoes' rules for `generate-vless-encryption` at v0.3.7 (`src/vless/encryption/generator.rs`).
@@ -623,13 +641,7 @@ mod tests {
         let mut clamped = raw;
         clamped[0] = 0x70;
         clamped[31] = 0x6a;
-        let Generated::WireguardKeypair {
-            private_key,
-            public_key,
-        } = wireguard_from_bytes(raw)
-        else {
-            panic!()
-        };
+        let (private_key, public_key) = wireguard_from_bytes(raw);
         assert_eq!(STANDARD.decode(private_key).unwrap(), clamped);
         let public =
             hex::decode("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")

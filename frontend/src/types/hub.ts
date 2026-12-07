@@ -43,6 +43,14 @@ export type ShareLink = Hub.Link
 /** A credential the hub has no link for, with a stable reason code. */
 export type ShareUnsupported = Hub.Unsupported
 export type ShareResult = Hub.Shared
+/** One client's config file (spec 32). It holds the client's private key. */
+export type ClientConfig = Hub.ClientConfig
+
+/** A WireGuard listener's client (spec 32): a peer, with the name the hub keeps for it. */
+export type WireguardClient = Hub.WireguardClient
+export type WireguardClientList = Hub.WireguardClientList
+/** A listener with one more client, to apply as an entry. */
+export type PreparedClient = Omit<Hub.PreparedClient, 'entry'> & { entry: Record<string, unknown> }
 
 export type EntrySource = Hub.EntrySource
 

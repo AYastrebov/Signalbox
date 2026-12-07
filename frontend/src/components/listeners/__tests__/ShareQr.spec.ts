@@ -52,4 +52,10 @@ describe('ShareQr', () => {
     expect(long.size).toBeGreaterThan(short.size)
     expect(modules(`${LINK}x`).dark).not.toEqual(long.dark)
   })
+
+  it('says so when a text is too long for any code', () => {
+    const w = mount(ShareQr, { props: { text: 'x'.repeat(3000), label: 'QR code to connect to edge' } })
+    expect(w.find('svg').exists()).toBe(false)
+    expect(w.get('[data-test="share-qr-none"]').text()).toContain('too long')
+  })
 })
