@@ -339,11 +339,11 @@ A plain-HTTP listener exists only for `127.0.0.1`, or with an explicit `--insecu
 **Two supported install modes.** In both, `shoes-admin` launches shoes as its child process.
 
 1. **Docker Compose.**
-   - Our image (`ghcr.io/<owner>/shoes-admin`) contains `shoes-admin` and the matching upstream `shoes` binary, copied from `ghcr.io/cfal/shoes:<pinned tag>`. The panel SPA is embedded in `shoes-admin`.
+   - Our image (`ghcr.io/<owner>/shoes-admin`) contains `shoes-admin` and the pinned `shoes` binary (`deploy/shoes-pins.env`). The panel SPA is embedded in `shoes-admin`.
    - **Networking:** the Compose file uses `network_mode: host`, so per-user ports and UDP work without port mapping.
    - **Privileges:** it adds `NET_BIND_SERVICE`, plus `NET_ADMIN` and `/dev/net/tun` only when TUN is enabled. The process runs as a non-root user with those capabilities.
 2. **Bare install script** (`install.sh`, for Linux with systemd):
-   - Detects the architecture and downloads both binaries. shoes comes from cfal/shoes releases, verified against pinned sha256 values in `deploy/shoes-pins.env`, taken from the release API asset digests, because v0.3.6 publishes no `SHA256SUMS`.
+   - Detects the architecture and downloads both binaries. shoes comes from the releases of the repository in `SHOES_REPO`, verified against pinned sha256 values in `deploy/shoes-pins.env`, taken from the release API asset digests, because v0.3.6 publishes no `SHA256SUMS`.
    - Creates a `shoes` system user and the directories (`/etc/shoes`, `/var/lib/shoes-admin`, `/run/shoes`).
    - Installs `shoes-admin.service`, with `AmbientCapabilities=CAP_NET_BIND_SERVICE` (plus `CAP_NET_ADMIN` when TUN is enabled) and `ExecStopPost=shoes cleanup-tun`.
    - Runs `shoes-admin init`, which writes `main.yaml`, generates the admin password and paths, and prints the enrollment blob or the hub URL.
@@ -386,6 +386,8 @@ Client-side config (chains, groups, rules, DNS, TUN) is per host. It's part of t
 | U4 | No Hysteria2 server obfuscation or port hopping | Not offered | Users demand it |
 
 Each one needs a written case in this repo before anyone opens an upstream PR.
+
+U1 is cfal/shoes#294 (open), and the shoes the hub pins has it.
 
 ## 11. Borrowed from prior art (summary)
 
@@ -451,7 +453,7 @@ Phase 1 specs 16–20 continue alongside, reading through the hub when one is pr
 - **Config ownership:** the panel owns `panel.shoes.yaml`, with Adopt for operator entries.
 - **Accounts:** the database backs panel accounts and the server list, with sign-in from any browser.
 - **Fleet:** the hub-and-agents model.
-- **shoes:** stock shoes, with upstream contributions only when necessary.
+- **shoes:** stock shoes, with upstream contributions only when necessary. *Since 2026-12-07 the hub pins the owner's fork (`deploy/shoes-pins.env`): upstream master plus AmneziaWG, Phobos and U1.*
 
 **My calls (open to challenge):**
 

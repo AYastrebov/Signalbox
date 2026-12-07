@@ -6,7 +6,8 @@
 // keys) or with a `generate` widget whose generator makes a secret (private keys, the ML-DSA-65
 // seed, the Shadowsocks 2022 password, user UUIDs, VLESS `decryption`). UUIDs count: a VLESS,
 // VMess or TUIC `user_id`/`uuid` is what a client authenticates with. Beside the registry, the
-// rule names a PEM entry's `data` (it may hold a private key), the controller `secret`, and any
+// rule names a PEM entry's `data` (it may hold a private key), the controller `secret`, AmneziaWG's
+// `header_protection_key`, Phobos's `key` (only under `phobos`: elsewhere `key` is a file), and any
 // string holding a PEM private key (an inline `key`). A `url` is secret when it carries
 // credentials or a query (a remote rule source's list URL often holds a token there). Public
 // keys, short IDs and VLESS `encryption` (the client's public half) are not secret.
@@ -80,8 +81,11 @@ function topLevelLists(): FieldSpec[][] {
 export const isSecretField = (f: FieldSpec) =>
   f.widget === 'secret' || (f.widget === 'generate' && !!f.generate && SECRET_GENERATORS.has(f.generate))
 
-/** The controller's bearer secret (`clash_api` entries) has no form; it is a password all the same. */
-const EXTRA_KEYS = ['secret']
+/**
+ * Secrets with no form field: the controller's bearer secret (`clash_api` entries) and
+ * AmneziaWG's header protection key.
+ */
+const EXTRA_KEYS = ['secret', 'header_protection_key']
 
 /** The keys whose values are secret wherever they sit, from the registry plus EXTRA_KEYS. */
 export const SECRET_KEYS: ReadonlySet<string> = new Set([
@@ -102,6 +106,7 @@ export function isSecret(path: SecretPath, value: unknown, entry: unknown): bool
   if (value === null || value === undefined || value === '') return false
   const key = path[path.length - 1]
   if (typeof key === 'string' && SECRET_KEYS.has(key)) return true
+  if (key === 'key' && path[path.length - 2] === 'phobos') return true
   if (key === 'url' && typeof value === 'string' && urlHoldsSecret(value)) return true
   // A PEM entry's text, which may hold a private key (PemForm, ViewYaml).
   if (path.length === 1 && key === 'data' && typeof entry === 'object' && entry !== null && 'pem' in entry) return true
@@ -143,12 +148,14 @@ const SECRET_LINE = /^(\s*(?:- )*)([A-Za-z0-9_]+)(\s*:\s+)(\S.*)$/
 
 /**
  * Text the parser refuses: a line-based fallback that hides the value of every secret key, a
- * block scalar's lines with it, and every line from a PEM private key's BEGIN to its END.
+ * block scalar's lines with it, a `phobos` block's `key` (or the whole of it on one line), and
+ * every line from a PEM private key's BEGIN to its END.
  */
 function maskLines(text: string, token: (value: string) => string): string {
   const lines = text.split('\n')
   const out: string[] = []
   let blockIndent = -1
+  let phobosIndent = -1
   let inPem = false
   for (const line of lines) {
     const indent = line.length - line.trimStart().length
@@ -167,7 +174,10 @@ function maskLines(text: string, token: (value: string) => string): string {
     }
     const m = SECRET_LINE.exec(line)
     const url = m?.[2] === 'url' && urlHoldsSecret(m[4].replace(/^["']|["']$/g, ''))
-    if (m && (SECRET_KEYS.has(m[2]) || m[2] === 'data' || url)) {
+    if (line.trim() !== '' && indent <= phobosIndent) phobosIndent = -1
+    const phobosKey = m?.[2] === 'phobos' || (m?.[2] === 'key' && phobosIndent >= 0)
+    if (/^\s*phobos\s*:/.test(line)) phobosIndent = indent
+    if (m && (SECRET_KEYS.has(m[2]) || m[2] === 'data' || url || phobosKey)) {
       out.push(`${m[1]}${m[2]}${m[3]}${token(m[4])}`)
       // A block scalar's lines sit deeper than its key (`- ` counts as indentation).
       if (/^[|>]/.test(m[4])) blockIndent = m[1].length

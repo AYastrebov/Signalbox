@@ -3,7 +3,9 @@
 //!
 //! - a key the registry edits with a `secret` widget or a secret generator
 //!   (`schema/secret-keys.json`, written from the registry by the panel's
-//!   `npm run gen:secret-keys`), plus the controller `secret`;
+//!   `npm run gen:secret-keys`), plus the controller `secret` and AmneziaWG's
+//!   `header_protection_key`;
+//! - Phobos's `key` (only under `phobos`: elsewhere `key` is a file);
 //! - a PEM entry's `data`;
 //! - any string holding a PEM private key;
 //! - a `url` that carries credentials or a query.
@@ -90,6 +92,12 @@ pub fn is_secret(path: &[Step], value: &Value, entry: &Value) -> bool {
         _ => None,
     };
     if key.is_some_and(is_secret_key) {
+        return true;
+    }
+    if let [.., Step::Key(parent), Step::Key(k)] = path
+        && parent == "phobos"
+        && k == "key"
+    {
         return true;
     }
     // A PEM entry's text, which may hold a private key.
@@ -263,7 +271,7 @@ fn flow_names_secret(line: &str) -> bool {
     flow.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
         .any(|w| {
-            (is_secret_key(w) || w == "data" || w == "url")
+            (is_secret_key(w) || w == "data" || w == "url" || w == "phobos")
                 && flow
                     .match_indices(w)
                     .any(|(i, _)| flow[i + w.len()..].trim_start().starts_with(':'))
@@ -273,11 +281,12 @@ fn flow_names_secret(line: &str) -> bool {
 /// YAML text with every secret value hidden, line by line, as the panel's
 /// fallback for text it can't parse: a secret key's value (and a block
 /// scalar's lines under it), every `data:` value, a `url:` that holds a
-/// secret, a PEM private key from its BEGIN to its END line, and a flow
-/// collection that names a secret key, whole. Lines stay where they were.
+/// secret, a `phobos` block's `key`, a PEM private key from its BEGIN to its
+/// END line, and a flow collection that names a secret key, whole. Lines stay where they were.
 pub fn mask_yaml(text: &str) -> String {
     let mut out = Vec::new();
     let mut block_indent: Option<usize> = None;
+    let mut phobos_indent: Option<usize> = None;
     let mut in_pem = false;
     for line in text.split('\n') {
         let indent = line.len() - line.trim_start().len();
@@ -299,10 +308,19 @@ pub fn mask_yaml(text: &str) -> String {
             in_pem = !line[at..].contains("-----END ");
             continue;
         }
+        if phobos_indent.is_some_and(|b| !line.trim().is_empty() && indent <= b) {
+            phobos_indent = None;
+        }
         if let Some((lead, key, value)) = split_line(line) {
+            let phobos = key == "phobos" || (key == "key" && phobos_indent.is_some());
+            if key == "phobos" {
+                phobos_indent = Some(indent);
+            }
             let unquoted = value.trim_matches(['"', '\'']);
-            let secret =
-                is_secret_key(key) || key == "data" || (key == "url" && url_holds_secret(unquoted));
+            let secret = is_secret_key(key)
+                || key == "data"
+                || (key == "url" && url_holds_secret(unquoted))
+                || phobos;
             if secret && !value.is_empty() && !value.starts_with('#') {
                 if value.starts_with(['|', '>']) {
                     block_indent = Some(lead.len());
@@ -417,6 +435,58 @@ mod tests {
             assert!(m.contains(kept), "{kept} missing in\n{m}");
         }
         assert_eq!(m.lines().count(), text.lines().count() - 5, "{m}");
+    }
+
+    #[test]
+    fn masks_amnezia_and_phobos_keys() {
+        let entry = json!({ "client_chains": [{ "protocol": {
+            "type": "wireguard",
+            "amnezia": { "jc": 3, "header_protection_key": "hpk-secret" },
+            "phobos": { "key": "phobos-secret", "masking": "stun" },
+        }}]});
+        let masked = mask_entry(&entry);
+        let protocol = &masked["client_chains"][0]["protocol"];
+        assert_eq!(protocol["amnezia"]["header_protection_key"], MASK);
+        assert_eq!(protocol["amnezia"]["jc"], 3);
+        assert_eq!(protocol["phobos"]["key"], MASK);
+        assert_eq!(protocol["phobos"]["masking"], "stun");
+        assert_eq!(unmask(&masked, &entry), (entry, vec![]));
+
+        let text = "\
+- client_group: vpn
+  client_chains:
+    - protocol:
+        type: wireguard
+        phobos:
+          masking: stun
+
+          \"key\": phobos-secret
+        mtu: 1400
+    - phobos: {key: phobos-flow}
+    - {type: wireguard, phobos: {key: phobos-inline}}
+    - protocol:
+        phobos: {
+          key: phobos-lines
+        }
+- protocol:
+    amnezia:
+      jc: 3
+      header_protection_key: hpk-secret
+- name: tls
+  key: /etc/ssl/key.pem
+";
+        let m = mask_yaml(text);
+        for leaked in ["-secret", "phobos-flow", "phobos-inline", "phobos-lines"] {
+            assert!(!m.contains(leaked), "{leaked} in\n{m}");
+        }
+        for kept in [
+            "masking: stun",
+            "mtu: 1400",
+            "jc: 3",
+            "key: /etc/ssl/key.pem",
+        ] {
+            assert!(m.contains(kept), "{kept} missing in\n{m}");
+        }
     }
 
     #[test]

@@ -14,12 +14,12 @@ import { parse } from 'yaml'
 const root = join(import.meta.dirname, '../../../..')
 
 const pins = readFileSync(join(root, 'deploy/shoes-pins.env'), 'utf8')
-const pinnedVersion = pins.match(/^SHOES_VERSION=v?(\S+)$/m)?.[1] ?? ''
+const pinnedVersion = pins.match(/^SHOES_VERSION=(\S+)$/m)?.[1] ?? ''
 
-const schemaFile = join(root, `schema/shoes-config.v${pinnedVersion}.json`)
+const schemaFile = join(root, `schema/shoes-config.${pinnedVersion}.json`)
 const schema = JSON.parse(readFileSync(schemaFile, 'utf8')) as Record<string, unknown>
 
-const fixtureDir = join(root, `schema/fixtures/shoes-v${pinnedVersion}`)
+const fixtureDir = join(root, `schema/fixtures/shoes-${pinnedVersion}`)
 
 // Every examples/*.yaml at the pinned tag is a shoes config (a top-level
 // sequence of entries), so nothing is skipped. If a release ships a YAML file
@@ -37,16 +37,14 @@ describe('shoes config schema', () => {
   })
 
   it('has every example from the shoes release', () => {
-    // shoes v0.3.8 ships 62 example configs.
-    expect(fixtures.length).toBeGreaterThanOrEqual(62)
+    // panel-0.3.8-1 ships 65: upstream 0.3.8's 62, two for AmneziaWG and one for Phobos.
+    expect(fixtures.length).toBeGreaterThanOrEqual(65)
   })
 
-  it('gives a TUN and WireGuard their own TCP buffer default', () => {
-    // shoes 0.3.8 raised the TUN default to 128 KiB; WireGuard keeps 32 KiB.
+  it('gives a TUN and WireGuard the 128 KiB TCP buffer default', () => {
     const defs = schema.$defs as Record<string, { properties: Record<string, { default?: unknown }> }>
-    expect(defs.tunResourceLimits.properties.tcp_buffer_size.default).toBe(131072)
-    expect(defs.resourceLimits.properties.tcp_buffer_size.default).toBe(32768)
-    expect(JSON.stringify(defs.tunEntry)).toContain('"#/$defs/tunResourceLimits"')
+    expect(defs.resourceLimits.properties.tcp_buffer_size.default).toBe(131072)
+    expect(JSON.stringify(defs.tunEntry)).toContain('"#/$defs/resourceLimits"')
   })
 
   it('describes every property for hover', () => {
@@ -78,12 +76,13 @@ describe('shoes config schema', () => {
     expect(validate.errors ?? null).toBeNull()
   })
 
-  // Each of these fails `shoes check` at v0.3.8, so the schema must flag it too.
+  // Each of these fails the pinned shoes' `shoes check`, so the schema must flag it too.
   // This keeps the fixture test from passing against a schema that accepts anything.
   // Each names the error that says why, so a schema rejecting it for another
   // reason doesn't pass for the right one.
   type Expected = { instancePath: string; keyword: string; params?: Record<string, unknown> }
   const socks = { address: '0.0.0.0:1080', protocol: { type: 'socks' } }
+  const wireguard = { type: 'wireguard', private_key: 'k', addresses: ['10.0.0.1/24'], peers: [] }
   const extra = (instancePath: string, key: string): Expected => ({
     instancePath,
     keyword: 'additionalProperties',
@@ -112,6 +111,8 @@ describe('shoes config schema', () => {
     ['a network other than tcp or udp', [{ ...socks, rules: [{ conditions: { network: 'quic' } }] }], { instancePath: '/0/rules/0/conditions/network', keyword: 'enum' }],
     ['an unknown key in a hysteria2 client', [{ client_group: 'g', client_chains: [{ address: 'h.example:443', protocol: { type: 'hysteria2', password: 'p', bogus: 1 } }] }], extra('/0/client_chains/0/protocol', 'bogus')],
     ['hosts: null on a DNS group', [{ dns_group: 'd', hosts: null, dns_servers: 'system' }], { instancePath: '/0/hosts', keyword: 'type' }],
+    ['an unknown key in amnezia', [{ address: '0.0.0.0:51820', protocol: { ...wireguard, amnezia: { bogus: 1 } } }], extra('/0/protocol/amnezia', 'bogus')],
+    ['phobos on a server', [{ address: '0.0.0.0:51820', protocol: { ...wireguard, phobos: { key: 'k' } } }], extra('/0/protocol', 'phobos')],
     ['a pem with both path and data', [{ pem: 'p', path: 'a.pem', data: 'x' }], { instancePath: '/0', keyword: 'oneOf', params: { passingSchemas: [0, 1] } }],
     ['an unknown key in a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', bogus: 1 }] }], extra('/0/dns_servers/0', 'bogus')],
     ['an unknown key in a certificate source', [{ certificate_source: 'c', type: 'files', cert: '/a.crt', key: '/a.key', bogus: 1 }], extra('/0', 'bogus')],
@@ -121,7 +122,7 @@ describe('shoes config schema', () => {
     expect(validate.errors).toContainEqual(expect.objectContaining({ ...expected, params: expect.objectContaining(expected.params ?? {}) }))
   })
 
-  // shoes v0.3.8 ignores unknown keys in protocols without deny_unknown_fields.
+  // shoes ignores unknown keys in protocols without deny_unknown_fields.
   it('accepts an unknown key where shoes ignores it', () => {
     validate([{ address: '0.0.0.0:1080', protocol: { type: 'socks', bogus: 1 } }])
     expect(validate.errors ?? null).toBeNull()
@@ -132,6 +133,7 @@ describe('shoes config schema', () => {
   const socksWith = (extraKeys: Record<string, unknown>) => [{ address: '0.0.0.0:1080', protocol: { type: 'socks' }, ...extraKeys }]
   it.each<[string, unknown]>([
     ['fake_ip: null in a server dns', socksWith({ dns: { fake_ip: null, servers: 'd' } })],
+    ['mtu and amnezia: null on WireGuard', [{ address: '0.0.0.0:51820', protocol: { ...wireguard, mtu: null, amnezia: null } }]],
     ['dns: null on a server', socksWith({ dns: null })],
     ['tcp_settings and quic_settings: null on a server', socksWith({ tcp_settings: null, quic_settings: null })],
     ['fake_ip: null in a dns_group', [{ dns_group: 'd', fake_ip: null, dns_servers: 'system' }]],
