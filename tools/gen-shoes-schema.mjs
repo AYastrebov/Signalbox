@@ -1,19 +1,20 @@
-// Generates schema/shoes-config.v0.3.8.json, the JSON Schema the panel's YAML
+// Generates schema/shoes-config.panel-0.3.8-1.json, the JSON Schema the panel's YAML
 // editor uses for hints. The generator is the source of truth: edit it, never
 // the JSON, and regenerate with
 //
 //   node tools/gen-shoes-schema.mjs [output-path]
 //
-// The default output is schema/shoes-config.v0.3.8.json in this repo. The
+// The default output is schema/shoes-config.panel-0.3.8-1.json in this repo. The
 // schema follows the serde types in shoes' src/config/ at the tag below;
 // schema/README.md has the procedure for a new shoes version.
 import { writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const SHOES_VERSION = '0.3.8'
+// SHOES_VERSION in deploy/shoes-pins.env.
+const SHOES_VERSION = 'panel-0.3.8-1'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const defaultOut = resolve(repoRoot, `schema/shoes-config.v${SHOES_VERSION}.json`)
+const defaultOut = resolve(repoRoot, `schema/shoes-config.${SHOES_VERSION}.json`)
 
 const ref = (name, description) => (description ? { $ref: `#/$defs/${name}`, description } : { $ref: `#/$defs/${name}` })
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra })
@@ -69,25 +70,23 @@ defs.xhttpRange = {
   description: 'An integer or a "min-max" range string.',
   anyOf: [{ type: 'integer' }, { type: 'string' }],
 }
-// TunResourceLimits (config/types/tun.rs). Since v0.3.8 the TCP buffer defaults to
-// 128 KiB on a TUN, while WireGuard keeps 32 KiB (`default_resource_limits`,
-// config/types/wireguard.rs), so each gets a def with its own default.
-const resourceLimits = (description, tcpBuffer) => ({
+// TunResourceLimits (config/types/tun.rs), on a TUN and on WireGuard. The TCP buffer defaults
+// to 128 KiB on both (WireGuard's `default_resource_limits`, config/types/wireguard.rs; iOS's
+// 32 KiB doesn't apply to a server).
+defs.resourceLimits = {
   type: 'object',
-  description,
+  description: 'Userspace network stack limits.',
   additionalProperties: false,
   properties: {
-    tcp_buffer_size: int(`Per-connection TCP buffer size in bytes, 1024 to 16 MiB; ${tcpBuffer / 1024} KiB by default.`, { default: tcpBuffer }),
-    tcp_memory_bytes: nullable(int('Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size.')),
-    max_tcp_connections: nullable(int('Maximum TCP connections. Omit for unlimited.', { minimum: 1 })),
-    max_udp_sessions: nullable(int('Maximum UDP sessions. Omit for unlimited.', { minimum: 1 })),
-    max_udp_destinations: nullable(int('Maximum UDP destinations in total. Omit for unlimited.', { minimum: 1 })),
-    max_udp_destinations_per_session: nullable(int('Maximum UDP destinations per session. Omit for unlimited.', { minimum: 1 })),
+    tcp_buffer_size: int('Per-connection TCP buffer size in bytes, 1024 to 16 MiB; 128 KiB by default.', { default: 131072 }),
+    tcp_memory_bytes: nullable(int('Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size. Unlimited on a TUN when omitted, 128 MiB on WireGuard.')),
+    max_tcp_connections: nullable(int('Maximum TCP connections. Unlimited on a TUN when omitted, 256 on WireGuard.', { minimum: 1 })),
+    max_udp_sessions: nullable(int('Maximum UDP sessions. Unlimited on a TUN when omitted, 1024 on WireGuard.', { minimum: 1 })),
+    max_udp_destinations: nullable(int('Maximum UDP destinations in total. Unlimited on a TUN when omitted, 4096 on WireGuard.', { minimum: 1 })),
+    max_udp_destinations_per_session: nullable(int('Maximum UDP destinations per session. Unlimited on a TUN when omitted, 64 on WireGuard.', { minimum: 1 })),
     max_udp_queued_bytes: nullable(int('Shared outbound UDP payload allowance in bytes, at least 65535.')),
   },
-})
-defs.resourceLimits = resourceLimits('Userspace network stack limits (WireGuard).', 32768)
-defs.tunResourceLimits = resourceLimits('Userspace network stack limits (TUN).', 131072)
+}
 defs.h2mux = {
   type: ['object', 'null'],
   description: 'HTTP/2 multiplexing (sing-box h2mux) over this client.',
@@ -555,6 +554,58 @@ defs.wireguardPeer = {
   },
 }
 
+// AmneziaWG and Phobos (config/types/wireguard_obfuscation.rs, both deny_unknown_fields): the
+// fork's, not upstream's (cfal/shoes#275). gotatun checks the values, so they are typed loosely.
+defs.amneziaValue = {
+  description: 'A number or a "lo-hi" range string.',
+  anyOf: [{ type: 'integer', minimum: 0, maximum: 4294967295 }, { type: 'string' }],
+}
+const u16 = (description) => int(description, { maximum: 65535 })
+const timer = (what) => ref('amneziaValue', `${what}, a number or a "lo-hi" range; 0 keeps WireGuard's. AmneziaWG 3.0.`)
+defs.amneziaSettings = {
+  type: 'object',
+  description: 'AmneziaWG obfuscation. Both ends must use the same values; a server has one block for all its peers.',
+  additionalProperties: false,
+  properties: {
+    jc: u16('How many junk packets to send before a handshake.'),
+    jmin: u16('Smallest junk packet, in bytes.'),
+    jmax: u16('Largest junk packet, in bytes.'),
+    s1: u16('Random bytes before an initiation packet.'),
+    s2: u16('Random bytes before a response packet.'),
+    s3: u16('Random bytes before a cookie packet.'),
+    s4: u16('Random bytes before every transport packet; they lower the default MTU.'),
+    h1: ref('amneziaValue', 'Message type of initiation packets, a number or a "lo-hi" range. Ranges must not overlap.'),
+    h2: ref('amneziaValue', 'Message type of response packets, a number or a "lo-hi" range.'),
+    h3: ref('amneziaValue', 'Message type of cookie packets, a number or a "lo-hi" range.'),
+    h4: ref('amneziaValue', 'Message type of transport packets, a number or a "lo-hi" range.'),
+    ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`i${n}`, str(`Signature packet ${n} sent before a handshake, as a chain of tags.`, { examples: ['<b 0xc0ffee><r 16><t>'] })])),
+    header_protection_key: str('Header protection key, 64 hex characters or base64 of 32 bytes. s1 to s4 must then be at least 12. AmneziaWG 3.0.'),
+    content_padding_addition: ref('amneziaValue', 'Zero bytes added to transport packets, a number or a "lo-hi" range. AmneziaWG 3.0.'),
+    rekey_after_time: timer('Seconds before a rekey'),
+    rekey_timeout: timer('Seconds before a handshake is retried'),
+    reject_after_time: timer('Seconds before a session is refused'),
+    keepalive_timeout: timer('Seconds before a passive keepalive'),
+    max_handshake_attempts: timer('How many times a handshake is tried'),
+    random_trailers: bool('Add random trailers to packets. AmneziaWG 3.1.'),
+    disable_cookies: bool('Send no cookie replies. AmneziaWG 3.1.'),
+  },
+}
+defs.phobosSettings = {
+  type: 'object',
+  description: 'Phobos, for a WireGuard server behind a Phobos proxy. Client only, and not together with amnezia.',
+  additionalProperties: false,
+  required: ['key'],
+  properties: {
+    key: str('The shared key. Quote it: a bare number is refused.'),
+    masking: { enum: ['none', 'stun', 'media', 'auto', 'tls'], description: 'What packets are framed as. auto and tls frame nothing over UDP, as none.', default: 'none' },
+    max_dummy: u16('Longest random tail on transport and cookie packets.'),
+    obfuscate_bytes: int('How many leading bytes the keystream covers.', { maximum: 4294967295 }),
+    media_pt: int('RTP payload type, for masking media.', { maximum: 255 }),
+    media_ssrc: int('RTP SSRC, for masking media.', { maximum: 4294967295 }),
+    media_clock: u16('RTP clock, for masking media.'),
+  },
+}
+
 // SudokuMaskConfig (src/sudoku_mask/mod.rs:141-157, deny_unknown_fields), on both sides.
 const sudokuMask = (inner) => ({
   closed: true,
@@ -579,7 +630,8 @@ const serverProtocols = [
       private_key: str('Interface private key, base64.'),
       addresses: strArray('Interface addresses in CIDR notation.'),
       peers: { type: 'array', items: ref('wireguardPeer'), description: 'Peers allowed to connect.' },
-      mtu: int('Interface MTU.', { maximum: 65535 }),
+      mtu: int('Interface MTU. 1408 by default, less what amnezia adds to a packet.', { maximum: 65535 }),
+      amnezia: ref('amneziaSettings'),
       resource_limits: ref('resourceLimits'),
       bind_interface: str('Network interface to bind to.'),
       peer_client_chain: ref('clientChain', 'Proxy chain used to reach peers.'),
@@ -734,7 +786,9 @@ const clientProtocols = [
       addresses: strArray('Interface addresses in CIDR notation.'),
       allowed_ips: strArray('Networks routed through the tunnel.'),
       persistent_keepalive: int('Keepalive interval in seconds; 0 disables it.', { maximum: 65535 }),
-      mtu: int('Interface MTU.', { maximum: 65535 }),
+      mtu: int('Interface MTU. 1408 by default, less what amnezia or phobos adds to a packet.', { maximum: 65535 }),
+      amnezia: ref('amneziaSettings'),
+      phobos: ref('phobosSettings'),
       resource_limits: ref('resourceLimits'),
       peer_client_chain: ref('clientChain', 'Proxy chain used to reach the server.'),
     },
@@ -1047,6 +1101,7 @@ defs.globalSettings = {
     quic_stream_window: int('QUIC stream receive window, 16 KiB to 64 MiB.', { minimum: 16384, maximum: 67108864, default: 262144 }),
     quic_dns_memory_bytes: int('Admission estimate for DNS-over-H3 memory, 1 MiB to 1 GiB.', { minimum: 1048576, maximum: 1073741824, default: 16777216 }),
     quic_socket_buffer: int('UDP socket buffer for QUIC listeners, outbound QUIC and DoH3, 64 KiB to 16 MiB.', { minimum: 65536, maximum: 16777216, default: 8388608 }),
+    wireguard_socket_buffer: int('Receive buffer of each direct WireGuard UDP socket, 64 KiB to 16 MiB; the send buffer is this or 128 KiB, whichever is less.', { minimum: 65536, maximum: 16777216, default: 4194304 }),
     reload_grace_secs: int('Seconds old connections may live after a reload, up to 86400.', { maximum: 86400, default: 300 }),
     // rule_set/mod.rs:543-585; changing it requires a restart (src/process.rs:64-70).
     rule_cache_dir: str('Directory for downloaded remote rule sources, so they survive restarts. Absolute after anchoring to the config directory, not world-writable. Changing it requires a restart.'),
@@ -1258,7 +1313,7 @@ defs.tunEntry = discriminated('tun', {
     name: str('Label for this listener in the dashboard.'),
     sniff: bool('Sniff TLS SNI and HTTP Host to recover hostnames.', false),
     segmentation_offload: { type: ['boolean', 'null'], description: 'TCP segmentation offload; automatic for owned Linux devices.' },
-    resource_limits: ref('tunResourceLimits'),
+    resource_limits: ref('resourceLimits'),
     packet_information: { type: ['boolean', 'null'], description: 'The fd carries a 4-byte packet information header (iOS sockets).' },
     device_name: str('TUN device name, such as tun0 (Linux).'),
     device_fd: { type: 'integer', description: 'File descriptor of an existing TUN device (iOS, Android).' },
@@ -1388,7 +1443,6 @@ const protocolBranch = (def, name) => {
 const optionalFields = {
   // Shared shapes.
   resourceLimits: ['tcp_memory_bytes', 'max_tcp_connections', 'max_udp_sessions', 'max_udp_destinations', 'max_udp_destinations_per_session', 'max_udp_queued_bytes'],
-  tunResourceLimits: ['tcp_memory_bytes', 'max_tcp_connections', 'max_udp_sessions', 'max_udp_destinations', 'max_udp_destinations_per_session', 'max_udp_queued_bytes'],
   h2mux: ['max_connections', 'min_streams', 'max_streams'],
   xhttpLimits: ['max_sessions', 'max_pending_sessions', 'max_buffered_bytes', 'max_session_buffered_bytes', 'max_requests_per_session', 'max_requests', 'h2_connection_window_bytes'],
   dnsServerSpec: ['bootstrap_url', 'server_name'],
@@ -1407,6 +1461,8 @@ const optionalFields = {
   // GlobalLimits' Option fields, and the three keys GlobalSettings reads as Option (global.rs:22-33).
   globalSettings: ['max_connections', 'max_connections_per_ip', 'max_streams', 'max_streams_per_connection', 'max_udp_destinations', 'quic_memory_bytes', 'rule_cache_dir', 'default_dns', 'ntp'],
   wireguardPeer: ['pre_shared_key', 'endpoint'],
+  amneziaSettings: Object.keys(defs.amneziaSettings.properties),
+  phobosSettings: ['masking', 'max_dummy', 'obfuscate_bytes', 'media_pt', 'media_ssrc', 'media_clock'],
   client: ['name', 'tcp_settings', 'quic_settings'],
   // Top-level entries.
   clashApiEntry: ['clash_api_address', 'clash_api_path'],
@@ -1425,7 +1481,7 @@ for (const [def, keys] of Object.entries(optionalFields)) makeOptional(def, defs
 // loosened because another type (socks) has it optional.
 const optionalProtocolFields = {
   serverProtocol: {
-    wireguard: ['wireguard_name', 'bind_interface', 'peer_client_chain'],
+    wireguard: ['wireguard_name', 'mtu', 'amnezia', 'bind_interface', 'peer_client_chain'],
     http: ['username', 'password'],
     socks: ['username', 'password'],
     mixed: ['username', 'password'],
@@ -1438,7 +1494,7 @@ const optionalProtocolFields = {
     xhttp: ['host'],
   },
   clientProtocol: {
-    wireguard: ['pre_shared_key', 'peer_client_chain'],
+    wireguard: ['pre_shared_key', 'mtu', 'amnezia', 'phobos', 'peer_client_chain'],
     http: ['username', 'password'],
     socks: ['username', 'password'],
     vless: ['h2mux'],
@@ -1459,9 +1515,9 @@ for (const [def, byType] of Object.entries(optionalProtocolFields)) {
 
 const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  $id: `https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v${SHOES_VERSION}.json`,
+  $id: `https://github.com/AYastrebov/shoes-panel/schema/shoes-config.${SHOES_VERSION}.json`,
   title: 'shoes config',
-  description: 'A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.7. Hints only; shoes check is authoritative.',
+  description: `A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes ${SHOES_VERSION}. Hints only; shoes check is authoritative.`,
   'x-shoes-version': SHOES_VERSION,
   type: 'array',
   items: { $ref: '#/$defs/entry' },

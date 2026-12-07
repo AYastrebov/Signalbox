@@ -147,8 +147,9 @@ pub struct Revision {
     pub managed: Vec<ManagedEntry>,
 }
 
-/// The shoes version the embedded schema was written against.
-pub const SCHEMA_VERSION: &str = "0.3.8";
+/// The shoes release the embedded schema was written against: `SHOES_VERSION`
+/// in `deploy/shoes-pins.env`.
+pub const SCHEMA_VERSION: &str = "panel-0.3.8-1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConfigView {

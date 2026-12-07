@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/AYastrebov/shoes-panel/schema/shoes-config.v0.3.8.json",
+  "$id": "https://github.com/AYastrebov/shoes-panel/schema/shoes-config.panel-0.3.8-1.json",
   "title": "shoes config",
-  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes v0.3.7. Hints only; shoes check is authoritative.",
-  "x-shoes-version": "0.3.8",
+  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes panel-0.3.8-1. Hints only; shoes check is authoritative.",
+  "x-shoes-version": "panel-0.3.8-1",
   "type": "array",
   "items": {
     "$ref": "#/$defs/entry"
@@ -101,68 +101,7 @@
     },
     "resourceLimits": {
       "type": "object",
-      "description": "Userspace network stack limits (WireGuard).",
-      "additionalProperties": false,
-      "properties": {
-        "tcp_buffer_size": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Per-connection TCP buffer size in bytes, 1024 to 16 MiB; 32 KiB by default.",
-          "default": 32768
-        },
-        "tcp_memory_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0,
-          "description": "Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size."
-        },
-        "max_tcp_connections": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 1,
-          "description": "Maximum TCP connections. Omit for unlimited."
-        },
-        "max_udp_sessions": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 1,
-          "description": "Maximum UDP sessions. Omit for unlimited."
-        },
-        "max_udp_destinations": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 1,
-          "description": "Maximum UDP destinations in total. Omit for unlimited."
-        },
-        "max_udp_destinations_per_session": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 1,
-          "description": "Maximum UDP destinations per session. Omit for unlimited."
-        },
-        "max_udp_queued_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0,
-          "description": "Shared outbound UDP payload allowance in bytes, at least 65535."
-        }
-      }
-    },
-    "tunResourceLimits": {
-      "type": "object",
-      "description": "Userspace network stack limits (TUN).",
+      "description": "Userspace network stack limits.",
       "additionalProperties": false,
       "properties": {
         "tcp_buffer_size": {
@@ -177,7 +116,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size."
+          "description": "Total TCP buffer memory; caps connections at memory / 4 / tcp_buffer_size. Unlimited on a TUN when omitted, 128 MiB on WireGuard."
         },
         "max_tcp_connections": {
           "type": [
@@ -185,7 +124,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "Maximum TCP connections. Omit for unlimited."
+          "description": "Maximum TCP connections. Unlimited on a TUN when omitted, 256 on WireGuard."
         },
         "max_udp_sessions": {
           "type": [
@@ -193,7 +132,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "Maximum UDP sessions. Omit for unlimited."
+          "description": "Maximum UDP sessions. Unlimited on a TUN when omitted, 1024 on WireGuard."
         },
         "max_udp_destinations": {
           "type": [
@@ -201,7 +140,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "Maximum UDP destinations in total. Omit for unlimited."
+          "description": "Maximum UDP destinations in total. Unlimited on a TUN when omitted, 4096 on WireGuard."
         },
         "max_udp_destinations_per_session": {
           "type": [
@@ -209,7 +148,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "Maximum UDP destinations per session. Omit for unlimited."
+          "description": "Maximum UDP destinations per session. Unlimited on a TUN when omitted, 64 on WireGuard."
         },
         "max_udp_queued_bytes": {
           "type": [
@@ -2223,6 +2162,341 @@
         }
       }
     },
+    "amneziaValue": {
+      "description": "A number or a \"lo-hi\" range string.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "amneziaSettings": {
+      "type": "object",
+      "description": "AmneziaWG obfuscation. Both ends must use the same values; a server has one block for all its peers.",
+      "additionalProperties": false,
+      "properties": {
+        "jc": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "How many junk packets to send before a handshake.",
+          "maximum": 65535
+        },
+        "jmin": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Smallest junk packet, in bytes.",
+          "maximum": 65535
+        },
+        "jmax": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Largest junk packet, in bytes.",
+          "maximum": 65535
+        },
+        "s1": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Random bytes before an initiation packet.",
+          "maximum": 65535
+        },
+        "s2": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Random bytes before a response packet.",
+          "maximum": 65535
+        },
+        "s3": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Random bytes before a cookie packet.",
+          "maximum": 65535
+        },
+        "s4": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Random bytes before every transport packet; they lower the default MTU.",
+          "maximum": 65535
+        },
+        "h1": {
+          "description": "Message type of initiation packets, a number or a \"lo-hi\" range. Ranges must not overlap.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "h2": {
+          "description": "Message type of response packets, a number or a \"lo-hi\" range.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "h3": {
+          "description": "Message type of cookie packets, a number or a \"lo-hi\" range.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "h4": {
+          "description": "Message type of transport packets, a number or a \"lo-hi\" range.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "i1": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signature packet 1 sent before a handshake, as a chain of tags.",
+          "examples": [
+            "<b 0xc0ffee><r 16><t>"
+          ]
+        },
+        "i2": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signature packet 2 sent before a handshake, as a chain of tags.",
+          "examples": [
+            "<b 0xc0ffee><r 16><t>"
+          ]
+        },
+        "i3": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signature packet 3 sent before a handshake, as a chain of tags.",
+          "examples": [
+            "<b 0xc0ffee><r 16><t>"
+          ]
+        },
+        "i4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signature packet 4 sent before a handshake, as a chain of tags.",
+          "examples": [
+            "<b 0xc0ffee><r 16><t>"
+          ]
+        },
+        "i5": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Signature packet 5 sent before a handshake, as a chain of tags.",
+          "examples": [
+            "<b 0xc0ffee><r 16><t>"
+          ]
+        },
+        "header_protection_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Header protection key, 64 hex characters or base64 of 32 bytes. s1 to s4 must then be at least 12. AmneziaWG 3.0."
+        },
+        "content_padding_addition": {
+          "description": "Zero bytes added to transport packets, a number or a \"lo-hi\" range. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "rekey_after_time": {
+          "description": "Seconds before a rekey, a number or a \"lo-hi\" range; 0 keeps WireGuard's. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "rekey_timeout": {
+          "description": "Seconds before a handshake is retried, a number or a \"lo-hi\" range; 0 keeps WireGuard's. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "reject_after_time": {
+          "description": "Seconds before a session is refused, a number or a \"lo-hi\" range; 0 keeps WireGuard's. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "keepalive_timeout": {
+          "description": "Seconds before a passive keepalive, a number or a \"lo-hi\" range; 0 keeps WireGuard's. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "max_handshake_attempts": {
+          "description": "How many times a handshake is tried, a number or a \"lo-hi\" range; 0 keeps WireGuard's. AmneziaWG 3.0.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/amneziaValue"
+            }
+          ]
+        },
+        "random_trailers": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Add random trailers to packets. AmneziaWG 3.1."
+        },
+        "disable_cookies": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Send no cookie replies. AmneziaWG 3.1."
+        }
+      }
+    },
+    "phobosSettings": {
+      "type": "object",
+      "description": "Phobos, for a WireGuard server behind a Phobos proxy. Client only, and not together with amnezia.",
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The shared key. Quote it: a bare number is refused."
+        },
+        "masking": {
+          "enum": [
+            "none",
+            "stun",
+            "media",
+            "auto",
+            "tls",
+            null
+          ],
+          "description": "What packets are framed as. auto and tls frame nothing over UDP, as none.",
+          "default": "none"
+        },
+        "max_dummy": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Longest random tail on transport and cookie packets.",
+          "maximum": 65535
+        },
+        "obfuscate_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "How many leading bytes the keystream covers.",
+          "maximum": 4294967295
+        },
+        "media_pt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "RTP payload type, for masking media.",
+          "maximum": 255
+        },
+        "media_ssrc": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "RTP SSRC, for masking media.",
+          "maximum": 4294967295
+        },
+        "media_clock": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "RTP clock, for masking media.",
+          "maximum": 65535
+        }
+      }
+    },
     "anytlsUser": {
       "type": "object",
       "description": "An AnyTLS user.",
@@ -2413,10 +2687,24 @@
                 "description": "Peers allowed to connect."
               },
               "mtu": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "minimum": 0,
-                "description": "Interface MTU.",
+                "description": "Interface MTU. 1408 by default, less what amnezia adds to a packet.",
                 "maximum": 65535
+              },
+              "amnezia": {
+                "description": "AmneziaWG obfuscation. Both ends must use the same values; a server has one block for all its peers.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/amneziaSettings"
+                  }
+                ]
               },
               "resource_limits": {
                 "$ref": "#/$defs/resourceLimits"
@@ -3590,10 +3878,35 @@
                 "maximum": 65535
               },
               "mtu": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "minimum": 0,
-                "description": "Interface MTU.",
+                "description": "Interface MTU. 1408 by default, less what amnezia or phobos adds to a packet.",
                 "maximum": 65535
+              },
+              "amnezia": {
+                "description": "AmneziaWG obfuscation. Both ends must use the same values; a server has one block for all its peers.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/amneziaSettings"
+                  }
+                ]
+              },
+              "phobos": {
+                "description": "Phobos, for a WireGuard server behind a Phobos proxy. Client only, and not together with amnezia.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/phobosSettings"
+                  }
+                ]
               },
               "resource_limits": {
                 "$ref": "#/$defs/resourceLimits"
@@ -5023,6 +5336,13 @@
           "maximum": 16777216,
           "default": 8388608
         },
+        "wireguard_socket_buffer": {
+          "type": "integer",
+          "minimum": 65536,
+          "description": "Receive buffer of each direct WireGuard UDP socket, 64 KiB to 16 MiB; the send buffer is this or 128 KiB, whichever is less.",
+          "maximum": 16777216,
+          "default": 4194304
+        },
         "reload_grace_secs": {
           "type": "integer",
           "minimum": 0,
@@ -6194,7 +6514,7 @@
           "description": "TCP segmentation offload; automatic for owned Linux devices."
         },
         "resource_limits": {
-          "$ref": "#/$defs/tunResourceLimits"
+          "$ref": "#/$defs/resourceLimits"
         },
         "packet_information": {
           "type": [

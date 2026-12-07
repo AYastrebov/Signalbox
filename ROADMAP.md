@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The panel targets **upstream** shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
+Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-1](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-1) from the owner's fork: upstream shoes plus AmneziaWG, Phobos and per-scope traffic totals. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
 
 Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 
@@ -10,7 +10,7 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 |---|---|---|
 | 1 · Observe & steer | upstream shoes' built-in Clash-compatible controller (`clash_api_address` entry): reads, selector switching, latency tests | none |
 | 2 · Manage & configure | **shoes-admin** sidecar ([24](specs/24-deep-integration.md)): runs shoes as a supervised child (`--no-reload`), serves the panel with sign-in, proxies the controller; owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions and applies with SIGHUP | none |
-| 3 · Users, sharing & fleet | shoes-admin; users, limits, share links, then one hub managing agents on other hosts | none planned; upstream PRs only if a goal can't be met otherwise ([24](specs/24-deep-integration.md) §10) |
+| 3 · Users, sharing & fleet | shoes-admin; users, limits, share links, then one hub managing agents on other hosts | per-scope traffic totals, in the pinned fork and proposed upstream (cfal/shoes#294) |
 
 ## Already implemented
 
@@ -44,7 +44,7 @@ A sidebar server switcher, ⌘K, and a fleet view with health per server. The re
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); milestone 3 ([27](specs/27-protocol-forms.md)), its move to shoes 0.3.7 ([28](specs/28-shoes-0.3.7.md)) and the first slice of sharing ([29](specs/29-share-links.md)) shipped in 0.4.0, and the panel API and MCP ([30](specs/30-panel-api.md), M7) in 0.4.1 (see above); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
 
 #### M4. Users · **XL** · [spec](specs/31-users.md) (draft)
-The spike is done ([research](specs/research/users-on-stock-shoes.md)): stock shoes can tell users apart by listener, WebSocket path or SNI, and counts long connections right but short ones low. Then, in stages: users on a listener each with Share and expiry, usage, quotas, the shared path placement, and exact counts through an upstream change.
+The spike is done ([research](specs/research/users-on-stock-shoes.md)): stock shoes can tell users apart by listener, WebSocket path or SNI, and counts long connections right but short ones low. The shoes the hub pins now counts every connection per listener and scope (`shoesScopeTotals`), so the counts can be exact. Then, in stages: users on a listener each with Share and expiry, usage, quotas, and the shared path placement.
 
 #### M5. Sharing · **L** · spec to write
 Building on M5.0's link builder and QR: the formats it doesn't cover, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).

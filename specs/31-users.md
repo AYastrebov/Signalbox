@@ -4,6 +4,8 @@
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
+> **To revise before stage 1 (2026-12-07).** The shoes the hub pins (panel-0.3.8-1) reports `shoesScopeTotals`: exact bytes per listener and scope, closed connections included. Stage 2 can read it, so usage and quotas needn't read low, stage 5 folds into stage 2, and owner decisions 1, 2 and 4 below no longer need an answer. Decision 3 still does. What follows was written for stock shoes.
+
 ## Goal
 
 An operator who shares a server with other people can give each of them their own access: add a person, hand them a link, see how much they use, set an expiry and a quota, and cut them off, without editing a listener by hand.

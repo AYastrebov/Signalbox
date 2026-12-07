@@ -20,7 +20,7 @@ WORKDIR /src
 COPY sidecar/ sidecar/
 # rust-embed reads ../frontend/dist relative to sidecar/.
 COPY --from=frontend /src/frontend/dist frontend/dist
-# include_str! embeds ../schema/shoes-config.v*.json relative to sidecar/.
+# include_str! embeds ../schema/shoes-config.*.json relative to sidecar/.
 COPY schema/ schema/
 WORKDIR /src/sidecar
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked \
  && cp target/release/shoes-admin /shoes-admin
 
-# --- 3. pinned upstream shoes ----------------------------------------------
+# --- 3. pinned shoes --------------------------------------------------------
 # The release asks distributors to keep LICENSE, THIRD_PARTY_NOTICES.md and
 # licenses/ with the binary; they go to /usr/share/licenses/shoes/.
 FROM alpine:3.22 AS shoes
@@ -45,7 +45,7 @@ RUN set -eu; \
     eval "SHA=\${SHOES_SHA256_${ARCH}_unknown_linux_musl}"; \
     asset="shoes-${ARCH}-unknown-linux-musl.tar.gz"; \
     wget -q -O "/tmp/${asset}" \
-      "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${asset}"; \
+      "https://github.com/${SHOES_REPO}/releases/download/${SHOES_VERSION}/${asset}"; \
     echo "${SHA}  /tmp/${asset}" | sha256sum -c -; \
     mkdir /tmp/shoes; tar -xzf "/tmp/${asset}" -C /tmp/shoes; \
     bin=$(find /tmp/shoes -type f -name shoes | head -n1); \

@@ -64,7 +64,7 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ## Install with shoes-admin
 
-`shoes-admin` is a small Rust sidecar. It runs stock shoes (pinned to v0.3.8) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
+`shoes-admin` is a small Rust sidecar. It runs shoes (pinned to [panel-0.3.8-1](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-1): upstream shoes with AmneziaWG, Phobos and per-listener traffic totals) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
 
 ### Docker Compose
 

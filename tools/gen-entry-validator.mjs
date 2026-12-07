@@ -12,7 +12,7 @@
 // 'unsafe-eval'; sidecar/src/http/ui.rs) refuses, so a runtime compile left the
 // Listeners form empty. ajv's standalone mode writes that source to a module instead.
 //
-// The schema is schema/shoes-config.v<SHOES_VERSION>.json for the version pinned in
+// The schema is schema/shoes-config.<SHOES_VERSION>.json for the version pinned in
 // deploy/shoes-pins.env, the file the hub embeds and serves at /api/v1/config/schema.
 // When it changes, regenerate: frontend/src/forms/__tests__/entry-validator.spec.ts
 // fails while the committed file differs from this script's output.
@@ -29,9 +29,9 @@ const Ajv2020 = require('ajv/dist/2020').default
 const standaloneCode = require('ajv/dist/standalone').default
 
 const pins = readFileSync(resolve(repoRoot, 'deploy/shoes-pins.env'), 'utf8')
-const SHOES_VERSION = pins.match(/^SHOES_VERSION=v?(\S+)$/m)?.[1]
+const SHOES_VERSION = pins.match(/^SHOES_VERSION=(\S+)$/m)?.[1]
 if (!SHOES_VERSION) throw new Error('gen-entry-validator: no SHOES_VERSION in deploy/shoes-pins.env')
-const schemaPath = `schema/shoes-config.v${SHOES_VERSION}.json`
+const schemaPath = `schema/shoes-config.${SHOES_VERSION}.json`
 const defaultOut = resolve(repoRoot, 'frontend/src/forms/entry-validator.generated.js')
 
 // Annotations don't change what validates or which errors come out, and leaving them

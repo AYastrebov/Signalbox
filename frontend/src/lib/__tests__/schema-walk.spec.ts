@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.v0.3.8.json'
+import shoes from '../../../../schema/shoes-config.panel-0.3.8-1.json'
 import { expand, propertiesOf, sortKeys, type Schema } from '../schema-walk'
 
 const root = shoes as unknown as Schema

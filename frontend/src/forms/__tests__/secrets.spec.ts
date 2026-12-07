@@ -111,6 +111,13 @@ describe('the secret rule', () => {
     expect(isSecret(['directory_url'], 'https://acme.example/dir?x=1', {})).toBe(false)
   })
 
+  it('marks AmneziaWG’s header protection key and Phobos’s key, not another key', () => {
+    expect(isSecret(['protocol', 'amnezia', 'header_protection_key'], '1a1a', {})).toBe(true)
+    expect(isSecret(['protocol', 'amnezia', 'h1'], '100-200', {})).toBe(false)
+    expect(isSecret(['client_chains', 0, 'protocol', 'phobos', 'key'], 'k', {})).toBe(true)
+    expect(isSecret(['client_chains', 0, 'protocol', 'phobos', 'masking'], 'stun', {})).toBe(false)
+  })
+
   it('marks users lists’ passwords', () => {
     expect(isSecret(['protocol', 'users', 0, 'password'], 'p', {})).toBe(true)
     expect(isSecret(['protocol', 'users', 0, 'name'], 'alice', {})).toBe(false)
@@ -184,6 +191,36 @@ describe('maskSecrets', () => {
     expect(m.next).toContain('name: x')
   })
 
+  it('hides AmneziaWG’s and Phobos’s keys, parsed or not', () => {
+    const text = [
+      '- client_group: vpn',
+      '  client_chains:',
+      '    - protocol:',
+      '        type: wireguard',
+      '        phobos:',
+      '          masking: stun',
+      '',
+      '          key: phobos-secret',
+      '        mtu: 1400',
+      '- address: 0.0.0.0:51820',
+      '  protocol:',
+      '    amnezia:',
+      '      jc: 3',
+      '      header_protection_key: hpk-secret',
+      '- name: tls',
+      '  key: /etc/ssl/key.pem',
+      '',
+    ].join('\n')
+    for (const t of [text, `${text}  bad: [\n`]) {
+      const m = maskSecrets('', t, label).next
+      expect(m).not.toContain('phobos-secret')
+      expect(m).not.toContain('hpk-secret')
+      for (const kept of ['masking: stun', 'mtu: 1400', 'jc: 3', 'key: /etc/ssl/key.pem']) expect(m).toContain(kept)
+    }
+    const flow = maskSecrets('', 'phobos: {key: phobos-secret}\nbad: [\n', label).next
+    expect(flow).not.toContain('phobos-secret')
+  })
+
   it('hides a list URL’s token, parsed or not', () => {
     const text = 'rule_source_group: lists\nrules:\n  - url: https://lists.example/a.srs?token=abc\n    download: {}\n  - url: https://lists.example/b.srs\n'
     const m = maskSecrets('', text, label)
@@ -223,6 +260,10 @@ describe('the files the hub reads', () => {
     { path: ['note'], value: '-----BEGIN EC PRIVATE KEY-----\nx', entry: server },
     { path: ['cert'], value: '-----BEGIN CERTIFICATE-----\nx', entry: server },
     { path: ['protocol', 'tls_targets', 'a', 'key'], value: '/etc/ssl/key.pem', entry: server },
+    { path: ['client_chains', 0, 'protocol', 'phobos', 'key'], value: 'k', entry: server },
+    { path: ['client_chains', 0, 'protocol', 'phobos', 'masking'], value: 'stun', entry: server },
+    { path: ['protocol', 'amnezia', 'header_protection_key'], value: '1a1a', entry: server },
+    { path: ['protocol', 'amnezia', 'h1'], value: '100-200', entry: server },
     { path: ['rules', 0, 'url'], value: 'https://lists.example/a.srs?token=t', entry: server },
     { path: ['rules', 0, 'url'], value: 'https://u:p@lists.example/a.srs', entry: server },
     { path: ['rules', 0, 'url'], value: 'https://lists.example/a.srs', entry: server },

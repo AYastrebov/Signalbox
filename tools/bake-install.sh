@@ -3,7 +3,7 @@
 # Bake the pins and release version into deploy/install.sh.
 #
 #   tools/bake-install.sh <version> <pins-file> <in> <out>
-# Replaces the @SHOES_VERSION@, @SHOES_SHA256_*@ and @SHOES_ADMIN_VERSION@
+# Replaces the @SHOES_REPO@, @SHOES_VERSION@, @SHOES_SHA256_*@ and @SHOES_ADMIN_VERSION@
 # placeholders; fails if the result still contains any @NAME@ sentinel.
 set -eu
 
@@ -15,12 +15,13 @@ case "$version" in v* | "") echo "version must be non-empty and without a leadin
 
 # shellcheck disable=SC1090
 . "$pins"
-for v in SHOES_VERSION SHOES_SHA256_x86_64_unknown_linux_musl SHOES_SHA256_aarch64_unknown_linux_musl; do
+for v in SHOES_REPO SHOES_VERSION SHOES_SHA256_x86_64_unknown_linux_musl SHOES_SHA256_aarch64_unknown_linux_musl; do
   eval "val=\${$v:-}"
   [ -n "$val" ] || { echo "$pins does not define $v" >&2; exit 1; }
 done
 
 sed \
+  -e "s|@SHOES_REPO@|${SHOES_REPO}|g" \
   -e "s|@SHOES_VERSION@|${SHOES_VERSION}|g" \
   -e "s|@SHOES_SHA256_x86_64_unknown_linux_musl@|${SHOES_SHA256_x86_64_unknown_linux_musl}|g" \
   -e "s|@SHOES_SHA256_aarch64_unknown_linux_musl@|${SHOES_SHA256_aarch64_unknown_linux_musl}|g" \

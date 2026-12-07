@@ -2,6 +2,8 @@
 
 **Status:** implemented · **Priority:** P0 · **Difficulty:** M · **Issue:** #31
 
+> **Superseded in part (2026-12-07).** The hub now runs a release of the owner's fork (`deploy/shoes-pins.env`), upstream master plus AmneziaWG, Phobos and `shoesScopeTotals`. Unlike the fork this spec left, it keeps upstream's controller, so the rest still holds.
+
 ## Goal
 
 Build the panel against **upstream shoes** ([cfal/shoes](https://github.com/cfal/shoes), docs at [shoes-rs.github.io](https://shoes-rs.github.io/)), not the AYastrebov fork. The fork's panel-related work (the `clash-api` Cargo feature, `/metrics`, per-outbound counters) has drifted from upstream. Upstream now ships its own Clash-compatible controller, different in shape, and that is the controller people actually run.

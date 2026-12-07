@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../../schema/shoes-config.v0.3.8.json'
+import shoes from '../../../../../schema/shoes-config.panel-0.3.8-1.json'
 import en from '../../../i18n/locales/en/forms.json'
 import ru from '../../../i18n/locales/ru/forms.json'
 import { expand, propertiesOf, type Schema } from '../../../lib/schema-walk'
@@ -500,6 +500,16 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     def: 'rule',
     property,
     reason: 'A flat rule-set source beside the action (types/rules.rs:300-322 at v0.3.7). The rule card writes a source as a condition, and a group with a flat source opens its items as YAML (spec 27, Stage 4; EntryForm `isRuleItem`). Sources, remote ones included, have their cards in a rule-set group (spec 28 B11).',
+  })),
+  ...([
+    ['serverProtocol', 'amnezia'],
+    ['clientProtocol', 'amnezia'],
+    ['clientProtocol', 'phobos'],
+    ['globalSettings', 'wireguard_socket_buffer'],
+  ] as const).map(([def, property]) => ({
+    def,
+    property,
+    reason: 'New in shoes panel-0.3.8-1 and left to YAML: the forms have no AmneziaWG, Phobos or WireGuard socket buffer fields yet.',
   })),
   ...SPEC28_EXCEPTIONS(),
 ]
