@@ -116,6 +116,7 @@ The panel's `src/types/hub.ts` becomes `hub.generated.ts` from that document (`n
 |---|---|
 | Status | `get_status` (shoes' state, versions, live revision, drift), `get_logs` (the supervisor's recent lines, newest last, `limit` ≤ 500, `total`, `truncated`, optional `level`; client closes marked as in Logs), `list_connections` (from the controller, capped, `total`, `truncated`) |
 | Entries | `list_entries` (`kind`, `source`; secrets always masked), `get_entry` (masked), `check_entry` (the review: problems, reload or restart, what downloads), `add_entry`, `replace_entry`, `set_entry_enabled` (safe writes), `delete_entry` (destructive; returns what it removed, masked) |
+| Clients (spec 32) | `list_clients`, `add_client` (safe write), `remove_client` (destructive); never a key or a config |
 | Config | `reload_shoes` (safe write), `list_revisions` (`before`, `limit`, `truncated`), `get_revision`, `restore_revision` (destructive) |
 
 **No credentials over MCP** (the owner's decision, 2026-11-11). Every entry a tool returns has its secrets masked by the rule under "Secrets", whatever the token's scope, and there is no Share tool. A write that needs a secret (a new listener's password) takes it in its arguments, and the answer masks it again; a `replace_entry` that sends a masked value back keeps the stored one (`"••••••"` means "unchanged"), so an agent can edit a listener it can't read the password of.

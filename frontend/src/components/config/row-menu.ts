@@ -9,7 +9,7 @@ import type { ActionMenuItem } from '../common/ActionMenu.vue'
 import type { EntryAction } from '../../composables/useEntriesReview'
 
 export type RowMenuAction = EntryAction | 'reload'
-/** The Listeners page's menu also offers Share (spec 29). */
+/** The Listeners page's menu also offers Share (spec 29), where the row itself doesn't offer Clients. */
 export type ListenerMenuAction = RowMenuAction | 'share'
 
 export interface RowMenuOptions {

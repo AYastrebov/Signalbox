@@ -359,6 +359,8 @@ struct ShareBody {
     port: Option<u16>,
     #[serde(default)]
     insecure: bool,
+    /// Only the config of this WireGuard client (its public key).
+    client: Option<String>,
 }
 
 impl ShareBody {
@@ -367,6 +369,7 @@ impl ShareBody {
             host: self.host,
             port: self.port,
             insecure: self.insecure,
+            client: self.client,
         }
     }
 }
@@ -379,8 +382,8 @@ impl ShareBody {
     tag = "entries",
     request_body = ShareBody, params(("id" = u32, Path, description = "The panel row's id")),
     responses(
-        (status = 200, description = "Share links: credentials. Never logged; `no-store`.", body = Shared),
-        (status = 404, description = "No such enabled row", body = ErrorBody),
+        (status = 200, description = "Share links and client configs: credentials. Never logged; `no-store`.", body = Shared),
+        (status = 404, description = "No such enabled row, or the row has no such client", body = ErrorBody),
         (status = 422, description = "Not a listener, or a bad host", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
@@ -414,7 +417,7 @@ struct ShareCustomBody {
     tag = "entries",
     request_body = ShareCustomBody, params(("If-Match" = String, Header, description = "The live revision, quoted: `\"12\"`; `\"0\"` for none")),
     responses(
-        (status = 200, description = "Share links of a YAML editor listener: credentials. `no-store`.", body = Shared),
+        (status = 200, description = "Share links and client configs of a YAML editor listener: credentials. `no-store`.", body = Shared),
         (status = 404, description = "No such item", body = ErrorBody),
         (status = 412, description = "The text changed", body = StaleBody),
         (status = 422, description = "Not a listener, or a bad host", body = ErrorBody),

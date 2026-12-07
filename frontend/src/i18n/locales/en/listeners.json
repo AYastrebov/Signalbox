@@ -24,7 +24,8 @@
       "delete": "Delete",
       "toYaml": "Edit as YAML",
       "adopt": "Adopt",
-      "share": "Share…"
+      "share": "Share…",
+      "clients": "Clients"
     },
     "toYamlDisabled": "Enable it first: the YAML editor has no off switch.",
     "shareDisabled": "Enable the listener first: a disabled one isn't running.",
@@ -57,7 +58,9 @@
       "delete": "Delete {name}",
       "toYaml": "Move {name} to the YAML editor",
       "adopt": "Adopt {name}",
-      "newConfigs": "This listener's one client needs a new config: the old one stops working. | All {count} clients of this listener need new configs: the old ones stop working."
+      "newConfigs": "This listener's one client needs a new config: the old one stops working. | All {count} clients of this listener need new configs: the old ones stop working.",
+      "addClient": "Add client {client} to {name}",
+      "removeClient": "Remove client {client} from {name}"
     },
     "addDialog": {
       "title": "Add a listener",
@@ -94,7 +97,7 @@
       "http": "HTTP",
       "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together.",
       "amneziawg": "AmneziaWG",
-      "amneziawgNote": "Add a peer for your first client below: shoes needs at least one. Let this listener's UDP port through the host's firewall."
+      "amneziawgNote": "Name your first client below and add it: shoes needs at least one. After you save, its config and QR code are under Clients in the list. Let this listener's UDP port through the host's firewall."
     },
     "share": {
       "title": "Share {name}",
@@ -117,7 +120,7 @@
       "hide": "Hide",
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "Couldn't copy. Show the link and copy it by hand.",
+      "copyFailed": "Couldn't copy. Use Show and copy it by hand.",
       "close": "Close",
       "assumed": {
         "fp": "The link asks the client to look like Chrome (fp=chrome). The listener doesn't set this; change it in the client if you need another.",
@@ -129,9 +132,47 @@
         "vlessEncryption": "uses VLESS native encryption, whose client key the hub can't derive from the server's.",
         "realityMldsa65": "uses Reality's ML-DSA-65 seed, whose verify key only shoes can derive.",
         "trojanShadowsocks": "has a Shadowsocks layer inside Trojan, which no link can express.",
-        "badKey": "has a Reality private key the hub couldn't read.",
-        "noCredential": "has no user ID or password to share."
-      }
+        "badKey": "has a private key the hub couldn't read.",
+        "noCredential": "has no client, user ID or password to share.",
+        "clientKeyUnknown": "was made with its own key, so the hub has no config for it."
+      },
+      "config": {
+        "title": "Config for {name}",
+        "secret": "This config lets one device connect. Treat it as a password, and give each device a client of its own.",
+        "needHost": "Enter the server address to get the config.",
+        "loading": "Making the config…",
+        "failed": "The hub couldn't make the config: {message}",
+        "download": "Download"
+      },
+      "tooLong": "This is too long for a QR code. Copy or download it instead."
+    },
+    "clients": {
+      "title": "Clients of {name}",
+      "empty": "No clients yet.",
+      "unnamed": "Unnamed client",
+      "loadError": "Couldn't load the clients: {message}",
+      "show": "Show config",
+      "showLabelled": "Show config of {name}",
+      "rename": "Rename",
+      "renameLabelled": "Rename {name}",
+      "remove": "Remove",
+      "removeLabelled": "Remove {name}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "close": "Close",
+      "noConfig": "No config to show: the hub doesn't have this client's key.",
+      "off": "This listener is disabled. Enable it to show configs.",
+      "last": "shoes won't run this listener without a client. Disable the listener instead?",
+      "lastOff": "A WireGuard listener needs a client. Delete the listener instead.",
+      "disable": "Disable listener",
+      "keep": "Keep client",
+      "addTitle": "Add a client",
+      "name": "Client name",
+      "add": "Add client",
+      "ownKey": "The client has its own key",
+      "publicKey": "Client's public key",
+      "publicKeyHelp": "The hub then has no config to show for it.",
+      "adopt": "Adopt this listener to add or remove clients."
     }
   }
 }

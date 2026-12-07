@@ -55,6 +55,14 @@ export interface CheckResult {
   problems: Problem[]
 }
 
+/** One client's config file. */
+export interface ClientConfig {
+  filename: string
+  /** The client's name, or its address when it has none. */
+  label: string
+  text: string
+}
+
 export interface ConfigCheckBody {
   custom_yaml: string
 }
@@ -252,12 +260,30 @@ export interface MoveBody {
   position: number
 }
 
+export interface NewClientBody {
+  /** The WireGuard listener, as it is or is about to be. */
+  entry: unknown
+  name: string
+  /**
+   * The client's own public key. Without it the hub makes the key pair,
+   * and can show the client's config.
+   */
+  public_key?: string | null
+}
+
 /** What happened to a revision after it was written. */
 export type Outcome = 'pending' | 'applied' | 'unconfirmed' | 'check_failed' | 'rejected' | 'failed_restored' | 'interrupted'
 
 export interface PasswordBody {
   current: string
   new: string
+}
+
+/** A listener with one more client, to apply as an entry edit. */
+export interface PreparedClient {
+  entry: unknown
+  /** The new client's. */
+  public_key: string
 }
 
 export interface Problem {
@@ -272,6 +298,11 @@ export type ProblemSource = 'yaml' | 'rules' | 'shoes'
 export interface PutBody {
   custom_yaml: string
   message?: string | null
+}
+
+export interface RenameClientBody {
+  name: string
+  public_key: string
 }
 
 export interface ReplaceBody {
@@ -311,6 +342,8 @@ export interface SessionState {
 }
 
 export interface ShareBody {
+  /** Only the config of this WireGuard client (its public key). */
+  client?: string | null
   host: string
   insecure?: boolean
   port?: number | null
@@ -325,6 +358,8 @@ export type ShareCustomBody = ShareBody & {
 }
 
 export interface Shared {
+  /** Config files, for protocols whose clients take one (WireGuard). */
+  configs: ClientConfig[]
   links: Link[]
   unsupported: Unsupported[]
 }
@@ -366,7 +401,33 @@ export interface Unsupported {
   /**
    * A stable code the panel words: `no_link_format`, `needs_tls`,
    * `vless_encryption`, `reality_mldsa65`, `trojan_shadowsocks`,
-   * `bad_key`, `no_credential`.
+   * `bad_key`, `no_credential`, `client_key_unknown`.
    */
   reason: string
+}
+
+export interface WireguardClient {
+  /** Its addresses inside the tunnel. */
+  addresses: string[]
+  /** The hub keeps its private key, so Share has its config. */
+  has_config: boolean
+  /** Absent for a peer nobody named. */
+  name?: string
+  /** What identifies the client. */
+  public_key: string
+}
+
+export interface WireguardClientList {
+  listeners: WireguardListener[]
+  live: number | null
+}
+
+/** A WireGuard listener and its clients. */
+export interface WireguardListener {
+  clients: WireguardClient[]
+  enabled?: boolean
+  id?: number
+  index: number
+  name?: string
+  source: EntrySource
 }

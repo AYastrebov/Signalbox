@@ -85,6 +85,8 @@ describe('ListenersView', () => {
     const protocol = { type: 'wireguard', wireguard_name: 'awg', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.77.0.1/24'], mtu: 1280, peers: [peer(2), peer(3)] }
     await hubWrite('/entries', 'POST', { entry: { name: 'awg', address: '0.0.0.0:51820', protocol, rules: ['allow-all-direct'] } })
     const w = await mountView()
+    // The first test of the file loads the schema; until it has, a row's buttons are disabled.
+    await vi.waitFor(() => expect(rowNamed(w, 'awg').get('[data-test="action-edit"]').attributes('disabled')).toBeUndefined())
     await rowNamed(w, 'awg').find('[data-test="action-edit"]').trigger('click')
     await settle()
     await w.find('[data-field="name"] input').setValue('awg-2')
@@ -824,5 +826,224 @@ describe('ListenersView: share', () => {
     await openShare(w, 'a')
     expect(dialog(w).get('[data-test="share-error"]').text()).toContain('host must be a hostname or an IP address')
     expect(dialog(w).find('[data-test="share-link"]').exists()).toBe(false)
+  })
+})
+
+// spec 32, stage 2: a WireGuard listener's clients.
+describe('ListenersView: WireGuard clients', () => {
+  const FEATURES = ['forms-listeners', 'forms-adopt', 'share-links', 'wireguard-clients']
+  const listener = { name: 'awg', address: '0.0.0.0:51820', protocol: { type: 'wireguard', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.77.0.1/24'], peers: [] }, rules: ['allow-all-direct'] }
+  const dialog = (w: W) => w.find('.clients-dialog')
+  const clientRows = (w: W) => dialog(w).findAll('[data-test="client"]')
+  const labels = (w: W) => clientRows(w).map((r) => r.get('[data-test="client-label"]').text())
+  const entriesNow = async () => ((await (await mockHubFetch('/entries')).json()) as EntriesView).rows
+  const peersNow = async () => ((await entriesNow())[0].entry!.protocol as { peers: { public_key: string }[] }).peers
+
+  /** A listener with clients of these names, as the hub makes them. */
+  async function seed(...names: string[]) {
+    let entry: object = listener
+    for (const name of names) {
+      const res = await mockHubFetch('/wireguard-clients', { method: 'POST', body: JSON.stringify({ entry, name }) })
+      entry = ((await res.json()) as { entry: object }).entry
+    }
+    await hubWrite('/entries', 'POST', { entry })
+  }
+  async function chunks() {
+    for (let i = 0; i < 4; i++) await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+  }
+  async function openClients(w: W, name = 'awg') {
+    const button = rowNamed(w, name).get('[data-test="action-clients"]')
+    ;(button.element as HTMLElement).focus()
+    await button.trigger('click')
+    await chunks()
+  }
+
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false
+    }
+    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+  })
+
+  it('are on a WireGuard listener only, in place of Share', async () => {
+    await seed('phone')
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    const w = await mountView(FEATURES)
+    expect(rowNamed(w, 'a').find('[data-test="action-clients"]').exists()).toBe(false)
+    expect(await rowMenu(rowNamed(w, 'a'))).toContain('share')
+    expect(await rowMenu(rowNamed(w, 'awg'))).not.toContain('share')
+    await openClients(w)
+    expect(dialog(w).get('#clients-title').text()).toBe('Clients of awg')
+    expect(labels(w)).toEqual(['phone'])
+    expect(clientRows(w)[0].text()).toContain('10.77.0.2/32')
+    await dialog(w).get('[data-test="clients-close"]').trigger('click')
+    await settle()
+    expect(dialog(w).find('.clients').exists()).toBe(false)
+    expect(document.activeElement).toBe(rowNamed(w, 'awg').get('[data-test="action-clients"]').element)
+    w.unmount()
+    const without = await mountView(['forms-listeners', 'share-links'])
+    expect(rowNamed(without, 'awg').find('[data-test="action-clients"]').exists()).toBe(false)
+  })
+
+  it('shows one client’s config: a code, and the text only when asked for', async () => {
+    await seed('phone', 'laptop')
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    await clientRows(w)[1].get('[data-test="client-show"]').trigger('click')
+    await chunks()
+    const share = w.get('.share-dialog')
+    expect(share.get('#share-title').text()).toBe('Config for laptop')
+    const call = hub.fetch.mock.calls.find(([p]) => String(p).endsWith('/share'))!
+    expect(JSON.parse(String(call[1]!.body))).toEqual({ host: 'vpn.example.com', client: (await peersNow())[1].public_key })
+    expect(share.findAll('[data-test="share-config"]')).toHaveLength(1)
+    expect(share.get('[data-test="share-qr"]').attributes('aria-label')).toBe('QR code to connect to awg, laptop')
+    expect(share.text()).not.toContain('PrivateKey')
+    await share.get('[data-test="share-show"]').trigger('click')
+    await settle()
+    expect(share.get('[data-test="share-conf"]').text()).toContain('Address = 10.77.0.3/32')
+
+    const saved: string[] = []
+    const make = vi.fn(() => 'blob:x')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: make, revokeObjectURL: vi.fn() }))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download)
+    })
+    await share.get('[data-test="share-download"]').trigger('click')
+    expect(saved).toEqual(['laptop.conf'])
+    expect(make).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+    vi.unstubAllGlobals()
+
+    // Closed: the config is gone from the page, and Clients is still open beneath.
+    await share.get('[data-test="share-close"]').trigger('click')
+    await settle()
+    expect(w.find('[data-test="share-config"]').exists()).toBe(false)
+    expect(labels(w)).toEqual(['phone', 'laptop'])
+  })
+
+  it('adds one through the review, then shows its config', async () => {
+    await seed('phone')
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    await dialog(w).get('[data-test="client-name"]').setValue('tablet')
+    await dialog(w).get('[data-test="clients-add"]').trigger('submit')
+    await settle()
+    // Nothing is applied before the review is confirmed.
+    expect(await peersNow()).toHaveLength(1)
+    expect(dialog(w).find('.clients').exists()).toBe(false)
+    expect(w.get('.review-dialog[open]').text()).toContain('Add client tablet to awg')
+    await confirmReview(w)
+    await chunks()
+    const peers = await peersNow()
+    expect(peers).toHaveLength(2)
+    expect(w.get('#share-title').text()).toBe('Config for tablet')
+    expect(w.find('[data-test="share-config"]').exists()).toBe(true)
+    const put = hub.fetch.mock.calls.find(([, i]) => i?.method === 'PUT')!
+    expect(JSON.parse(String(put[1]!.body)).message).toBe('Add client tablet to awg')
+  })
+
+  it('takes a client’s own key, and says why the hub refuses one', async () => {
+    await seed('phone')
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    await dialog(w).get('[data-test="client-name"]').setValue('router')
+    await dialog(w).get('[data-test="client-own-key"]').setValue(true)
+    await dialog(w).get('[data-test="client-key"]').setValue('short')
+    await dialog(w).get('[data-test="clients-add"]').trigger('submit')
+    await settle()
+    expect(dialog(w).get('[data-test="client-error"]').text()).toContain('32 bytes')
+    expect(dialog(w).get('[data-test="client-key"]').attributes('aria-invalid')).toBe('true')
+    expect(dialog(w).get('[data-test="client-name"]').attributes('aria-invalid')).toBe('false')
+    const key = btoa('0123456789abcdef0123456789abcdef')
+    await dialog(w).get('[data-test="client-key"]').setValue(key)
+    await dialog(w).get('[data-test="clients-add"]').trigger('submit')
+    await settle()
+    await confirmReview(w)
+    await chunks()
+    expect((await peersNow())[1]).toEqual({ public_key: key, allowed_ips: ['10.77.0.3/32'] })
+    // No config of it to show.
+    expect(w.find('.share').exists()).toBe(false)
+    await openClients(w)
+    expect(clientRows(w)[1].find('[data-test="client-show"]').exists()).toBe(false)
+    expect(clientRows(w)[1].text()).toContain('No config to show')
+  })
+
+  it('renames one without a revision', async () => {
+    await seed('phone')
+    const w = await mountView(FEATURES)
+    const live = ((await (await mockHubFetch('/entries')).json()) as EntriesView).live
+    await openClients(w)
+    await clientRows(w)[0].get('[data-test="client-rename"]').trigger('click')
+    await settle()
+    const input = clientRows(w)[0].get('[data-test="client-rename-name"]')
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('  ')
+    await clientRows(w)[0].get('form').trigger('submit')
+    await settle()
+    expect(clientRows(w)[0].text()).toContain('Give the client a name')
+    await clientRows(w)[0].get('[data-test="client-rename-name"]').setValue('tablet')
+    await clientRows(w)[0].get('form').trigger('submit')
+    await settle()
+    expect(labels(w)).toEqual(['tablet'])
+    expect(document.activeElement).toBe(clientRows(w)[0].get('[data-test="client-rename"]').element)
+    expect(((await (await mockHubFetch('/entries')).json()) as EntriesView).live).toBe(live)
+  })
+
+  it('removes one through the review, and closes a form that still has it', async () => {
+    await seed('phone', 'laptop')
+    const w = await mountView(FEATURES)
+    await rowNamed(w, 'awg').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'listener-form').exists()).toBe(true)
+    await openClients(w)
+    const [, laptop] = await peersNow()
+    await clientRows(w)[0].get('[data-test="client-remove"]').trigger('click')
+    await settle()
+    expect(w.get('.review-dialog[open]').text()).toContain('Remove client phone from awg')
+    await confirmReview(w)
+    expect(await peersNow()).toEqual([laptop])
+    expect($(w, 'listener-form').exists()).toBe(false)
+  })
+
+  it('offers to disable the listener in place of removing its last client', async () => {
+    await seed('phone')
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    await clientRows(w)[0].get('[data-test="client-remove"]').trigger('click')
+    await settle()
+    expect(clientRows(w)[0].get('[data-test="client-last"]').text()).toContain('Disable the listener instead?')
+    await clientRows(w)[0].get('[data-test="client-keep"]').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(clientRows(w)[0].get('[data-test="client-remove"]').element)
+    await clientRows(w)[0].get('[data-test="client-remove"]').trigger('click')
+    await settle()
+    await clientRows(w)[0].get('[data-test="client-disable"]').trigger('click')
+    await settle()
+    expect(w.get('.review-dialog[open]').text()).toContain('Disable awg')
+    await confirmReview(w)
+    expect((await entriesNow())[0].enabled).toBe(false)
+    // Disabled, it shows its clients and no configs.
+    await openClients(w)
+    expect(dialog(w).find('[data-test="clients-off"]').exists()).toBe(true)
+    expect((clientRows(w)[0].get('[data-test="client-show"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows a YAML editor listener’s clients, to rename and not to change', async () => {
+    await seed('phone')
+    await hubWrite('/entries/1/to-yaml', 'POST', {})
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    expect(labels(w)).toEqual(['phone'])
+    expect(dialog(w).find('[data-test="client-remove"]').exists()).toBe(false)
+    expect(dialog(w).find('[data-test="clients-add"]').exists()).toBe(false)
+    expect(dialog(w).text()).toContain('Adopt this listener')
+    await clientRows(w)[0].get('[data-test="client-show"]').trigger('click')
+    await chunks()
+    expect(w.find('[data-test="share-config"]').exists()).toBe(true)
   })
 })

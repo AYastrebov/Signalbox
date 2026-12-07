@@ -3,6 +3,7 @@
 mod actor;
 mod apply_response;
 mod auth;
+mod clients;
 mod config;
 mod entries;
 mod generate;
@@ -116,6 +117,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(openapi::serve))
         .merge(config::routes())
         .merge(entries::routes())
+        .merge(clients::routes())
         .merge(generate::routes())
         .merge(tokens::routes())
         .merge(settings::routes());

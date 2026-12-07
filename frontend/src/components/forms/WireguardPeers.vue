@@ -1,15 +1,14 @@
 <script setup lang="ts">
 // A WireGuard server's `peers`: one card per peer, each with its public key and tunnel
-// addresses. "Add peer with new keys" asks the hub for a keypair: the entry keeps only the
-// public half, and the private half is shown once, for the operator to put in the client's
-// config. A new peer gets the next free address in the interface's IPv4 network.
-import { computed, shallowRef, useId } from 'vue'
+// addresses. "Add client" takes a name: the hub makes the keys, keeps the private one for the
+// client's config (Clients, on the Listeners page) and picks the next free address in the
+// interface's IPv4 network (spec 32). "Add peer by key" is for a client with a key of its own.
+import { computed, onMounted, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import { isObj, siblingsOf, type Obj } from '../../forms/field-shape'
 import { WG_PEER_FIELDS } from '../../forms/registry'
 import { nextPeerAddress } from '../../forms/wireguard'
-import { copyText } from '../../lib/clipboard'
 import { expand } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldGroup from './FieldGroup.vue'
@@ -24,7 +23,9 @@ const emit = defineEmits<{ update: [Obj[]] }>()
 const { t } = useI18n()
 const form = useForm()
 const problemId = useId()
-const { generate } = useHubEntries()
+const nameId = useId()
+const helpId = useId()
+const hub = useHubEntries()
 
 const peers = computed<Obj[]>(() => (Array.isArray(props.value) ? props.value.map((p) => (isObj(p) ? p : {})) : []))
 const partsOf = (p: Obj) => expand({ $ref: '#/$defs/wireguardPeer' }, siblingsOf(p), form.root)
@@ -33,6 +34,8 @@ const listProblems = useProblems(() => pathOf(props.segments))
 
 const legend = (p: Obj, i: number) => {
   const ips = Array.isArray(p.allowed_ips) ? p.allowed_ips : []
+  const name = names.value.get(String(p.public_key))
+  if (name && ips.length) return t('forms.peer.legendNamed', { name, address: String(ips[0]) })
   return ips.length ? t('forms.peer.legendAt', { n: i + 1, address: String(ips[0]) }) : t('forms.peer.legend', { n: i + 1 })
 }
 
@@ -47,38 +50,50 @@ const keyOf = (i: number) => {
 const set = (i: number, v: Obj) => emit('update', peers.value.map((p, j) => (j === i ? v : p)))
 function remove(i: number) {
   keys.splice(i, 1)
-  if (revealed.value?.index === i) revealed.value = null
   emit('update', peers.value.filter((_, j) => j !== i))
 }
-const fresh = (publicKey: string): Obj => {
+function add() {
   const address = nextPeerAddress(props.interfaceAddresses, peers.value)
-  return { public_key: publicKey, allowed_ips: address ? [address] : [] }
+  emit('update', [...peers.value, { public_key: '', allowed_ips: address ? [address] : [] }])
 }
-const add = () => emit('update', [...peers.value, fresh('')])
 
-// The client's private key, shown once under the peer it belongs to.
-const revealed = shallowRef<{ index: number; privateKey: string; copied: string } | null>(null)
+/** The names the hub keeps for clients, by public key. */
+const names = shallowRef<ReadonlyMap<string, string>>(new Map())
+onMounted(async () => {
+  try {
+    const { listeners } = await hub.clients()
+    const known = listeners.flatMap((l) => l.clients).flatMap((c): [string, string][] => (c.name ? [[c.public_key, c.name]] : []))
+    names.value = new Map([...known, ...names.value])
+  } catch {
+    // The cards go by number and address.
+  }
+})
+
+const name = shallowRef('')
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
-async function addWithKeys() {
+async function addClient() {
   if (busy.value) return
+  const called = name.value.trim()
+  if (!called) {
+    error.value = t('forms.peer.nameNeeded')
+    return
+  }
   busy.value = true
   error.value = null
   try {
-    const out = await generate('wireguard-keypair')
-    if (!out.private_key || !out.public_key) throw new Error(t('forms.generate.failed'))
-    revealed.value = { index: peers.value.length, privateKey: out.private_key, copied: '' }
-    emit('update', [...peers.value, fresh(out.public_key)])
+    // Only what the hub needs to pick an address: the form's other values aren't saved yet.
+    const listener = { address: '', protocol: { type: 'wireguard', addresses: props.interfaceAddresses ?? [], peers: peers.value } }
+    const out = await hub.prepareClient(listener, called)
+    const peer = ((out.entry.protocol as Obj).peers as Obj[]).at(-1)!
+    names.value = new Map([...names.value, [out.public_key, called]])
+    name.value = ''
+    emit('update', [...peers.value, peer])
   } catch (e) {
     error.value = e instanceof Error && e.message ? e.message : t('forms.generate.failed')
   } finally {
     busy.value = false
   }
-}
-async function copyPrivate() {
-  const r = revealed.value
-  if (!r) return
-  revealed.value = { ...r, copied: (await copyText(r.privateKey)) ? t('forms.publicKey.copied') : t('forms.publicKey.copyFailed') }
 }
 </script>
 
@@ -94,17 +109,6 @@ async function copyPrivate() {
           {{ t('forms.target.remove') }}
         </button>
       </div>
-      <div v-if="revealed?.index === i" class="peer-secret" data-peer-secret>
-        <span class="peer-secret-label">{{ t('forms.peer.clientKey') }}</span>
-        <div class="peer-secret-row">
-          <code class="peer-secret-value">{{ revealed.privateKey }}</code>
-          <button type="button" class="ui-btn ui-btn--small" :aria-label="t('forms.peer.copyClientKey')" @click="copyPrivate">
-            {{ t('forms.publicKey.copyShort') }}
-          </button>
-        </div>
-        <p class="peer-secret-help">{{ t('forms.peer.clientKeyHelp') }}</p>
-        <p class="peer-secret-help" aria-live="polite">{{ revealed.copied }}</p>
-      </div>
       <FieldGroup
         :value="peer"
         :fields="WG_PEER_FIELDS"
@@ -114,18 +118,26 @@ async function copyPrivate() {
         @update="set(i, $event)"
       />
     </fieldset>
-    <div class="peers-add">
-      <button
-        type="button"
-        class="ui-btn ui-btn--tinted"
-        :aria-disabled="busy"
-        :aria-describedby="listProblems.shown().length ? problemId : undefined"
-        :data-invalid="listProblems.shown().length ? '' : undefined"
-        @click="addWithKeys"
-      >
-        {{ t('forms.peer.addWithKeys') }}
-      </button>
-      <button type="button" class="ui-btn" @click="add">{{ t('forms.peer.add') }}</button>
+    <div class="peers-client">
+      <label class="peers-label" :for="nameId">{{ t('forms.peer.clientName') }}</label>
+      <div class="peers-add">
+        <input
+          :id="nameId"
+          v-model="name"
+          class="peers-name"
+          type="text"
+          maxlength="64"
+          autocomplete="off"
+          :aria-invalid="listProblems.shown().length || error ? 'true' : undefined"
+          :aria-describedby="listProblems.shown().length ? `${problemId} ${helpId}` : helpId"
+          :data-invalid="listProblems.shown().length ? '' : undefined"
+          data-test="client-name"
+          @keydown.enter.prevent="addClient"
+        />
+        <button type="button" class="ui-btn ui-btn--tinted" :aria-disabled="busy" data-test="add-client" @click="addClient">{{ t('forms.peer.addClient') }}</button>
+        <button type="button" class="ui-btn" data-test="add-peer" @click="add">{{ t('forms.peer.add') }}</button>
+      </div>
+      <p :id="helpId" class="peers-hint">{{ t('forms.peer.clientHelp') }}</p>
     </div>
     <p class="peers-error" aria-live="polite">{{ error ?? '' }}</p>
   </section>
@@ -184,48 +196,51 @@ async function copyPrivate() {
   justify-content: flex-end;
 }
 
-.peer-secret {
-  display: flex;
-  flex-direction: column;
+.peers-client {
+  display: grid;
   gap: 6px;
   min-width: 0;
-  padding: 10px 12px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
 }
 
-.peer-secret-label {
+.peers-label {
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
 
-.peer-secret-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.peer-secret-value {
-  flex: 1 1 0;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.peer-secret-help {
+.peers-hint {
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+/* The forms' input look (FieldShell's), for a control that is no field of the entry. */
+.peers-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.peers-name[aria-invalid='true'] {
+  border-color: var(--danger-border);
 }
 
 .peers-add {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .peers-name {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 480px) {

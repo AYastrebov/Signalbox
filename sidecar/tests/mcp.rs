@@ -181,6 +181,7 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
             "get_logs",
             "get_revision",
             "get_status",
+            "list_clients",
             "list_connections",
             "list_entries",
             "list_revisions"
@@ -188,7 +189,7 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
     );
     let (_, v) = rpc(&c, Some(&admin), &[], "tools/list", json!({})).await;
     let all = names(&v);
-    assert_eq!(all.len(), 14, "{all:?}");
+    assert_eq!(all.len(), 17, "{all:?}");
     let mut sorted = all.clone();
     sorted.sort();
     assert_eq!(all, sorted, "a fixed order");
@@ -350,5 +351,62 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
             rows.iter().any(|a| a.0 == "token:agent" && a.1 == action),
             "{action}: {rows:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn clients_are_listed_added_and_removed_without_their_keys() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "agent", "admin").await;
+    let read = make_token(&c, &s, "watcher", "read").await;
+    let theirs = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    let entry = json!({
+        "name": "awg",
+        "address": "127.0.0.1:5000",
+        "protocol": {
+            "type": "wireguard",
+            "private_key": "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=",
+            "addresses": ["10.77.0.1/24"],
+            "peers": [{ "public_key": theirs, "allowed_ips": ["10.77.0.2/32"] }],
+        },
+        "rules": "allow-all-direct",
+    });
+    let rev_of = |v: &Value| v["result"]["structuredContent"]["revision"].as_i64();
+    let args = json!({ "entry": entry, "expected_revision": 0 });
+    let rev = rev_of(&call(&c, &t, "add_entry", args).await).unwrap();
+
+    let args = |rev: i64| json!({ "id": 1, "name": "phone", "expected_revision": rev });
+    let v = call(&c, &read, "add_client", args(rev)).await;
+    assert!(is_error(&v) && tool_text(&v).contains("admin token"), "{v}");
+    let v = call(&c, &t, "add_client", args(rev + 7)).await;
+    assert!(is_error(&v), "stale: {v}");
+    assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
+    let added = call(&c, &t, "add_client", args(rev)).await;
+    let rev = rev_of(&added).unwrap();
+
+    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let (key, client) = known.iter().next().unwrap();
+    assert_eq!(client.name, "phone");
+    let private = client.private_key.clone().unwrap();
+    let listed = call(&c, &read, "list_clients", json!({})).await;
+    let clients = &listed["result"]["structuredContent"]["listeners"][0]["clients"];
+    assert_eq!(clients[1]["name"], "phone", "{listed}");
+    assert_eq!(clients[1]["addresses"], json!(["10.77.0.3/32"]));
+    let args = |key: &str, rev| json!({ "id": 1, "public_key": key, "expected_revision": rev });
+    let v = call(&c, &t, "remove_client", args(theirs, rev)).await;
+    let rev = rev_of(&v).unwrap();
+    let last = call(&c, &t, "remove_client", args(key, rev)).await;
+    assert!(tool_text(&last).contains("last client"), "{last}");
+    let v = call(&c, &t, "remove_client", args(theirs, rev)).await;
+    assert!(is_error(&v), "gone already: {v}");
+
+    let entry = call(&c, &t, "get_entry", json!({ "id": 1 })).await;
+    let revisions = call(&c, &t, "list_revisions", json!({})).await;
+    let text = tool_text(&revisions);
+    assert!(text.contains("Add client phone to listener awg"), "{text}");
+    for v in [added, listed, entry, revisions, last] {
+        assert!(!v.to_string().contains(&private));
     }
 }

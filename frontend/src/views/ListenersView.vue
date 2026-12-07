@@ -19,6 +19,7 @@ import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddLi
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { certificateSources, pemHolds, pemNames } from '../components/certificates/certificate-info'
 import ListenerList from '../components/listeners/ListenerList.vue'
+import type { NewClient } from '../components/listeners/ClientsDialog.vue'
 import type { ListenerAction, ListenerItem } from '../components/listeners/ListenerRow.vue'
 import { useLabel,
   addressText,
@@ -39,7 +40,7 @@ import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
-import { clientsNeedingConfigs } from '../forms/wireguard-clients'
+import { clientsNeedingConfigs, withoutClient } from '../forms/wireguard-clients'
 import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow } from '../types/hub'
@@ -82,6 +83,10 @@ const {
   impact,
   adoptInfo,
   busy,
+  ask,
+  rowImpact,
+  managed,
+  preview,
   confirm,
   save,
   rowAction,
@@ -106,9 +111,17 @@ const sharing = shallowRef<ListenerItem | null>(null)
 const shareUsed = shallowRef(false)
 let shareOpener: HTMLElement | null = null
 function onRowAction(action: ListenerAction, item: ListenerItem) {
-  if (action !== 'share') return rowAction(action, item)
-  // The menu has closed and focused its button by now: focus goes back there.
-  shareOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // A menu has closed and focused its button by now: focus goes back there.
+  if (action === 'share') openShare(item, null, focused())
+  else if (action === 'clients') openClients(item)
+  else return rowAction(action, item)
+}
+const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+/** The WireGuard client whose config the dialog shows; null for the listener's links. */
+const shareClient = shallowRef<{ key: string; name: string } | null>(null)
+function openShare(item: ListenerItem, client: { key: string; name: string } | null, from: HTMLElement | null) {
+  shareOpener = from
+  shareClient.value = client
   shareUsed.value = true
   sharing.value = item
 }
@@ -120,6 +133,62 @@ const shareTarget = computed(() => {
 function closeShare() {
   sharing.value = null
   void nextTick(() => shareOpener?.focus())
+}
+
+// ── Clients of a WireGuard listener (spec 32) ──
+const ClientsDialog = defineAsyncComponent(() => import('../components/listeners/ClientsDialog.vue'))
+const hasClients = computed(() => session.features.includes('wireguard-clients'))
+const clientsOf = shallowRef<ListenerItem | null>(null)
+const clientsUsed = shallowRef(false)
+let clientsOpener: HTMLElement | null = null
+function openClients(item: ListenerItem) {
+  clientsOpener = focused()
+  clientsUsed.value = true
+  clientsOf.value = item
+}
+function closeClients() {
+  clientsOf.value = null
+  void nextTick(() => clientsOpener?.focus())
+}
+
+/** Reviews the open listener with one client more or fewer. */
+async function reviewClients(what: 'addClient' | 'removeClient', client: string, change: (entry: Obj) => Obj, done?: (item: ListenerItem) => void) {
+  const item = clientsOf.value
+  const id = item?.row.id
+  if (!item?.row.entry || id === undefined) return
+  const entry = change(item.row.entry)
+  const from = clientsOpener
+  closeClients()
+  const found = await rowImpact(id, entry, item.row.enabled !== false)
+  const before = managed.value
+  // The hub writes its own messages in English, and this one beside them.
+  const message = what === 'addClient' ? `Add client ${client} to ${item.label}` : `Remove client ${client} from ${item.label}`
+  ask(
+    {
+      kind: 'row',
+      title: t(`listeners.review.${what}`, { client, name: item.label }),
+      base: preview(before),
+      next: preview(before.map((m) => (m.id === id ? { ...m, entry } : m))),
+      run: (typed) => entries.replace(id, entry, { message: typed || message }),
+      done: () => {
+        // An open form holds the listener as it was, and saving it would undo this.
+        if (editing.value?.id === id) closeForm()
+        done?.(item)
+      },
+    },
+    found,
+    from,
+  )
+}
+const addClient = (c: NewClient) =>
+  reviewClients('addClient', c.name, () => c.entry, (item) => {
+    if (c.config && item.row.enabled !== false) openShare(item, { key: c.key, name: c.name }, clientsOpener)
+  })
+const removeClient = (c: { key: string; name: string }) => reviewClients('removeClient', c.name, (entry) => withoutClient(entry, c.key))
+function disableListener() {
+  const item = clientsOf.value
+  closeClients()
+  if (item) void nextTick(() => rowAction('toggle', item))
 }
 
 const connectionsByName = computed(() => {
@@ -233,7 +302,7 @@ const showList = computed(() => desk.value || !editing.value)
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('listeners.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('listeners.draft.discard') }}</button>
         </div>
-        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :busy="busy || !schema" @action="onRowAction" />
+        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :clients="hasClients" :busy="busy || !schema" @action="onRowAction" />
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" :aria-labelledby="'listener-form-title'" data-test="listener-form">
@@ -309,10 +378,22 @@ const showList = computed(() => desk.value || !editing.value)
       @close="addOpen = false"
     />
 
+    <ClientsDialog
+      v-if="clientsUsed"
+      :open="!!clientsOf"
+      :item="clientsOf"
+      @close="closeClients"
+      @show="clientsOf && openShare(clientsOf, $event, focused())"
+      @add="addClient"
+      @remove="removeClient"
+      @disable="disableListener"
+    />
+
     <ShareDialog
       v-if="shareUsed"
       :open="!!sharing"
       :target="shareTarget"
+      :client="shareClient"
       :name="sharing?.label ?? ''"
       :self-signed="mayBeSelfSigned(sharing?.row.entry ?? null, rows)"
       @close="closeShare"
