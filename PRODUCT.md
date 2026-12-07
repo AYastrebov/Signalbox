@@ -16,7 +16,7 @@ The people an operator shares proxy access with are not users of the panel today
 
 ## Product Purpose
 
-A control panel for upstream shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and later becomes the place to manage shoes: config, users, sharing and multiple hosts (`specs/24-deep-integration.md`).
+A control panel for shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and later becomes the place to manage shoes: config, users, sharing and multiple hosts (`specs/24-deep-integration.md`).
 
 Success means an operator never has to read the controller's JSON or SSH in to answer "is it working, and where is my traffic going?", and can act on the answer from the same screen.
 
@@ -26,7 +26,7 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 
 ## Operating Context
 
-- **Two deployments.** Hub mode: `shoes-admin` supervises stock shoes, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installed with `deploy/install.sh` (systemd) or Docker Compose. Direct mode: the panel alone, with the browser holding controller URLs and secrets, optionally in a passphrase-encrypted vault.
+- **Two deployments.** Hub mode: `shoes-admin` supervises shoes, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installed with `deploy/install.sh` (systemd) or Docker Compose. Direct mode: the panel alone, with the browser holding controller URLs and secrets, optionally in a passphrase-encrypted vault.
 - **Live data.** Mostly streamed over WebSocket (`/traffic`, `/memory`, `/connections`, `/logs`), plus polled REST (`/proxies`, `/rules`). Views must cope with reconnects, server switches and controllers that restart.
 - **Usage scene.** Quick checks from a phone as well as longer sessions at a desk; often over a proxied or flaky connection.
 
@@ -34,7 +34,7 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 
 - **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Proxies (selector switching, latency tests), Rules (per-listener, live hits), Logs (live tail, level and search), Settings, hub sign-in; English and Russian.
 - **Planned:** multiple servers (spec 05), then the shoes-admin milestones: apply pipeline and YAML editor, protocol forms, users, sharing, fleet.
-- **Upstream only.** The panel targets cfal/shoes, never a fork. Features are limited to what upstream exposes; proposed upstream changes are a last resort.
+- **The owner's shoes build.** Hub mode runs the `panel` release of the owner's fork: upstream master plus a short stack of changes proposed upstream (AmneziaWG and Phobos, per-scope traffic totals). Direct mode works with upstream shoes, so features that need the fork are hub-only or detected.
 - **Terminology** follows shoes: listener (inbound), rule, group (Selector / URL test / Load balance), exit (outbound), chain, generation (config reload counter).
 - **Current practice, not a commitment:** no UI component or chart libraries; a hand-written CSS design system and SVG charts.
 
@@ -44,7 +44,7 @@ The product name is "shoes panel" (wordmark "shoes · Control Panel"), with an e
 
 ## Evidence on Hand
 
-- A real deployment: the maintainer's test VPS in hub mode, running the upstream shoes the hub pins (0.3.7 from release 0.3.4).
+- A real deployment: the maintainer's test VPS in hub mode, running the shoes the hub pins.
 - A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos and screenshots.
 - Upstream source and captured controller responses (`.claude/skills/shoes-panel/references/clash-api.md`).
 - No users, testimonials, benchmarks or adoption numbers exist. Future work must not invent them.

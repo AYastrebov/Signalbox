@@ -26,8 +26,8 @@ import { ENTRY_DEFS } from '../entry-kinds'
 
 const root = join(import.meta.dirname, '../../../..')
 const generated = join(root, 'frontend/src/forms/entry-validator.generated.js')
-const pinnedVersion = readFileSync(join(root, 'deploy/shoes-pins.env'), 'utf8').match(/^SHOES_VERSION=v?(\S+)$/m)?.[1] ?? ''
-const schema = JSON.parse(readFileSync(join(root, `schema/shoes-config.v${pinnedVersion}.json`), 'utf8')) as object
+const pinnedVersion = readFileSync(join(root, 'deploy/shoes-pins.env'), 'utf8').match(/^SHOES_VERSION=(\S+)$/m)?.[1] ?? ''
+const schema = JSON.parse(readFileSync(join(root, `schema/shoes-config.${pinnedVersion}.json`), 'utf8')) as object
 
 const shape = (errors: ErrorObject[] | null | undefined) =>
   (errors ?? []).map((e) => JSON.stringify([e.instancePath, e.keyword, e.params])).sort()
@@ -63,7 +63,7 @@ describe('entry-validator.generated.js', () => {
     const ajv = new Ajv2020({ strict: false, allErrors: true })
     ajv.addSchema(schema, 'shoes')
     const runtime = ajv.getSchema('shoes#/$defs/serverEntry')!
-    const fixtureDir = join(root, `schema/fixtures/shoes-v${pinnedVersion}`)
+    const fixtureDir = join(root, `schema/fixtures/shoes-${pinnedVersion}`)
     const entries = readdirSync(fixtureDir)
       .filter((f) => /\.ya?ml$/.test(f))
       .flatMap((f) => parse(readFileSync(join(fixtureDir, f), 'utf8')) as unknown[])

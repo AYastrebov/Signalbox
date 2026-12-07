@@ -13,8 +13,8 @@
 #   PREFIX                              install root (default /)
 #   SHOES_ADMIN_VERSION                 release to download (default: baked in)
 #
-# Baking: the release step replaces the placeholder lines below (SHOES_VERSION,
-# SHOES_SHA256_*, BAKED_ADMIN_VERSION) with the values from deploy/shoes-pins.env
+# Baking: the release step replaces the placeholder lines below (SHOES_REPO,
+# SHOES_VERSION, SHOES_SHA256_*, BAKED_ADMIN_VERSION) with the values from deploy/shoes-pins.env
 # and the release version. While they are still placeholders (a repo checkout),
 # the script sources deploy/shoes-pins.env when it sits next to the script.
 #
@@ -29,6 +29,7 @@
 # can write, and never followed through a symlink.
 set -eu
 
+SHOES_REPO="@SHOES_REPO@"
 SHOES_VERSION="@SHOES_VERSION@"
 # shellcheck disable=SC2034 # read via eval below
 SHOES_SHA256_x86_64_unknown_linux_musl="@SHOES_SHA256_x86_64_unknown_linux_musl@"
@@ -469,9 +470,9 @@ main() {
   if [ -n "${SHOES_TARBALL:-}" ]; then
     shoes_tgz=$SHOES_TARBALL
   else
-    say "Downloading shoes $SHOES_VERSION"
+    say "Downloading shoes $SHOES_VERSION from $SHOES_REPO"
     shoes_tgz="$WORK/$SHOES_ASSET"
-    fetch "https://github.com/cfal/shoes/releases/download/${SHOES_VERSION}/${SHOES_ASSET}" "$shoes_tgz"
+    fetch "https://github.com/${SHOES_REPO}/releases/download/${SHOES_VERSION}/${SHOES_ASSET}" "$shoes_tgz"
   fi
   verify "$shoes_tgz" "$SHOES_SHA" "shoes"
 

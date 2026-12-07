@@ -1,6 +1,6 @@
 # shoes controller (Clash API) reference
 
-What the panel talks to: the Clash-compatible controller in **upstream shoes** ([cfal/shoes](https://github.com/cfal/shoes), docs at [shoes-rs.github.io](https://shoes-rs.github.io/routing/clash-controller/)). Source of truth: `src/clash_api/{router,dto,streams,probes,auth,listener}.rs` and `src/control/{flows,rules,catalog,logs,probes}.rs`. Every shape below was captured from a running **shoes 0.3.7** (`ee44a39`). TypeScript types live in `frontend/src/types/api.ts`.
+What the panel talks to: the Clash-compatible controller in **shoes** ([cfal/shoes](https://github.com/cfal/shoes), docs at [shoes-rs.github.io](https://shoes-rs.github.io/routing/clash-controller/)). Source of truth: `src/clash_api/{router,dto,streams,probes,auth,listener}.rs` and `src/control/{flows,rules,catalog,logs,probes}.rs`. Every shape below was captured from a running **shoes 0.3.7** (`ee44a39`). TypeScript types live in `frontend/src/types/api.ts`.
 
 The controller is in every CLI build; there is no Cargo feature. The FFI/mobile builds reject controller entries. You turn it on with a top-level config entry:
 
@@ -177,7 +177,7 @@ Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connectio
 - `inboundName` is the server's `name:` if set, otherwise a generated label.
 - `shoesGeneration` is the config generation the flow was opened under. It increases on every successful reload.
 - `notes` appears only with `connection_notes: true`.
-- The snapshot wrapper is `{uploadTotal, downloadTotal, memory, connections}`. The totals include closed flows.
+- The snapshot wrapper is `{uploadTotal, downloadTotal, memory, connections}`. The totals include closed flows. The fork the hub pins adds `shoesScopeTotals: [{inbound, scope, upload, download}]`: bytes per listener and rule scope since shoes started, open and closed flows alike, kept for at most 16,384 scopes (`control/flows.rs` at `panel-0.3.8-1`). Upstream doesn't have it (cfal/shoes#294), so treat it as optional; nothing in the panel reads it yet.
 
 ## Differences from mihomo that bite
 
