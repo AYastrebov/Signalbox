@@ -4,9 +4,10 @@ import EntryForm from '../EntryForm.vue'
 import { dnsMode, rulesMode } from '../RouteChoice.vue'
 import { field, generate, schema } from './helpers'
 
+const clients = vi.hoisted(() => ({ list: vi.fn(), prepare: vi.fn() }))
 vi.mock('../../../composables/useHubEntries', async () => {
   const h = await import('./helpers')
-  return { useHubEntries: () => ({ generate: h.generate }) }
+  return { useHubEntries: () => ({ generate: h.generate, clients: clients.list, prepareClient: clients.prepare }) }
 })
 
 enableAutoUnmount(afterEach)
@@ -34,6 +35,8 @@ const options = (wrapper: ReturnType<typeof mountForm>, path: string) =>
   wrapper.get(`${field(path)} select`).findAll('option').map((o) => o.attributes('value'))
 
 beforeEach(() => {
+  clients.list.mockReset().mockResolvedValue({ live: 1, listeners: [] })
+  clients.prepare.mockReset()
   generate.mockReset()
   generate.mockImplementation(async (kind): Promise<Record<string, string>> => {
     if (kind === 'wireguard-keypair') return { private_key: 'CLIENT-PRIVATE', public_key: 'CLIENT-PUBLIC' }
@@ -239,16 +242,41 @@ describe('WireGuard', () => {
     }
   })
 
-  it('adds a peer with new keys: the public key stored, the private one shown once, the next address taken', async () => {
+  it('adds a client by name: the hub makes its peer', async () => {
+    clients.list.mockResolvedValue({ live: 1, listeners: [{ source: 'panel', index: 0, clients: [{ public_key: 'P1', name: 'laptop', addresses: ['10.0.0.2/32'], has_config: true }] }] })
+    const peer = { public_key: 'P2', pre_shared_key: 'PSK', allowed_ips: ['10.0.0.3/32'] }
+    clients.prepare.mockImplementation(async (e: { protocol: { peers: Entry[] } }) => ({ entry: { protocol: { peers: [...e.protocol.peers, peer] } }, public_key: 'P2' }))
     const wrapper = mountForm(entry())
-    const buttons = wrapper.findAll('.peers-add .ui-btn')
-    await buttons[0].trigger('click')
     await flushPromises()
-    const peers = (last(wrapper)!.protocol as Entry).peers as Entry[]
-    expect(peers[1]).toEqual({ public_key: 'CLIENT-PUBLIC', allowed_ips: ['10.0.0.3/32'] })
-    expect(JSON.stringify(last(wrapper))).not.toContain('CLIENT-PRIVATE')
-    expect(wrapper.get('[data-peer="1"] [data-peer-secret]').text()).toContain('CLIENT-PRIVATE')
-    expect(wrapper.find('[data-peer="0"] [data-peer-secret]').exists()).toBe(false)
+    expect(wrapper.get('[data-peer="0"] legend').text()).toBe('laptop · 10.0.0.2/32')
+    await wrapper.get('[data-test="add-client"]').trigger('click')
+    expect(wrapper.text()).toContain('Give the client a name')
+    expect(clients.prepare).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="client-name"]').setValue(' phone ')
+    await wrapper.get('[data-test="client-name"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    // The listener's private key isn't sent for it.
+    expect(JSON.stringify(clients.prepare.mock.calls[0])).not.toContain('AAAA')
+    expect(clients.prepare.mock.calls[0][1]).toBe('phone')
+    expect(((last(wrapper)!.protocol as Entry).peers as Entry[])[1]).toEqual(peer)
+    expect(wrapper.get('[data-peer="1"] legend').text()).toBe('phone · 10.0.0.3/32')
+    expect((wrapper.get('[data-test="client-name"]').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('adds a peer for a client with its own key, at the next address', async () => {
+    const wrapper = mountForm(entry())
+    await wrapper.get('[data-test="add-peer"]').trigger('click')
+    expect(((last(wrapper)!.protocol as Entry).peers as Entry[])[1]).toEqual({ public_key: '', allowed_ips: ['10.0.0.3/32'] })
+  })
+
+  it('says why the hub made no client', async () => {
+    clients.prepare.mockRejectedValue(new Error("The listener's IPv4 network has no free address"))
+    const wrapper = mountForm(entry())
+    await wrapper.get('[data-test="client-name"]').setValue('phone')
+    await wrapper.get('[data-test="add-client"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('no free address')
+    expect(last(wrapper)).toBeUndefined()
   })
 
   it('removes a peer', async () => {

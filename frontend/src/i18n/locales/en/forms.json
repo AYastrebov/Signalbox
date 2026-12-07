@@ -1007,11 +1007,12 @@
       "legend": "Peer {n}",
       "legendAt": "Peer {n} · {address}",
       "removeLabelled": "Remove peer {n}",
-      "clientKey": "This peer's private key",
-      "copyClientKey": "Copy this peer's private key",
-      "clientKeyHelp": "Put it in the client's config now: it's shown only once, and the listener keeps only the public key.",
-      "add": "Add peer",
-      "addWithKeys": "Add peer with new keys"
+      "add": "Add peer by key",
+      "legendNamed": "{name} · {address}",
+      "clientName": "New client's name",
+      "clientHelp": "The hub makes its keys. After you save, its config and QR code are under Clients in the list.",
+      "addClient": "Add client",
+      "nameNeeded": "Give the client a name"
     },
     "route": {
       "rules": {

@@ -199,7 +199,7 @@ fn rename_global_limits(entry: Value) -> (Value, bool) {
 
 /// How default revision messages name an entry: a named one by kind and name,
 /// a singleton by its kind, otherwise `fallback`.
-fn label(entry: &Value, fallback: String) -> String {
+pub(super) fn label(entry: &Value, fallback: String) -> String {
     match kind_noun(entry) {
         (kind, None) => kind.to_string(),
         (kind, Some(key)) => match entry.get(key).and_then(Value::as_str) {
@@ -227,10 +227,10 @@ fn find(rows: &[ManagedEntry], id: u32) -> Result<usize, Error> {
 }
 
 /// The live desired state an edit is based on.
-struct Live {
+pub(super) struct Live {
     id: Option<i64>,
     custom: String,
-    rows: Vec<ManagedEntry>,
+    pub(super) rows: Vec<ManagedEntry>,
 }
 
 async fn read_live(hub: Hub<'_>) -> Result<Live, Error> {
@@ -251,7 +251,7 @@ async fn read_live(hub: Hub<'_>) -> Result<Live, Error> {
 
 /// The live state, if it is `expected`; stale otherwise, before anything (a
 /// row id, an item index) is looked up in it.
-async fn live_matching(hub: Hub<'_>, expected: Option<i64>) -> Result<Live, Error> {
+pub(super) async fn live_matching(hub: Hub<'_>, expected: Option<i64>) -> Result<Live, Error> {
     let live = read_live(hub).await?;
     if live.id != expected {
         return Err(Error::Stale { live: live.id });
@@ -533,7 +533,9 @@ pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Res
                 .ok_or(Error::NotFound)?
         }
     };
-    crate::share::share(&entry, req).map_err(|e| match e {
+    let clients = crate::clients::all(hub.db).await?;
+    crate::share::share(&entry, req, &clients).map_err(|e| match e {
+        ShareError::NoClient => Error::NotFound,
         ShareError::NotServer | ShareError::BadHost | ShareError::NoPort => {
             unprocessable(e.to_string())
         }

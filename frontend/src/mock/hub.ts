@@ -2,6 +2,7 @@ import { stringify } from 'yaml'
 import { customItems, entryKind } from '../forms/custom-items'
 import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
+import { nextPeerAddress } from '../forms/wireguard'
 import type {
   ApplyResult,
   CheckResult,
@@ -66,6 +67,8 @@ interface HubState {
   /** API tokens (spec 30), as the hub lists them. */
   tokens: Array<{ id: number; name: string; scope: 'read' | 'admin'; created_at: number; last_used_at: number | null }>
   mcpEnabled: boolean
+  /** What the hub keeps about WireGuard clients (spec 32), by public key. */
+  clients: Record<string, { name: string; private_key: string | null }>
 }
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
@@ -102,6 +105,7 @@ function fresh(): HubState {
     driftPending: false,
     tokens: [],
     mcpEnabled: false,
+    clients: {},
   }
 }
 
@@ -306,6 +310,7 @@ function status() {
       'forms-certificates',
       'forms-global',
       'share-links',
+      'wireguard-clients',
       'api-tokens',
       'mcp',
     ],
@@ -426,6 +431,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   }
   const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
+  if (route === '/wireguard-clients') return clientsRoute(method, init)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
   return json(404, { message: 'Not found' })
@@ -770,6 +776,7 @@ function shareEntry(init: RequestInit, id: number | null): Response {
   const enc = encodeURIComponent
   const insecure = b.insecure === true
   const links: Array<{ label: string; protocol: string; uri: string; assumed: string[] }> = []
+  const configs: Array<{ label: string; filename: string; text: string }> = []
   const unsupported: Array<{ label: string; protocol: string; reason: string }> = []
   const p = e.protocol as Record<string, any>
   const sniOf = (given: string | null) => (given ?? (ip ? null : host))
@@ -799,8 +806,65 @@ function shareEntry(init: RequestInit, id: number | null): Response {
   else if (p.type === 'tuic') links.push({ label: '', protocol: 'tuic', uri: `tuic://${enc(p.uuid ?? '')}:${enc(p.password ?? '')}@${at}?${quicSni}${insecure ? '&allow_insecure=1' : ''}&alpn=h3&udp_relay_mode=native#${name}`, assumed: ip ? [] : ['sni'] })
   else if (p.type === 'shadowsocks') links.push({ label: '', protocol: 'ss', uri: `ss://${enc(p.cipher ?? '')}:${enc(p.password ?? '')}@${at}#${name}`, assumed: [] })
   else if (p.type === 'socks' || p.type === 'http') links.push({ label: '', protocol: p.type, uri: `${p.type}://${p.username ? `${enc(p.username)}:${enc(p.password ?? '')}@` : ''}${at}#${name}`, assumed: [] })
-  else unsupported.push({ label: '', protocol: String(p.type ?? ''), reason: 'no_link_format' })
-  return json(200, { links, unsupported }, { 'Cache-Control': 'no-store' })
+  else if (p.type === 'wireguard') {
+    const peers = peersOf(e).filter((x) => !b.client || x.public_key === b.client)
+    if (b.client && !peers.length) return json(404, { message: 'Not found' })
+    if (!peers.length) unsupported.push({ label: '', protocol: 'wireguard', reason: 'no_credential' })
+    for (const peer of peers) {
+      const known = state.clients[String(peer.public_key)]
+      const address = String(peer.allowed_ips?.[0] ?? '')
+      if (!known?.private_key) unsupported.push({ label: known?.name ?? address, protocol: 'wireguard', reason: 'client_key_unknown' })
+      else {
+        const amnezia = Object.entries(p.amnezia ?? {}).map(([k, v]) => `${k.replace(/(^|_)./g, (c) => c.slice(-1).toUpperCase())} = ${v === true ? 'on' : v}\n`)
+        const text = `[Interface]\nPrivateKey = ${known.private_key}\nAddress = ${address}\nDNS = 1.1.1.1, 1.0.0.1\nMTU = ${p.mtu ?? 1408}\n${amnezia.join('')}\n[Peer]\nPublicKey = MOCK-PUBLIC-KEY\n${peer.pre_shared_key ? `PresharedKey = ${peer.pre_shared_key}\n` : ''}Endpoint = ${at}\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n`
+        configs.push({ label: known.name, filename: `${known.name.replace(/[^\w=+.-]+/g, '-').slice(0, 15)}.conf`, text })
+      }
+    }
+  } else unsupported.push({ label: '', protocol: String(p.type ?? ''), reason: 'no_link_format' })
+  return json(200, { links, configs, unsupported }, { 'Cache-Control': 'no-store' })
+}
+
+const peersOf = (entry: unknown): Array<Record<string, any>> => {
+  const p = isObject(entry) && isObject(entry.protocol) ? entry.protocol : {}
+  return p.type === 'wireguard' && Array.isArray(p.peers) ? p.peers : []
+}
+const isWireguard = (entry: unknown) => isObject(entry) && 'address' in entry && isObject(entry.protocol) && entry.protocol.type === 'wireguard'
+
+/** `/wireguard-clients` (spec 32, sidecar/src/http/clients.rs): the list, one more client for an entry, and a rename. */
+function clientsRoute(method: string, init: RequestInit): Response {
+  const list = entriesView()
+    .rows.filter((r) => r.source !== 'main' && isWireguard(r.entry))
+    .map(({ id, source, index, name, enabled, entry }) => ({
+      ...(id === undefined ? {} : { id }),
+      source,
+      index,
+      ...(name === undefined ? {} : { name }),
+      ...(enabled === undefined ? {} : { enabled }),
+      clients: peersOf(entry).map((p) => {
+        const known = state.clients[String(p.public_key)]
+        return { public_key: String(p.public_key), ...(known ? { name: known.name } : {}), addresses: p.allowed_ips ?? [], has_config: !!known?.private_key }
+      }),
+    }))
+  if (method === 'GET') return json(200, { live: state.liveId, listeners: list })
+  const b = body<Record<string, any>>(init)
+  const name = String(b.name ?? '').trim()
+  if (!name) return unprocessable('Give the client a name')
+  if (method === 'PUT') {
+    if (!list.some((l) => l.clients.some((c) => c.public_key === b.public_key))) return json(404, { message: 'Not found' })
+    state.clients[b.public_key] = { private_key: state.clients[b.public_key]?.private_key ?? null, name }
+    return json(204)
+  }
+  if (method !== 'POST') return json(404, { message: 'Not found' })
+  if (!isWireguard(b.entry)) return unprocessable('Only a WireGuard listener has clients')
+  const own = typeof b.public_key === 'string'
+  if (own && !/^[A-Za-z0-9+/]{43}=$/.test(b.public_key)) return unprocessable('The public key must be 32 bytes as base64 (44 characters)')
+  const peers = peersOf(b.entry)
+  const address = nextPeerAddress(b.entry.protocol.addresses, peers)
+  if (!address) return unprocessable("The listener's IPv4 network has no free address")
+  const key = own ? b.public_key : b64(randomBytes(32))
+  state.clients[key] = { name, private_key: own ? null : b64(randomBytes(32)) }
+  const peer = { public_key: key, ...(own ? {} : { pre_shared_key: b64(randomBytes(32)) }), allowed_ips: [address] }
+  return json(200, { entry: { ...b.entry, protocol: { ...b.entry.protocol, peers: [...peers, peer] } }, public_key: key })
 }
 
 interface EntryCtx {

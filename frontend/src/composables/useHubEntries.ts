@@ -4,7 +4,7 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, ShareResult } from '../types/hub'
+import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, PreparedClient, ShareResult, WireguardClientList } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
@@ -23,7 +23,15 @@ export interface Generate {
   (kind: GenerateKind, body?: object): Promise<Record<string, string>>
 }
 
-/** Client for the hub's /entries and /generate routes. State is per instance. */
+/** What Share asks for; `client` is one WireGuard client's public key, for its config alone. */
+export interface ShareRequest {
+  host: string
+  port?: number
+  insecure?: boolean
+  client?: string
+}
+
+/** Client for the hub's /entries, /wireguard-clients and /generate routes. State is per instance. */
 export function useHubEntries(): {
   view: Ref<EntriesView | null>
   loading: Ref<boolean>
@@ -38,9 +46,14 @@ export function useHubEntries(): {
   adopt(index: number, message?: string): Promise<ApplyResponse>
   toYaml(id: number, message?: string): Promise<ApplyResponse>
   /** A listener's share links (spec 29); a link is a credential, so keep the answer out of stores and logs. */
-  share(id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult>
+  share(id: number, body: ShareRequest): Promise<ShareResult>
   /** The same for a listener written in the YAML editor, by its item index (as Adopt names it), against the live revision. */
-  shareCustom(index: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult>
+  shareCustom(index: number, body: ShareRequest): Promise<ShareResult>
+  /** Every WireGuard listener's clients (spec 32). */
+  clients(): Promise<WireguardClientList>
+  /** `entry` with one more client. The hub keeps the key it made; nothing is applied until the entry is. */
+  prepareClient(entry: object, name: string, publicKey?: string): Promise<PreparedClient>
+  renameClient(publicKey: string, name: string): Promise<void>
   generate: Generate
 } {
   const view = shallowRef<EntriesView | null>(null)
@@ -112,11 +125,21 @@ export function useHubEntries(): {
     expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))) as Generate
 
   /** A listener's share links (spec 29). Reads only: no If-Match, no revision, never queued. */
-  const share = async (id: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult> =>
+  const share = async (id: number, body: ShareRequest): Promise<ShareResult> =>
     expectJson(await hubFetch(`/entries/${id}/share`, jsonInit('POST', body)))
 
-  const shareCustom = async (index: number, body: { host: string; port?: number; insecure?: boolean }): Promise<ShareResult> =>
+  const shareCustom = async (index: number, body: ShareRequest): Promise<ShareResult> =>
     expectJson(await hubFetch('/entries/share', jsonInit('POST', { index, ...body }, ifMatch())))
 
-  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom }
+  const clients = async () => expectJson<WireguardClientList>(await hubFetch('/wireguard-clients'))
+
+  const prepareClient = async (entry: object, name: string, publicKey?: string) =>
+    expectJson<PreparedClient>(await hubFetch('/wireguard-clients', jsonInit('POST', { entry, name, public_key: publicKey })))
+
+  const renameClient = async (publicKey: string, name: string) => {
+    const res = await hubFetch('/wireguard-clients', jsonInit('PUT', { public_key: publicKey, name }))
+    if (!res.ok) await expectJson(res)
+  }
+
+  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom, clients, prepareClient, renameClient }
 }

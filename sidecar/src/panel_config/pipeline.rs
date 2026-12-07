@@ -29,9 +29,9 @@ use super::{
     ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, ImpactKind, Outcome, Problem,
     SCHEMA_VERSION,
 };
-use crate::accounts;
 use crate::db::Db;
 use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
+use crate::{accounts, clients};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
 const PREV_FILE: &str = "panel.shoes.yaml.prev";
@@ -1069,6 +1069,8 @@ impl Inner {
         self.disk.saw(&hash);
         self.disk.record_expected(&self.deps.db, &hash).await?;
         store::prune(&self.deps.db, store::KEEP_REVISIONS).await?;
+        let now = accounts::now_secs();
+        clients::prune(&self.deps.db, now - clients::UNUSED_SECS).await?;
         self.refresh_live().await
     }
 

@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod acme_terms;
 pub mod amnezia;
+pub mod clients;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -14,3 +15,4 @@ pub mod settings;
 pub mod share;
 pub mod supervisor;
 pub mod tokens;
+pub mod wireguard_conf;

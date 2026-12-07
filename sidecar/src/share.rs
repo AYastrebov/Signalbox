@@ -1,6 +1,6 @@
 //! The share-link builder (spec 29; spec 24 §7's "one link builder"): a
-//! stored server entry in, one standard client URI per credential out. No
-//! I/O. The link formats are client conventions, not shoes', so every shape
+//! stored server entry in, one standard client URI per credential out, or
+//! for WireGuard one config file per client (spec 32). No I/O. The link formats are client conventions, not shoes', so every shape
 //! here is pinned by a golden test.
 //!
 //! A link is a credential: callers must not log, audit or store what this
@@ -13,6 +13,9 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::clients::{Clients, canonical_key};
+use crate::wireguard_conf::{Conf, addresses, filename};
+
 /// What the entry doesn't say and the operator supplies.
 #[derive(Debug, Clone)]
 pub struct ShareRequest {
@@ -22,6 +25,9 @@ pub struct ShareRequest {
     pub port: Option<u16>,
     /// The client must not verify the certificate (a self-signed one).
     pub insecure: bool,
+    /// Only this WireGuard client's config (its public key); every client's
+    /// without.
+    pub client: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -43,13 +49,24 @@ pub struct Unsupported {
     pub protocol: String,
     /// A stable code the panel words: `no_link_format`, `needs_tls`,
     /// `vless_encryption`, `reality_mldsa65`, `trojan_shadowsocks`,
-    /// `bad_key`, `no_credential`.
+    /// `bad_key`, `no_credential`, `client_key_unknown`.
     pub reason: &'static str,
+}
+
+/// One client's config file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct ClientConfig {
+    /// The client's name, or its address when it has none.
+    pub label: String,
+    pub filename: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default, utoipa::ToSchema)]
 pub struct Shared {
     pub links: Vec<Link>,
+    /// Config files, for protocols whose clients take one (WireGuard).
+    pub configs: Vec<ClientConfig>,
     pub unsupported: Vec<Unsupported>,
 }
 
@@ -61,6 +78,8 @@ pub enum ShareError {
     BadHost,
     /// The listener's address has no single port, and none was given.
     NoPort,
+    /// The listener has no such client.
+    NoClient,
 }
 
 impl std::fmt::Display for ShareError {
@@ -69,6 +88,7 @@ impl std::fmt::Display for ShareError {
             ShareError::NotServer => "only a listener has share links",
             ShareError::BadHost => "host must be a hostname or an IP address",
             ShareError::NoPort => "the listener's address has no single port; give the port",
+            ShareError::NoClient => "the listener has no such client",
         })
     }
 }
@@ -182,6 +202,7 @@ struct Builder<'a> {
     port: u16,
     insecure: bool,
     name: &'a str,
+    clients: &'a Clients,
     out: Shared,
 }
 
@@ -307,6 +328,9 @@ impl Builder<'_> {
         match canon(ty) {
             "tls" => self.tls(p, path),
             "websocket" => self.websocket(p, path),
+            "wireguard" if path.security.is_none() && path.ws.is_none() => {
+                self.wireguard(p, path);
+            }
             "vless" => {
                 let Some(id) = text(p, "user_id") else {
                     return self.refuse(path, ty, "no_credential");
@@ -554,6 +578,52 @@ impl Builder<'_> {
         }
     }
 
+    /// A config for each client whose private key the hub keeps.
+    fn wireguard(&mut self, p: &Map<String, Value>, path: &Path) {
+        let server = text(p, "private_key").and_then(crate::generate::wireguard_public);
+        let Some(server_public_key) = server else {
+            return self.refuse(path, "wireguard", "bad_key");
+        };
+        let peers = p.get("peers").and_then(Value::as_array);
+        let peers: Vec<_> = peers
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object)
+            .collect();
+        if peers.is_empty() {
+            return self.refuse(path, "wireguard", "no_credential");
+        }
+        let endpoint = format!("{}:{}", self.host.authority, self.port);
+        for peer in peers {
+            let key = text(peer, "public_key").and_then(canonical_key);
+            let client = key.as_ref().and_then(|k| self.clients.get(k));
+            let at = addresses(peer);
+            let label = match client {
+                Some(c) => c.name.clone(),
+                None => at.first().cloned().unwrap_or_default(),
+            };
+            let Some(private_key) = client.and_then(|c| c.private_key.as_deref()) else {
+                let mut path = path.clone();
+                path.label.push(label);
+                self.refuse(&path, "wireguard", "client_key_unknown");
+                continue;
+            };
+            let text = Conf {
+                protocol: p,
+                peer,
+                client_private_key: private_key,
+                server_public_key: &server_public_key,
+                endpoint: &endpoint,
+            }
+            .text();
+            self.out.configs.push(ClientConfig {
+                filename: filename(&label, &at),
+                label,
+                text,
+            });
+        }
+    }
+
     fn websocket(&mut self, p: &Map<String, Value>, path: &Path) {
         if path.ws.is_some() {
             return self.refuse(path, "websocket", "no_link_format");
@@ -594,8 +664,22 @@ fn listener_port(address: &str) -> Option<u16> {
     address.rsplit_once(':')?.1.parse().ok().filter(|p| *p != 0)
 }
 
-/// The share links of one server entry, in shoes' own shape.
-pub fn share(entry: &Value, req: &ShareRequest) -> Result<Shared, ShareError> {
+/// A WireGuard `protocol` with only the peer `client`.
+fn only_client(protocol: &Map<String, Value>, client: &str) -> Option<Map<String, Value>> {
+    let key = canonical_key(client)?;
+    let is_it = |p: &&Value| {
+        let k = p.get("public_key").and_then(Value::as_str);
+        k.and_then(canonical_key).as_ref() == Some(&key)
+    };
+    let peer = protocol.get("peers")?.as_array()?.iter().find(is_it)?;
+    let mut one = protocol.clone();
+    one.insert("peers".into(), Value::Array(vec![peer.clone()]));
+    Some(one)
+}
+
+/// The share links of one server entry, in shoes' own shape. `clients` is
+/// what the hub knows about WireGuard clients.
+pub fn share(entry: &Value, req: &ShareRequest, clients: &Clients) -> Result<Shared, ShareError> {
     let e = entry.as_object().ok_or(ShareError::NotServer)?;
     let (Some(address), Some(protocol)) = (text(e, "address"), obj(e, "protocol")) else {
         return Err(ShareError::NotServer);
@@ -613,9 +697,14 @@ pub fn share(entry: &Value, req: &ShareRequest) -> Result<Shared, ShareError> {
         port,
         insecure: req.insecure,
         name: text(e, "name").unwrap_or(ty),
+        clients,
         out: Shared::default(),
     };
-    b.protocol(protocol, &Path::default(), quic);
+    let one = match &req.client {
+        Some(c) => Some(only_client(protocol, c).ok_or(ShareError::NoClient)?),
+        None => None,
+    };
+    b.protocol(one.as_ref().unwrap_or(protocol), &Path::default(), quic);
     Ok(b.out)
 }
 
@@ -629,7 +718,13 @@ mod tests {
             host: host.into(),
             port: None,
             insecure: false,
+            client: None,
         }
+    }
+
+    /// With no WireGuard client known.
+    fn share(entry: &Value, req: &ShareRequest) -> Result<Shared, ShareError> {
+        super::share(entry, req, &Clients::new())
     }
 
     fn preset(name: &str) -> Value {
@@ -689,10 +784,9 @@ mod tests {
         for (name, uri) in &golden {
             assert_eq!(uris(&preset(name), &r), vec![uri.clone()], "{name}");
         }
-        // AmneziaWG clients take a config, not a link (spec 32, stage 2).
+        // AmneziaWG clients take a config, not a link: the golden tests below.
         let shared = share(&preset("amneziawg"), &r).unwrap();
-        assert!(shared.links.is_empty());
-        assert_eq!(shared.unsupported[0].reason, "no_link_format");
+        assert_eq!(shared.unsupported[0].reason, "no_credential");
         assert_eq!(
             std::fs::read_dir(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets")
@@ -702,6 +796,117 @@ mod tests {
             golden.len() + 1,
             "a preset without a golden link"
         );
+    }
+
+    /// RFC 7748 §6.1's pairs: Alice is the server, Bob the client.
+    const ALICE: &str = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
+    const ALICE_PUBLIC: &str = "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=";
+    const BOB: &str = "XasIfmJKikt54X+Lg4AO5m87sSkmGLb9HC+LJ/+I4Os=";
+    const BOB_PUBLIC: &str = "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=";
+    const PSK: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+    /// The preset with `patch` over its protocol and Bob as its client.
+    fn wireguard(patch: Value) -> Value {
+        let mut e = preset("amneziawg");
+        let p = e["protocol"].as_object_mut().unwrap();
+        p.insert("private_key".into(), ALICE.into());
+        p.insert(
+            "peers".into(),
+            json!([{ "public_key": BOB_PUBLIC, "pre_shared_key": PSK, "allowed_ips": ["10.77.0.2/32"] }]),
+        );
+        for (k, v) in patch.as_object().unwrap() {
+            p.insert(k.clone(), v.clone());
+        }
+        e
+    }
+
+    fn bob() -> Clients {
+        let client = crate::clients::Client {
+            name: "Bob's phone".into(),
+            private_key: Some(BOB.into()),
+        };
+        Clients::from([(BOB_PUBLIC.to_owned(), client)])
+    }
+
+    fn config(entry: &Value, r: &ShareRequest) -> String {
+        let shared = super::share(entry, r, &bob()).unwrap();
+        assert_eq!(shared.unsupported, Vec::new());
+        assert_eq!(shared.links, Vec::new());
+        let [c] = &shared.configs[..] else {
+            panic!("{} configs", shared.configs.len())
+        };
+        assert_eq!(c.label, "Bob's phone");
+        assert_eq!(c.filename, "Bob-s-phone.conf");
+        c.text.clone()
+    }
+
+    #[test]
+    fn plain_wireguard_has_a_golden_config() {
+        let mut entry = wireguard(json!({ "mtu": null }));
+        entry["protocol"].as_object_mut().unwrap().remove("amnezia");
+        assert_eq!(
+            config(&entry, &req("vpn.example.com")),
+            format!(
+                "[Interface]\nPrivateKey = {BOB}\nAddress = 10.77.0.2/32\nDNS = 1.1.1.1, 1.0.0.1\nMTU = 1408\n\
+                 \n[Peer]\nPublicKey = {ALICE_PUBLIC}\nPresharedKey = {PSK}\nEndpoint = vpn.example.com:20000\n\
+                 AllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
+            )
+        );
+    }
+
+    #[test]
+    fn amneziawg_2_has_a_golden_config() {
+        let mut r = req("2001:db8::1");
+        r.port = Some(443);
+        assert_eq!(
+            config(&wireguard(json!({})), &r),
+            format!(
+                "[Interface]\nPrivateKey = {BOB}\nAddress = 10.77.0.2/32\nDNS = 1.1.1.1, 1.0.0.1\nMTU = 1280\n\
+                 Jc = 5\nJmin = 60\nJmax = 140\nS1 = 37\nS2 = 88\nS3 = 21\nS4 = 14\n\
+                 H1 = 104729-1104729\nH2 = 600000000-601000000\nH3 = 1200000000-1201000000\nH4 = 1900000000-1901000000\n\
+                 \n[Peer]\nPublicKey = {ALICE_PUBLIC}\nPresharedKey = {PSK}\nEndpoint = [2001:db8::1]:443\n\
+                 AllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
+            )
+        );
+    }
+
+    #[test]
+    fn amneziawg_3_1_has_a_golden_config() {
+        let hex_key = "3031323334353637383961626364656630313233343536373839616263646566";
+        let entry = wireguard(json!({ "amnezia": {
+            "jc": 4, "jmin": 40, "jmax": 90, "s1": 12, "s2": 12, "s3": 12, "s4": 12,
+            "h1": 5, "h2": "6-9", "h3": 10, "h4": 11, "i1": "<b 0xc3><r 8>",
+            "header_protection_key": hex_key, "content_padding_addition": 0,
+            "rekey_after_time": "110-130", "random_trailers": true, "disable_cookies": false,
+        } }));
+        assert_eq!(
+            config(&entry, &req("vpn.example.com")),
+            format!(
+                "[Interface]\nPrivateKey = {BOB}\nAddress = 10.77.0.2/32\nDNS = 1.1.1.1, 1.0.0.1\nMTU = 1280\n\
+                 Jc = 4\nJmin = 40\nJmax = 90\nS1 = 12\nS2 = 12\nS3 = 12\nS4 = 12\n\
+                 H1 = 5\nH2 = 6-9\nH3 = 10\nH4 = 11\nI1 = <b 0xc3><r 8>\n\
+                 HeaderProtectionKey = {PSK}\nRekeyAfterTime = 110-130\nRandomTrailers = on\n\
+                 \n[Peer]\nPublicKey = {ALICE_PUBLIC}\nPresharedKey = {PSK}\nEndpoint = vpn.example.com:20000\n\
+                 AllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
+            )
+        );
+    }
+
+    #[test]
+    fn a_client_is_asked_for_by_its_key() {
+        let mut entry = wireguard(json!({}));
+        let other = json!({ "public_key": ALICE_PUBLIC, "allowed_ips": ["10.77.0.3/32"] });
+        let peers = entry["protocol"]["peers"].as_array_mut().unwrap();
+        peers.push(other);
+        let mut r = req("vpn.example.com");
+        let both = super::share(&entry, &r, &bob()).unwrap();
+        assert_eq!(both.configs.len(), 1);
+        assert_eq!(both.unsupported[0].reason, "client_key_unknown");
+        assert_eq!(both.unsupported[0].label, "10.77.0.3/32");
+        r.client = Some(BOB_PUBLIC.into());
+        config(&entry, &r);
+        r.client = Some(PSK.into());
+        assert_eq!(super::share(&entry, &r, &bob()), Err(ShareError::NoClient));
     }
 
     #[test]
@@ -749,6 +954,7 @@ mod tests {
             host: "vpn.example.com".into(),
             port: Some(443),
             insecure: true,
+            client: None,
         };
         assert_eq!(
             uris(&preset("trojan-tls"), &r),

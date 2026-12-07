@@ -1,4 +1,5 @@
-// What a change to a WireGuard listener means for its clients (specs/32-amneziawg.md, stage 1).
+// A WireGuard listener's clients (specs/32-amneziawg.md): which listeners have them, taking one out,
+// and what a change to the listener means for them.
 import { isPlain, parseRange, SHARED_KEYS } from './amnezia'
 
 type Obj = Record<string, unknown>
@@ -29,4 +30,16 @@ export function clientsNeedingConfigs(before: Obj, after: Obj): number {
   if (a === null || b === null || a === b) return 0
   const peers = (before.protocol as Obj).peers
   return Array.isArray(peers) ? peers.length : 0
+}
+
+/** Whether an entry is a WireGuard listener, whose clients are its peers. */
+export function isWireguardListener(entry: Obj | null): boolean {
+  return !!entry && 'address' in entry && isObj(entry.protocol) && entry.protocol.type === 'wireguard'
+}
+
+/** A WireGuard listener without the client of this public key. */
+export function withoutClient(entry: Obj, publicKey: string): Obj {
+  const p = entry.protocol as Obj
+  const peers = Array.isArray(p.peers) ? p.peers : []
+  return { ...entry, protocol: { ...p, peers: peers.filter((x) => !isObj(x) || String(x.public_key).trim() !== publicKey) } }
 }

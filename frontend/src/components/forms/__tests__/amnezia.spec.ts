@@ -85,13 +85,14 @@ describe('AmneziaWG values on a listener', () => {
     expect(problems(w)).toEqual(['protocol.amnezia.h2'])
   })
 
-  it('a save without a client goes to the button that adds one', async () => {
+  it('a save without a client goes to the name of the first one', async () => {
     const w = mountForm(wg({ amnezia: SET, peers: [] }))
     expect((w.vm as unknown as { submit: () => unknown[] }).submit()).toHaveLength(1)
     await flushPromises()
-    const button = document.activeElement as HTMLElement
-    expect(button.closest('[data-section="protocol.peers"]')).not.toBeNull()
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toBe('Add at least one peer.')
+    const input = document.activeElement as HTMLElement
+    expect(input.closest('[data-section="protocol.peers"]')).not.toBeNull()
+    expect(input.dataset.test).toBe('client-name')
+    expect(document.getElementById(input.getAttribute('aria-describedby')!.split(' ')[0])!.textContent).toBe('Add at least one peer.')
   })
 
   it('switching it off removes the block', async () => {

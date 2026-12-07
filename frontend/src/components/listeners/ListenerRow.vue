@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // One listener in the list: its controller name, source, protocol layers, address and live
 // connections, with the actions its source allows. Panel rows show Edit and put the rest behind
-// their More menu (row-menu.ts); YAML editor rows offer Adopt; main.yaml rows are read-only.
+// their More menu (row-menu.ts); a WireGuard listener has Clients instead of Share (spec 32); YAML editor rows offer Adopt; main.yaml rows are read-only.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
 import { listenerMenuItems, type ListenerMenuAction } from '../config/row-menu'
+import { isWireguardListener } from '../../forms/wireguard-clients'
 import type { EntryRow } from '../../types/hub'
 
 export interface ListenerItem {
@@ -27,16 +28,18 @@ export interface ListenerItem {
   canDown: boolean
 }
 
-export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft' | 'share'
+export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft' | 'share' | 'clients'
 
-const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean }>()
+const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean; /** The hub keeps WireGuard clients (`wireguard-clients`). */ clients?: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction] }>()
 const { t } = useI18n()
 
 const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
-const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: !!props.shareable && row.value.kind === 'server' }))
+const clients = computed(() => !!props.clients && isWireguardListener(row.value.entry))
+const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value)
+const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: share.value }))
 const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
 </script>
 
@@ -60,12 +63,14 @@ const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
     <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="listener-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
+      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="emit('action', 'clients')">{{ t('listeners.actions.clients') }}</button>
       <ActionMenu :name="item.label" :items="menu" :disabled="busy" @select="choose" />
     </div>
     <div v-else-if="row.source === 'custom' && adoptable && (row.kind === 'server' || row.kind === 'tun') && row.entry" class="listener-actions">
       <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">{{ t('listeners.actions.adopt') }}</button>
       <!-- A YAML editor listener runs as written, so it can be shared without adopting it (spec 29). -->
-      <button v-if="shareable && row.kind === 'server'" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="emit('action', 'share')">
+      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="emit('action', 'clients')">{{ t('listeners.actions.clients') }}</button>
+      <button v-if="share" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="emit('action', 'share')">
         {{ t('listeners.actions.share') }}
       </button>
     </div>

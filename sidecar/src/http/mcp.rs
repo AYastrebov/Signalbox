@@ -6,7 +6,8 @@
 //!   write tool tells it which scope it needs. The tool list is per caller,
 //!   so it is `cacheScope: private`.
 //! - **No credentials.** Every entry a tool returns has its secrets masked
-//!   (`crate::secrets`), whatever the scope, and there is no Share tool. A
+//!   (`crate::secrets`), whatever the scope, and there is no Share tool (so a
+//!   WireGuard client added here has its config shown in the panel). A
 //!   write that sends `••••••` back where a secret was keeps the stored one.
 //! - **Writes** go through the same service layer, checks, revisions and
 //!   audit as the panel, named `token:<name>`. Each takes `expected_revision`
@@ -59,7 +60,7 @@ use crate::panel_config::{ApplyOutcome, ApplyResult, store};
 use crate::secrets::{mask_entry, scrub_values, unmask};
 use crate::service::apply::{scrub, scrub_problems, scrub_revision, scrub_summary};
 use crate::service::entries::{self, Edit, EntryRow};
-use crate::service::{self, config as service_config, reads};
+use crate::service::{self, clients, config as service_config, reads};
 use crate::settings;
 use crate::tokens::{Scope, TokenAuth};
 
@@ -80,10 +81,10 @@ const ADMIN_ONLY_READS: &[&str] = &["check_entry"];
 
 const INSTRUCTIONS: &str = "\
 Manage a shoes proxy through its shoes-admin hub. \
-Read with get_status, get_logs, list_connections, list_entries, get_entry, list_revisions and get_revision. \
+Read with get_status, get_logs, list_connections, list_entries, get_entry, list_clients (WireGuard), list_revisions and get_revision. \
 Every secret (password, key, UUID, token-bearing URL) is shown as ••••••; there is no way to read one here. \
 To keep a secret when you change an entry, send •••••• back where it was. \
-Writes (add_entry, replace_entry, set_entry_enabled, delete_entry, reload_shoes, restore_revision) change the running proxy: \
+Writes (add_entry, replace_entry, set_entry_enabled, delete_entry, add_client, remove_client, reload_shoes, restore_revision) change the running proxy: \
 each takes expected_revision, the live revision you read (get_status), and is refused if another change came first: read again and retry. \
 Some changes restart shoes and drop its connections; check_entry says which before you apply. \
 delete_entry and restore_revision can't be undone except by restoring an earlier revision. \
@@ -264,7 +265,7 @@ impl HubMcp {
 
     async fn error(&self, e: service::Error) -> String {
         match e {
-            service::Error::NotFound => "No such entry or revision".into(),
+            service::Error::NotFound => "No such entry, client or revision".into(),
             service::Error::Unprocessable(m) => m,
             service::Error::Invalid(mut p) => {
                 let secrets = self.live_secrets().await;
@@ -462,6 +463,28 @@ struct DeleteEntryIn {
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+struct AddClientIn {
+    /// The WireGuard listener: its panel row's id.
+    id: u32,
+    /// What to call the client (up to 64 characters).
+    name: String,
+    /// The client's own public key, if it has one. Without it the hub makes the key, and the panel can show the client's config.
+    public_key: Option<String>,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct RemoveClientIn {
+    /// The WireGuard listener: its panel row's id.
+    id: u32,
+    /// The client's public key (list_clients).
+    public_key: String,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 struct ExpectedIn {
     expected_revision: i64,
 }
@@ -533,6 +556,14 @@ struct EntriesOut {
     entries: Vec<Value>,
     total: usize,
     truncated: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct ClientsOut {
+    live_revision: i64,
+    /// Each WireGuard listener (source, index and, for panel rows, id) with its clients: public_key, name, addresses in the tunnel, and whether the panel can show its config.
+    listeners: Vec<Value>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -986,6 +1017,74 @@ impl HubMcp {
             out.0.removed = Some(row_value(&stored));
         }
         Ok(out)
+    }
+
+    #[tool(
+        description = "The clients of every WireGuard or AmneziaWG listener: names, public keys and tunnel addresses. Their configs are only in the panel.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_clients(&self) -> Result<Json<ClientsOut>, String> {
+        let list = clients::list(self.state.hub())
+            .await
+            .map_err(|e| api_error(ApiError::Internal(e)))?;
+        Ok(Json(ClientsOut {
+            live_revision: list.live.unwrap_or(0),
+            listeners: list
+                .listeners
+                .iter()
+                .map(|l| serde_json::to_value(l).unwrap_or(Value::Null))
+                .collect(),
+        }))
+    }
+
+    #[tool(
+        description = "Adds a client to a WireGuard or AmneziaWG listener and applies it. The hub makes its keys and picks its address; its config and QR code are shown in the panel, never here. Interrupts the listeners' other WireGuard clients for some seconds.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn add_client(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<AddClientIn>,
+    ) -> Result<Json<WriteOut>, String> {
+        let actor = actor_name(&parts)?;
+        let st = self.state.clone();
+        let exp = expected(p.expected_revision);
+        self.apply(async move {
+            let key = p.public_key.as_deref();
+            clients::add(st.hub(), &actor, exp, p.id, &p.name, key).await
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Removes a client from a WireGuard or AmneziaWG listener and applies it, ending its access. A listener's last client can't be removed: disable the listener (set_entry_enabled) instead.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn remove_client(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<RemoveClientIn>,
+    ) -> Result<Json<WriteOut>, String> {
+        let actor = actor_name(&parts)?;
+        let st = self.state.clone();
+        let exp = expected(p.expected_revision);
+        self.apply(async move { clients::remove(st.hub(), &actor, exp, p.id, &p.public_key).await })
+            .await
     }
 
     #[tool(
