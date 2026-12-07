@@ -382,6 +382,7 @@ const showList = computed(() => desk.value || !editing.value)
       v-if="clientsUsed"
       :open="!!clientsOf"
       :item="clientsOf"
+      :totals="frame?.shoesPeerTotals"
       @close="closeClients"
       @show="clientsOf && openShare(clientsOf, $event, focused())"
       @add="addClient"

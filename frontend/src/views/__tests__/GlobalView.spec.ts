@@ -444,7 +444,7 @@ describe('GlobalView: the impact of turning a row off or on', () => {
     await settle()
     expect(w.find('dialog[open] .review-title').text()).toBe('Enable global limits')
     expect(checks().at(-1)).toEqual({ entry: { global_settings: { max_connections: 100 } }, id: 1, enabled: true })
-    expect(w.get('dialog[open] [data-test="impact"]').text()).toBe('Applying reloads shoes. TCP listeners on unchanged addresses keep their connections.')
+    expect(w.get('dialog[open] [data-test="impact"]').text()).toBe('Applying reloads shoes. TCP and WireGuard listeners on unchanged addresses keep their connections.')
   })
 
   it('opens the review without an impact when the check fails', async () => {

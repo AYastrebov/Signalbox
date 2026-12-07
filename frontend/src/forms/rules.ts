@@ -271,7 +271,7 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
   if (typeof p.mtu === 'number' && (p.mtu < 1280 || p.mtu > 1420)) out.push({ path: 'protocol.mtu', messageKey: msg('wireguardMtu') })
   resourceLimitsRules(p.resource_limits, 'protocol.resource_limits', out)
   out.push(...amneziaRules(p.amnezia, 'protocol.amnezia'))
-  // shoes has no Phobos server (wireguard.rs:273 at panel-0.3.8-1).
+  // shoes has no Phobos server (wireguard.rs:273 at panel-0.3.8-2).
   if (present(p.phobos)) out.push({ path: 'protocol.phobos', messageKey: msg('amnezia.phobosServer') })
   if (chain && present(p.bind_interface)) out.push({ path: 'protocol.bind_interface', messageKey: msg('wireguardChainBind') })
   if (Array.isArray(p.peers)) {
