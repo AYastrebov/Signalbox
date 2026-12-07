@@ -10,7 +10,7 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 |---|---|---|
 | 1 · Observe & steer | upstream shoes' built-in Clash-compatible controller (`clash_api_address` entry): reads, selector switching, latency tests | none |
 | 2 · Manage & configure | **shoes-admin** sidecar ([24](specs/24-deep-integration.md)): runs shoes as a supervised child (`--no-reload`), serves the panel with sign-in, proxies the controller; owns `panel.shoes.yaml`, validates with `shoes check`, keeps revisions and applies with SIGHUP | none |
-| 3 · Users, sharing & fleet | shoes-admin; users, limits, share links, then one hub managing agents on other hosts | per-scope traffic totals, in the pinned fork and proposed upstream (cfal/shoes#294) |
+| 3 · Users, sharing & fleet | shoes-admin; AmneziaWG servers, users, limits, sharing, then one hub managing agents on other hosts | the pinned fork: see [Changes to shoes](#changes-to-shoes) |
 
 ## Already implemented
 
@@ -34,23 +34,36 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 - **Share link and QR for a listener (M5.0):** a listener's row (a YAML editor listener too) offers Share: the hub's one link builder, pinned by golden tests, gives a standard URI per credential, shown as a QR code and a masked, copyable link, for the address the operator gives. A real client connected from the panel's QR through VLESS + Reality on the test VPS; a QUIC and a TLS preset are still untried with real clients: [29](specs/29-share-links.md), [#114](https://github.com/AYastrebov/shoes-panel/issues/114).
 - **Panel API and MCP (M7):** API tokens made in Settings (shown once, read or admin, hashed, revocable; read tokens see entries, config and revisions with secrets masked by the panel's own rule), the hub's API described by a generated OpenAPI 3.1 document (`api/v1/openapi.json`) that the panel's types are generated from, and an MCP server (`/<panel_path>/mcp`, off by default, token only, never hands out credentials, writes through the same checks, revisions and audit as the panel): [30](specs/30-panel-api.md), [#120](https://github.com/AYastrebov/shoes-panel/issues/120).
 
-## Phase 1 — Observe & steer (P1, no shoes changes)
+## Next — Manage with shoes-admin (P1)
 
-#### 5. Multiple servers · **L** · [spec](specs/05-multi-server.md)
-A sidebar server switcher, ⌘K, and a fleet view with health per server. The registry already exists, and streams already retarget on switch. Needs translating from AWG terms before implementation.
+[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone gets its own numbered spec, issue and PR. Milestones 1, 2, 3, 5.0 and 7 are above. What's left, in order:
 
-## Phase 2 and 3 — Manage with shoes-admin (P1)
-
-[24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone below gets its own numbered spec, issue and PR. Milestones 1 and 2 shipped as [25](specs/25-sidecar-foundation.md) and [26](specs/26-apply-pipeline.md); milestone 3 ([27](specs/27-protocol-forms.md)), its move to shoes 0.3.7 ([28](specs/28-shoes-0.3.7.md)) and the first slice of sharing ([29](specs/29-share-links.md)) shipped in 0.4.0, and the panel API and MCP ([30](specs/30-panel-api.md), M7) in 0.4.1 (see above); 21 and 22 are superseded for the backend, and their UI designs feed milestones 2–5.
+#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (draft)
+Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Then the fork learns to change clients without interrupting the others, and to count each one's traffic, which M4 builds on. Last, importing existing `.conf` files.
 
 #### M4. Users · **XL** · [spec](specs/31-users.md) (draft)
-The spike is done ([research](specs/research/users-on-stock-shoes.md)): stock shoes can tell users apart by listener, WebSocket path or SNI, and counts long connections right but short ones low. The shoes the hub pins now counts every connection per listener and scope (`shoesScopeTotals`), so the counts can be exact. Then, in stages: users on a listener each with Share and expiry, usage, quotas, and the shared path placement.
+A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
 
 #### M5. Sharing · **L** · spec to write
-Building on M5.0's link builder and QR: the formats it doesn't cover, subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)).
+One link per user that keeps itself up to date: subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)), and the formats M5.0's link builder doesn't cover. For AmneziaWG the landing page hands out the config file and its QR code.
 
 #### M6. Fleet · **XL** · spec to write
-Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents.
+Agent enrollment, hub and agent sync, listener groups across hosts, usage pulled from agents. It takes over [05](specs/05-multi-server.md)'s server switcher, ⌘K and fleet view.
+
+### Changes to shoes
+
+The hub's shoes is the `panel` branch of the owner's fork, so a feature may need a change there. The rules:
+
+- **Small and upstreamable.** Each change is its own branch, proposed to cfal/shoes when it's useful there, and dropped from the fork once merged. The case for it is written in a spec first (24 §10).
+- **Direct mode keeps working with upstream shoes.** What needs the fork is hub-only or detected.
+- **Released by tag.** A `panel-<upstream version>-<n>` release, then the pin in `deploy/shoes-pins.env` with its schema and fixtures.
+
+| Change | For | State |
+|---|---|---|
+| AmneziaWG and Phobos | M8 | in panel-0.3.8-1; cfal/shoes#275 |
+| Traffic totals per listener and scope | M4 | in panel-0.3.8-1; cfal/shoes#294 |
+| A reload that keeps WireGuard listeners running and changes their peers in place | M8, M4 | planned, spec 32 |
+| Traffic and last handshake per WireGuard peer | M8, M4 | planned, spec 32 |
 
 ## Phase 4 — Polish (P3, to be specced)
 
