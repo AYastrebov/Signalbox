@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // A WireGuard listener's clients (specs/32-amneziawg.md, stage 2): their names and addresses, each
-// with Show config, Rename and Remove, and Add client. The hub makes a new client's keys and picks
+// with its traffic and when it was last seen, Show config, Rename and Remove, and Add client. The hub makes a new client's keys and picks
 // its address; adding and removing then go through the page's review like any change to the
 // listener (`add`, `remove`), and a rename changes no config. A listener in the YAML editor shows
 // its clients; Adopt it to add or remove one.
 import { computed, nextTick, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
+import { useNow } from '../../composables/useNow'
+import { useSettingsStore } from '../../stores/settings'
+import type { PeerTotals } from '../../types/api'
 import type { WireguardClient } from '../../types/hub'
+import { formatBytes, formatSince } from '../../utils/format'
 import type { ListenerItem } from './ListenerRow.vue'
 
 /** A new client, ready to review: the listener with it. */
@@ -19,7 +23,12 @@ export interface NewClient {
   config: boolean
 }
 
-const props = defineProps<{ open: boolean; item: ListenerItem | null }>()
+const props = defineProps<{
+  open: boolean
+  item: ListenerItem | null
+  /** The controller's counts; absent before they arrive, and from a shoes that has none. */
+  totals?: PeerTotals[]
+}>()
 const emit = defineEmits<{ close: []; show: [client: { key: string; name: string }]; add: [NewClient]; remove: [client: { key: string; name: string }]; disable: [] }>()
 const { t } = useI18n()
 const hub = useHubEntries()
@@ -41,6 +50,30 @@ const nameOf = (c: WireguardClient) => c.name ?? t('listeners.clients.unnamed')
 const called = (c: WireguardClient) => [nameOf(c), ...c.addresses.slice(0, 1)].join(' ')
 const idOf = (c: WireguardClient) => ({ key: c.public_key, name: nameOf(c) })
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+// ── Traffic and last seen ──
+const now = useNow(1000)
+const settings = useSettingsStore()
+/** How long a WireGuard session lasts: a client in use shakes hands again within it. */
+const SESSION_MS = 180_000
+const counted = computed(() => !!props.totals && !off.value)
+const activity = computed(() => {
+  const out = new Map<string, { connected: boolean; seen: string; down: string; up: string }>()
+  for (const p of (counted.value && props.totals) || []) {
+    if (p.inbound !== props.item?.controlName) continue
+    const at = p.lastHandshake
+    const connected = !!at && now.value - Date.parse(at) < SESSION_MS
+    const when = at && formatSince(at, now.value, settings.dateFormat)
+    out.set(p.publicKey, {
+      connected,
+      seen: connected ? t('listeners.clients.connected') : !when ? '' : settings.dateFormat === 'relative' ? t('listeners.clients.seenAgo', { ago: when }) : t('listeners.clients.seenAt', { at: when }),
+      down: formatBytes(p.download, settings.byteUnits),
+      up: formatBytes(p.upload, settings.byteUnits),
+    })
+  }
+  return out
+})
+const shown = computed(() => clients.value?.map((c) => ({ c, activity: activity.value.get(c.public_key) })))
 
 let seq = 0
 async function load() {
@@ -174,7 +207,7 @@ watch(
 
       <p v-if="clients && !clients.length" class="clients-note" data-test="clients-empty">{{ t('listeners.clients.empty') }}</p>
       <ul v-else-if="clients" ref="list" class="clients-list">
-        <li v-for="c in clients" :key="c.public_key" class="client" :data-key="c.public_key" data-test="client">
+        <li v-for="{ c, activity: a } in shown" :key="c.public_key" class="client" :data-key="c.public_key" data-test="client">
           <form v-if="renaming?.key === c.public_key" class="clients-fields clients-fields--rename" @submit.prevent="rename">
             <input
               :value="renaming.name"
@@ -196,6 +229,14 @@ watch(
             <span class="client-name" :class="{ 'client-name--none': !c.name }" data-test="client-label">{{ nameOf(c) }}</span>
             <code class="client-address">{{ c.addresses.join(', ') }}</code>
           </div>
+          <p v-if="a" class="client-activity" data-test="client-activity">
+            <span v-if="a.seen" class="client-seen" :class="{ 'client-seen--on': a.connected }">{{ a.seen }}</span>
+            <span class="client-traffic">
+              <span class="client-down"><span aria-hidden="true">↓</span><span class="visually-hidden">{{ t('listeners.clients.download') }}</span> {{ a.down }}</span>
+              <span class="client-up"><span aria-hidden="true">↑</span><span class="visually-hidden">{{ t('listeners.clients.upload') }}</span> {{ a.up }}</span>
+            </span>
+          </p>
+          <p v-else-if="counted" class="client-activity" data-test="client-activity">{{ t('listeners.clients.unseen') }}</p>
           <p v-if="!c.has_config" class="clients-note">{{ t('listeners.clients.noConfig') }}</p>
           <div v-if="asked === c.public_key" class="client-last" data-test="client-last">
             <p class="clients-note" role="alert">{{ off ? t('listeners.clients.lastOff') : t('listeners.clients.last') }}</p>
@@ -232,6 +273,8 @@ watch(
           </div>
         </li>
       </ul>
+
+      <p v-if="counted && clients?.length" class="clients-note" data-test="clients-counted">{{ t('listeners.clients.counted') }}</p>
 
       <form v-if="panel" class="clients-add" :aria-label="t('listeners.clients.addTitle')" data-test="clients-add" @submit.prevent="add">
         <label class="clients-label" :for="nameId">{{ t('listeners.clients.name') }}</label>
@@ -373,6 +416,49 @@ watch(
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
+}
+
+.client-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.client-seen--on {
+  color: var(--accent);
+}
+
+.client-seen--on::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+}
+
+.client-traffic {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.client-down {
+  color: var(--accent);
+}
+
+.client-up {
+  color: var(--warning);
 }
 
 .client-last {

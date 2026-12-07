@@ -1043,7 +1043,7 @@ impl HubMcp {
     }
 
     #[tool(
-        description = "Adds a client to a WireGuard or AmneziaWG listener and applies it. The hub makes its keys and picks its address; its config and QR code are shown in the panel, never here. Interrupts the listeners' other WireGuard clients for some seconds.",
+        description = "Adds a client to a WireGuard or AmneziaWG listener and applies it. The hub makes its keys and picks its address; its config and QR code are shown in the panel, never here.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

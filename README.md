@@ -64,7 +64,7 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ## Install with shoes-admin
 
-`shoes-admin` is a small Rust sidecar. It runs shoes (pinned to [panel-0.3.8-1](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-1): upstream shoes with AmneziaWG, Phobos and per-listener traffic totals) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
+`shoes-admin` is a small Rust sidecar. It runs shoes (pinned to [panel-0.3.8-2](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-2): upstream shoes with AmneziaWG, Phobos, WireGuard listeners that survive reloads, and traffic totals per listener and WireGuard client) as a child process, keeps one admin account in SQLite, serves this panel over HTTPS under a random URL path, and proxies the shoes controller so the controller secret never reaches the browser. Linux x86_64 and aarch64.
 
 ### Docker Compose
 
@@ -141,7 +141,7 @@ In hub mode the **Config** page edits the part of shoes' config that the panel o
 
 shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages and your text in the editor. Don't edit it by hand.
 
-Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC, WireGuard and TUN listener). Then the hub:
+Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC and TUN listener, and of a WireGuard listener whose own settings changed). Then the hub:
 
 1. checks the candidate with `shoes check`;
 2. swaps the file and reloads shoes with SIGHUP (or restarts it when the change needs that);

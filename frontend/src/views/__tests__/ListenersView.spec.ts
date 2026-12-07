@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import type { PeerTotals } from '../../types/api'
 import type { EntriesView } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
 
-const frame = shallowRef<{ connections: { metadata: { inboundName: string } }[] } | null>(null)
+const frame = shallowRef<{ connections: { metadata: { inboundName: string } }[]; shoesPeerTotals?: PeerTotals[] } | null>(null)
 vi.mock('../../composables/streams', () => ({ useConnections: () => ({ state: frame }) }))
 
 // CodeMirror's diff can't lay out in jsdom.
@@ -1031,6 +1032,37 @@ describe('ListenersView: WireGuard clients', () => {
     await openClients(w)
     expect(dialog(w).find('[data-test="clients-off"]').exists()).toBe(true)
     expect((clientRows(w)[0].get('[data-test="client-show"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('show their traffic and when they were last seen', async () => {
+    await seed('phone', 'laptop', 'tablet', 'router')
+    const [phone, laptop, tablet] = (await peersNow()).map((p) => p.public_key)
+    const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    const activity = () => clientRows(w).map((r) => r.find('[data-test="client-activity"]')).map((a) => (a.exists() ? a.text() : null))
+    // A shoes without the counts.
+    frame.value = { connections: [] }
+    await settle()
+    expect(activity()).toEqual([null, null, null, null])
+    expect(dialog(w).find('[data-test="clients-counted"]').exists()).toBe(false)
+
+    frame.value = {
+      connections: [],
+      shoesPeerTotals: [
+        { inbound: 'awg', publicKey: phone, upload: 1024, download: 3 * 1024 * 1024, lastHandshake: ago(100) },
+        { inbound: 'awg', publicKey: laptop, upload: 0, download: 0, lastHandshake: ago(7230) },
+        // The same key on another listener.
+        { inbound: 'other', publicKey: tablet, upload: 5, download: 5, lastHandshake: ago(1) },
+      ],
+    }
+    await settle()
+    const [a, b, c, d] = activity()
+    expect(a).toMatch(/^Connected.*Download 3\.0 MiB.*Upload 1\.0 KiB$/s)
+    expect(b).toMatch(/^Seen 2h 0m ago/)
+    expect(c).toBe('Not seen since shoes started')
+    expect(d).toBe('Not seen since shoes started')
+    expect(dialog(w).find('[data-test="clients-counted"]').exists()).toBe(true)
   })
 
   it('shows a YAML editor listener’s clients, to rename and not to change', async () => {

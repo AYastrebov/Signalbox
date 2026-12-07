@@ -1,6 +1,6 @@
 # Spec 32 — AmneziaWG servers
 
-**Status:** stages 1 and 2 built (tracking issue #149); 3 and 4 agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+**Status:** stages 1 to 3 built (tracking issue #149); 4 agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 (panel-0.3.8-2 for stage 3) · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
 
 Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
 
@@ -21,7 +21,7 @@ An operator runs an AmneziaWG server from the panel: make the listener from a pr
 | **Versions 2.0, 3.0 and 3.1** | 1.x configs are refused. |
 | **MTU must match** | shoes drops tunnel packets above its own MTU, so the client's config must state the listener's. |
 | **Limits are per listener** | 256 TCP connections and 128 MiB of TCP buffers by default, shared by all clients. The 128 KiB buffer also caps one connection at about 15 Mbit/s at 50 ms. Both are low for a server several people use. |
-| **A reload restarts it** | Every reload, for any change to any entry, stops every WireGuard listener and drops what runs through it. |
+| **A reload restarts it** | Every reload, for any change to any entry, stops every WireGuard listener and drops what runs through it. Stage 3 changes this. |
 
 ## Non-goals
 
@@ -116,6 +116,17 @@ Until this stage, adding a client, or saving any other listener, interrupts ever
 
 Then a new `panel-` release and pin, the impact review stops naming listeners that survive, and Clients shows each one's traffic and when it was last seen.
 
+**As built**, in panel-0.3.8-2, from the fork's branches `feat/wireguard-reload` and `feat/wireguard-peer-totals`:
+
+- A listener survives a reload that changes only its peers, name, rules, DNS or sniffing, or other entries. It restarts, and the review names it, when its key, addresses, port, MTU, AmneziaWG values, limits or `wireguard_name` change, when the global WireGuard UDP buffer does, or when it has a `peer_client_chain`.
+- A removed client's connections end at once. One whose pre-shared key changed has to shake hands again.
+- Other open connections keep the rules they began with, and have `reload_grace_secs` (300 s unless set) to finish, as a TCP listener's do. So a download that outlasts it is cut after a reload, and the client itself stays connected. Spec 31 sets the grace to a day.
+- WireGuard exits still restart on every reload.
+- If shoes rejects a config, clients that config removed shake hands again after the rollback.
+- `/connections` has `shoesPeerTotals`: `inbound`, `publicKey`, `upload`, `download` and, once there was one, `lastHandshake`. The counts last until shoes restarts, as `shoesScopeTotals` do. Clients says "Connected" for three minutes after a handshake, which is how long a WireGuard session lasts.
+
+**Measured** (the stage 2 lab with the released panel-0.3.8-2, two AmneziaWG 2.0 clients of one listener, through the hub): with one downloading 400 MiB, adding the second and saving another listener paused it by at most 0.12 s; on panel-0.3.8-1 the same download died. The counts were 0.2 to 0.3% above the bytes the clients received, probably what was in flight when they stopped. Removing a client stopped its download and its count at once, the other's didn't notice, and added back it was through in 1 s.
+
 ## Stage 4 — Import
 
 A `.conf` becomes an entry: a client's becomes an exit, and a server's becomes a listener with its peers, keys and parameters, so a docker-amneziawg server moves over without touching its clients. 1.x files are refused with the reason.
@@ -131,7 +142,7 @@ Each stage is its own PR. Stages 1 and 2 ship together.
 - [x] Removing a client ends its access, and restoring the earlier revision brings back its name and config.
 - [x] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
 - [x] Stage 1's measurements are in this spec and the preset's limits follow from them.
-- [ ] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
+- [x] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
 - [x] Every screen of stages 1 and 2 at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
 
 ## Implementation steps

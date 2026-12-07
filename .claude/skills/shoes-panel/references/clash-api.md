@@ -177,7 +177,7 @@ Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connectio
 - `inboundName` is the server's `name:` if set, otherwise a generated label.
 - `shoesGeneration` is the config generation the flow was opened under. It increases on every successful reload.
 - `notes` appears only with `connection_notes: true`.
-- The snapshot wrapper is `{uploadTotal, downloadTotal, memory, connections}`. The totals include closed flows. The fork the hub pins adds `shoesScopeTotals: [{inbound, scope, upload, download}]`: bytes per listener and rule scope since shoes started, open and closed flows alike, kept for at most 16,384 scopes (`control/flows.rs` at `panel-0.3.8-1`). Upstream doesn't have it (cfal/shoes#294), so treat it as optional; nothing in the panel reads it yet.
+- The snapshot wrapper is `{uploadTotal, downloadTotal, memory, connections}`. The totals include closed flows. The fork the hub pins adds `shoesScopeTotals: [{inbound, scope, upload, download}]`: bytes per listener and rule scope since shoes started, open and closed flows alike, kept for at most 16,384 scopes (`control/flows.rs` at `panel-0.3.8-1`). Upstream doesn't have it (cfal/shoes#294), so treat it as optional; nothing in the panel reads it yet. The fork also adds `shoesPeerTotals: [{inbound, publicKey, upload, download, lastHandshake?}]` (from panel-0.3.8-2): the same for each client of a WireGuard listener, with its last handshake as RFC 3339. A client with neither traffic nor a handshake isn't listed, and one removed from the config stays. The Clients dialog shows it.
 
 ## Differences from mihomo that bite
 
