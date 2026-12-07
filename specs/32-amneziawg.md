@@ -1,0 +1,110 @@
+# Spec 32 — AmneziaWG servers
+
+**Status:** draft for review; nothing built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+
+Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
+
+## Goal
+
+An operator runs an AmneziaWG server from the panel: make the listener from a preset, add a client by name, and hand over a QR code or a `.conf` file that the AmneziaWG app imports. No parameter is typed by hand and no YAML is read.
+
+**Why now:** the shoes the hub runs speaks AmneziaWG since panel-0.3.8-1, and the panel can only write it as YAML. One listener on one UDP port serves every client, so it is also the cheapest way to give each person their own access (spec 31).
+
+## What shoes' AmneziaWG server is, and isn't
+
+| | |
+|---|---|
+| **No privileges** | It runs in userspace: no `NET_ADMIN`, network interface, NAT or firewall rule. The host only has to let the UDP port in. |
+| **TCP and UDP only** | shoes proxies a client's connections; it doesn't route packets. Ping doesn't work through the tunnel, and clients can't reach each other. A site-to-site or LAN-between-clients tunnel needs docker-amneziawg or the kernel module. |
+| **Routed like any listener** | Its connections go through the listener's rules, groups and exits, so AmneziaWG in and VLESS out works. They carry the client's tunnel address as the source. |
+| **One obfuscation block** | `amnezia` applies to the whole listener. Changing a value that both ends must share cuts off every client until it has the new config. |
+| **Versions 2.0, 3.0 and 3.1** | 1.x configs are refused. |
+| **MTU must match** | shoes drops tunnel packets above its own MTU, so the client's config must state the listener's. |
+| **Limits are per listener** | 256 TCP connections and 128 MiB of TCP buffers by default, shared by all clients. The 128 KiB buffer also caps one connection at about 21 Mbit/s at 50 ms. Both are low for a server several people use. |
+| **A reload restarts it** | Every reload, for any change to any entry, stops every WireGuard listener and drops what runs through it. |
+
+## Non-goals
+
+- Ping, traffic between clients, and tunnels between sites (above).
+- A Phobos server: shoes has only the client side.
+- AmneziaWG 1.x, and plain WireGuard as a separate feature. The client configs here work for a WireGuard listener with no `amnezia` block too, since it is the same entry.
+- Expiry, quotas and usage per person: spec 31, which builds on this spec's clients.
+- The Amnezia app's own `vpn://` links. Add them if the apps turn out not to take a `.conf`.
+
+## Anti-goals
+
+- **An obfuscation field a person has to understand.** The preset and the generator give a working set; the fields are there for someone matching an existing server.
+- **A valid config that runs at 2% of its speed.** Some parameters interact (below), and the tunnel still connects when they are wrong. The generator never makes such a set, and the form warns about one.
+- **A client's private key in a log, the audit log, a revision, a read token's answer or an MCP result.**
+
+## Stage 1 — Forms, preset and generator
+
+- **Fields** for `amnezia` on WireGuard listeners and exits, `phobos` on exits, and `wireguard_socket_buffer` on the Global page, in English and Russian. This removes their exceptions from `coverage.spec.ts`. On a listener the block is a switch, "AmneziaWG", with **Generate** beside it; the values sit under More options in groups: junk packets, prefixes and headers, signature packets, version 3.
+- **Generator** `amnezia-params` `{ version: "2.0" | "3.1" }` in `sidecar/src/generate.rs`, default 2.0. Its ranges are those of `gen-awg-params.sh`:
+  - `h1` to `h4` one range in each quarter of the 32-bit space, so they can't overlap; `s1 + 56 ≠ s2`; `s4` at most 20; `i1` a QUIC Initial;
+  - 3.1 adds `header_protection_key` and `random_trailers`, with `s1` to `s4` one value from 12 to 20: with trailers on and wide `h` ranges, unequal prefixes make a client drop about 3.5% of packets and upload collapse;
+  - never `content_padding_addition` (about 22% of download speed) or `disable_cookies`.
+- **Rules,** checked against `shoes check`: ranges overlap, `jmin` above `jmax`, a prefix under 12 with header protection, `phobos` with `amnezia`. **Warnings,** where shoes accepts a bad idea: trailers with unequal prefixes, trailers with content padding.
+- **Preset "AmneziaWG":**
+  - a key pair, `wireguard_name`, a UDP port, generated 2.0 parameters, no clients yet;
+  - a `/24` that no other listener uses, IPv4 only;
+  - `mtu: 1280`, which gets through mobile and PPPoE paths;
+  - sniffing on, since a tunnel's connections name only IP addresses and domain rules would never match;
+  - rules that block loopback and link-local addresses, as shoes' example does, and private networks (a switch, since a home server may want its LAN reachable), then allow the rest;
+  - higher limits, chosen by measuring on the test VPS (below).
+- **Editing a listener that has clients:** a change to its keys, port or any shared `amnezia` value says in the review that every client needs a new config.
+- **Measure, and write the result here:** one download and four at once through the preset, against a VLESS listener on the same host, with 128 KiB and larger buffers; and how long a client is cut off by a reload.
+
+## Stage 2 — Clients
+
+- **A client** is one peer of a WireGuard listener, plus what the hub remembers about it: a name and, when the hub made the key, its private key. Migration 6 adds `wireguard_clients`, keyed by the public key, so Adopt, Edit as YAML and restoring a revision keep names and configs. A record is dropped once neither the config nor a kept revision has its public key.
+- **Adding one** takes a name. The hub makes the key pair and a pre-shared key and picks the next free address, then the peer goes through the normal review and apply. An advanced choice takes a public key instead, and such a client has no config to show.
+- **The config** comes from spec 29's builder in `sidecar/src/share.rs`, through the same Share routes: the answer gains `configs: [{label, filename, text}]` beside `links`. The text is the client's private key, address, DNS and MTU, every `amnezia` value under its `.conf` name (`Jc`, `HeaderProtectionKey`, …), the server's public key, the pre-shared key, the endpoint, `AllowedIPs = 0.0.0.0/0, ::/0` (IPv6 goes into the tunnel rather than around it) and `PersistentKeepalive = 25`. Golden tests cover plain WireGuard, 2.0 and 3.1.
+- **Panel:** a WireGuard listener's row gets **Clients**: names and addresses, with Show config, Rename and Remove, and **Add client**. Show config is the Share dialog with a QR code, Copy and Download; it can be opened again later.
+- **Access:** session or admin token. Read tokens see names and addresses. Over MCP a client can be listed, added and removed, and its config is never in the answer.
+- **Feature flag:** `wireguard-clients` in `/status`.
+
+## Stage 3 — The fork: clients that survive a change
+
+Until this stage, adding a client, or saving any other listener, interrupts every AmneziaWG client. It comes before spec 31, where users come and go without anyone watching. Two changes to shoes, each on its own branch of the fork and written so it can be proposed upstream, as 24 §10 asks:
+
+| # | Change | Why it's feasible |
+|---|---|---|
+| F1 | A reload keeps a WireGuard listener running when only its peers, rules or other entries changed, and adds or removes peers in place | gotatun already has `add_peer`, `remove_peer` and `update_peer` on a running device. The work is in shoes' reload, which rebuilds the rules and resolver that a running listener holds |
+| F2 | The controller reports, per peer, payload bytes (open and closed connections) and the last handshake | shoes already reads each peer's counters for its periodic log, and `shoesScopeTotals` already counts per listener |
+
+Then a new `panel-` release and pin, the impact review stops naming listeners that survive, and Clients shows each one's traffic and when it was last seen.
+
+## Stage 4 — Import
+
+A `.conf` becomes an entry: a client's becomes an exit, and a server's becomes a listener with its peers, keys and parameters, so a docker-amneziawg server moves over without touching its clients. 1.x files are refused with the reason.
+
+Each stage is its own PR. Stages 1 and 2 ship together.
+
+## Acceptance criteria
+
+- [ ] From a fresh hub: the preset, one client, its QR code scanned by the AmneziaWG app on a phone, and traffic through the tunnel, with nothing typed but names. The same config imported by the AmneziaVPN app and by KVN.
+- [ ] Every set the generator makes, a thousand of each version, satisfies its constraints, and `shoes check` accepts a sample of each.
+- [ ] Two clients on one listener work at once, and Connections tells them apart.
+- [ ] A client can't reach the hub's own loopback services through the preset.
+- [ ] Removing a client ends its access, and restoring the earlier revision brings back its name and config.
+- [ ] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
+- [ ] Stage 1's measurements are in this spec and the preset's limits follow from them.
+- [ ] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
+- [ ] Every screen at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
+
+## Implementation steps
+
+To be written per stage when the draft is agreed, as spec 30 did.
+
+## Decisions
+
+**The owner's (2026-12-07):** stage 3's changes to shoes go ahead. They are the first that touch how the fork runs rather than add to it, so each rebase costs more until upstream takes them; without F1, managing users means interrupting everyone.
+
+**Still open, for the owner:** a UDP port on the test VPS for the real-client checks.
+
+**Mine, open to challenge:**
+
+- AmneziaWG 2.0 by default and 3.1 on request: a client that doesn't know 3.x can't connect at all, and no list says which do.
+- The hub keeps clients' private keys. It already holds every other listener's credentials, and a config that can be shown once is a config made again.
+- IPv4 inside the tunnel first.

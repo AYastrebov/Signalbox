@@ -1,6 +1,6 @@
 # Spec 30 — Panel API and MCP
 
-**Status:** built: stage 1 [#127](https://github.com/AYastrebov/shoes-panel/pull/127), stage 2 [#128](https://github.com/AYastrebov/shoes-panel/pull/128), stage 3 [#129](https://github.com/AYastrebov/shoes-panel/pull/129), stage 4 [#130](https://github.com/AYastrebov/shoes-panel/pull/130), stage 5 [#131](https://github.com/AYastrebov/shoes-panel/pull/131); unreleased · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+**Status:** built: stage 1 [#127](https://github.com/AYastrebov/shoes-panel/pull/127), stage 2 [#128](https://github.com/AYastrebov/shoes-panel/pull/128), stage 3 [#129](https://github.com/AYastrebov/shoes-panel/pull/129), stage 4 [#130](https://github.com/AYastrebov/shoes-panel/pull/130), stage 5 [#131](https://github.com/AYastrebov/shoes-panel/pull/131); released in 0.4.1 · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
 
 The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
 
