@@ -28,6 +28,7 @@ import { useLabel,
   layers,
   mayBeSelfSigned,
   namesInUse,
+  networksInUse,
   portsInUse,
   rangesInUse,
   renderOrder,
@@ -38,6 +39,7 @@ import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
+import { clientsNeedingConfigs } from '../forms/wireguard-clients'
 import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow } from '../types/hub'
@@ -86,7 +88,7 @@ const {
   hasDraft,
 } = useEntriesPage({ page: 'listeners', kinds: ['server', 'tun'], noun: (kind) => kind, label: labelFor })
 
-const generators: Generators = { generate: (kind, body) => entries.generate(kind, body) }
+const generators: Generators = { generate: entries.generate }
 
 // ── The list ──
 const names = computed(() => controlNames(rows.value))
@@ -185,6 +187,12 @@ const tunDevices = computed(() => rows.value.flatMap((r) => (r.kind === 'tun' &&
 const formTitle = computed(() =>
   editing.value?.id === null ? t('listeners.form.new') : t('listeners.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
 )
+
+/** How many clients of the WireGuard listener being saved need a new config. */
+const newConfigs = computed(() => {
+  const e = editing.value
+  return pending.value?.kind === 'form' && e?.original ? clientsNeedingConfigs(e.original, formValue.value) : 0
+})
 
 // ── Add ──
 const addOpen = shallowRef(false)
@@ -294,6 +302,7 @@ const showList = computed(() => desk.value || !editing.value)
       :exit-groups="exitNames"
       :used-ports="allRanges"
       :existing-names="namesInUse(rows)"
+      :used-networks="networksInUse(rows)"
       :tun-forms="tunForms"
       :tun-devices="tunDevices"
       @create="openNew"
@@ -341,11 +350,22 @@ const showList = computed(() => desk.value || !editing.value)
       @confirm="confirm"
       @close="review.close()"
       @load-live="loadLive"
-    />
+    >
+      <template #notes>
+        <p v-if="newConfigs" class="review-note" data-test="new-configs">{{ t('listeners.review.newConfigs', { count: newConfigs }, newConfigs) }}</p>
+      </template>
+    </ReviewDialog>
   </div>
 </template>
 
 <style scoped>
+.review-note {
+  margin: 0;
+  color: var(--warning);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
 .listeners-view {
   display: flex;
   flex-direction: column;

@@ -66,6 +66,9 @@ export type GenerateKind =
   | 'wireguard-public-key'
   | 'short-id'
 
+/** The versions `POST generate/amnezia-params` makes a block for (sidecar/src/amnezia.rs). */
+export type AmneziaVersion = '2.0' | '3.1'
+
 /** `POST generate/acme-terms` (sidecar/src/acme_terms.rs): the directory's `meta.termsOfService`, if it has one. */
 export interface AcmeTerms {
   terms_of_service: string | null

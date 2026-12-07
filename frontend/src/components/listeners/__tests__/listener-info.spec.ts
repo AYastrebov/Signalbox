@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { mayBeSelfSigned, namesInUse, useLabel } from '../listener-info'
+import { layers, mayBeSelfSigned, namesInUse, networksInUse, useLabel } from '../listener-info'
 
 const row = (index: number, kind: string, entry: Record<string, unknown>): EntryRow => ({ source: 'custom', index, kind, entry }) as EntryRow
 
@@ -52,5 +52,23 @@ describe('mayBeSelfSigned', () => {
     expect(mayBeSelfSigned(reality, [])).toBe(false)
     expect(mayBeSelfSigned({ address: '0.0.0.0:1080', protocol: { type: 'socks' } }, [])).toBe(false)
     expect(mayBeSelfSigned(null, [])).toBe(false)
+  })
+})
+
+describe('AmneziaWG listeners', () => {
+  const wg = (extra: Record<string, unknown> = {}) => ({ address: '0.0.0.0:51820', protocol: { type: 'wireguard', addresses: ['10.77.0.1/24', 'fd00::1/64'], peers: [], ...extra } })
+
+  it('are named AmneziaWG once the block asks for anything', () => {
+    expect(layers(wg())).toBe('WireGuard')
+    expect(layers(wg({ amnezia: {} }))).toBe('WireGuard')
+    expect(layers(wg({ amnezia: { jc: 4 } }))).toBe('AmneziaWG')
+  })
+
+  it("have tunnel networks of their own, as a TUN's is", () => {
+    expect(networksInUse([row(0, 'server', wg()), row(1, 'tun', { device_name: 'tun0', address: '10.8.0.1' }), row(2, 'server', { address: '0.0.0.0:1080', protocol: { type: 'socks' } })])).toEqual([
+      '10.77.0.1/24',
+      'fd00::1/64',
+      '10.8.0.1/24',
+    ])
   })
 })

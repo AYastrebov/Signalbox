@@ -306,7 +306,45 @@
       "sourceUpdateInterval": "Refresh every",
       "sourceDownload": "Download",
       "sourceBootstrapUrl": "Resolver",
-      "sourceClientChain": "Through"
+      "sourceClientChain": "Through",
+      "amneziaServer": "AmneziaWG",
+      "amneziaClient": "AmneziaWG",
+      "phobos": "Phobos",
+      "amnezia": {
+        "jc": "Junk packets (Jc)",
+        "jmin": "Smallest junk packet (Jmin)",
+        "jmax": "Largest junk packet (Jmax)",
+        "s1": "Initiation prefix (S1)",
+        "s2": "Response prefix (S2)",
+        "s3": "Cookie prefix (S3)",
+        "s4": "Data prefix (S4)",
+        "h1": "Initiation header (H1)",
+        "h2": "Response header (H2)",
+        "h3": "Cookie header (H3)",
+        "h4": "Data header (H4)",
+        "i1": "Signature packet 1 (I1)",
+        "i2": "Signature packet 2 (I2)",
+        "i3": "Signature packet 3 (I3)",
+        "i4": "Signature packet 4 (I4)",
+        "i5": "Signature packet 5 (I5)",
+        "headerProtectionKey": "Header protection key (HeaderProtectionKey)",
+        "randomTrailers": "Random trailers (RandomTrailers)",
+        "contentPaddingAddition": "Content padding (ContentPaddingAddition)",
+        "rekeyAfterTime": "Rekey after, s (RekeyAfterTime)",
+        "rekeyTimeout": "Handshake retry, s (RekeyTimeout)",
+        "rejectAfterTime": "Session limit, s (RejectAfterTime)",
+        "keepaliveTimeout": "Passive keepalive, s (KeepaliveTimeout)",
+        "maxHandshakeAttempts": "Handshake attempts (MaxHandshakeAttempts)",
+        "disableCookies": "No cookie replies (DisableCookies)"
+      },
+      "phobosKey": "Phobos key",
+      "phobosMasking": "Masking",
+      "phobosMaxDummy": "Longest random tail",
+      "phobosObfuscateBytes": "Bytes to obfuscate",
+      "phobosMediaPt": "RTP payload type",
+      "phobosMediaSsrc": "RTP SSRC",
+      "phobosMediaClock": "RTP frame rate",
+      "wireguardSocketBuffer": "WireGuard socket buffer"
     },
     "help": {
       "address": "An ip:port, a port range such as 0.0.0.0:20000-20010, or a list of them.",
@@ -396,7 +434,7 @@
       "wgAddresses": "The server's tunnel addresses in CIDR, at most one per family, such as 10.0.0.1/24.",
       "peers": "The clients allowed to connect, each with its public key and addresses.",
       "wireguardName": "A stable identity for this server, unique in the config. Defaults to its public key.",
-      "wgMtu": "The interface MTU, 1280 to 1420. 1408 when empty.",
+      "wgMtu": "The interface MTU, 1280 to 1420. Empty: 1408, less what AmneziaWG or Phobos adds to a packet. A client's must be the same.",
       "bindInterface": "A network interface to bind to. Not together with the peer chain.",
       "peerClientChain": "Reach peers through these hops instead of a socket; then leave the address empty.",
       "forwardTargets": "host:port to forward to. Several are used in turn.",
@@ -588,7 +626,25 @@
       "sourceUpdateInterval": "A number and s, m, h or d, from 1s to 365d, such as 12h. Every 24h when not set. shoes reloads itself when the list has changed.",
       "sourceDownload": "How shoes fetches the list. A download that fails is not retried another way: shoes keeps the rules it has.",
       "sourceBootstrapUrl": "What resolves the download's host: system, a DNS server URL with an IP address such as https://1.1.1.1/dns-query, or a DNS group's name. The first download needs system or a URL, since a DNS group works only once shoes has a cached copy.",
-      "sourceClientChain": "The exit the download goes through: direct, an exit's name, or a chain as YAML. The first download needs direct or a server written out here, since a named exit works only once shoes has a cached copy."
+      "sourceClientChain": "The exit the download goes through: direct, an exit's name, or a chain as YAML. The first download needs direct or a server written out here, since a named exit works only once shoes has a cached copy.",
+      "amneziaServer": "Disguises the tunnel so that networks which block WireGuard let it through. Clients need an AmneziaWG app and these same values.",
+      "amneziaClient": "The server runs AmneziaWG: copy the values from the config it gave you.",
+      "phobos": "The server is behind a Phobos proxy. Can't be used together with AmneziaWG.",
+      "amnezia": {
+        "s4": "Added to every packet of data, so keep it small: it lowers the default MTU.",
+        "headerProtectionKey": "64 hex characters, or base64 of 32 bytes. S1 to S4 must then be at least 12.",
+        "randomTrailers": "Give S1 to S4 one value, or uploads slow to a crawl.",
+        "contentPaddingAddition": "Zero bytes added to data packets. Costs about a fifth of the download speed.",
+        "disableCookies": "Leaves the server without its protection against handshake floods."
+      },
+      "phobosKey": "The shared key from the Phobos config, as it is written there.",
+      "phobosMasking": "What packets are framed as. Over UDP, auto and tls frame nothing.",
+      "phobosMaxDummy": "Bytes, up to 1024.",
+      "phobosObfuscateBytes": "How many bytes at the start of a packet are obfuscated. Empty: all of them, or fewer with media masking.",
+      "phobosMediaPt": "For media masking, 0 to 127.",
+      "phobosMediaSsrc": "For media masking.",
+      "phobosMediaClock": "For media masking: frames per second, up to 1000.",
+      "wireguardSocketBuffer": "The UDP receive buffer of each WireGuard listener and exit. Linux caps it at net.core.rmem_max."
     },
     "problem": {
       "addressRequired": "A listener needs a listen address or a Unix socket path.",
@@ -832,6 +888,18 @@
         "host": "The Host header must be a host, optionally with :port.",
         "headersTooLarge": "The request headers and early data are too large for one HTTP request.",
         "clientHost": "Early data needs a Host header under Request headers, the server's name."
+      },
+      "amnezia": {
+        "junkSizes": "The largest junk packet must be at least the smallest, {min}.",
+        "range": "Enter a number, or a range such as 5-10 with the smaller number first.",
+        "headersOverlap": "Overlaps {other}: each header needs numbers of its own. An empty one uses its own digit, 1 to 4.",
+        "signature": "shoes doesn't understand {tag}. The tags are b, t, r, rc, rd, d, ds and dz.",
+        "headerKey": "Enter 64 hex characters, or base64 of 32 bytes.",
+        "prefixTooShort": "With a header protection key this must be at least {min}.",
+        "phobosKey": "The key must be 1 to 255 bytes long.",
+        "atMost": "At most {max}.",
+        "withPhobos": "Phobos and AmneziaWG can't be used together. Turn one off.",
+        "phobosServer": "shoes has no Phobos server: only exits can use it."
       }
     },
     "more": "More options",
@@ -978,6 +1046,17 @@
         "noGroups": "No DNS groups yet. Add one in the YAML editor to pick it here.",
         "noGroupsLinked": "No DNS groups yet. Add one on the Routing page to pick it here.",
         "manage": "DNS groups on the Routing page"
+      },
+      "guard": {
+        "label": "Addresses clients can't reach",
+        "none": "None",
+        "local": "Localhost",
+        "private": "Localhost and private networks",
+        "help": {
+          "none": "Clients can reach everything on this server, what listens only on localhost included.",
+          "local": "Blocks this server's localhost. Clients can still reach the networks it is on, such as your home.",
+          "private": "Blocks this server's localhost and private networks such as 192.168.x.x. To give clients your home network, choose Localhost."
+        }
       }
     },
     "tun": {
@@ -1278,6 +1357,33 @@
       "legendNamed": "User {n}: {name}",
       "add": "Add user",
       "removeLabelled": "Remove user {n}"
+    },
+    "amnezia": {
+      "version": "Values for clients",
+      "values": "AmneziaWG values",
+      "versionHelp": {
+        "v2": "Works with every AmneziaWG app of version 2.0 and later.",
+        "v3": "Harder to detect. Every client needs an app that supports 3.1."
+      },
+      "inUse": "These values are AmneziaWG {version}.",
+      "group": {
+        "junk": "Junk packets",
+        "headers": "Prefixes and headers",
+        "signatures": "Signature packets",
+        "v3": "Versions 3.0 and 3.1"
+      },
+      "groupHelp": {
+        "junk": "Random packets sent before each handshake, with sizes in bytes. Each end can have its own.",
+        "headers": "Random bytes before each kind of packet, and the numbers that mark its kind: one number, or a range such as 5-10. Both ends need the same.",
+        "signatures": "Packets sent before a handshake that look like another protocol. Both ends need the same.",
+        "v3": "The key and the trailers must be the same on both ends. Times are a number or a range; 0 keeps the standard one."
+      },
+      "warn": {
+        "plain": "No values yet, so this is plain WireGuard. Generate a set.",
+        "plainClient": "No values yet, so this is plain WireGuard. Copy the server's.",
+        "trailersPrefixes": "Random trailers with different prefixes make uploads many times slower. Give S1 to S4 one value.",
+        "trailersPadding": "Content padding turns random trailers off for sent packets and slows the tunnel. Use one or the other."
+      }
     }
   }
 }

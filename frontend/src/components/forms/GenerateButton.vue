@@ -1,23 +1,26 @@
 <script setup lang="ts">
-// Asks the hub for a generated key or ID (POST generate/{kind}) and hands the fields back.
+// Asks the hub for a generated key or ID (POST generate/{kind}) and hands the fields back, or the
+// whole block of `amnezia-params`.
 // The values are never logged; a failure shows the hub's own message. When the field already
 // holds a value, the button first asks to replace it inline, so a working key isn't lost to a
 // stray tap. It stays focusable while busy (aria-disabled), and a click then does nothing.
 import { nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
-import type { GenerateKind } from '../../types/hub'
+import type { AmneziaVersion, GenerateKind } from '../../types/hub'
 
 const props = defineProps<{
-  kind: GenerateKind
+  kind: GenerateKind | 'amnezia-params'
   /** The field's label, for the button's accessible name. */
   label: string
   body?: object
+  /** `amnezia-params`: the version to make a block for. */
+  version?: AmneziaVersion
   disabled?: boolean
   /** The field has a value the result would replace: confirm first. */
   replaces?: boolean
 }>()
-const emit = defineEmits<{ generated: [Record<string, string>] }>()
+const emit = defineEmits<{ generated: [Record<string, string>]; block: [Record<string, unknown>] }>()
 
 const { t } = useI18n()
 const { generate } = useHubEntries()
@@ -32,7 +35,8 @@ async function run() {
   busy.value = true
   error.value = null
   try {
-    emit('generated', await generate(props.kind, props.body))
+    if (props.kind === 'amnezia-params') emit('block', (await generate(props.kind, { version: props.version ?? '2.0' })).amnezia)
+    else emit('generated', await generate(props.kind, props.body))
   } catch (e) {
     error.value = e instanceof Error && e.message ? e.message : t('forms.generate.failed')
   } finally {

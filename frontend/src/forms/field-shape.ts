@@ -8,7 +8,8 @@ export type Obj = Record<string, unknown>
 
 export type Shape =
   | { kind: 'boolean'; nullable: boolean; default?: boolean }
-  | { kind: 'number'; nullable: boolean; integer: boolean; default?: number }
+  /** `range`: it also takes a `lo-hi` string. */
+  | { kind: 'number'; nullable: boolean; integer: boolean; range?: true; default?: number }
   | { kind: 'string'; nullable: boolean; examples: string[]; default?: string }
   | { kind: 'enum'; nullable: boolean; values: string[]; default?: string }
   /** A list of strings; `single` when shoes also takes one string on its own. */
@@ -81,6 +82,7 @@ export function shapeOf(schemas: Schema[], root: Schema, widget?: FieldSpec['wid
   if (only('enum')) return { kind: 'enum', nullable, values: [...new Set(enums)], default: typeof def === 'string' ? def : undefined }
   if (only('boolean')) return { kind: 'boolean', nullable, default: typeof def === 'boolean' ? def : undefined }
   if (only('integer')) return { kind: 'number', nullable, integer, default: typeof def === 'number' ? def : undefined }
+  if (widget === 'range' && only('integer', 'string')) return { kind: 'number', nullable, integer: true, range: true }
   if (only('string') && widget !== 'string-list') return { kind: 'string', nullable, examples, default: typeof def === 'string' ? def : undefined }
   if (only('array', 'string', 'enum') && kinds.has('array') && listItems.length) {
     const itemEnums = listItems.map(enumValues)

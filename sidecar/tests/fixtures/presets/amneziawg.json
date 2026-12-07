@@ -1,0 +1,52 @@
+{
+  "name": "amneziawg",
+  "address": "0.0.0.0:20000",
+  "protocol": {
+    "type": "wireguard",
+    "wireguard_name": "amneziawg",
+    "private_key": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "addresses": [
+      "10.77.0.1/24"
+    ],
+    "peers": [],
+    "mtu": 1280,
+    "amnezia": {
+      "jc": 5,
+      "jmin": 60,
+      "jmax": 140,
+      "s1": 37,
+      "s2": 88,
+      "s3": 21,
+      "s4": 14,
+      "h1": "104729-1104729",
+      "h2": "600000000-601000000",
+      "h3": "1200000000-1201000000",
+      "h4": "1900000000-1901000000"
+    },
+    "resource_limits": {
+      "tcp_buffer_size": 524288,
+      "tcp_memory_bytes": 1073741824,
+      "max_tcp_connections": 512
+    }
+  },
+  "rules": [
+    {
+      "masks": [
+        "0.0.0.0/8",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "::/128",
+        "::1/128",
+        "fe80::/10",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fc00::/7"
+      ],
+      "action": "block"
+    },
+    "allow-all-direct"
+  ],
+  "sniff": true
+}

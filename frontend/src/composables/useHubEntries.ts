@@ -4,7 +4,7 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { AcmeTerms, CheckResult, EntriesView, GenerateKind, ShareResult } from '../types/hub'
+import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, ShareResult } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
@@ -14,10 +14,12 @@ const jsonInit = (method: string, body: unknown, headers: Record<string, string>
 
 /**
  * The hub's generators. The field generators answer strings; `acme-terms` reads an ACME
- * directory's terms of service, `null` when the directory names none (a 502 when it can't be read).
+ * directory's terms of service, `null` when the directory names none (a 502 when it can't be read);
+ * `amnezia-params` makes a whole `amnezia` block.
  */
 export interface Generate {
   (kind: 'acme-terms', body: { directory_url: string }): Promise<AcmeTerms>
+  (kind: 'amnezia-params', body?: { version: AmneziaVersion }): Promise<{ amnezia: Record<string, unknown> }>
   (kind: GenerateKind, body?: object): Promise<Record<string, string>>
 }
 
@@ -106,7 +108,7 @@ export function useHubEntries(): {
   const adopt = (index: number, message?: string) => write('POST', '/entries/adopt', { index, ...msg(message) })
   const toYaml = (id: number, message?: string) => write('POST', `/entries/${id}/to-yaml`, optional(message))
 
-  const generate = (async (kind: GenerateKind | 'acme-terms', body?: object) =>
+  const generate = (async (kind: GenerateKind | 'acme-terms' | 'amnezia-params', body?: object) =>
     expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))) as Generate
 
   /** A listener's share links (spec 29). Reads only: no If-Match, no revision, never queued. */

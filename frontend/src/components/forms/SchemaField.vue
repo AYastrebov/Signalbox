@@ -62,7 +62,7 @@ const COMPANION: Partial<Record<GenerateKind, string>> = {
 const SECRET_KINDS = new Set<GenerateKind>(['reality-keypair', 'reality-mldsa65-keypair', 'ss2022-password', 'wireguard-keypair', 'vless-encryption'])
 
 const kind = computed(() => (props.spec.widget === 'generate' ? props.spec.generate : undefined))
-const masked = computed(() => props.spec.widget === 'secret' || (!!kind.value && SECRET_KINDS.has(kind.value)))
+const masked = computed(() => props.spec.widget === 'secret' || props.spec.widget === 'masked' || (!!kind.value && SECRET_KINDS.has(kind.value)))
 const revealed = shallowRef(false)
 const companion = shallowRef<string | null>(null)
 const companionCopied = shallowRef('')
@@ -234,7 +234,7 @@ const defaultText = computed(() => {
         :id="controlId"
         class="form-input"
         type="text"
-        :inputmode="shape.integer ? 'numeric' : 'decimal'"
+        :inputmode="shape.range ? 'text' : shape.integer ? 'numeric' : 'decimal'"
         :value="str(value)"
         :placeholder="defaultText || undefined"
         :readonly="locked"

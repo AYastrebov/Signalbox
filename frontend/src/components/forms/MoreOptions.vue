@@ -5,12 +5,16 @@
 import { useI18n } from 'vue-i18n'
 
 const open = defineModel<boolean>('open', { default: false })
+defineProps<{
+  /** What the disclosure holds, when that says more than "More options". */
+  label?: string
+}>()
 const { t } = useI18n()
 </script>
 
 <template>
   <details class="more" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
-    <summary class="more-summary">{{ t('forms.more') }}</summary>
+    <summary class="more-summary">{{ label ?? t('forms.more') }}</summary>
     <div class="more-body">
       <slot />
     </div>

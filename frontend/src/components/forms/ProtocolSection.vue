@@ -13,12 +13,14 @@ import { computed, shallowReactive, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { clientProtocolSpec, clientProtocolsFor, protocolSpec, protocolsFor, showsVision, type Parent, type ProtocolSpec } from '../../forms/registry'
-import { expand } from '../../lib/schema-walk'
+import { expand, propertiesOf } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
+import AmneziaFields from './AmneziaFields.vue'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import OtherFields from './OtherFields.vue'
 import PublicKey, { keyFingerprint } from './PublicKey.vue'
+import SubgroupField from './SubgroupField.vue'
 import TargetCard from './TargetCard.vue'
 import TargetsSection from './TargetsSection.vue'
 import WireguardPeers from './WireguardPeers.vue'
@@ -82,16 +84,17 @@ function pick(next: string) {
 
 const setKey = (key: string, v: unknown) => emit('update', withKey(obj.value, key, v))
 
-// Fields this section renders itself, by type: the wrappers' nested parts and WireGuard's peers.
+// Fields this section renders itself, by type: the wrappers' nested parts, and WireGuard's peers
+// and AmneziaWG values.
 const CUSTOM: Record<string, string[]> = {
   tls: ['tls_targets', 'reality_targets', 'shadowtls_targets', 'default_tls_target'],
   websocket: ['targets'],
   xhttp: ['protocol'],
-  wireguard: ['peers'],
+  wireguard: ['peers', 'amnezia'],
 }
 const custom = computed(() => {
   if (!spec.value) return []
-  if (client) return spec.value.clientCarries ? ['protocol'] : []
+  if (client) return spec.value.clientCarries ? ['protocol'] : spec.value.type === 'wireguard' ? ['amnezia'] : []
   return CUSTOM[spec.value.type] ?? []
 })
 // The wrapper an inner `protocol` sits in: on the server side only XHTTP has one; on the client
@@ -100,6 +103,9 @@ const innerParent = computed<Parent>(() => (client && spec.value ? (spec.value.t
 // shoes only warns when a Reality client has no short_id: it sends the all-zero default
 // (src/config/validate.rs:1801-1808 at v0.3.7), so the form says so instead of flagging it.
 const noShortId = computed(() => client && spec.value?.type === 'reality' && (typeof obj.value.short_id !== 'string' || obj.value.short_id === ''))
+
+const amneziaSpec = computed(() => fields.value.find((f) => f.key === 'amnezia')!)
+const amneziaSchemas = computed(() => propertiesOf(parts.value).get('amnezia') ?? [])
 
 // WireGuard: the interface's public key, which every client needs.
 const primed = shallowRef<{ fingerprint: string; publicKey: string } | null>(null)
@@ -221,6 +227,19 @@ const rest = computed(() => {
           :parent="innerParent"
           @update="setKey('protocol', $event)"
         />
+      </template>
+      <template #field-amnezia="{ fieldKey }">
+        <SubgroupField
+          :spec="amneziaSpec"
+          :schemas="amneziaSchemas"
+          :value="obj[fieldKey]"
+          :segments="[...segments, fieldKey]"
+          @update="setKey(fieldKey, $event)"
+        >
+          <template #default="{ value: block, parts: blockParts }">
+            <AmneziaFields :value="block" :parts="blockParts" :segments="[...segments, fieldKey]" :server="!client" @update="setKey(fieldKey, $event)" />
+          </template>
+        </SubgroupField>
       </template>
       <template #field-peers="{ fieldKey }">
         <WireguardPeers :value="obj[fieldKey]" :segments="[...segments, fieldKey]" :interface-addresses="obj.addresses" @update="setKey(fieldKey, $event)" />

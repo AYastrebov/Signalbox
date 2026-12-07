@@ -1,6 +1,6 @@
 # Spec 32 — AmneziaWG servers
 
-**Status:** draft for review; nothing built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+**Status:** stage 1 built (tracking issue #149); the rest agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
 
 Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
 
@@ -20,7 +20,7 @@ An operator runs an AmneziaWG server from the panel: make the listener from a pr
 | **One obfuscation block** | `amnezia` applies to the whole listener. Changing a value that both ends must share cuts off every client until it has the new config. |
 | **Versions 2.0, 3.0 and 3.1** | 1.x configs are refused. |
 | **MTU must match** | shoes drops tunnel packets above its own MTU, so the client's config must state the listener's. |
-| **Limits are per listener** | 256 TCP connections and 128 MiB of TCP buffers by default, shared by all clients. The 128 KiB buffer also caps one connection at about 21 Mbit/s at 50 ms. Both are low for a server several people use. |
+| **Limits are per listener** | 256 TCP connections and 128 MiB of TCP buffers by default, shared by all clients. The 128 KiB buffer also caps one connection at about 15 Mbit/s at 50 ms. Both are low for a server several people use. |
 | **A reload restarts it** | Every reload, for any change to any entry, stops every WireGuard listener and drops what runs through it. |
 
 ## Non-goals
@@ -46,18 +46,48 @@ An operator runs an AmneziaWG server from the panel: make the listener from a pr
   - never `content_padding_addition` (about 22% of download speed) or `disable_cookies`.
 - **Rules,** checked against `shoes check`: ranges overlap, `jmin` above `jmax`, a prefix under 12 with header protection, `phobos` with `amnezia`. **Warnings,** where shoes accepts a bad idea: trailers with unequal prefixes, trailers with content padding.
 - **Preset "AmneziaWG":**
-  - a key pair, `wireguard_name`, a UDP port, generated 2.0 parameters, no clients yet;
+  - a key pair, `wireguard_name`, a UDP port, generated 2.0 parameters, no clients yet. shoes refuses a WireGuard listener without one, so until stage 2 the form opens on the missing peer, with a note;
   - a `/24` that no other listener uses, IPv4 only;
   - `mtu: 1280`, which gets through mobile and PPPoE paths;
   - sniffing on, since a tunnel's connections name only IP addresses and domain rules would never match;
-  - rules that block loopback and link-local addresses, as shoes' example does, and private networks (a switch, since a home server may want its LAN reachable), then allow the rest;
-  - higher limits, chosen by measuring on the test VPS (below).
+  - rules that block loopback and link-local addresses, as shoes' example does, and private networks, then allow the rest. The form shows the block as a choice, "Addresses clients can't reach" (none, the server's localhost, or that and private networks), since a home server may want its LAN reachable;
+  - higher limits, chosen by measuring (below): 512 KiB buffers, 512 connections, 1 GiB of TCP memory.
 - **Editing a listener that has clients:** a change to its keys, port or any shared `amnezia` value says in the review that every client needs a new config.
 - **Measure, and write the result here:** one download and four at once through the preset, against a VLESS listener on the same host, with 128 KiB and larger buffers; and how long a client is cut off by a reload.
+
+### Measurements
+
+2026-12-07, shoes panel-0.3.8-1 in one arm64 Linux VM on a Mac: server and client in separate network namespaces over a link with an added delay and no loss, shoes as the client too, with large buffers. Not yet repeated on the VPS or with an AmneziaWG app.
+
+**Speed, Mbit/s, one download / four at once:**
+
+| Round trip | 128 KiB (shoes' default) | 256 KiB | 512 KiB | 1 MiB | VLESS |
+|---|---|---|---|---|---|
+| 20 ms | 42 / 180 | 83 / 330 | 157 / 730 | 309 / 1510 | 1143 / 4503 |
+| 50 ms | 15 / 70 | 28 / 136 | 52 / 277 | 91 / 542 | 457 / 1799 |
+| 100 ms | 6 / 33 | 10 / 64 | 15 / 121 | 19 / 237 | 219 / 854 |
+
+The buffer is the limit: one connection gets about a buffer per round trip or less, and several at once add up. VLESS has the kernel's TCP, whose buffers grow on their own.
+
+**Memory:** shoes takes it as connections move data, so the ceiling is rarely met. The server's memory with 450 connections open at once:
+
+| Buffers | Each moved 20 kB | Each moved 2 MB |
+|---|---|---|
+| 256 KiB | 64 MiB | 338 MiB |
+| 512 KiB | 64 MiB | 571 MiB |
+| 1 MiB | 65 MiB | 1015 MiB |
+
+With shoes' defaults, 194 of the 450 were refused: 256 is a hard limit. So the preset has 512 KiB buffers, which a 1 GiB server survives in the worst of these cases, and 512 connections.
+
+**A reload** cuts a client off for 15 to 16 s (three of three): the new listener doesn't know the client's session, and WireGuard clients wait 15 s without an answer before they shake hands again. No setting of the preset shortens it, which is what stage 3's F1 is for.
+
+**Loopback:** through the preset a client couldn't reach a service on the server's 127.0.0.1 or the controller; through a plain VLESS listener it reached the service.
+
 
 ## Stage 2 — Clients
 
 - **A client** is one peer of a WireGuard listener, plus what the hub remembers about it: a name and, when the hub made the key, its private key. Migration 6 adds `wireguard_clients`, keyed by the public key, so Adopt, Edit as YAML and restoring a revision keep names and configs. A record is dropped once neither the config nor a kept revision has its public key.
+- **The last client** can't be removed on its own, since shoes refuses a listener without one: Remove then offers to disable the listener.
 - **Adding one** takes a name. The hub makes the key pair and a pre-shared key and picks the next free address, then the peer goes through the normal review and apply. An advanced choice takes a public key instead, and such a client has no config to show.
 - **The config** comes from spec 29's builder in `sidecar/src/share.rs`, through the same Share routes: the answer gains `configs: [{label, filename, text}]` beside `links`. The text is the client's private key, address, DNS and MTU, every `amnezia` value under its `.conf` name (`Jc`, `HeaderProtectionKey`, …), the server's public key, the pre-shared key, the endpoint, `AllowedIPs = 0.0.0.0/0, ::/0` (IPv6 goes into the tunnel rather than around it) and `PersistentKeepalive = 25`. Golden tests cover plain WireGuard, 2.0 and 3.1.
 - **Panel:** a WireGuard listener's row gets **Clients**: names and addresses, with Show config, Rename and Remove, and **Add client**. Show config is the Share dialog with a QR code, Copy and Download; it can be opened again later.
@@ -84,12 +114,12 @@ Each stage is its own PR. Stages 1 and 2 ship together.
 ## Acceptance criteria
 
 - [ ] From a fresh hub: the preset, one client, its QR code scanned by the AmneziaWG app on a phone, and traffic through the tunnel, with nothing typed but names. The same config imported by the AmneziaVPN app and by KVN.
-- [ ] Every set the generator makes, a thousand of each version, satisfies its constraints, and `shoes check` accepts a sample of each.
+- [x] Every set the generator makes, a thousand of each version, satisfies its constraints, and `shoes check` accepts a sample of each.
 - [ ] Two clients on one listener work at once, and Connections tells them apart.
-- [ ] A client can't reach the hub's own loopback services through the preset.
+- [x] A client can't reach the hub's own loopback services through the preset.
 - [ ] Removing a client ends its access, and restoring the earlier revision brings back its name and config.
 - [ ] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
-- [ ] Stage 1's measurements are in this spec and the preset's limits follow from them.
+- [x] Stage 1's measurements are in this spec and the preset's limits follow from them.
 - [ ] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
 - [ ] Every screen at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
 

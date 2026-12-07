@@ -4,7 +4,11 @@
 // identity is left for the operator and the form opens with it flagged (`certificate: true`).
 // The identity's widget (IdentityChoice) opens such a preset on the certificate source picker
 // when a source exists, and on the certificate and key otherwise.
+// The AmneziaWG preset (spec 32) likewise has no client yet, and shoes refuses a WireGuard listener
+// without one (`peers: true`).
 // sidecar/tests/fixtures/presets/ holds what each builds; the sidecar runs `shoes check` on it.
+import { withGuard } from './guard'
+import { freeTunnel } from './wireguard'
 import type { Generators, Preset, PresetContext } from './registry/types'
 
 type Obj = Record<string, unknown>
@@ -48,6 +52,14 @@ const tlsAny = (protocol: Obj): Obj => ({ type: 'tls', default_tls_target: { pro
 
 const REALITY_SNI = 'www.google.com'
 
+/**
+ * The AmneziaWG preset's limits, for all its clients together: shoes' own (256 TCP connections of
+ * 128 KiB buffers) are small for a server several people use (spec 32, "Measurements"). The buffer
+ * sets how fast one connection can be: about 52 Mbit/s at 50 ms. TCP memory is a ceiling, four
+ * buffers for every connection at once, and is used as connections move data.
+ */
+const AMNEZIAWG_LIMITS = { tcp_buffer_size: 512 * 1024, tcp_memory_bytes: 1024 * 1024 * 1024, max_tcp_connections: 512 }
+
 export const PRESETS: Preset[] = [
   {
     id: 'vless-reality-vision',
@@ -71,6 +83,33 @@ export const PRESETS: Preset[] = [
           },
         },
       })
+    },
+  },
+  {
+    id: 'amneziawg',
+    titleKey: 'listeners.preset.amneziawg',
+    peers: true,
+    noteKey: 'listeners.preset.amneziawgNote',
+    async build(gen, ctx) {
+      const [keys, { amnezia }] = await Promise.all([gen.generate('wireguard-keypair'), gen.generate('amnezia-params', { version: '2.0' })])
+      const entry = listener('amneziawg', ctx, {
+        protocol: {
+          type: 'wireguard',
+          // Stays the same when the key changes, unlike the default, the public key.
+          wireguard_name: freeName('amneziawg', ctx.existingNames),
+          private_key: keys.private_key,
+          addresses: [freeTunnel(ctx.usedNetworks)],
+          // Gets through mobile and PPPoE paths; a larger one stalls on some.
+          mtu: 1280,
+          amnezia,
+          resource_limits: { ...AMNEZIAWG_LIMITS },
+          peers: [],
+        },
+        // Clients dial addresses, so a rule on a domain needs the name sniffed.
+        sniff: true,
+        rules: withGuard('private', undefined),
+      })
+      return entry
     },
   },
   {

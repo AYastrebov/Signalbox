@@ -4,6 +4,7 @@
 // group's members are chains (forms/group-members.ts). Like rules.ts, these are the checks the
 // JSON Schema can't express, and an alias counts as its canonical key.
 import { apiGroup, CHAINS_KEYS, hasBothSpellings, isChainMember, isPool, MEMBER_KEYS, memberControlName, memberExplicitName, membersKey, PROXIES_KEYS, readMembers, type GroupMember } from './group-members'
+import { amneziaRules, phobosRules } from './amnezia'
 import { earlyDataRules } from './early-data'
 import { clientProtocolSpec } from './registry'
 import type { FieldProblem } from './rules'
@@ -174,6 +175,7 @@ export function clientRules(client: Obj, path: string): FieldProblem[] {
     // validate.rs:1643-1653: WireGuard runs over UDP, without TCP or QUIC settings.
     if (transport !== 'udp') out.push({ path: at('transport'), messageKey: msg('exit.wireguardUdp') })
     for (const k of ['tcp_settings', 'quic_settings']) if (present(client[k])) out.push({ path: at(k), messageKey: msg('exit.wireguardUdp') })
+    if (isObj(client.protocol)) out.push(...amneziaRules(client.protocol.amnezia, at('protocol.amnezia')), ...phobosRules(client.protocol, at('protocol')))
   } else if (nativeQuic(type)) {
     // quic_client/mod.rs:28-42: "native QUIC clients require transport: quic at hop 0 without TCP
     // settings". quic_settings are its TLS settings, as for any QUIC client.

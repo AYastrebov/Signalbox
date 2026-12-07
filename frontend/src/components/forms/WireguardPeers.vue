@@ -3,7 +3,7 @@
 // addresses. "Add peer with new keys" asks the hub for a keypair: the entry keeps only the
 // public half, and the private half is shown once, for the operator to put in the client's
 // config. A new peer gets the next free address in the interface's IPv4 network.
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHubEntries } from '../../composables/useHubEntries'
 import { isObj, siblingsOf, type Obj } from '../../forms/field-shape'
@@ -23,6 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ update: [Obj[]] }>()
 const { t } = useI18n()
 const form = useForm()
+const problemId = useId()
 const { generate } = useHubEntries()
 
 const peers = computed<Obj[]>(() => (Array.isArray(props.value) ? props.value.map((p) => (isObj(p) ? p : {})) : []))
@@ -85,7 +86,7 @@ async function copyPrivate() {
   <section class="peers" :data-section="pathOf(segments)">
     <h3 class="peers-title">{{ t('forms.field.peers') }}</h3>
     <p class="peers-help">{{ t('forms.help.peers') }}</p>
-    <p v-for="(p, i) in listProblems.shown()" :key="i" class="peers-error" role="alert">{{ t(p.messageKey, p.params ?? {}) }}</p>
+    <p v-for="(p, i) in listProblems.shown()" :id="i === 0 ? problemId : undefined" :key="i" class="peers-error" role="alert">{{ t(p.messageKey, p.params ?? {}) }}</p>
     <fieldset v-for="(peer, i) in peers" :key="keyOf(i)" class="peer" :data-peer="i">
       <legend class="peer-legend">{{ legend(peer, i) }}</legend>
       <div class="peer-actions">
@@ -114,7 +115,16 @@ async function copyPrivate() {
       />
     </fieldset>
     <div class="peers-add">
-      <button type="button" class="ui-btn ui-btn--tinted" :aria-disabled="busy" @click="addWithKeys">{{ t('forms.peer.addWithKeys') }}</button>
+      <button
+        type="button"
+        class="ui-btn ui-btn--tinted"
+        :aria-disabled="busy"
+        :aria-describedby="listProblems.shown().length ? problemId : undefined"
+        :data-invalid="listProblems.shown().length ? '' : undefined"
+        @click="addWithKeys"
+      >
+        {{ t('forms.peer.addWithKeys') }}
+      </button>
       <button type="button" class="ui-btn" @click="add">{{ t('forms.peer.add') }}</button>
     </div>
     <p class="peers-error" aria-live="polite">{{ error ?? '' }}</p>
