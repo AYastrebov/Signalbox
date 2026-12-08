@@ -55,6 +55,9 @@ impl AcmeFetch {
 
     /// Other roots and deadline, for tests against a local server.
     pub fn with_roots(roots: RootCertStore, timeout: Duration) -> AcmeFetch {
+        // Deprecated for having no post-quantum algorithms. The hub has no
+        // other provider (AGENTS.md).
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut tls = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
