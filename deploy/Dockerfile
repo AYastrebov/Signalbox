@@ -3,7 +3,7 @@
 # Build from the repo root:  docker build -f deploy/Dockerfile .
 # Dependabot keeps the base images' digests current.
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS base
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS base
 
 # --- 1. frontend ---------------------------------------------------------
 FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS frontend
