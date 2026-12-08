@@ -59,6 +59,33 @@
       "noneHelp": "With none chosen, they can’t connect.",
       "only": "Only through {listeners}",
       "none": "No listener chosen"
+    },
+    "usage": {
+      "title": "Usage of {name}",
+      "none": "No traffic in 30 days",
+      "period30": "30 days",
+      "named": "Usage of {name}, 30 days: {down} downloaded, {up} uploaded",
+      "namedNone": "Usage of {name}: no traffic in 30 days",
+      "uncounted": "This build of shoes doesn't count what users move, so there is no usage to show.",
+      "loadError": "Couldn't load the usage: {message}",
+      "period": "Period",
+      "range": {
+        "day": "24 hours",
+        "week": "7 days",
+        "month": "30 days",
+        "year": "1 year"
+      },
+      "download": "Download",
+      "upload": "Upload",
+      "chart": "Traffic over time",
+      "help": "Arrow keys go through the chart; Escape goes back to the whole period.",
+      "spoken": "{when}: {down} downloaded, {up} uploaded",
+      "peak": "Peak {size}",
+      "nothing": "No traffic",
+      "now": "now",
+      "listeners": "By listener",
+      "unshared": "No longer shared",
+      "close": "Close"
     }
   }
 }

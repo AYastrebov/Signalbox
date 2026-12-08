@@ -22,6 +22,7 @@ use hyper::body::Incoming;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
+use serde::de::DeserializeOwned;
 use tokio_tungstenite::tungstenite;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
@@ -521,7 +522,7 @@ impl Controller {
     }
 
     /// `GET <path>`, as JSON.
-    pub async fn get_json(&self, path: &str) -> Result<serde_json::Value, ApiError> {
+    pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
         let res = self.send(Method::GET, path).await?;
         let body = Limited::new(res.into_body(), CONTROLLER_JSON_LIMIT);
         let bytes = tokio::time::timeout(self.http.response_timeout, body.collect())
@@ -529,8 +530,9 @@ impl Controller {
             .map_err(|_| ApiError::GatewayTimeout(TIMED_OUT.into()))?
             .map_err(|_| ApiError::Upstream("The controller's answer was too large".into()))?
             .to_bytes();
-        serde_json::from_slice(&bytes)
-            .map_err(|_| ApiError::Upstream("The controller's answer wasn't JSON".into()))
+        serde_json::from_slice(&bytes).map_err(|_| {
+            ApiError::Upstream("The controller's answer wasn't what the hub expects".into())
+        })
     }
 
     /// `DELETE <path>`.

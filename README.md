@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Listeners have share links, AmneziaWG listeners have clients with QR codes, and there is an API with an MCP server. People get access of their own as users; counting what each one uses comes next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Listeners have share links, AmneziaWG listeners have clients with QR codes, and there is an API with an MCP server. People get access of their own as users, and the panel shows how much each one uses. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -184,6 +184,8 @@ A **user** is a person with access of their own. **Share with users…**, in a l
 
 - **A WireGuard or AmneziaWG listener** takes users as clients, all on its one port, each config for one device. The clients it has can become users, and keep the configs they have.
 - **Any other listener** is copied for each user, with a password and a port of their own. You choose the range of ports, and open it in the server's firewall. While the listener is shared it doesn't run itself, so links you gave out before stop working.
+
+**Usage:** each person's row shows what they downloaded and uploaded in the last 30 days. Open it for the last day, week or year, and for how much went through each listener. The hub keeps a year of it.
 
 Users aren't part of the config's history. Changing one makes no revision, and restoring a revision neither brings back a deleted user nor removes one.
 

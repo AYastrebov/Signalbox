@@ -118,7 +118,7 @@ fn unprocessable(message: &str) -> Error {
     Error::Unprocessable(message.into())
 }
 
-fn name_of(entry: &Value) -> Option<String> {
+pub(super) fn name_of(entry: &Value) -> Option<String> {
     own_names(entry).into_iter().next().map(|(_, n)| n)
 }
 

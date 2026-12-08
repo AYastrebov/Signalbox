@@ -58,6 +58,10 @@ export type User = Hub.User
 export type UserList = Hub.UserList
 /** A listener shared with users. */
 export type SharedListener = Hub.SharedListener
+/** What users moved (stage 2). */
+export type Usage = Hub.Usage
+export type UserUsage = Hub.UserUsage
+export type Traffic = Hub.Traffic
 /** Sharing a listener with users, or stopping. */
 export type Sharing = Hub.SharingBody
 

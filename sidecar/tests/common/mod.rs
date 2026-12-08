@@ -177,6 +177,7 @@ async fn ctx_full(
         pipeline: pipeline.clone(),
         login_limiter: Arc::new(LoginLimiter::default()),
         token_limiter: Default::default(),
+        uncounted: Default::default(),
         http,
         session_recheck: recheck,
         generate_timeout,

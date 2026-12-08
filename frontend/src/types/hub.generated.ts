@@ -241,6 +241,14 @@ export interface Link {
   uri: string
 }
 
+/** What a user moved through one listener. */
+export interface ListenerUsage {
+  /** The listener's panel row; absent for those that aren't shared any more, together. */
+  id?: number
+  name?: string
+  traffic: Traffic
+}
+
 export interface LoginBody {
   password: string
   username: string
@@ -447,6 +455,14 @@ export interface TokenRow {
   scope: Scope
 }
 
+/** Bytes moved. */
+export interface Traffic {
+  /** To the user. */
+  download: number
+  /** From the user. */
+  upload: number
+}
+
 export interface Unsupported {
   label: string
   /** shoes' protocol type, as written. */
@@ -457,6 +473,17 @@ export interface Unsupported {
    * `bad_key`, `no_credential`, `client_key_unknown`.
    */
   reason: string
+}
+
+export interface Usage {
+  /** Whether shoes counts users' traffic: not every build does. */
+  counted: boolean
+  /** When the first point begins, in Unix seconds. */
+  from: number
+  /** How long a point is, in seconds. */
+  step: number
+  /** Oldest first; those who moved nothing are left out. */
+  users: UserUsage[]
 }
 
 export interface User {
@@ -527,6 +554,17 @@ export interface UserListener {
 export interface UserPorts {
   first: number
   last: number
+}
+
+/** What a user moved. */
+export interface UserUsage {
+  id: string
+  /** The most used first. */
+  listeners: ListenerUsage[]
+  name: string
+  /** For each part of the time asked for, in order. */
+  points: Traffic[]
+  total: Traffic
 }
 
 /** Whether shoes runs the users (spec 31) as they are. */

@@ -9,6 +9,7 @@ import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
 import UserDialog from '../components/users/UserDialog.vue'
 import UserRow, { type UserAction } from '../components/users/UserRow.vue'
 import { mayBeSelfSigned } from '../components/listeners/listener-info'
+import { useHubUsage } from '../composables/useHubUsage'
 import { useHubEntries } from '../composables/useHubEntries'
 import { detailsOf, useHubUsers, type UserDetails } from '../composables/useHubUsers'
 import { useSessionStore } from '../stores/session'
@@ -21,6 +22,17 @@ const { list, error, add, update, rotate, remove } = useHubUsers()
 const running = computed(() => new Set(list.value?.listeners.filter((l) => l.enabled).map((l) => l.id)))
 const leftOut = computed(() => list.value?.listeners.filter((l) => l.left_out) ?? [])
 const canShare = computed(() => session.features.includes('forms-listeners'))
+
+// ── What they moved ──
+const { usage } = useHubUsage(() => (session.features.includes('user-usage') ? { range: 'month' } : null))
+const usageOf = computed(() => new Map(usage.value?.users.map((u) => [u.id, u])))
+const UsageDialog = defineAsyncComponent(() => import('../components/users/UsageDialog.vue'))
+const usageUsed = shallowRef(false)
+const usageShown = shallowRef<User | null>(null)
+function showUsage(user: User) {
+  usageUsed.value = true
+  usageShown.value = user
+}
 
 // ── Add and change ──
 const dialog = shallowRef<{ user: User | null } | null>(null)
@@ -109,8 +121,9 @@ function act(action: UserAction, user: User) {
       </template>
       <p v-if="!list.users.length" class="users-empty" data-test="users-empty">{{ t('users.empty') }}</p>
       <ul v-else class="users" :aria-label="t('users.listLabel')">
-        <UserRow v-for="u in list.users" :key="u.id" :user="u" :listeners="list.listeners" :running="running" :busy="busy === u.id" @action="act($event, u)" @show="show(u, $event)" />
+        <UserRow v-for="u in list.users" :key="u.id" :user="u" :listeners="list.listeners" :running="running" :busy="busy === u.id" :usage="usage?.counted ? (usageOf.get(u.id) ?? null) : undefined" @usage="showUsage(u)" @action="act($event, u)" @show="show(u, $event)" />
       </ul>
+      <p v-if="usage?.counted === false && list.users.length" class="users-empty users-uncounted" data-test="users-uncounted">{{ t('users.usage.uncounted') }}</p>
       <!-- Always in the page, so the announcement is heard when the text changes. -->
       <p class="users-pending" role="status" aria-live="polite" data-test="users-pending">{{ list.apply.state === 'pending' ? t('users.pending') : '' }}</p>
     </DataCard>
@@ -125,6 +138,7 @@ function act(action: UserAction, user: User) {
       :self-signed="selfSigned"
       @close="sharing = null"
     />
+    <UsageDialog v-if="usageUsed" :open="!!usageShown" :user="usageShown" @close="usageShown = null" />
     <ConfirmDestructive
       :open="!!asked"
       :title="asked?.what === 'rotate' ? t('users.confirm.rotate') : t('users.confirm.delete')"
@@ -195,5 +209,9 @@ function act(action: UserAction, user: User) {
   margin: 0;
   font-size: 0.85rem;
   color: var(--text-secondary);
+}
+
+.users-uncounted {
+  margin-top: 14px;
 }
 </style>

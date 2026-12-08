@@ -2854,6 +2854,113 @@
         ]
       }
     },
+    "/api/v1/usage": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "What users moved, from when the hub began to count it.",
+        "operationId": "usage",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "path",
+            "description": "When to begin, in Unix seconds.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "description": "How long a point is, in seconds: a multiple of 60. Usage is kept by the\nhour for a year, and by the minute, which any other multiple than of\n3600 needs, for a week.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "points",
+            "in": "path",
+            "description": "How many points (1 to 400).",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "description": "One user's alone.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What each user moved in that time, by point and by listener",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad time, step or number of points",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -4260,6 +4367,27 @@
           }
         }
       },
+      "ListenerUsage": {
+        "type": "object",
+        "description": "What a user moved through one listener.",
+        "required": [
+          "traffic"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The listener's panel row; absent for those that aren't shared any more, together.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "traffic": {
+            "$ref": "#/components/schemas/Traffic"
+          }
+        }
+      },
       "LoginBody": {
         "type": "object",
         "required": [
@@ -4908,6 +5036,28 @@
           }
         }
       },
+      "Traffic": {
+        "type": "object",
+        "description": "Bytes moved.",
+        "required": [
+          "upload",
+          "download"
+        ],
+        "properties": {
+          "download": {
+            "type": "integer",
+            "format": "int64",
+            "description": "To the user.",
+            "minimum": 0
+          },
+          "upload": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From the user.",
+            "minimum": 0
+          }
+        }
+      },
       "Unsupported": {
         "type": "object",
         "required": [
@@ -4926,6 +5076,39 @@
           "reason": {
             "type": "string",
             "description": "A stable code the panel words: `no_link_format`, `needs_tls`,\n`vless_encryption`, `reality_mldsa65`, `trojan_shadowsocks`,\n`bad_key`, `no_credential`, `client_key_unknown`."
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "required": [
+          "counted",
+          "from",
+          "step",
+          "users"
+        ],
+        "properties": {
+          "counted": {
+            "type": "boolean",
+            "description": "Whether shoes counts users' traffic: not every build does."
+          },
+          "from": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the first point begins, in Unix seconds."
+          },
+          "step": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long a point is, in seconds.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserUsage"
+            },
+            "description": "Oldest first; those who moved nothing are left out."
           }
         }
       },
@@ -5121,6 +5304,42 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "UserUsage": {
+        "type": "object",
+        "description": "What a user moved.",
+        "required": [
+          "id",
+          "name",
+          "total",
+          "points",
+          "listeners"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListenerUsage"
+            },
+            "description": "The most used first."
+          },
+          "name": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Traffic"
+            },
+            "description": "For each part of the time asked for, in order."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Traffic"
           }
         }
       },

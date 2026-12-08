@@ -4,7 +4,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
-import type { SharedListener, User } from '../../types/hub'
+import { useSettingsStore } from '../../stores/settings'
+import type { SharedListener, User, UserUsage } from '../../types/hub'
+import { formatBytes } from '../../utils/format'
+import UsageAmount from './UsageAmount.vue'
+import UsageChart from './UsageChart.vue'
 import { expiryDay } from './expiry'
 
 export type UserAction = 'edit' | 'toggle' | 'rotate' | 'delete'
@@ -15,9 +19,19 @@ const props = defineProps<{
   /** The shared listeners that run. */
   running: ReadonlySet<number>
   busy: boolean
+  /** What they moved in 30 days: null when nothing, absent when that isn't known. */
+  usage?: UserUsage | null
 }>()
-const emit = defineEmits<{ action: [UserAction]; show: [listener: number] }>()
+const emit = defineEmits<{ action: [UserAction]; show: [listener: number]; usage: [] }>()
 const { t, locale } = useI18n()
+const settings = useSettingsStore()
+
+const usageNamed = computed(() => {
+  const { name } = props.user
+  if (!props.usage) return t('users.usage.namedNone', { name })
+  const { upload, download } = props.usage.total
+  return t('users.usage.named', { name, down: formatBytes(download, settings.byteUnits), up: formatBytes(upload, settings.byteUnits) })
+})
 
 const ends = computed(() => {
   const at = props.user.expires_at
@@ -66,6 +80,14 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
     </div>
     <p v-if="user.note" class="user-note" data-test="user-note">{{ user.note }}</p>
     <p v-if="narrowed" class="user-hint" data-test="user-access">{{ narrowed }}</p>
+    <button v-if="usage !== undefined" type="button" class="user-usage" :aria-label="usageNamed" data-test="user-usage" @click="emit('usage')">
+      <template v-if="usage">
+        <UsageChart small :points="usage.points" />
+        <UsageAmount :traffic="usage.total" />
+        <span>{{ t('users.usage.period30') }}</span>
+      </template>
+      <span v-else>{{ t('users.usage.none') }}</span>
+    </button>
     <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
     <div class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
       <button
@@ -163,10 +185,41 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
   color: var(--text-muted);
 }
 
+.user-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px 12px;
+  min-height: 32px;
+  max-width: 100%;
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.user-usage:hover {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
 .user-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .user-usage {
+    min-height: 44px;
+  }
 }
 </style>

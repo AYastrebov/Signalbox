@@ -50,7 +50,7 @@ async function settle() {
   await flushPromises()
 }
 async function mountView() {
-  useSessionStore().features = ['forms-listeners', 'users']
+  useSessionStore().features = ['forms-listeners', 'users', 'user-usage']
   const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } } } })
   await settle()
   return w
@@ -316,5 +316,95 @@ describe('UsersView', () => {
     await w.get('[data-test="users-add"]').trigger('click')
     await settle()
     expect(w.find('[data-test="user-everywhere"]').exists()).toBe(false)
+  })
+
+  describe('usage', () => {
+    const traffic = (download: number) => ({ upload: download / 10, download })
+    /** The hub's answers to `/usage`, by the number of points asked for. */
+    const answer = (users: (points: number, user: string | null) => unknown[], counted = true) =>
+      hub.fetch.mockImplementation((p: string, i?: RequestInit) => {
+        if (!p.startsWith('/usage?')) return mockHubFetch(p, i)
+        const q = new URLSearchParams(p.slice(7))
+        return Promise.resolve(new Response(JSON.stringify({ counted, from: Number(q.get('from')), step: Number(q.get('step')), users: users(Number(q.get('points')), q.get('user')) })))
+      })
+    const moved = (id: string, points: number, total = 5 * 1024 ** 3) => ({
+      id,
+      name: 'Anna',
+      total: traffic(total),
+      points: Array.from({ length: points }, (_, i) => traffic(i === points - 1 ? total : 0)),
+      listeners: [
+        { id: 1, name: 'home', traffic: traffic(total) },
+        { traffic: traffic(0) },
+      ],
+    })
+
+    it('shows what each user moved in 30 days', async () => {
+      await shared('home', 30)
+      const anna = await person('Anna')
+      await person('Boris')
+      answer((points) => [moved(anna.id, points)])
+      const w = await mountView()
+      const of = rowOf(w, 'Anna').get('[data-test="user-usage"]')
+      expect(of.text()).toContain('5.0 GiB')
+      expect(of.text()).toContain('512.0 MiB')
+      expect(of.attributes('aria-label')).toBe('Usage of Anna, 30 days: 5.0 GiB downloaded, 512.0 MiB uploaded')
+      expect(rowOf(w, 'Boris').get('[data-test="user-usage"]').text()).toBe('No traffic in 30 days')
+    })
+
+    it('shows one user’s over time and by listener', async () => {
+      await shared('home', 30)
+      const anna = await person('Anna')
+      answer((points, user) => (user && points === 24 ? [] : [moved(anna.id, points)]))
+      const w = await mountView()
+      await rowOf(w, 'Anna').get('[data-test="user-usage"]').trigger('click')
+      await settle()
+      const dialog = w.get('.usage-dialog')
+      expect(dialog.get('h2').text()).toBe('Usage of Anna')
+      expect(dialog.get('[data-test="usage-download"]').text()).toBe('5.0 GiB')
+      expect(dialog.findAll('[data-test="usage-listener"]').map((l) => l.get('span').text())).toEqual(['home', 'No longer shared'])
+      expect(hub.fetch.mock.lastCall![0]).toContain(`&points=30&user=${anna.id}`)
+
+      // A point of the chart, by keys.
+      const chart = dialog.get('[data-test="usage-chart"]')
+      expect(chart.attributes('aria-valuetext')).toBe('30 days: 5.0 GiB downloaded, 512.0 MiB uploaded')
+      await chart.trigger('keydown', { key: 'End' })
+      expect(chart.attributes('aria-valuenow')).toBe('29')
+      const today = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', weekday: 'short' }).format(new Date())
+      expect(dialog.get('[data-test="usage-readout"]').text()).toContain(today)
+      await chart.trigger('keydown', { key: 'ArrowLeft' })
+      expect(dialog.get('[data-test="usage-readout"]').text()).toContain('0 B')
+      await chart.trigger('keydown', { key: 'Escape' })
+      expect(dialog.get('[data-test="usage-readout"]').text()).toBe('Peak 5.0 GiB')
+
+      // Another period, with nothing in it.
+      await dialog.get('[data-test="usage-day"]').trigger('click')
+      await settle()
+      expect(dialog.get('[data-test="usage-day"]').attributes('aria-pressed')).toBe('true')
+      expect(dialog.get('[data-test="usage-download"]').text()).toBe('0 B')
+      expect(dialog.get('[data-test="usage-readout"]').text()).toBe('No traffic')
+      expect(dialog.find('[data-test="usage-listener"]').exists()).toBe(false)
+    })
+
+    it('says so when shoes doesn’t count, and asks nothing of a hub that can’t say', async () => {
+      await shared('home', 30)
+      await person('Anna')
+      answer(() => [], false)
+      const w = await mountView()
+      expect(w.find('[data-test="users-uncounted"]').exists()).toBe(true)
+      expect(w.find('[data-test="user-usage"]').exists()).toBe(false)
+      w.unmount()
+      hub.fetch.mockClear()
+      useSessionStore().features = ['users']
+      mount(UsersView, { global: { stubs: { RouterLink: true } } })
+      await settle()
+      expect(hub.fetch.mock.calls.some(([p]) => p.startsWith('/usage'))).toBe(false)
+    })
+
+    it('has the mock hub’s numbers', async () => {
+      await shared('home', 30)
+      await person('Anna')
+      const w = await mountView()
+      expect(rowOf(w, 'Anna').get('[data-test="user-usage"]').text()).toMatch(/GiB|MiB/)
+    })
   })
 })
