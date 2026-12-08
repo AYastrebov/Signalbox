@@ -57,6 +57,7 @@ async fn seed(c: &Ctx, custom: &str, managed: Vec<ManagedEntry>) -> i64 {
 
 fn row(id: u32, entry: Value) -> ManagedEntry {
     ManagedEntry {
+        user_ports: None,
         users: None,
         id,
         enabled: true,

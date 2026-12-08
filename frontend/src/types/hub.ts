@@ -56,6 +56,8 @@ export type PreparedClient = Omit<Hub.PreparedClient, 'entry'> & { entry: Record
 /** A person with access to every shared listener (spec 31). */
 export type User = Hub.User
 export type UserList = Hub.UserList
+/** A listener shared with users. */
+export type SharedListener = Hub.SharedListener
 /** Sharing a listener with users, or stopping. */
 export type Sharing = Hub.SharingBody
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import type { User, UserList } from '../../types/hub'
+import type { Sharing, User, UserList } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
@@ -28,14 +28,17 @@ const listener = (name: string, net: number) => ({
   protocol: { type: 'wireguard', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: [`10.${net}.0.1/24`], peers: [] },
   rules: ['allow-all-direct'],
 })
+const socks = (name: string, port: number) => ({ name, address: `0.0.0.0:${port}`, protocol: { type: 'socks', username: 'u', password: 'p' } })
 let live = 0
 /** A listener shared with users; its row's id. */
-async function shared(name: string, net: number): Promise<number> {
-  const added = await call('/entries', 'POST', { entry: listener(name, net) }, { 'If-Match': `"${live}"` })
+const shared = (name: string, net: number) => share(listener(name, net), { shared: true })
+async function share(entry: { name: string }, sharing: Sharing): Promise<number> {
+  const name = entry.name
+  const added = await call('/entries', 'POST', { entry }, { 'If-Match': `"${live}"` })
   live = (await added.json()).revision.id
   const list = await (await call('/entries')).json()
   const id = list.rows.find((r: { name?: string }) => r.name === name).id
-  const res = await call(`/entries/${id}/users`, 'POST', { shared: true }, { 'If-Match': `"${live}"` })
+  const res = await call(`/entries/${id}/users`, 'POST', sharing, { 'If-Match': `"${live}"` })
   live = (await res.json()).revision.id
   return id
 }
@@ -189,7 +192,7 @@ describe('UsersView', () => {
     }
     await chooseRowAction(rowOf(w, 'Anna'), 'rotate')
     await settle()
-    expect(w.get('.confirm-dialog').text()).toContain('stops working at once')
+    expect(w.get('.confirm-dialog').text()).toContain('stop working at once')
     await confirm('Bob')
     expect((await userNamed('Anna')).listeners[0].public_key).toBe(before)
     await confirm('Anna')
@@ -233,5 +236,85 @@ describe('UsersView', () => {
     expect(rowOf(w, 'Anna').get('[data-test="user-show"]').attributes('disabled')).toBeDefined()
     expect(rowOf(w, 'Bob').find('[data-test="user-show"]').exists()).toBe(false)
     expect(rowOf(w, 'Bob').text()).toContain('the hub doesn’t have their key'.replace('’', "'"))
+  })
+
+  it('shows a link where each user has a port of their own', async () => {
+    await share(socks('proxy', 1080), { shared: true, ports: { first: 21000, last: 21001 } })
+    const w = await mountView()
+    await w.get('[data-test="users-add"]').trigger('click')
+    await settle()
+    await fill(w, { 'user-name': 'anna' })
+    const uri = () => (w.get('[data-test="share-uri"]').element as HTMLInputElement).value
+    expect(w.get('.share-title').text()).toBe('Link for anna')
+    expect(w.get('.share-note').text()).toContain('as this user')
+    expect(uri()).toContain('@vpn.example.com:21000')
+    expect(uri()).not.toContain(':p@')
+    // No certificate, so nothing to skip the check of.
+    expect(w.find('[data-test="share-insecure"]').exists()).toBe(false)
+    await w.get('[data-test="share-close"]').trigger('click')
+    expect(rowOf(w, 'anna').get('[data-test="user-show"]').text()).toBe('Show link')
+    const was = (await userNamed('anna')).listeners[0]
+    expect(was).toMatchObject({ port: 21000, has_config: true })
+
+    // The ports run out.
+    await person('boris')
+    await person('vera')
+    const again = await mountView()
+    expect(again.get('[data-test="users-left-out"]').text()).toContain('1 user has no access through proxy: it has no ports left')
+    expect(rowOf(again, 'vera').find('[data-test="user-show"]').exists()).toBe(false)
+  })
+
+  it('offers to skip the check of a self-signed certificate in a link', async () => {
+    const tls = { name: 'trojan', address: '0.0.0.0:443', protocol: { type: 'tls', default_tls_target: { cert: 'c', key: 'k', protocol: { type: 'trojan', password: 'p' } } } }
+    await share(tls, { shared: true, ports: { first: 21000, last: 21009 } })
+    await person('anna')
+    const w = await mountView()
+    await rowOf(w, 'anna').get('[data-test="user-show"]').trigger('click')
+    await settle()
+    expect(w.find('[data-test="share-insecure"]').exists()).toBe(true)
+  })
+
+  it('narrows a user to some listeners, and keeps that through other changes', async () => {
+    const home = await shared('home', 20)
+    const work = await share(socks('work', 1080), { shared: true, ports: { first: 21000, last: 21009 } })
+    await person('anna')
+    const w = await mountView()
+    const names = () => rowOf(w, 'anna').findAll('[data-test="user-show"]').map((b) => b.text())
+    expect(names()).toEqual(['Config for home', 'Link for work'])
+    expect(rowOf(w, 'anna').find('[data-test="user-access"]').exists()).toBe(false)
+
+    const edit = async () => {
+      await rowOf(w, 'anna').get('[data-test="user-edit"]').trigger('click')
+      await settle()
+    }
+    await edit()
+    expect((w.get('[data-test="user-everywhere"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-test="user-listener"]').exists()).toBe(false)
+    await w.get('[data-test="user-narrowed"]').setValue(true)
+    const boxes = w.findAll('[data-test="user-listener"]')
+    expect(boxes.map((b) => (b.element as HTMLInputElement).checked)).toEqual([true, true])
+    await boxes[0].setValue(false)
+    await fill(w, {})
+    expect((await userNamed('anna')).access).toEqual([work])
+    expect(names()).toEqual(['Show link'])
+    expect(rowOf(w, 'anna').get('[data-test="user-access"]').text()).toBe('Only through work')
+
+    await chooseRowAction(rowOf(w, 'anna'), 'toggle')
+    await settle()
+    expect(await userNamed('anna')).toMatchObject({ access: [work], enabled: false })
+
+    await edit()
+    await w.get('[data-test="user-everywhere"]').setValue(true)
+    await fill(w, {})
+    expect((await userNamed('anna')).access).toBeNull()
+    expect((await userNamed('anna')).listeners.map((l) => l.id)).toEqual([home, work])
+  })
+
+  it('asks about listeners only when there are several', async () => {
+    await shared('home', 20)
+    const w = await mountView()
+    await w.get('[data-test="users-add"]').trigger('click')
+    await settle()
+    expect(w.find('[data-test="user-everywhere"]').exists()).toBe(false)
   })
 })

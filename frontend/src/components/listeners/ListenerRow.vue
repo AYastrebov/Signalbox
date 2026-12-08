@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
 import { listenerMenuItems, type ListenerMenuAction } from '../config/row-menu'
+import { sharedBy } from '../../forms/user-sharing'
 import { isWireguardListener } from '../../forms/wireguard-clients'
 import type { EntryRow } from '../../types/hub'
 
@@ -30,7 +31,7 @@ export interface ListenerItem {
 
 export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft' | 'share' | 'clients' | 'users'
 
-const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean; /** The hub keeps WireGuard clients (`wireguard-clients`). */ clients?: boolean; /** The hub has users (`users`): a WireGuard row can be shared with them. */ users?: boolean }>()
+const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean; /** The hub keeps WireGuard clients (`wireguard-clients`). */ clients?: boolean; /** The hub has users (`users`): a row can be shared with them. */ users?: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction] }>()
 const { t } = useI18n()
 
@@ -38,8 +39,10 @@ const row = computed(() => props.item.row)
 const panel = computed(() => row.value.source === 'panel')
 const disabled = computed(() => panel.value && row.value.enabled === false)
 const clients = computed(() => !!props.clients && isWireguardListener(row.value.entry))
-const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value)
-const users = computed(() => (props.users && panel.value && isWireguardListener(row.value.entry) ? (row.value.users === undefined ? 'unshared' : 'shared') : null))
+/** Its users' ports: they have copies of it, and it doesn't run itself. */
+const ports = computed(() => row.value.user_ports)
+const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value && !ports.value)
+const users = computed(() => (!props.users || !panel.value ? null : row.value.users !== undefined ? 'shared' : sharedBy(row.value.entry) ? 'unshared' : null))
 const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: share.value, users: users.value }))
 const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
 </script>
@@ -57,7 +60,8 @@ const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
     <!-- An unnamed listener's name is already its address and layers. -->
     <p v-if="item.layers || item.address || row.users !== undefined" class="listener-meta">
       <span v-if="item.layers && item.named" class="listener-layers" data-test="listener-layers">{{ item.layers }}</span>
-      <span v-if="item.address && item.named" class="listener-address">{{ item.address }}</span>
+      <span v-if="ports" class="listener-address" data-test="listener-ports">{{ t('listeners.users.portRange', { ...ports }) }}</span>
+      <span v-else-if="item.address && item.named" class="listener-address">{{ item.address }}</span>
       <span v-if="!disabled && row.kind === 'server'" class="listener-conns">{{ t('listeners.connections', { n: item.connections }, item.connections) }}</span>
       <span v-if="row.users !== undefined" class="listener-users" data-test="listener-users">{{ t('listeners.users.count', { n: row.users }, row.users) }}</span>
     </p>

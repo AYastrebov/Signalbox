@@ -2255,7 +2255,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Shares a WireGuard or AmneziaWG listener with users, or stops.",
+        "summary": "Shares a listener with users, or stops. Users are peers of a WireGuard\nlistener; of any other each gets a copy, on a port of their own.",
         "operationId": "set_shared",
         "parameters": [
           {
@@ -2361,7 +2361,7 @@
             }
           },
           "422": {
-            "description": "Not a WireGuard listener, or the desired state doesn't check",
+            "description": "Not a listener that can be shared, bad ports, or the desired state doesn't check",
             "content": {
               "application/json": {
                 "schema": {
@@ -2910,7 +2910,7 @@
         },
         "responses": {
           "201": {
-            "description": "Added, with access to every shared listener. shoes reloads in a few seconds.",
+            "description": "Added. shoes reloads in a few seconds.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2940,7 +2940,7 @@
             }
           },
           "422": {
-            "description": "A bad or taken name, or an expiry that has passed",
+            "description": "A bad or taken name, an expiry that has passed, or a listener that isn't shared",
             "content": {
               "application/json": {
                 "schema": {
@@ -2991,7 +2991,7 @@
         },
         "responses": {
           "200": {
-            "description": "Changed to this. Turning someone off takes effect at once.",
+            "description": "Changed to this. Taking access away takes effect at once.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3031,7 +3031,7 @@
             }
           },
           "422": {
-            "description": "A bad or taken name, or an expiry that has passed",
+            "description": "A bad or taken name, an expiry that has passed, or a listener that isn't shared",
             "content": {
               "application/json": {
                 "schema": {
@@ -3134,7 +3134,7 @@
         ],
         "responses": {
           "200": {
-            "description": "New keys on every listener; the old ones stop working at once",
+            "description": "New keys and passwords on every listener; the old ones stop working at once",
             "content": {
               "application/json": {
                 "schema": {
@@ -3866,6 +3866,10 @@
           "type": {
             "type": "string"
           },
+          "user_ports": {
+            "$ref": "#/components/schemas/UserPorts",
+            "description": "The ports for users' copies of it, when it is shared that way."
+          },
           "users": {
             "type": "integer",
             "description": "How many users have access to it now; absent unless it is shared with\nusers.",
@@ -4295,6 +4299,10 @@
           "note": {
             "type": "string"
           },
+          "user_ports": {
+            "$ref": "#/components/schemas/UserPorts",
+            "description": "The ports for users' copies of it, when it isn't WireGuard's."
+          },
           "users": {
             "type": "string",
             "description": "Set on a listener shared with users (spec 31): a random id, under\nwhich the hub keeps what each user has on it."
@@ -4722,7 +4730,8 @@
         "description": "A listener shared with users.",
         "required": [
           "id",
-          "enabled"
+          "enabled",
+          "left_out"
         ],
         "properties": {
           "enabled": {
@@ -4734,8 +4743,17 @@
             "description": "Its panel row.",
             "minimum": 0
           },
+          "left_out": {
+            "type": "integer",
+            "description": "How many users have no access to it because it has no port, or no\naddress, left for them.",
+            "minimum": 0
+          },
           "name": {
             "type": "string"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/UserPorts",
+            "description": "The ports for users; absent for a WireGuard listener."
           }
         }
       },
@@ -4750,7 +4768,18 @@
             "items": {
               "type": "string"
             },
-            "description": "Its clients (their public keys) to make users of, with the keys they have."
+            "description": "A WireGuard listener's clients (their public keys) to make users of, with the keys they have."
+          },
+          "ports": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserPorts",
+                "description": "The ports for users' copies of any other listener; without it, the ones it has."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reload_grace": {
             "type": "boolean",
@@ -4909,9 +4938,22 @@
           "enabled",
           "expires_at",
           "created_at",
+          "access",
           "listeners"
         ],
         "properties": {
+          "access": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The shared listeners they may use (panel rows); `null` for every one,\nlater ones too."
+          },
           "created_at": {
             "type": "integer",
             "format": "int64"
@@ -4954,6 +4996,18 @@
           "name"
         ],
         "properties": {
+          "access": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "The shared listeners (panel rows) they may use; without it every one,\nlater ones too."
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -5011,10 +5065,9 @@
       },
       "UserListener": {
         "type": "object",
-        "description": "What a user has on a shared listener.",
+        "description": "What a user has on a shared listener: a WireGuard key and addresses, or a\nport.",
         "required": [
           "id",
-          "public_key",
           "addresses",
           "has_config"
         ],
@@ -5024,11 +5077,11 @@
             "items": {
               "type": "string"
             },
-            "description": "Their addresses inside the tunnel."
+            "description": "Their addresses inside the WireGuard tunnel."
           },
           "has_config": {
             "type": "boolean",
-            "description": "The hub keeps their private key, so Share has their config."
+            "description": "Share has their link or config. It hasn't when the hub doesn't know\ntheir WireGuard private key."
           },
           "id": {
             "type": "integer",
@@ -5039,8 +5092,35 @@
           "name": {
             "type": "string"
           },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The port of the copy of the listener that is theirs.",
+            "minimum": 0
+          },
           "public_key": {
-            "type": "string"
+            "type": "string",
+            "description": "Their WireGuard key."
+          }
+        }
+      },
+      "UserPorts": {
+        "type": "object",
+        "description": "A range of ports, both ends in it.",
+        "required": [
+          "first",
+          "last"
+        ],
+        "properties": {
+          "first": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

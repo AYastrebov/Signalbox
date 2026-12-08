@@ -6,6 +6,7 @@
 //! `cors_origins`, and the cookie and any client token must never reach it.
 
 use std::future::Future;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::body::HttpBody as _;
@@ -17,6 +18,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
+use hyper::body::Incoming;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
@@ -481,47 +483,60 @@ async fn relay(
     .await;
 }
 
-/// What a hub-side caller (an MCP tool) may read from one controller answer.
-const CONTROLLER_JSON_LIMIT: usize = 8 << 20;
+/// What a hub-side caller may read from one controller answer: shoes' own cap
+/// on `/connections`.
+const CONTROLLER_JSON_LIMIT: usize = 32 << 20;
 
-/// `GET <path>` on the controller with the hub's secret, as JSON. For tools
-/// inside the hub; the browser's requests go through [`controller`].
-pub(crate) async fn controller_get_json(
-    state: &AppState,
-    path: &str,
-) -> Result<serde_json::Value, ApiError> {
-    let req = axum::http::Request::builder()
-        .method(Method::GET)
-        .uri(format!("http://{}{path}", state.config.controller_addr))
-        .header(header::ACCEPT, "application/json")
-        .header(
-            header::AUTHORIZATION,
-            bearer(&state.config.controller_secret)?,
-        )
-        .body(Body::empty())
-        .map_err(|e| ApiError::Internal(e.into()))?;
-    let res =
-        match tokio::time::timeout(state.http.response_timeout, state.http.client.request(req))
-            .await
-        {
+/// The controller, for what the hub itself asks of it (an MCP tool, the
+/// cut-off); the browser's requests go through [`controller`].
+#[derive(Clone)]
+pub struct Controller {
+    pub http: HttpClient,
+    pub addr: SocketAddr,
+    pub secret: String,
+}
+
+impl Controller {
+    async fn send(&self, method: Method, path: &str) -> Result<Response<Incoming>, ApiError> {
+        let req = axum::http::Request::builder()
+            .method(method)
+            .uri(format!("http://{}{path}", self.addr))
+            .header(header::ACCEPT, "application/json")
+            .header(header::AUTHORIZATION, bearer(&self.secret)?)
+            .body(Body::empty())
+            .map_err(|e| ApiError::Internal(e.into()))?;
+        let sent = self.http.client.request(req);
+        let res = match tokio::time::timeout(self.http.response_timeout, sent).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => return Err(ApiError::Upstream(UNREACHABLE.into())),
             Err(_) => return Err(ApiError::GatewayTimeout(TIMED_OUT.into())),
         };
-    if !res.status().is_success() {
-        return Err(ApiError::Upstream(format!(
-            "The controller answered {}",
-            res.status()
-        )));
+        if !res.status().is_success() {
+            return Err(ApiError::Upstream(format!(
+                "The controller answered {}",
+                res.status()
+            )));
+        }
+        Ok(res)
     }
-    let body = Limited::new(res.into_body(), CONTROLLER_JSON_LIMIT);
-    let bytes = tokio::time::timeout(state.http.response_timeout, body.collect())
-        .await
-        .map_err(|_| ApiError::GatewayTimeout(TIMED_OUT.into()))?
-        .map_err(|_| ApiError::Upstream("The controller's answer was too large".into()))?
-        .to_bytes();
-    serde_json::from_slice(&bytes)
-        .map_err(|_| ApiError::Upstream("The controller's answer wasn't JSON".into()))
+
+    /// `GET <path>`, as JSON.
+    pub async fn get_json(&self, path: &str) -> Result<serde_json::Value, ApiError> {
+        let res = self.send(Method::GET, path).await?;
+        let body = Limited::new(res.into_body(), CONTROLLER_JSON_LIMIT);
+        let bytes = tokio::time::timeout(self.http.response_timeout, body.collect())
+            .await
+            .map_err(|_| ApiError::GatewayTimeout(TIMED_OUT.into()))?
+            .map_err(|_| ApiError::Upstream("The controller's answer was too large".into()))?
+            .to_bytes();
+        serde_json::from_slice(&bytes)
+            .map_err(|_| ApiError::Upstream("The controller's answer wasn't JSON".into()))
+    }
+
+    /// `DELETE <path>`.
+    pub async fn delete(&self, path: &str) -> Result<(), ApiError> {
+        self.send(Method::DELETE, path).await.map(drop)
+    }
 }
 
 #[cfg(test)]

@@ -1221,3 +1221,96 @@ describe('ListenersView: WireGuard clients', () => {
     expect(await rowMenu(rowNamed(w, 'awg'))).not.toContain('users')
   })
 })
+
+describe('A listener whose users have copies of it (spec 31)', () => {
+  const WITH_USERS = ['forms-listeners', 'forms-adopt', 'share-links', 'users']
+  const dialog = (w: W) => w.get('.lu-dialog')
+  const chunks = async () => {
+    await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+  }
+  async function openUsers(w: W, name: string) {
+    await chooseRowAction(rowNamed(w, name), 'users')
+    await chunks()
+  }
+  const entriesNow = async () => ((await (await mockHubFetch('/entries')).json()) as EntriesView).rows
+  const value = (w: W, test: string) => (dialog(w).get(`[data-test="${test}"]`).element as HTMLInputElement).value
+
+  it('is shared on ports of their own, moved to others and stopped', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    await hubWrite('/entries', 'POST', { entry: socks('b', 1080) })
+    await mockHubFetch('/users', { method: 'POST', body: JSON.stringify({ name: 'anna' }) })
+    frame.value = { connections: [{ metadata: { inboundName: 'a' } }, { metadata: { inboundName: 'b' } }] }
+    const w = await mountView(WITH_USERS)
+    await openUsers(w, 'a')
+    expect(dialog(w).text()).toContain('a copy of this listener')
+    expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('stops running')
+    expect(dialog(w).find('[data-test="lu-quic"]').exists()).toBe(false)
+    expect(dialog(w).find('[data-test="lu-convert"]').exists()).toBe(false)
+    // Its own port is among the first hundred, but won't be in use.
+    expect([value(w, 'lu-first'), value(w, 'lu-last')]).toEqual(['20000', '20099'])
+    expect(dialog(w).get('[data-test="lu-ports-help"]').text()).toBe("Room for 100 users. Open these ports for TCP in the server's firewall.")
+
+    const share = async () => {
+      await dialog(w).get('form').trigger('submit')
+      await chunks()
+    }
+    await dialog(w).get('[data-test="lu-last"]').setValue('1')
+    expect(dialog(w).get('[data-test="lu-ports-help"]').text()).toContain('the lower one first')
+    expect(dialog(w).get('[data-test="lu-share"]').attributes('aria-disabled')).toBe('true')
+    await share()
+    expect((await entriesNow())[0].users).toBeUndefined()
+    await dialog(w).get('[data-test="lu-last"]').setValue('20009')
+    await share()
+    expect(dialog(w).find('.lu').exists()).toBe(false)
+    expect((await entriesNow())[0]).toMatchObject({ users: 1, user_ports: { first: 20000, last: 20009 } })
+
+    const row = rowNamed(w, 'a')
+    expect(row.get('[data-test="listener-ports"]').text()).toBe('ports 20000–20009')
+    expect(row.get('[data-test="listener-users"]').text()).toBe('1 user')
+    expect(row.text()).not.toContain('0.0.0.0:20001')
+    expect(row.text()).toContain('1 connection')
+    // There is a link for each user, and none for the listener.
+    expect(await rowMenu(row)).not.toContain('share')
+    await row.get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(w.get('[data-test="form-shared"]').text()).toContain("aren't used")
+
+    // The next one's ports are after these.
+    await openUsers(w, 'b')
+    expect([value(w, 'lu-first'), value(w, 'lu-last')]).toEqual(['20100', '20199'])
+    await dialog(w).trigger('cancel')
+    await settle()
+
+    await openUsers(w, 'a')
+    expect(dialog(w).get('[data-test="lu-ports"]').attributes('aria-disabled')).toBe('true')
+    await dialog(w).get('[data-test="lu-first"]').setValue('30000')
+    await dialog(w).get('[data-test="lu-last"]').setValue('30009')
+    expect(dialog(w).text()).toContain('need a new link')
+    await share()
+    expect((await entriesNow())[0]).toMatchObject({ users: 1, user_ports: { first: 30000, last: 30009 } })
+
+    await openUsers(w, 'a')
+    for (let i = 0; i < 2; i++) {
+      await dialog(w).get('[data-test="lu-stop"]').trigger('click')
+      await chunks()
+    }
+    expect((await entriesNow())[0].users).toBeUndefined()
+    expect(rowNamed(w, 'a').text()).toContain('0.0.0.0:20001')
+  })
+
+  it('says what QUIC means for its users', async () => {
+    await hubWrite('/entries', 'POST', { entry: { name: 'hy', address: '0.0.0.0:443', protocol: { type: 'hysteria2', password: 'p' } } })
+    const w = await mountView(WITH_USERS)
+    await openUsers(w, 'hy')
+    expect(dialog(w).find('[data-test="lu-quic"]').exists()).toBe(true)
+    expect(dialog(w).get('[data-test="lu-ports-help"]').text()).toContain('for UDP')
+  })
+
+  it('isn’t one the hub can’t share', async () => {
+    await hubWrite('/entries', 'POST', { entry: { name: 'mix', address: '0.0.0.0:1080', protocol: { type: 'mixed' } } })
+    const w = await mountView(WITH_USERS)
+    expect(await rowMenu(rowNamed(w, 'mix'))).not.toContain('users')
+  })
+})

@@ -26,6 +26,32 @@ pub struct ManagedEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub users: Option<String>,
+    /// The ports for users' copies of it, when it isn't WireGuard's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub user_ports: Option<UserPorts>,
+}
+
+/// A range of ports, both ends in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UserPorts {
+    pub first: u16,
+    pub last: u16,
+}
+
+impl UserPorts {
+    pub fn count(self) -> u16 {
+        self.last.saturating_sub(self.first).saturating_add(1)
+    }
+
+    /// Port `n` of them, from 0.
+    pub fn port(self, n: u16) -> Option<u16> {
+        self.first.checked_add(n).filter(|p| *p <= self.last)
+    }
+
+    pub fn overlaps(self, other: UserPorts) -> bool {
+        self.first <= other.last && other.first <= self.last
+    }
 }
 
 /// Render the enabled rows, in order, each preceded by `# managed: <id>`.
@@ -257,6 +283,25 @@ pub fn odd_anchors_by_item(text: &str) -> Vec<Option<String>> {
             odd_anchor(&lines[from.min(to)..to].concat())
         })
         .collect()
+}
+
+/// The items of a YAML list, as JSON; an item JSON can't hold, or whose
+/// anchors libyaml would read differently, is `null` (it can't be adopted).
+/// Text that isn't a list yields nothing.
+pub fn yaml_items(text: &str) -> Vec<Value> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let odd = odd_anchors_by_item(text);
+    match load_yaml(text).as_deref() {
+        Ok([YamlOwned::Sequence(items), ..]) => items
+            .iter()
+            .enumerate()
+            .map(|(n, i)| match odd.get(n) {
+                Some(Some(_)) => Value::Null,
+                _ => yaml_to_json(i).unwrap_or(Value::Null),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn float(f: f64) -> Result<Value, String> {
@@ -635,6 +680,7 @@ mod tests {
     fn render_managed_skips_disabled_and_marks_ids() {
         let rows = [
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 3,
                 enabled: true,
@@ -642,6 +688,7 @@ mod tests {
                 entry: json!({"address": "0.0.0.0:443", "protocol": {"type": "socks"}}),
             },
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 5,
                 enabled: false,

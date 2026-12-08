@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The Users page (specs/31-users.md): the people with access to every listener shared with users.
+// The Users page (specs/31-users.md): the people with access to the listeners shared with users.
 // The hub answers a change at once and applies it a moment later, with no revision: users aren't
 // in History, so nothing here goes through the review dialog.
 import { computed, defineAsyncComponent, shallowRef } from 'vue'
@@ -8,6 +8,8 @@ import DataCard from '../components/common/DataCard.vue'
 import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
 import UserDialog from '../components/users/UserDialog.vue'
 import UserRow, { type UserAction } from '../components/users/UserRow.vue'
+import { mayBeSelfSigned } from '../components/listeners/listener-info'
+import { useHubEntries } from '../composables/useHubEntries'
 import { detailsOf, useHubUsers, type UserDetails } from '../composables/useHubUsers'
 import { useSessionStore } from '../stores/session'
 import type { User } from '../types/hub'
@@ -17,6 +19,7 @@ const session = useSessionStore()
 const { list, error, add, update, rotate, remove } = useHubUsers()
 
 const running = computed(() => new Set(list.value?.listeners.filter((l) => l.enabled).map((l) => l.id)))
+const leftOut = computed(() => list.value?.listeners.filter((l) => l.left_out) ?? [])
 const canShare = computed(() => session.features.includes('forms-listeners'))
 
 // ── Add and change ──
@@ -26,19 +29,28 @@ async function save(details: UserDetails) {
   if (user) return update(user.id, details)
   const added = await add(details)
   dialog.value = null
-  // Their config, unless there are several to choose from.
+  // Their config or link, unless there are several to choose from.
   const ready = added.listeners.filter((l) => running.value.has(l.id))
   if (ready.length === 1) show(added, ready[0].id)
 }
 
-// ── Their config ──
+// ── Their config or link ──
 // The dialog and its QR encoder load on first use.
 const ShareDialog = defineAsyncComponent(() => import('../components/listeners/ShareDialog.vue'))
-const sharing = shallowRef<{ user: User; listener: number } | null>(null)
+const sharing = shallowRef<{ user: User; listener: number; link: boolean } | null>(null)
 const shareUsed = shallowRef(false)
+const entries = useHubEntries()
+/** The listener has a certificate of its own, which a link may say not to check. */
+const selfSigned = computed(() => {
+  const rows = entries.view.value?.rows ?? []
+  const row = rows.find((r) => r.source === 'panel' && r.id === sharing.value?.listener)
+  return !!sharing.value?.link && mayBeSelfSigned(row?.entry ?? null, rows)
+})
 function show(user: User, listener: number) {
+  const link = user.listeners.some((l) => l.id === listener && l.port !== undefined)
   shareUsed.value = true
-  sharing.value = { user, listener }
+  sharing.value = { user, listener, link }
+  if (link) void entries.load()
 }
 
 // ── Disable, new keys, delete ──
@@ -82,6 +94,10 @@ function act(action: UserAction, user: User) {
     <p v-if="failed" class="error-banner" role="alert" data-test="users-failed">{{ t('users.failed', { message: failed }) }}</p>
     <p v-if="list?.apply.state === 'failed'" class="error-banner" role="alert" data-test="users-apply-failed">{{ t('users.notRunning', { message: list.apply.message ?? '' }) }}</p>
 
+    <p v-for="l in leftOut" :key="l.id" class="users-left-out" role="status" data-test="users-left-out">
+      {{ t(l.ports ? 'users.leftOutPorts' : 'users.leftOutAddresses', { n: l.left_out, listener: l.name ?? `#${l.id}` }, l.left_out) }}
+    </p>
+
     <section v-if="list && !list.listeners.length" class="users-start" data-test="users-start">
       <p>{{ t('users.start') }}</p>
       <RouterLink v-if="canShare" class="ui-btn ui-btn--tinted" :to="{ name: 'listeners' }">{{ t('users.startLink') }}</RouterLink>
@@ -93,20 +109,20 @@ function act(action: UserAction, user: User) {
       </template>
       <p v-if="!list.users.length" class="users-empty" data-test="users-empty">{{ t('users.empty') }}</p>
       <ul v-else class="users" :aria-label="t('users.listLabel')">
-        <UserRow v-for="u in list.users" :key="u.id" :user="u" :running="running" :busy="busy === u.id" @action="act($event, u)" @show="show(u, $event)" />
+        <UserRow v-for="u in list.users" :key="u.id" :user="u" :listeners="list.listeners" :running="running" :busy="busy === u.id" @action="act($event, u)" @show="show(u, $event)" />
       </ul>
       <!-- Always in the page, so the announcement is heard when the text changes. -->
       <p class="users-pending" role="status" aria-live="polite" data-test="users-pending">{{ list.apply.state === 'pending' ? t('users.pending') : '' }}</p>
     </DataCard>
 
-    <UserDialog :open="!!dialog" :user="dialog?.user ?? null" :save="save" @close="dialog = null" />
+    <UserDialog :open="!!dialog" :user="dialog?.user ?? null" :listeners="list?.listeners ?? []" :save="save" @close="dialog = null" />
     <ShareDialog
       v-if="shareUsed"
       :open="!!sharing"
       :target="sharing ? { id: sharing.listener } : null"
-      :user="sharing?.user ?? null"
+      :user="sharing ? { id: sharing.user.id, name: sharing.user.name, link: sharing.link } : null"
       :name="sharing?.user.name ?? ''"
-      :self-signed="false"
+      :self-signed="selfSigned"
       @close="sharing = null"
     />
     <ConfirmDestructive
@@ -139,6 +155,16 @@ function act(action: UserAction, user: User) {
   font-size: 0.85rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.users-left-out {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .users-start p {

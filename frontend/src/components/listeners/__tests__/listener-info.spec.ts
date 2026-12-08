@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { canSetReloadGrace, layers, mayBeSelfSigned, namesInUse, networksInUse, useLabel } from '../listener-info'
+import { canSetReloadGrace, controlNames, entryRanges, layers, mayBeSelfSigned, namesInUse, networksInUse, renderedBeforeCustom, useLabel } from '../listener-info'
 
 const row = (index: number, kind: string, entry: Record<string, unknown>): EntryRow => ({ source: 'custom', index, kind, entry }) as EntryRow
 
@@ -13,6 +13,22 @@ describe('namesInUse', () => {
     ]
     expect(namesInUse(rows).sort()).toEqual(['edge', 'nl', 'nl-1', 'tun-a'])
     expect(namesInUse(rows, 'custom:2').sort()).toEqual(['edge', 'tun-a'])
+  })
+})
+
+describe('a listener whose users have copies of it', () => {
+  it('takes their places, after the panel’s rows', () => {
+    const socks = (port: number) => ({ address: `0.0.0.0:${port}`, protocol: { type: 'socks' } })
+    const panel = (id: number, more = {}) => ({ source: 'panel', index: id - 1, kind: 'server', id, enabled: true, entry: socks(id), ...more }) as EntryRow
+    const shared = panel(1, { users: 2, user_ports: { first: 20000, last: 20009 } })
+    const rows = [shared, panel(2), row(0, 'server', socks(3))]
+    expect([...controlNames(rows)]).toEqual([
+      ['panel:1', 'listener-1'],
+      ['panel:2', 'inbound-1'],
+      ['custom:0', 'inbound-4'],
+    ])
+    expect(renderedBeforeCustom(rows)).toBe(3)
+    expect(entryRanges(shared)).toEqual([[1, 1], [20000, 20009]])
   })
 })
 

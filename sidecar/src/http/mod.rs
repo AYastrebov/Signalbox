@@ -40,7 +40,7 @@ use crate::supervisor::Supervisor;
 
 pub use actor::{Actor, Need, Reads, ReadsSecrets, TokenLimiter, Writes};
 pub use auth::{LoginLimiter, Session};
-pub use proxy::{HttpClient, controller_client, controller_client_with};
+pub use proxy::{Controller, HttpClient, controller_client, controller_client_with};
 pub use ui::Assets;
 
 #[derive(Clone)]
@@ -66,6 +66,15 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// The controller, as the hub itself talks to it.
+    pub fn controller(&self) -> Controller {
+        Controller {
+            http: self.http.clone(),
+            addr: self.config.controller_addr,
+            secret: self.config.controller_secret.clone(),
+        }
+    }
+
     /// What the service layer needs, borrowed for one call.
     pub fn hub(&self) -> crate::service::Hub<'_> {
         crate::service::Hub {
