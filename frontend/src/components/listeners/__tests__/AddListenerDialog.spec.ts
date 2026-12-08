@@ -166,7 +166,7 @@ describe('AddListenerDialog', () => {
       await vi.waitFor(() => expect(w.get('[data-test="conf-names"]').text()).toBe('wg0.confpeer_phone.conf'))
       await submit(w)
       expect(saveClients).toHaveBeenCalledWith(expect.arrayContaining([{ public_key: PHONE.public, name: 'phone', private_key: PHONE.private }]))
-      expect((w.emitted('create')![0] as [Record<string, unknown>])[0].address).toBe('0.0.0.0:443')
+      expect(w.emitted('create')![0][0].address).toBe('0.0.0.0:443')
       await w.get('[data-test="conf-clear"]').trigger('click')
       expect(w.find('[data-test="conf-names"]').exists()).toBe(false)
     })
