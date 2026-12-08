@@ -4,6 +4,7 @@
 //! Adding one is `POST` here (which applies nothing), then the entry it
 //! answers with through `POST entries` or `PUT entries/{id}`. Removing one is
 //! an edit of the entry. A client's config is in `POST entries/{id}/share`.
+//! A server moving here with its clients is `POST import` first (stage 4).
 //! No answer here holds a client's private key.
 
 use axum::Json;
@@ -20,11 +21,12 @@ use super::apply_response::{BODY_LIMIT, json_body, no_store};
 use super::openapi::ErrorBody;
 use super::{AppState, Reads, Writes};
 use crate::error::ApiError;
-use crate::service::clients::{self, ClientList, Prepared};
+use crate::service::clients::{self, ClientList, ImportedClient, Prepared};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, prepare, rename))
+        .routes(routes!(import))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
@@ -102,5 +104,31 @@ async fn rename(
 ) -> Result<StatusCode, ApiError> {
     let b = json_body(body)?;
     clients::rename(state.hub(), &actor.audit_name(), &b.public_key, &b.name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+struct ImportClientsBody {
+    clients: Vec<ImportedClient>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/wireguard-clients/import",
+    tag = "entries",
+    request_body = ImportClientsBody,
+    responses(
+        (status = 204, description = "The hub remembers the clients, for a listener about to be added with them as peers. One it already knows keeps its name. Nothing is applied."),
+        (status = 422, description = "A bad name or key", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn import(
+    _a: Writes,
+    State(state): State<AppState>,
+    body: Result<Json<ImportClientsBody>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    clients::import(state.hub(), json_body(body)?.clients).await?;
     Ok(StatusCode::NO_CONTENT)
 }

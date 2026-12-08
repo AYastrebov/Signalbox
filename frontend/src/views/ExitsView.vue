@@ -30,6 +30,7 @@ import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useProxies } from '../composables/useProxies'
 import { useSessionStore } from '../stores/session'
+import type { Message } from '../forms/wireguard-conf'
 import type { EntryRow } from '../types/hub'
 import { isRelay } from '../types/api'
 import { formatMs } from '../utils/format'
@@ -206,9 +207,9 @@ const formTitle = computed(() =>
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 
-function openNew(entry: Obj) {
+function openNew(entry: Obj, notes?: Message[]) {
   addOpen.value = false
-  openEntry(entry, { certificate: false, kind: 'client_group' }, addButton.value)
+  openEntry(entry, { certificate: false, kind: 'client_group', notes }, addButton.value)
 }
 
 const showList = computed(() => desk.value || !editing.value)
@@ -267,6 +268,9 @@ const showList = computed(() => desk.value || !editing.value)
           <span>{{ t('listeners.form.draftConflict', conflictNames ?? { draft: '', current: '' }) }} {{ t('listeners.form.draftChoose') }}</span>
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="use-draft" @click="useConflictDraft">{{ t('listeners.form.useDraft') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" data-test="drop-draft" @click="dropConflictDraft">{{ t('listeners.form.dropDraft') }}</button>
+        </div>
+        <div v-if="editing.notes?.length" class="form-banner form-notes" data-test="form-import-notes">
+          <p v-for="n in editing.notes" :key="n.key">{{ t(n.key, n.params ?? {}) }}</p>
         </div>
 
         <div
@@ -436,6 +440,11 @@ const showList = computed(() => desk.value || !editing.value)
   font-size: 0.82rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.form-notes {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .form-banner--warn {

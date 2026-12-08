@@ -11,7 +11,7 @@ const toInt = (ip: string): number | null => {
 const toIp = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.')
 
 /** `10.0.0.1/24` → its address and prefix; null for anything else (IPv6 included). */
-function cidr(text: string): { ip: number; prefix: number } | null {
+export function cidr(text: string): { ip: number; prefix: number } | null {
   const [ip, len] = text.trim().split('/')
   const n = toInt(ip ?? '')
   const prefix = len === undefined ? 32 : Number(len)

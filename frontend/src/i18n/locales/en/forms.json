@@ -1057,7 +1057,8 @@
           "none": "Clients can reach everything on this server, what listens only on localhost included.",
           "local": "Blocks this server's localhost. Clients can still reach the networks it is on, such as your home.",
           "private": "Blocks this server's localhost and private networks such as 192.168.x.x. To give clients your home network, choose Localhost."
-        }
+        },
+        "resolver": "DNS queries to {addresses}, this server inside the tunnel, go to {resolver}."
       }
     },
     "tun": {
@@ -1384,6 +1385,36 @@
         "plainClient": "No values yet, so this is plain WireGuard. Copy the server's.",
         "trailersPrefixes": "Random trailers with different prefixes make uploads many times slower. Give S1 to S4 one value.",
         "trailersPadding": "Content padding turns random trailers off for sent packets and slows the tunnel. Use one or the other."
+      }
+    },
+    "import": {
+      "chooseFile": "Choose a file",
+      "chooseFiles": "Choose files",
+      "clear": "Clear",
+      "paste": "Or paste its text",
+      "tooBig": "{file} is too big to be a config.",
+      "note": {
+        "server": "Clients keep working with the configs they have if they find this host at the same name or address. They connect to UDP port {port}: let it through the firewall, and stop the old server before you save.",
+        "serverPort": "Clients keep working with the configs they have if they find this host at the same name or address. Check the port: the listener has {port}, and it must be the one after Endpoint in their configs, which can differ from the server file when it ran in a container. Let it through the firewall, and stop the old server before you save.",
+        "strangers": "Not clients of this server, so ignored: {files}.",
+        "networks": "A client has a whole network behind it. shoes doesn't route to it: the client itself still works.",
+        "leftOut": "In the file, with no place here: {keys}."
+      },
+      "problem": {
+        "failed": "The hub couldn't import it: {message}",
+        "inFile": "{file}: {problem}",
+        "notConf": "This isn't a WireGuard or AmneziaWG config.",
+        "line": "Line {line} can't be read.",
+        "value": "{key} on line {line} has a value that can't be read.",
+        "twoInterfaces": "It has a second [Interface], on line {line}. Import one config at a time.",
+        "noPrivateKey": "It has no PrivateKey.",
+        "noPublicKey": "The [Peer] on line {line} has no PublicKey.",
+        "noPeer": "It has no [Peer], and no ListenPort to be a server.",
+        "version1": "It is for AmneziaWG 1.x ({keys}), which shoes doesn't speak. The server and its clients need new configs, from version 2.0 on.",
+        "severalServers": "It connects to several servers. Split it into one file for each.",
+        "twoServers": "These are several servers. Import one at a time.",
+        "isClient": "This is a client's config. To connect through its server, import it on the Exits page.",
+        "isServer": "This is a server's config. To run the server here, import it on the Listeners page."
       }
     }
   }

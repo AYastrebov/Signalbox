@@ -330,6 +330,9 @@ const showList = computed(() => desk.value || !editing.value)
         </div>
         <p v-if="editing.certificate" class="form-banner" data-test="form-certificate">{{ t('listeners.form.certificate') }}</p>
         <p v-if="editing.noteKey" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
+        <div v-if="editing.notes?.length" class="form-banner form-notes" data-test="form-import-notes">
+          <p v-for="n in editing.notes" :key="n.key">{{ t(n.key, n.params ?? {}) }}</p>
+        </div>
 
         <div
           data-test="form-body"
@@ -374,6 +377,7 @@ const showList = computed(() => desk.value || !editing.value)
       :used-networks="networksInUse(rows)"
       :tun-forms="tunForms"
       :tun-devices="tunDevices"
+      :save-clients="hasClients ? entries.importClients : undefined"
       @create="openNew"
       @close="addOpen = false"
     />
@@ -543,6 +547,11 @@ const showList = computed(() => desk.value || !editing.value)
   font-size: 0.82rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.form-notes {
+  flex-direction: column;
+  align-items: stretch;
 }
 
 .form-banner--warn {

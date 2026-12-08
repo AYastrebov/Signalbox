@@ -10,9 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **AmneziaWG**: the new **AmneziaWG** preset makes a server, with its key and obfuscation values generated, a free tunnel network, and the server's localhost and private networks out of its clients' reach. On any WireGuard listener, **AmneziaWG** is a switch with **Generate** (version 2.0, or 3.1 on request), and an exit takes a server's values. The form flags what shoes refuses and warns of values that connect but run slowly. A **review** says how many clients need a new config.
 - **Clients** on a WireGuard or AmneziaWG listener: add one by name, and the hub makes its keys, picks its address and shows its config as a **QR code** or a `.conf` file for the WireGuard or AmneziaWG app, again whenever you need it. Rename or remove a client there too. A client that made its own key goes in by its public key. Restoring a revision brings a removed client's name and config back. Adding or removing one leaves the others connected, and each shows its **traffic** and when it was **last seen**.
+- **Import** a WireGuard or AmneziaWG `.conf`, chosen or pasted. A server's, such as docker-amneziawg's, becomes a listener (**Add listener**) whose clients go on with the configs they have, under the names the file gives them; add the clients' own files and the panel can show their QR codes too. A client's becomes an exit (**Add exit**).
 - A WireGuard listener's routing has **Addresses clients can't reach**: nothing, the server's localhost, or that and private networks.
 - **Phobos** on WireGuard exits, and the **WireGuard UDP buffer** on the Global page.
-- API: `POST generate/amnezia-params` makes a set of AmneziaWG values. `wireguard-clients` lists, prepares and renames clients, and a Share answer has their `configs`. Over MCP, `list_clients`, `add_client` and `remove_client`, which never return a key.
+- API: `POST generate/amnezia-params` makes a set of AmneziaWG values. `wireguard-clients` lists, prepares, imports and renames clients, and a Share answer has their `configs`. Over MCP, `list_clients`, `add_client` and `remove_client`, which never return a key.
 - AmneziaWG's header protection key and the Phobos key are hidden like other secrets, in the panel, from read-only tokens and over MCP.
 
 ### Changed

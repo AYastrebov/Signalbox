@@ -71,7 +71,9 @@
       "direct": "direct (no proxy)",
       "noGroups": "No other exits yet: add direct, or add servers in the form.",
       "next": "Continue",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "import": "A WireGuard or AmneziaWG config",
+      "importHint": "One server, from the .conf file it gave you as a client."
     }
   }
 }

@@ -1,13 +1,16 @@
 <script setup lang="ts">
 // Adding an exit (specs/27-protocol-forms.md, "Stage 3", "Adding an exit"): one server, a
-// round-robin group of one inline client named after the exit; or a group of existing exits
+// round-robin group of one inline client named after the exit; that server from a WireGuard
+// client's own file (spec 32, stage 4); or a group of existing exits
 // (and `direct`) of a chosen type, each its own `{chain: [m]}` alternative (shoes 0.3.7,
 // spec 28). It builds the entry and hands it to the page, whose form does the rest.
-import { nextTick, shallowRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { freeName } from '../../forms/presets'
 import { wrapHop } from '../../forms/group-members'
 import { CLIENT_PROTOCOLS, groupPrefill } from '../../forms/registry'
+import { importClient, nameFromFile, type ConfFile, type Message } from '../../forms/wireguard-conf'
+import ConfImport, { confProblem } from '../forms/ConfImport.vue'
 import { oneServerExit } from './exit-info'
 
 const props = defineProps<{
@@ -17,7 +20,7 @@ const props = defineProps<{
   /** Control names in use, for a free default name. */
   existingNames: string[]
 }>()
-const emit = defineEmits<{ create: [entry: Record<string, unknown>]; close: [] }>()
+const emit = defineEmits<{ create: [entry: Record<string, unknown>, notes?: Message[]]; close: [] }>()
 const { t } = useI18n()
 
 /** The group types in the order the spec lists them, with their label keys (shoes 0.3.7 has no fallback). */
@@ -28,20 +31,31 @@ const TYPES = [
 ] as const
 
 const name = shallowRef('')
-const start = shallowRef<'one' | 'group'>('one')
+const start = shallowRef<'one' | 'import' | 'group'>('one')
+/** The file to import. It holds a private key: gone once the dialog closes. */
+const files = shallowRef<ConfFile[]>([])
+const error = shallowRef<string | null>(null)
 const protocol = shallowRef('vless')
 const type = shallowRef<string>('selector')
 const members = shallowRef<string[]>([])
 const dialog = shallowRef<HTMLDialogElement | null>(null)
 const heading = shallowRef<HTMLElement | null>(null)
 
+/** A free name, after the file once there is one. */
+const suggested = computed(() => freeName(nameFromFile(files.value[0]?.name ?? '') || 'exit', props.existingNames))
+watch(suggested, (now, before) => {
+  if (name.value === before) name.value = now
+})
+
 watch(
   () => props.open,
   async (open) => {
     const el = dialog.value
     if (!el) return
+    files.value = []
+    error.value = null
     if (open) {
-      name.value = freeName('exit', props.existingNames)
+      name.value = suggested.value
       members.value = []
       if (!el.open) {
         if (typeof el.showModal === 'function') el.showModal()
@@ -57,15 +71,28 @@ watch(
   { flush: 'post' },
 )
 
+// The last problem was with another file.
+watch(files, () => (error.value = null))
+
 const choices = () => [...props.groups.filter((g) => g !== 'direct'), 'direct']
 
 function next() {
   const exit = name.value.trim()
   if (!exit) return
+  error.value = null
   if (start.value === 'one') {
     // `direct` connects itself: no address (client.rs:347-354).
     const client = protocol.value === 'direct' ? { protocol: { type: 'direct' } } : { address: '', protocol: { type: protocol.value } }
     emit('create', oneServerExit(exit, client))
+    return
+  }
+  if (start.value === 'import') {
+    try {
+      const { client, notes } = importClient(files.value[0])
+      emit('create', oneServerExit(exit, client), notes.map((n) => ({ ...n, key: `forms.import.note.${n.key}` })))
+    } catch (e) {
+      error.value = confProblem(t, e)
+    }
     return
   }
   const picked = choices().filter((g) => members.value.includes(g))
@@ -102,6 +129,11 @@ function onCancel(e: Event) {
         </label>
         <p class="add-hint">{{ t('exits.addDialog.oneHint') }}</p>
         <label class="add-option">
+          <input v-model="start" class="add-radio" type="radio" name="add-exit-start" value="import" data-test="start-import" />
+          <span>{{ t('exits.addDialog.import') }}</span>
+        </label>
+        <p class="add-hint">{{ t('exits.addDialog.importHint') }}</p>
+        <label class="add-option">
           <input v-model="start" class="add-radio" type="radio" name="add-exit-start" value="group" data-test="start-group" />
           <span>{{ t('exits.addDialog.group') }}</span>
         </label>
@@ -114,6 +146,8 @@ function onCancel(e: Event) {
           <option v-for="p in CLIENT_PROTOCOLS" :key="p.type" :value="p.type">{{ t(p.clientTitleKey ?? p.titleKey) }}</option>
         </select>
       </div>
+
+      <ConfImport v-else-if="start === 'import'" v-model="files" :problem="error" />
 
       <template v-else>
         <fieldset class="add-group">
@@ -135,7 +169,7 @@ function onCancel(e: Event) {
 
       <div class="add-actions">
         <button type="button" class="ui-btn" data-test="add-cancel" @click="emit('close')">{{ t('exits.addDialog.cancel') }}</button>
-        <button type="submit" class="ui-btn ui-btn--tinted" :disabled="!name.trim()" data-test="add-next">{{ t('exits.addDialog.next') }}</button>
+        <button type="submit" class="ui-btn ui-btn--tinted" :disabled="!name.trim() || (start === 'import' && !files.length)" data-test="add-next">{{ t('exits.addDialog.next') }}</button>
       </div>
     </form>
   </dialog>

@@ -287,3 +287,61 @@ async fn a_clients_private_key_is_only_in_its_config() {
     assert!(!rows.concat().contains(&psk));
     c.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_server_moving_here_brings_its_clients_names_and_configs() {
+    const IMPORT: &str = "/abc123/api/v1/wireguard-clients/import";
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let private = "cGFuZWwtdGVzdC13aXJlZ3VhcmQtcHJpdmF0ZS1rZXk=";
+    let phone = shoes_admin::generate::wireguard_public(private).unwrap();
+    let laptop = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    let import = |clients: Value| post(IMPORT, &json!({ "clients": clients }).to_string());
+
+    // All or nothing.
+    let good = json!({ "public_key": laptop, "name": "laptop" });
+    for (bad, why) in [
+        (json!({ "public_key": "short", "name": "x" }), "32 bytes"),
+        (json!({ "public_key": phone, "name": " " }), "a name"),
+        (
+            json!({ "public_key": phone, "name": "x", "private_key": laptop }),
+            "isn't the one of its public key",
+        ),
+    ] {
+        let (st, v) = send(&c, &t, import(json!([good, bad]))).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+        assert!(v["message"].as_str().unwrap().contains(why), "{v}");
+        assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
+    }
+    let read = token(&c, &t, "read").await;
+    let req = import(json!([good])).header("authorization", &read);
+    assert_eq!(req.send(&c.app).await.status(), StatusCode::FORBIDDEN);
+
+    let both = json!([good, { "public_key": phone, "name": "phone", "private_key": private }]);
+    let (st, v) = send(&c, &t, import(both)).await;
+    assert_eq!((st, v), (StatusCode::NO_CONTENT, Value::Null));
+    let mut entry = preset();
+    entry["protocol"]["peers"] = json!([
+        { "public_key": laptop, "allowed_ips": ["10.77.0.2/32"] },
+        { "public_key": phone, "allowed_ips": ["10.77.0.3/32"] },
+    ]);
+    apply(&c, &t, 0, &entry, "").await;
+    assert_eq!(
+        clients(&c, &t).await,
+        json!([
+            { "public_key": laptop, "name": "laptop", "addresses": ["10.77.0.2/32"], "has_config": false },
+            { "public_key": phone, "name": "phone", "addresses": ["10.77.0.3/32"], "has_config": true },
+        ])
+    );
+    let (_, v) = share(&c, &t, Some(&phone)).await;
+    assert!(v["configs"][0]["text"].as_str().unwrap().contains(private));
+
+    // Again, under other names: what the hub has stays.
+    let again = json!([{ "public_key": phone, "name": "peer_phone" }]);
+    let (st, _) = send(&c, &t, import(again)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let known = clients(&c, &t).await;
+    assert_eq!(known[1]["name"], "phone");
+    assert_eq!(known[1]["has_config"], true);
+    c.shutdown().await;
+}

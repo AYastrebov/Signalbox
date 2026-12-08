@@ -1,6 +1,6 @@
 # Spec 32 — AmneziaWG servers
 
-**Status:** stages 1 to 3 built (tracking issue #149); 4 agreed, not built · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 (panel-0.3.8-2 for stage 3) · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+**Status:** all four stages built (tracking issue #149); a phone app is left to try · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 (panel-0.3.8-2 for stage 3) · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
 
 Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
 
@@ -18,7 +18,7 @@ An operator runs an AmneziaWG server from the panel: make the listener from a pr
 | **TCP and UDP only** | shoes proxies a client's connections; it doesn't route packets. Ping doesn't work through the tunnel, and clients can't reach each other. A site-to-site or LAN-between-clients tunnel needs docker-amneziawg or the kernel module. |
 | **Routed like any listener** | Its connections go through the listener's rules, groups and exits, so AmneziaWG in and VLESS out works. They carry the client's tunnel address as the source. |
 | **One obfuscation block** | `amnezia` applies to the whole listener. Changing a value that both ends must share cuts off every client until it has the new config. |
-| **Versions 2.0, 3.0 and 3.1** | 1.x configs are refused. |
+| **Versions 2.0, 3.0 and 3.1** | A 1.x config is refused when it has 1.x's own packets (`J1` to `J3`, `Itime`). Without them it means the same in 2.0. |
 | **MTU must match** | shoes drops tunnel packets above its own MTU, so the client's config must state the listener's. |
 | **Limits are per listener** | 256 TCP connections and 128 MiB of TCP buffers by default, shared by all clients. The 128 KiB buffer also caps one connection at about 15 Mbit/s at 50 ms. Both are low for a server several people use. |
 | **A reload restarts it** | Every reload, for any change to any entry, stops every WireGuard listener and drops what runs through it. Stage 3 changes this. |
@@ -131,6 +131,22 @@ Then a new `panel-` release and pin, the impact review stops naming listeners th
 
 A `.conf` becomes an entry: a client's becomes an exit, and a server's becomes a listener with its peers, keys and parameters, so a docker-amneziawg server moves over without touching its clients. 1.x files are refused with the reason.
 
+### As built
+
+- **The panel reads the file** (`frontend/src/forms/wireguard-conf.ts`), chosen or pasted, and opens the usual form on the entry, with a note of what the file said that has no place in it (`PostUp`, `DNS`, …). The hub gets an ordinary entry. A file with one `Endpoint` is a client's; one whose peers have none is a server's; in the wrong place, the dialog says where it goes. A problem names a key and a line and never quotes a value.
+- **Exits:** Add exit takes a client's file and names the exit after it.
+- **Listeners:** Add listener takes a server's file. What makes its clients keep working:
+  - *MTU 1420,* unless the file says otherwise: wg-quick's usual one. shoes' own default is smaller and drops the larger packets of clients that have 1420.
+  - *DNS:* docker-amneziawg's clients ask the server's tunnel address, where nothing would answer. A rule ahead of the others sends those queries to 1.1.1.1; the form's routing says so and keeps it. It's left out when the clients' own files name another resolver.
+  - *The server's networks* stay reachable, so only localhost is blocked, where the preset also blocks private networks.
+  - *The port* is the file's `ListenPort`, and the form's note asks to check it, since a container's published port is only in the clients' files.
+- **Names** come from the comments tools leave at a `[Peer]` (docker-amneziawg, wg-easy, PiVPN, Amnezia and others). `POST /api/v1/wireguard-clients/import` (session or admin token) has the hub remember them before the listener is added; a name it already has stays, and like a prepared client an unused one is dropped in a day.
+- **The clients' own files,** chosen along with the server's, add what the server never knew: their private keys, so the hub can show their configs again, and the port they connect to.
+- **1.x:** only `J1`, `J2`, `J3` and `Itime` are refused. docker-amneziawg's `AWG_VERSION=1.5` files don't have them, and work.
+- **Left out:** a network behind a client, which shoes wouldn't route to (the note says so), and a second address of one family.
+
+Checked 2026-12-08 in the stage 2 lab with shoes panel-0.3.8-2: an amneziawg-go server and client from docker-amneziawg-style files, then the server stopped and the imported listener started in its place. The client, not touched, was through after 16 s (it waits 15 s before it shakes hands again), with DNS answered at the old address, and UDP packets of 1420 bytes inside the tunnel arrived; without the MTU, ones of 1408 already didn't. The other client's file, imported as an exit, connected too. Not yet checked: a real docker-amneziawg host.
+
 Each stage is its own PR. Stages 1 and 2 ship together.
 
 ## Acceptance criteria
@@ -143,7 +159,8 @@ Each stage is its own PR. Stages 1 and 2 ship together.
 - [x] No client key appears in a log line, an audit row, a revision summary, a read token's answer or an MCP result.
 - [x] Stage 1's measurements are in this spec and the preset's limits follow from them.
 - [x] Stage 3: with one client downloading, adding a second and saving another listener interrupt nothing, and the counts match the bytes moved within 2%.
-- [x] Every screen of stages 1 and 2 at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
+- [x] Stage 4: a server's file becomes a listener that its clients, unchanged, connect to.
+- [x] Every screen at 375, 768 and 1280 px, in both languages and themes; panel and sidecar checks pass.
 
 ## Implementation steps
 

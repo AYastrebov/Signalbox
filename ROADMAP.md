@@ -38,8 +38,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 
 [24](specs/24-deep-integration.md) is the umbrella design: the `shoes-admin` sidecar supervises shoes, owns the panel's config and users, and later manages remote agents. Each milestone gets its own numbered spec, issue and PR. Milestones 1, 2, 3, 5.0 and 7 are above. What's left, in order:
 
-#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (stages 1 to 3 of 4 built)
-Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. Last, importing existing `.conf` files.
+#### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (built; a phone app is left to try)
+Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. An existing server moves over from its `.conf` file, and its clients keep their configs.
 
 #### M4. Users · **XL** · [spec](specs/31-users.md) (draft)
 A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
