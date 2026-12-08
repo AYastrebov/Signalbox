@@ -132,7 +132,10 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      # Builds the image natively for amd64, runs it with host networking and
+      - name: Test the Compose files
+        run: ./deploy/test-compose.sh
+
+      # Builds the image natively for amd64, runs it with deploy/compose.yaml and
       # checks it serves the panel (index + assets) and config.json as uid 65532.
       - name: Test image
         run: IMAGE=shoes-admin:test ./deploy/test-image.sh

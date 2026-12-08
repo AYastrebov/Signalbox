@@ -200,6 +200,13 @@ jobs:
           cp sidecar/shoes-admin-* sidecar-release/
           tools/bake-install.sh "${{ needs.validate.outputs.version }}" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
 
+      # A tag from before the script can be released again too.
+      - name: Bake the Compose files
+        run: |
+          if [ -x tools/bake-compose.sh ]; then
+            tools/bake-compose.sh "${{ needs.validate.outputs.version }}" sidecar-release
+          fi
+
       - name: Upload sidecar release artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -285,4 +292,7 @@ jobs:
             release/*.tar.gz
             release/*.sha256
             release/install.sh
+            release/compose.yaml
+            release/compose.bridge.yaml
+            release/env.example
             release/SHA256SUMS

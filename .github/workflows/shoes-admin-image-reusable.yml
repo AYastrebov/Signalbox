@@ -43,6 +43,7 @@ jobs:
         run: echo "IMAGE=ghcr.io/${OWNER,,}/shoes-admin" >>"$GITHUB_ENV"
 
       - name: Checkout
+        id: checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
@@ -57,6 +58,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # For the labels. `revision` is the commit built: the action's own would
+      # be the workflow's, which differs when an old tag is released again.
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: ${{ inputs.tags }}
+          flavor: latest=false
+          labels: |
+            org.opencontainers.image.title=shoes-admin
+            org.opencontainers.image.description=Web panel and supervisor for the shoes proxy
+            org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
+
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7
@@ -64,6 +79,7 @@ jobs:
           context: .
           file: deploy/Dockerfile
           platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=shoes-admin-${{ matrix.pair }}
           cache-to: type=gha,mode=max,scope=shoes-admin-${{ matrix.pair }}

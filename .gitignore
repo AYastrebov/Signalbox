@@ -1,6 +1,9 @@
 node_modules/
 dist/
 *.local
+
+# Compose settings (deploy/env.example)
+deploy/.env
 .DS_Store
 
 # Playwright MCP screenshots/logs

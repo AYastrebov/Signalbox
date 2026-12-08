@@ -12,3 +12,6 @@ frontend/dist
 frontend/.vscode
 sidecar/target
 .superpowers
+# Vite reads .env.local, so a local build would bake its tokens into the panel.
+**/*.local
+deploy/.env

@@ -1,6 +1,6 @@
 # Spec 33 — Docker Compose
 
-**Status:** draft, nothing built · **Priority:** P1 · **Difficulty:** M · **Depends on:** [25](25-sidecar-foundation.md) (merged). Refines [24](24-deep-integration.md) §8a, replaces nothing in [02](02-docker-images.md) (the direct-mode image).
+**Status:** stage 1 built but for the release (its item 2); stages 2 and 3 not started · **Priority:** P1 · **Difficulty:** M · **Depends on:** [25](25-sidecar-foundation.md) (merged). Refines [24](24-deep-integration.md) §8a, replaces nothing in [02](02-docker-images.md) (the direct-mode image).
 
 "Measured" below means: on 2026-12-08, Docker 29.10.1 and Compose 5.8.1 (both current), arm64, with the image built from f75803c. The commands are in [How it was checked](#how-it-was-checked).
 
@@ -76,7 +76,7 @@ deploy/
 ├── compose.bridge.yaml   bridge network, for Docker Desktop
 ├── compose.build.yaml    build the image from this checkout
 ├── caddy/Caddyfile                                       (stage 3)
-└── .env.example          every setting, commented out
+└── env.example           every setting, commented out (no dot: GitHub renames release files that start with one)
 ```
 
 Overlays, not profiles: a profile can't change a service's network. `COMPOSE_FILE` in `.env` picks them once, and every later command is a plain `docker compose`:
@@ -92,7 +92,7 @@ name: shoes-panel
 
 services:
   shoes-admin:
-    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/shoes-admin:latest}
+    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/shoes-admin:${SHOES_ADMIN_VERSION:-latest}}
     # Listeners are added in the panel, so their ports can't be listed here.
     network_mode: host
     restart: unless-stopped
@@ -102,29 +102,30 @@ services:
       - SHOES_ADMIN_LISTEN
       - RUST_LOG
     volumes:
-      - data:/var/lib/shoes-admin
-      - config:/etc/shoes
+      - shoes-admin-data:/var/lib/shoes-admin
+      - shoes-config:/etc/shoes
     # Runs as uid 65532. Don't add `init: true`: the hub must be the first
     # process, or shoes can't use ports below 1024.
     read_only: true
+    tmpfs: [/tmp] # SQLite's temporary files
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     # Docker 29 allows 1024 open files unless told otherwise.
     ulimits:
-      nofile: { soft: 1048576, hard: 1048576 }
+      nofile: { soft: 524288, hard: 524288 } # systemd's own maximum, so safe anywhere
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
 
 volumes:
-  data:
-  config:
+  shoes-admin-data:
+  shoes-config:
 ```
 
 Stage 1 ships it without `security_opt` and `SHOES_ADMIN_LISTEN`, which need stage 2.
 
-No memory limit: the kernel would kill the proxy for everyone at its busiest. `name:` renames the volumes, so a Compose install made before this must put `COMPOSE_PROJECT_NAME=deploy` in `.env` and keep the old volume names, or it starts empty. No such install is known; that makes now the time.
+No memory limit: the kernel would kill the proxy for everyone at its busiest. `name:` renames the volumes, so a Compose install made before this must put `COMPOSE_PROJECT_NAME=deploy` in `.env`, or it starts empty (measured: with it, the old data comes along). No such install is known; that makes now the time.
 
 ### `compose.caddy.yaml`
 
@@ -207,11 +208,11 @@ services:
 
 1. The files above, without Caddy. The README's section rewritten: install, settings, upgrade, backup, remove.
 2. **Publish images that exist:** release 0.4.3 (the owner's call), and settle [question 1](#open-questions).
-3. `release.yml` attaches `compose.yaml`, with the image pinned to the release, and `.env.example`, as `bake-install.sh` does for `install.sh`.
-4. The image gets OCI labels (`metadata-action` already makes them; the build doesn't use them) and an SBOM.
-5. `.dockerignore` gains `**/.env*.local`: Vite reads `.env.local`, so a local build bakes a developer's tokens into the image.
-6. Dependabot gains `docker`, `docker-compose` and `cargo`; base images are pinned by digest, which only makes sense once something updates them.
-7. CI: `docker compose config -q` on every combination, and `test-image.sh` runs the shipped file instead of its own `docker run`.
+3. `release.yml` attaches `compose.yaml`, with the image pinned to the release, `compose.bridge.yaml` and `env.example` (`tools/bake-compose.sh`).
+4. The image gets OCI labels. No SBOM: the binaries are static Rust, so it would list only Alpine's packages.
+5. `.dockerignore` gains `**/*.local`: Vite reads `.env.local`, so a local build bakes a developer's tokens into the image.
+6. Dependabot gains `docker` and `cargo` (`docker-compose` with Caddy, the first image it could update); base images are pinned by digest, which only makes sense once something updates them.
+7. CI: `deploy/test-compose.sh` checks every combination, and `test-image.sh` runs the shipped file instead of its own `docker run`: the hardening, the open files, a listener below 1024, and that `down` and `up` keep the data.
 
 ## Stage 2 — A hub that suits a container (Rust)
 
@@ -255,10 +256,10 @@ The image stays on Alpine. Both binaries would run on distroless, but a shell is
 - [ ] On a clean Linux server with Docker: download, `docker compose up -d`, sign in, add a listener on 443, connect through it.
 - [ ] `docker inspect` shows: read-only root, every capability dropped but `NET_BIND_SERVICE`, `no-new-privileges`, uid 65532, healthy.
 - [ ] shoes' soft limit on open files is above 1024 in Docker **and** under systemd.
-- [ ] `docker compose up -d --force-recreate` keeps the account, the panel's path and the listeners.
+- [x] `docker compose down` and `up -d` keep the account, the panel's path and the listeners.
 - [ ] With Caddy: a trusted certificate, a `Secure` cookie, the real client address in the audit log, and five wrong passwords from one address don't lock out another.
 - [ ] Without Caddy, `X-Forwarded-For` is ignored.
-- [ ] Every combination of files passes `docker compose config` in CI, and the image test runs the shipped file.
+- [x] Every combination of files passes `docker compose config` in CI, and the image test runs the shipped file. (Stage 1's; passes locally, not yet in CI.)
 
 ## How it was checked
 
