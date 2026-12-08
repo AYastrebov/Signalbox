@@ -6,7 +6,7 @@ Vue 3 and TypeScript. The panel talks to shoes' Clash-compatible controller (the
 
 ![GitHub Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel)
 
-> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Listeners have share links, AmneziaWG listeners have clients with QR codes, and there is an API with an MCP server. On AmneziaWG listeners, people get access of their own as users; the other protocols come next. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 1 (read-only dashboard) plus the `shoes-admin` sidecar: install, sign-in, a supervised shoes, a checked and revisioned YAML editor, and forms for the listener protocols of shoes 0.3.8 (all but `sudoku_mask`), exits (client groups, and routing a listener through an exit or a chain of exits), routing and DNS, certificates and global settings. Listeners have share links, AmneziaWG listeners have clients with QR codes, and there is an API with an MCP server. People get access of their own as users; counting what each one uses comes next. See [ROADMAP.md](ROADMAP.md).
 
 ## What's in it
 
@@ -180,7 +180,10 @@ Saving goes through the same review, check and apply as the Config page. You can
 
 ### Users
 
-A **user** is a person with access of their own. **Share with users…**, in the More menu of a WireGuard or AmneziaWG listener, opens it to everyone on the **Users** page. Adding someone there shows their config as a QR code, for one device. You can set the last day of their access, disable them, delete them, or give them new keys, and the others stay connected. A listener's clients can become users, and keep the configs they have.
+A **user** is a person with access of their own. **Share with users…**, in a listener's More menu, opens it to everyone on the **Users** page. Adding someone there shows their config or link as a QR code. You can set the last day of their access, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
+
+- **A WireGuard or AmneziaWG listener** takes users as clients, all on its one port, each config for one device. The clients it has can become users, and keep the configs they have.
+- **Any other listener** is copied for each user, with a password and a port of their own. You choose the range of ports, and open it in the server's firewall. While the listener is shared it doesn't run itself, so links you gave out before stop working.
 
 Users aren't part of the config's history. Changing one makes no revision, and restoring a revision neither brings back a deleted user nor removes one.
 

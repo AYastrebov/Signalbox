@@ -198,7 +198,7 @@ pub async fn prepare(
         }
     };
     // The entry doesn't say which listener it is: every user's address is taken.
-    let grants = users::grants(hub.db).await?;
+    let grants = users::access(hub.db).await?.peers;
     if let Some(g) = grants.iter().find(|g| g.public_key == key.public) {
         return Err(Error::Unprocessable(format!(
             "This is the key of the user {}",

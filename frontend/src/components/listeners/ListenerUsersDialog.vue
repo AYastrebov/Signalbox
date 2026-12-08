@@ -1,19 +1,23 @@
 <script setup lang="ts">
-// Shares a WireGuard listener with users, or stops (specs/31-users.md). Its clients can become
-// users and keep the configs they have. Applied at once: there is no text to review, only a mark
-// on the listener.
+// Shares a listener with users, or stops (specs/31-users.md). A WireGuard listener's clients can
+// become users and keep the configs they have; of any other, each user has a copy on one of the
+// ports given here. Applied at once: there is no text to review, only a mark on the listener.
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModal } from '../../composables/useModal'
+import { freeUserPorts, isQuic, readPorts, sharedBy } from '../../forms/user-sharing'
 import { peerKeys } from '../../forms/wireguard-clients'
 import type { Sharing } from '../../types/hub'
 import type { ListenerItem } from './ListenerRow.vue'
+import UserPortsFields from './UserPortsFields.vue'
 
 const props = defineProps<{
   open: boolean
   item: ListenerItem | null
   /** Sharing can set the reload grace: nobody did. */
   offerGrace: boolean
+  /** The ports every other listener holds. */
+  usedPorts: Array<[number, number]>
   /** Says what went wrong, or null. */
   apply: (item: ListenerItem, sharing: Sharing) => Promise<string | null>
 }>()
@@ -24,13 +28,24 @@ const dialog = shallowRef<HTMLDialogElement | null>(null)
 const heading = shallowRef<HTMLElement | null>(null)
 const convert = shallowRef(false)
 const grace = shallowRef(true)
+const first = shallowRef<string | number>('')
+const last = shallowRef<string | number>('')
 const stopping = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
 
 const name = computed(() => props.item?.label ?? '')
 const users = computed(() => props.item?.row.users)
-const clients = computed(() => peerKeys(props.item?.row.entry ?? null))
+const entry = computed(() => props.item?.row.entry ?? null)
+const clients = computed(() => peerKeys(entry.value))
+/** Users have copies of it, on ports of their own. */
+const copies = computed(() => sharedBy(entry.value) === 'copies')
+const quic = computed(() => isQuic(entry.value))
+const ports = computed(() => readPorts(first.value, last.value))
+const samePorts = computed(() => {
+  const was = props.item?.row.user_ports
+  return !!was && was.first === ports.value?.first && was.last === ports.value.last
+})
 
 useModal(
   () => dialog.value,
@@ -39,6 +54,9 @@ useModal(
     reset() {
       convert.value = false
       grace.value = true
+      const range = props.item?.row.user_ports ?? freeUserPorts(props.usedPorts)
+      first.value = range.first
+      last.value = range.last
       stopping.value = false
       error.value = null
     },
@@ -57,7 +75,14 @@ async function run(sharing: Sharing) {
   if (refused === null) emit('close')
   else error.value = refused
 }
-const share = () => run({ shared: true, clients: convert.value ? clients.value : [], reload_grace: props.offerGrace && grace.value })
+const share = () => {
+  const reload_grace = props.offerGrace && grace.value
+  if (!copies.value) return run({ shared: true, clients: convert.value ? clients.value : [], reload_grace })
+  if (ports.value) return run({ shared: true, ports: ports.value, reload_grace })
+}
+const changePorts = () => {
+  if (ports.value && !samePorts.value) return run({ shared: true, ports: ports.value })
+}
 const convertAll = () => run({ shared: true, clients: clients.value })
 const stop = () => run({ shared: false })
 </script>
@@ -68,7 +93,12 @@ const stop = () => run({ shared: false })
       <h2 id="listener-users-title" ref="heading" class="lu-title" tabindex="-1">{{ users === undefined ? t('listeners.users.shareTitle', { name }) : t('listeners.users.title', { name }) }}</h2>
 
       <form v-if="users === undefined" class="lu-part" @submit.prevent="share">
-        <p class="lu-text">{{ t('listeners.users.about') }}</p>
+        <p class="lu-text">{{ copies ? t('listeners.users.aboutCopies') : t('listeners.users.about') }}</p>
+        <template v-if="copies">
+          <p class="lu-warn" data-test="lu-own">{{ t('listeners.users.ownStops') }}</p>
+          <UserPortsFields v-model:first="first" v-model:last="last" :udp="quic" />
+          <p v-if="quic" class="lu-text" data-test="lu-quic">{{ t('listeners.users.quic') }}</p>
+        </template>
         <label v-if="clients.length" class="lu-check">
           <input v-model="convert" type="checkbox" data-test="lu-convert" />
           <span>
@@ -86,7 +116,7 @@ const stop = () => run({ shared: false })
         <p v-if="error" class="lu-error" role="alert" data-test="lu-error">{{ error }}</p>
         <div class="lu-actions">
           <button type="button" class="ui-btn" @click="emit('close')">{{ t('listeners.users.cancel') }}</button>
-          <button type="submit" class="ui-btn ui-btn--tinted" :aria-disabled="busy" data-test="lu-share">{{ busy ? t('listeners.users.applying') : t('listeners.users.share') }}</button>
+          <button type="submit" class="ui-btn ui-btn--tinted" :aria-disabled="busy || (copies && !ports)" data-test="lu-share">{{ busy ? t('listeners.users.applying') : t('listeners.users.share') }}</button>
         </div>
       </form>
 
@@ -97,10 +127,15 @@ const stop = () => run({ shared: false })
           <p class="lu-text">{{ t('listeners.users.ownClients', { n: clients.length }, clients.length) }}</p>
           <button type="button" class="ui-btn ui-btn--small" :aria-disabled="busy" data-test="lu-convert-all" @click="convertAll">{{ t('listeners.users.convertAll', clients.length) }}</button>
         </div>
+        <form v-if="copies" class="lu-more" @submit.prevent="changePorts">
+          <UserPortsFields v-model:first="first" v-model:last="last" :udp="quic" />
+          <p v-if="!samePorts" class="lu-warn">{{ t('listeners.users.portsMove') }}</p>
+          <button type="submit" class="ui-btn ui-btn--small" :aria-disabled="busy || !ports || samePorts" data-test="lu-ports">{{ t('listeners.users.portsSave') }}</button>
+        </form>
         <div class="lu-more">
-          <p class="lu-text">{{ clients.length ? t('listeners.users.stopText') : t('listeners.users.stopNoClients') }}</p>
+          <p class="lu-text">{{ copies ? t('listeners.users.stopCopies') : clients.length ? t('listeners.users.stopText') : t('listeners.users.stopNoClients') }}</p>
           <!-- One button, so asking again keeps its focus. -->
-          <button v-if="clients.length" type="button" class="ui-btn ui-btn--small" :class="stopping ? 'ui-btn--destructive' : 'ui-btn--danger'" :aria-disabled="busy" data-test="lu-stop" @click="stopping ? stop() : (stopping = true)">
+          <button v-if="copies || clients.length" type="button" class="ui-btn ui-btn--small" :class="stopping ? 'ui-btn--destructive' : 'ui-btn--danger'" :aria-disabled="busy" data-test="lu-stop" @click="stopping ? stop() : (stopping = true)">
             {{ stopping ? t('listeners.users.stopConfirm') : t('listeners.users.stop') }}
           </button>
         </div>
@@ -154,6 +189,15 @@ const stop = () => run({ shared: false })
   font-size: 0.85rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.lu-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .lu-check {

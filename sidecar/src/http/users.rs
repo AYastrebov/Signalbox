@@ -3,8 +3,8 @@
 //!
 //! A change answers once it is stored; the list's `apply` says whether shoes
 //! runs it. Sharing a listener with them, `POST entries/{id}/users`, is an
-//! entry edit and answers like one. A user's config is in
-//! `POST entries/{id}/share`, with `user`. No answer here holds a key.
+//! entry edit and answers like one. A user's link or config is in
+//! `POST entries/{id}/share`, with `user`. No answer here holds a secret.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -20,6 +20,7 @@ use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, Writes};
 use crate::error::ApiError;
 use crate::panel_config::ApplyResult;
+use crate::panel_config::managed::UserPorts;
 use crate::service::users::{self, Details, Sharing, UserList, UserRow};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -60,6 +61,9 @@ struct UserBody {
     enabled: bool,
     /// Unix seconds; without it they don't expire.
     expires_at: Option<i64>,
+    /// The shared listeners (panel rows) they may use; without it every one,
+    /// later ones too.
+    access: Option<Vec<u32>>,
 }
 
 impl From<UserBody> for Details {
@@ -69,6 +73,7 @@ impl From<UserBody> for Details {
             note: b.note,
             enabled: b.enabled,
             expires_at: b.expires_at,
+            access: b.access,
         }
     }
 }
@@ -79,8 +84,8 @@ impl From<UserBody> for Details {
     tag = "users",
     request_body = UserBody,
     responses(
-        (status = 201, description = "Added, with access to every shared listener. shoes reloads in a few seconds.", body = UserRow),
-        (status = 422, description = "A bad or taken name, or an expiry that has passed", body = ErrorBody),
+        (status = 201, description = "Added. shoes reloads in a few seconds.", body = UserRow),
+        (status = 422, description = "A bad or taken name, an expiry that has passed, or a listener that isn't shared", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
@@ -105,9 +110,9 @@ fn user_id(id: Result<Path<String>, PathRejection>) -> Result<String, ApiError> 
     tag = "users",
     request_body = UserBody, params(("id" = String, Path, description = "The user")),
     responses(
-        (status = 200, description = "Changed to this. Turning someone off takes effect at once.", body = UserRow),
+        (status = 200, description = "Changed to this. Taking access away takes effect at once.", body = UserRow),
         (status = 404, description = "No such user", body = ErrorBody),
-        (status = 422, description = "A bad or taken name, or an expiry that has passed", body = ErrorBody),
+        (status = 422, description = "A bad or taken name, an expiry that has passed, or a listener that isn't shared", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
@@ -151,7 +156,7 @@ async fn remove(
     tag = "users",
     params(("id" = String, Path, description = "The user")),
     responses(
-        (status = 200, description = "New keys on every listener; the old ones stop working at once", body = UserRow),
+        (status = 200, description = "New keys and passwords on every listener; the old ones stop working at once", body = UserRow),
         (status = 404, description = "No such user", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
@@ -170,15 +175,18 @@ async fn rotate(
 struct SharingBody {
     /// Whether the listener is shared with users.
     shared: bool,
-    /// Its clients (their public keys) to make users of, with the keys they have.
+    /// A WireGuard listener's clients (their public keys) to make users of, with the keys they have.
     #[serde(default)]
     clients: Vec<String>,
+    /// The ports for users' copies of any other listener; without it, the ones it has.
+    ports: Option<UserPorts>,
     /// Also set `reload_grace_secs` to a day, if it isn't set.
     #[serde(default)]
     reload_grace: bool,
 }
 
-/// Shares a WireGuard or AmneziaWG listener with users, or stops.
+/// Shares a listener with users, or stops. Users are peers of a WireGuard
+/// listener; of any other each gets a copy, on a port of their own.
 #[utoipa::path(
     post,
     path = "/entries/{id}/users",
@@ -190,7 +198,7 @@ struct SharingBody {
         (status = 404, description = "No such row or client", body = ErrorBody),
         (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
         (status = 412, description = "Not based on the live revision", body = StaleBody),
-        (status = 422, description = "Not a WireGuard listener, or the desired state doesn't check", body = InvalidBody),
+        (status = 422, description = "Not a listener that can be shared, bad ports, or the desired state doesn't check", body = InvalidBody),
         (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
         (status = 428, description = "If-Match is missing", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
@@ -210,6 +218,7 @@ async fn set_shared(
     let sharing = Sharing {
         shared: b.shared,
         clients: b.clients,
+        ports: b.ports,
         reload_grace: b.reload_grace,
     };
     let res = users::set_shared(state.hub(), &actor.audit_name(), expected, id, sharing).await?;

@@ -21,6 +21,7 @@ fn row(id: u32, port: u16) -> ManagedEntry {
 
 fn row_with(id: u32, port: u16, enabled: bool, note: &str) -> ManagedEntry {
     ManagedEntry {
+        user_ports: None,
         users: None,
         id,
         enabled,
@@ -292,6 +293,7 @@ async fn check_error_indexes_count_the_managed_items() {
 async fn apply_refuses_duplicate_name() {
     let c = ctx(false).await;
     let named = |id: u32, port: u16| ManagedEntry {
+        user_ports: None,
         users: None,
         id,
         enabled: true,
@@ -343,6 +345,7 @@ async fn apply_refuses_a_second_global_settings() {
             urgency: Urgency::Now,
             restored_from: None,
             managed: Some(vec![ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 1,
                 enabled: false,
@@ -383,6 +386,7 @@ async fn apply_refuses_a_rule_group_named_as_a_rule_set_group() {
             urgency: Urgency::Now,
             restored_from: None,
             managed: Some(vec![ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 1,
                 enabled: true,
@@ -412,6 +416,7 @@ async fn check_reports_a_name_clash_without_running_shoes_check() {
     // show that it ran.
     let custom = "- name: edge\n  address: 127.0.0.1:2\n  protocol:\n    type: socks\n# fake: check-fail bad\n";
     let managed = ManagedEntry {
+        user_ports: None,
         users: None,
         id: 1,
         enabled: true,
@@ -436,6 +441,7 @@ async fn check_reports_a_name_clash_without_running_shoes_check() {
 async fn check_reports_a_nested_client_name_clash() {
     let c = ctx(false).await;
     let managed = ManagedEntry {
+        user_ports: None,
         users: None,
         id: 1,
         enabled: true,
@@ -459,6 +465,7 @@ async fn check_reports_a_nested_client_name_clash() {
 async fn check_reports_an_inline_name_repeating_its_servers() {
     let c = ctx(false).await;
     let managed = ManagedEntry {
+        user_ports: None,
         users: None,
         id: 1,
         enabled: true,

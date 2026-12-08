@@ -119,6 +119,8 @@ export interface EntryRow {
   note?: string
   source: EntrySource
   type?: string
+  /** The ports for users' copies of it, when it is shared that way. */
+  user_ports?: UserPorts
   /**
    * How many users have access to it now; absent unless it is shared with
    * users.
@@ -251,6 +253,8 @@ export interface ManagedEntry {
   entry: unknown
   id: number
   note: string
+  /** The ports for users' copies of it, when it isn't WireGuard's. */
+  user_ports?: UserPorts
   /**
    * Set on a listener shared with users (spec 31): a random id, under
    * which the hub keeps what each user has on it.
@@ -393,12 +397,20 @@ export interface SharedListener {
   enabled: boolean
   /** Its panel row. */
   id: number
+  /**
+   * How many users have no access to it because it has no port, or no
+   * address, left for them.
+   */
+  left_out: number
   name?: string
+  /** The ports for users; absent for a WireGuard listener. */
+  ports?: UserPorts
 }
 
 export interface SharingBody {
-  /** Its clients (their public keys) to make users of, with the keys they have. */
+  /** A WireGuard listener's clients (their public keys) to make users of, with the keys they have. */
   clients?: string[]
+  ports?: UserPorts | null
   /** Also set `reload_grace_secs` to a day, if it isn't set. */
   reload_grace?: boolean
   /** Whether the listener is shared with users. */
@@ -448,6 +460,11 @@ export interface Unsupported {
 }
 
 export interface User {
+  /**
+   * The shared listeners they may use (panel rows); `null` for every one,
+   * later ones too.
+   */
+  access: number[] | null
   created_at: number
   /** Why they are turned off; absent while enabled. */
   disabled?: UserDisabled
@@ -461,6 +478,11 @@ export interface User {
 }
 
 export interface UserBody {
+  /**
+   * The shared listeners (panel rows) they may use; without it every one,
+   * later ones too.
+   */
+  access?: number[] | null
   enabled?: boolean
   /** Unix seconds; without it they don't expire. */
   expires_at?: number | null
@@ -480,16 +502,31 @@ export interface UserList {
   users: User[]
 }
 
-/** What a user has on a shared listener. */
+/**
+ * What a user has on a shared listener: a WireGuard key and addresses, or a
+ * port.
+ */
 export interface UserListener {
-  /** Their addresses inside the tunnel. */
+  /** Their addresses inside the WireGuard tunnel. */
   addresses: string[]
-  /** The hub keeps their private key, so Share has their config. */
+  /**
+   * Share has their link or config. It hasn't when the hub doesn't know
+   * their WireGuard private key.
+   */
   has_config: boolean
   /** The listener's panel row. */
   id: number
   name?: string
-  public_key: string
+  /** The port of the copy of the listener that is theirs. */
+  port?: number
+  /** Their WireGuard key. */
+  public_key?: string
+}
+
+/** A range of ports, both ends in it. */
+export interface UserPorts {
+  first: number
+  last: number
 }
 
 /** Whether shoes runs the users (spec 31) as they are. */

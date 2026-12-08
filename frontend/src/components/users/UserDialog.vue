@@ -1,17 +1,19 @@
 <script setup lang="ts">
-// Adds or changes a user (specs/31-users.md): the name, the last day of access and a note. A later
-// day, or none, lets someone whose time was up back in.
+// Adds or changes a user (specs/31-users.md): the name, the last day of access, the listeners they
+// may use and a note. A later day, or none, lets someone whose time was up back in.
 import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { detailsOf, type UserDetails } from '../../composables/useHubUsers'
 import { useModal } from '../../composables/useModal'
-import type { User } from '../../types/hub'
+import type { SharedListener, User } from '../../types/hub'
 import { fromDateInput, toDateInput } from './expiry'
 
 const props = defineProps<{
   open: boolean
   /** The user to change; null to add one. */
   user: User | null
+  /** The listeners shared with users. */
+  listeners: SharedListener[]
   /** Throws what the hub refuses. */
   save: (details: UserDetails) => Promise<void>
 }>()
@@ -25,11 +27,16 @@ const uid = useId()
 const name = shallowRef('')
 const until = shallowRef('')
 const note = shallowRef('')
+/** Every shared listener, later ones too; or only the chosen ones. */
+const everywhere = shallowRef(true)
+const chosen = shallowRef<number[]>([])
 const saving = shallowRef(false)
 const error = shallowRef<string | null>(null)
 /** The user as the dialog opened: the list keeps loading under it. */
 const opened = shallowRef<User | null>(null)
 
+/** With one listener there is nothing to choose, unless something was. */
+const choosable = computed(() => props.listeners.length > 1 || (opened.value?.access ?? null) !== null)
 const expired = computed(() => opened.value?.disabled === 'expired')
 
 useModal(
@@ -41,6 +48,8 @@ useModal(
       name.value = props.user?.name ?? ''
       until.value = toDateInput(props.user?.expires_at ?? null)
       note.value = props.user?.note ?? ''
+      everywhere.value = (props.user?.access ?? null) === null
+      chosen.value = props.user?.access ?? props.listeners.map((l) => l.id)
       error.value = null
     },
     opened: () => nameInput.value?.focus(),
@@ -50,14 +59,16 @@ useModal(
 async function submit() {
   if (saving.value) return
   const user = opened.value
-  const was = user ? detailsOf(user) : { name: '', note: '', enabled: true, expires_at: null }
+  const was = user ? detailsOf(user) : { name: '', note: '', enabled: true, expires_at: null, access: null }
   // A date that wasn't touched keeps the moment it stands for.
   const expires_at = until.value === toDateInput(was.expires_at) ? was.expires_at : fromDateInput(until.value)
   const extended = expired.value && (expires_at === null || expires_at * 1000 > Date.now())
+  // A listener that isn't shared any more can't be chosen.
+  const access = everywhere.value ? null : chosen.value.filter((id) => props.listeners.some((l) => l.id === id))
   saving.value = true
   error.value = null
   try {
-    await props.save({ name: name.value.trim(), note: note.value.trim(), enabled: was.enabled || extended, expires_at })
+    await props.save({ name: name.value.trim(), note: note.value.trim(), enabled: was.enabled || extended, expires_at, access })
     emit('close')
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -92,6 +103,26 @@ async function submit() {
         <input :id="`${uid}-until`" v-model="until" class="user-input user-input--date" type="date" :aria-describedby="`${uid}-until-help`" data-test="user-until" />
         <small :id="`${uid}-until-help`" class="user-help">{{ expired ? t('users.dialog.untilExpired') : t('users.dialog.untilHelp') }}</small>
       </div>
+      <fieldset v-if="choosable" class="user-field user-access">
+        <legend class="user-label">{{ t('users.access.label') }}</legend>
+        <label class="user-check">
+          <input v-model="everywhere" type="radio" :name="`${uid}-access`" :value="true" data-test="user-everywhere" />
+          <span>{{ t('users.access.all') }}</span>
+        </label>
+        <label class="user-check">
+          <input v-model="everywhere" type="radio" :name="`${uid}-access`" :value="false" data-test="user-narrowed" />
+          <span>{{ t('users.access.chosen') }}</span>
+        </label>
+        <ul v-if="!everywhere" class="user-listeners" :aria-label="t('users.access.label')">
+          <li v-for="l in listeners" :key="l.id">
+            <label class="user-check">
+              <input v-model="chosen" type="checkbox" :value="l.id" data-test="user-listener" />
+              <span class="user-listener">{{ l.name ?? `#${l.id}` }}</span>
+            </label>
+          </li>
+        </ul>
+        <small v-if="!everywhere && !chosen.length" class="user-help">{{ t('users.access.noneHelp') }}</small>
+      </fieldset>
       <label class="user-field">
         <span class="user-label">{{ t('users.dialog.note') }}</span>
         <textarea v-model="note" class="user-input" rows="2" maxlength="1000" data-test="user-note" />
@@ -172,6 +203,43 @@ textarea.user-input {
   resize: vertical;
 }
 
+.user-access {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.user-access legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.user-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.user-check input {
+  flex: none;
+}
+
+.user-listeners {
+  margin: 0;
+  padding: 0 0 0 23px;
+  list-style: none;
+}
+
+.user-listener {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .user-help {
   font-size: 0.76rem;
   line-height: 1.45;
@@ -189,6 +257,12 @@ textarea.user-input {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .user-check {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 480px) {

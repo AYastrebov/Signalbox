@@ -2,9 +2,11 @@ import { stringify } from 'yaml'
 import { customItems, entryKind } from '../forms/custom-items'
 import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
+import { sharedBy } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
 import { provideMockPeers } from './peers'
 import type {
+  User,
   ApplyResult,
   CheckResult,
   ConfigView,
@@ -84,6 +86,11 @@ interface MockUser {
   expires_at: number | null
   created_at: number
   access: Record<string, { private_key: string | null; peer: Record<string, any> }>
+  /** Which of a listener's ports for users is theirs, by its template id. */
+  slots: Record<string, number>
+  /** The templates of the listeners they may use; null for every one. */
+  allowed: string[] | null
+  secret: string
 }
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
@@ -690,7 +697,8 @@ function entriesView(): EntriesView {
     id: r.id,
     enabled: r.enabled,
     note: r.note,
-    ...(r.users ? { users: state.users.filter((u) => !u.disabled && u.access[r.users!]).length } : {}),
+    ...(r.users ? { users: state.users.filter((u) => !u.disabled && has(u, r)).length } : {}),
+    ...(r.user_ports ? { user_ports: r.user_ports } : {}),
   }))
   customItems(state.customYaml).forEach((item, i) => rows.push(entryRow('custom', i, item.entry)))
   customItems(MAIN_YAML).forEach((item, i) => rows.push(entryRow('main', i, item.entry)))
@@ -792,9 +800,15 @@ function shareEntry(init: RequestInit, id: number | null): Response {
     e = row.entry as Record<string, any>
     if (b.user) {
       const user = state.users.find((u) => u.id === b.user)
-      const access = row.users && user?.access[row.users]
-      if (!user || !access) return json(404, { message: 'Not found' })
+      if (!user || !has(user, row)) return json(404, { message: 'Not found' })
       if (user.disabled) return unprocessable('The user is disabled')
+    }
+    const user = state.users.find((u) => u.id === b.user)
+    const access = row.users && user?.access[row.users]
+    if (row.user_ports) {
+      if (!user) return unprocessable('The listener is shared with users: each has a link of their own')
+      e = copyFor(user, row)
+    } else if (user && access) {
       e = { ...e, protocol: { ...e.protocol, peers: [access.peer] } }
       known = { [access.peer.public_key]: { name: user.name, private_key: access.private_key } }
     }
@@ -911,14 +925,34 @@ function importClients(init: RequestInit): Response {
 
 // ---- Users (spec 31) -------------------------------------------------------
 
-const sharedRows = () => liveManaged().filter((r) => r.users && isWireguard(r.entry))
+const sharedRows = () => liveManaged().filter((r) => r.users && sharedBy(r.entry))
+const portsOf = (r: ManagedEntry) => (r.user_ports ? r.user_ports.last - r.user_ports.first + 1 : 0)
+const placed = (u: MockUser, r: ManagedEntry) => (r.user_ports ? (u.slots[r.users!] ?? Infinity) < portsOf(r) : !!u.access[r.users!])
+/** The user may use the shared listener, and there is room for them. */
+const has = (u: MockUser, r: ManagedEntry) => !!r.users && (u.allowed?.includes(r.users) ?? true) && placed(u, r)
+
+/** The user's copy of a shared listener (sidecar/src/user_listeners.rs), with passwords of a sort. */
+function copyFor(u: MockUser, r: ManagedEntry): Record<string, any> {
+  const own = (v: unknown, key = ''): unknown =>
+    ['password', 'user_id', 'uuid'].includes(key) ? `${u.secret}-${r.users}` : Array.isArray(v) ? v.map((x) => own(x)) : isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, own(x, k)])) : v
+  const host = String(r.entry.address).replace(/:\d+$/, '')
+  return { ...r.entry, address: `${host}:${r.user_ports!.first + u.slots[r.users!]}`, protocol: own(r.entry.protocol) }
+}
+const newUser = (details: Pick<MockUser, 'name' | 'note' | 'disabled' | 'expires_at' | 'allowed'>): MockUser => ({ ...details, id: hex(randomBytes(8)), created_at: Math.floor(Date.now() / 1000), access: {}, slots: {}, secret: hex(randomBytes(8)) })
 const usersChanged = () => (state.usersApplied = Date.now() + 1500)
 
-/** Keys and an address for every user on every shared listener that has none for them. */
+/** A key and an address, or a port, for every user on every shared listener that has none for them. */
 function grantMissing() {
   for (const row of sharedRows())
     for (const u of state.users) {
       const template = row.users!
+      if (row.user_ports) {
+        if (placed(u, row)) continue
+        let slot = 0
+        while (state.users.some((x) => x !== u && x.slots[template] === slot)) slot++
+        if (slot < portsOf(row)) u.slots[template] = slot
+        continue
+      }
       if (u.access[template]) continue
       const taken = [...peersOf(row.entry), ...state.users.flatMap((x) => (x.access[template] ? [x.access[template].peer] : []))]
       const address = nextPeerAddress((row.entry.protocol as Record<string, any>).addresses, taken)
@@ -935,9 +969,13 @@ const userRow = (u: MockUser) => ({
   ...(u.disabled ? { disabled: u.disabled } : {}),
   expires_at: u.expires_at,
   created_at: u.created_at,
-  listeners: sharedRows().flatMap((r) => {
+  access: u.allowed && sharedRows().flatMap((r) => (u.allowed!.includes(r.users!) ? [r.id] : [])),
+  listeners: sharedRows().flatMap((r): User['listeners'] => {
+    if (!has(u, r)) return []
+    const named = { id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}) }
+    if (r.user_ports) return [{ ...named, addresses: [], port: r.user_ports.first + u.slots[r.users!], has_config: true }]
     const a = u.access[r.users!]
-    return a ? [{ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), public_key: a.peer.public_key, addresses: a.peer.allowed_ips, has_config: !!a.private_key }] : []
+    return [{ ...named, public_key: a.peer.public_key, addresses: a.peer.allowed_ips, has_config: !!a.private_key }]
   }),
 })
 
@@ -951,7 +989,7 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
     grantMissing()
     return json(200, {
       apply: { state: Date.now() < state.usersApplied ? 'pending' : 'done', message: null },
-      listeners: sharedRows().map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), enabled: r.enabled })),
+      listeners: sharedRows().map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), enabled: r.enabled, ...(r.user_ports ? { ports: r.user_ports } : {}), left_out: state.users.filter((u) => (u.allowed?.includes(r.users!) ?? true) && !placed(u, r)).length })),
       users: state.users.map(userRow),
     })
   }
@@ -962,6 +1000,7 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
   }
   if (user && rotate && method === 'POST') {
     user.access = {}
+    user.secret = hex(randomBytes(8))
     grantMissing()
     usersChanged()
     return json(200, userRow(user))
@@ -974,9 +1013,12 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
   if (!name) return unprocessable('Give it a name')
   if (enabled && expires_at !== null && expires_at <= now) return unprocessable('The expiry has passed: give a later one')
   if (state.users.some((u) => u !== user && u.name === name)) return unprocessable('There is a user with this name')
-  const details = { name, note: String(b.note ?? '').trim(), expires_at, disabled: enabled ? null : (user?.disabled ?? ('admin' as const)) }
-  const changed = user ?? { id: hex(randomBytes(8)), created_at: now, access: {}, ...details }
-  if (!user || user.disabled !== details.disabled) usersChanged()
+  const asked: number[] | null = b.access ?? null
+  const unknown = asked?.find((a) => !sharedRows().some((r) => r.id === a))
+  if (unknown !== undefined) return unprocessable(`Listener ${unknown} isn't shared with users`)
+  const details = { name, allowed: asked && sharedRows().flatMap((r) => (asked.includes(r.id) ? [r.users!] : [])), note: String(b.note ?? '').trim(), expires_at, disabled: enabled ? null : (user?.disabled ?? ('admin' as const)) }
+  const changed = user ?? newUser(details)
+  if (!user || user.disabled !== details.disabled || String(user.allowed) !== String(details.allowed)) usersChanged()
   if (user) Object.assign(user, details)
   else state.users.push(changed)
   grantMissing()
@@ -990,14 +1032,30 @@ function setSharing(init: RequestInit, id: number): Response {
     const at = rows.findIndex((r) => r.id === id)
     if (at < 0) return json(404, { message: 'Not found' })
     const row = rows[at]
-    if (!isWireguard(row.entry)) return unprocessable('Only a WireGuard or AmneziaWG listener can be shared with users')
+    const by = sharedBy(row.entry)
+    if (!by) return unprocessable("This listener can't be shared with users")
     const what = label(row.entry, `entry ${id}`)
     const peers = peersOf(row.entry)
     if (!b.shared) {
-      if (!peers.length) return unprocessable('The listener has no clients of its own, and shoes runs no WireGuard listener without one: disable or delete it instead')
-      const { users: _, ...rest } = row
+      if (by === 'clients' && !peers.length) return unprocessable('The listener has no clients of its own, and shoes runs no WireGuard listener without one: disable or delete it instead')
+      const { users: _, user_ports: __, ...rest } = row
       rows[at] = rest
       return { rows, custom, message: `Stop sharing ${what} with users` }
+    }
+    const grace = () => {
+      if (!b.reload_grace || customItems(custom).some((i) => i.entry && 'global_settings' in i.entry)) return
+      const global = rows.findIndex((r) => r.enabled && 'global_settings' in r.entry)
+      if (global < 0) rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: { global_settings: { reload_grace_secs: 86400 } } })
+      else rows[global] = { ...rows[global], entry: { global_settings: { reload_grace_secs: 86400, ...(rows[global].entry.global_settings as object) } } }
+    }
+    if (by === 'copies') {
+      const user_ports = b.ports ?? row.user_ports
+      if (!user_ports) return unprocessable('Give the ports for users')
+      const other = rows.find((r) => r !== row && r.user_ports && r.user_ports.first <= user_ports.last && user_ports.first <= r.user_ports.last)
+      if (other) return unprocessable(`Some of these ports are for users of ${label(other.entry, `entry ${other.id}`)}`)
+      rows[at] = { ...row, users: row.users ?? hex(randomBytes(8)), user_ports }
+      grace()
+      return { rows, custom, message: row.users ? `Change the ports for users of ${what}` : `Share ${what} with users` }
     }
     const keys: string[] = b.clients ?? []
     if (keys.some((k) => !peers.some((p) => p.public_key === k))) return json(404, { message: 'Not found' })
@@ -1008,15 +1066,11 @@ function setSharing(init: RequestInit, id: number): Response {
       const taken = (n: string) => [...state.users, ...becoming].some((u) => u.name === n)
       let name = base
       for (let n = 2; taken(name); n++) name = `${base} ${n}`
-      becoming.push({ id: hex(randomBytes(8)), name, note: '', disabled: null, expires_at: null, created_at: Math.floor(Date.now() / 1000), access: { [template]: { private_key: client?.private_key ?? null, peer } } })
+      becoming.push({ ...newUser({ name, note: '', disabled: null, expires_at: null, allowed: null }), access: { [template]: { private_key: client?.private_key ?? null, peer } } })
     }
     const entry = { ...row.entry, protocol: { ...(row.entry.protocol as object), peers: peers.filter((p) => !keys.includes(p.public_key)) } }
     rows[at] = { ...row, entry, users: template }
-    if (b.reload_grace && !customItems(custom).some((i) => i.entry && 'global_settings' in i.entry)) {
-      const global = rows.findIndex((r) => r.enabled && 'global_settings' in r.entry)
-      if (global < 0) rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: { global_settings: { reload_grace_secs: 86400 } } })
-      else rows[global] = { ...rows[global], entry: { global_settings: { reload_grace_secs: 86400, ...(rows[global].entry.global_settings as object) } } }
-    }
+    grace()
     return { rows, custom, message: row.users ? `Make ${keys.length} clients of ${what} users` : `Share ${what} with users` }
   })
   if (res.ok) {

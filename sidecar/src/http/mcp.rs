@@ -54,7 +54,6 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use super::AppState;
 use super::actor::Actor;
 use super::apply_response::BODY_LIMIT;
-use super::proxy::controller_get_json;
 use crate::error::ApiError;
 use crate::panel_config::{ApplyOutcome, ApplyResult, store};
 use crate::secrets::{mask_entry, scrub_values, unmask};
@@ -490,6 +489,8 @@ struct AddUserIn {
     note: Option<String>,
     /// When their access ends, in Unix seconds. Without it, never.
     expires_at: Option<i64>,
+    /// The ids of the shared listeners (list_users) they may use. Without it, every one, later ones too.
+    access: Option<Vec<u32>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -502,6 +503,10 @@ struct UpdateUserIn {
     enabled: Option<bool>,
     /// When their access ends, in Unix seconds; 0 for never.
     expires_at: Option<i64>,
+    /// The ids of the shared listeners (list_users) they may use, and no others.
+    access: Option<Vec<u32>>,
+    /// They may use every shared listener, later ones too. Not with access.
+    access_all: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -609,9 +614,9 @@ struct ClientsOut {
 struct UsersOut {
     /// Whether shoes runs the users as listed: `state` done, pending or failed, and why.
     apply: Value,
-    /// The listeners shared with users: id and name.
+    /// The listeners shared with users: id, name, the ports for users (unless WireGuard's), and how many users it has no port or address left for.
     listeners: Vec<Value>,
-    /// id, name, note, enabled, disabled (why: admin or expired), expires_at, and listeners: the public key and addresses they have on each.
+    /// id, name, note, enabled, disabled (why: admin or expired), expires_at, access (the ids of the shared listeners they may use; null for every one), and listeners: what they have on each, a public key and addresses (WireGuard) or a port.
     users: Vec<Value>,
 }
 
@@ -795,7 +800,10 @@ impl HubMcp {
         Parameters(p): Parameters<LimitIn>,
     ) -> Result<Json<ConnectionsOut>, String> {
         let limit = p.limit.unwrap_or(50).clamp(1, 200) as usize;
-        let v = controller_get_json(&self.state, "/connections")
+        let v = self
+            .state
+            .controller()
+            .get_json("/connections")
             .await
             .map_err(api_error)?;
         let all = v["connections"].as_array().cloned().unwrap_or_default();
@@ -1174,7 +1182,7 @@ impl HubMcp {
     }
 
     #[tool(
-        description = "Adds a user, with access to every listener shared with users (one is shared in the panel). The hub makes their keys; their config and QR code are shown in the panel, never here. shoes reloads within seconds; users aren't in revisions.",
+        description = "Adds a user, with access to the listeners shared with users (one is shared in the panel): every one, or those in access. The hub makes their keys and passwords; their links, configs and QR codes are shown in the panel, never here. shoes reloads within seconds; users aren't in revisions.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1193,13 +1201,14 @@ impl HubMcp {
             note: p.note.unwrap_or_default(),
             enabled: true,
             expires_at: p.expires_at,
+            access: p.access,
         };
         self.user(users::add(self.state.hub(), &actor, details).await)
             .await
     }
 
     #[tool(
-        description = "Changes a user: name, note, expiry, or whether they are enabled. What you leave out stays. Disabling ends their access at once.",
+        description = "Changes a user: name, note, expiry, which shared listeners they may use, or whether they are enabled. What you leave out stays. Disabling ends their access at once.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -1227,13 +1236,21 @@ impl HubMcp {
                 Some(at) => Some(at),
                 None => now.expires_at,
             },
+            access: match (p.access, p.access_all) {
+                (Some(_), Some(true)) => {
+                    return Err("Give access or access_all, not both".into());
+                }
+                (None, Some(true)) => None,
+                (Some(ids), _) => Some(ids),
+                (None, _) => now.access,
+            },
         };
         self.user(users::update(hub, &actor, &p.id, details).await)
             .await
     }
 
     #[tool(
-        description = "Gives a user new keys on every listener: the config they have stops working at once, and they need a new one from the panel.",
+        description = "Gives a user new keys and passwords on every listener: the links and configs they have stop working at once, and they need new ones from the panel.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

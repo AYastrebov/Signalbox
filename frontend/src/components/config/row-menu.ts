@@ -40,7 +40,7 @@ export function rowMenuItems(t: ComposerTranslation, o: RowMenuOptions): ActionM
 /**
  * A listener's menu: the same items, with Share ahead of Edit as YAML when the hub makes share
  * links for the row. A disabled listener isn't running, so there is nothing to connect to.
- * A WireGuard listener has Share with users there (spec 31); one that is shared stays out of YAML.
+ * Share with users (spec 31) sits there too; a listener that is shared stays out of YAML.
  */
 export function listenerMenuItems(t: ComposerTranslation, o: RowMenuOptions & { share: boolean; users?: 'shared' | 'unshared' | null }): ActionMenuItem<ListenerMenuAction>[] {
   const items: ActionMenuItem<ListenerMenuAction>[] = rowMenuItems(t, o)

@@ -567,6 +567,7 @@ mod tests {
 
     fn row(id: u32, enabled: bool, entry: Value) -> ManagedEntry {
         ManagedEntry {
+            user_ports: None,
             users: None,
             id,
             enabled,

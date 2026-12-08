@@ -3,6 +3,7 @@
 //! shoes, confirms the result from shoes' own output and rolls back when shoes
 //! refused it. It never reports success that shoes didn't confirm.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -18,7 +19,7 @@ use super::check::{Candidate, Checker, human, remove_stale_candidates};
 use super::confirm::{Confirm, await_reload, await_restart, exit_message, late_answer};
 use super::disk::DiskState;
 use super::files::{private_file, read_or_empty};
-use super::managed::{ManagedEntry, render_managed};
+use super::managed::{ManagedEntry, render_managed, yaml_items};
 use super::names::name_clashes;
 use super::remote::{self, StubFile};
 use super::render::{
@@ -31,7 +32,8 @@ use super::{
 };
 use crate::db::Db;
 use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
-use crate::users::{self, Grant};
+use crate::user_listeners;
+use crate::users::{self, Access};
 use crate::{accounts, clients};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
@@ -250,6 +252,8 @@ struct Inner {
     /// The live revision and its outcome, for `status()`.
     live: Mutex<Option<(i64, Outcome)>>,
     users: Mutex<UsersSync>,
+    /// See [`Pipeline::user_listeners`].
+    user_listeners: watch::Sender<HashSet<String>>,
     check_permit: Semaphore,
 }
 
@@ -270,6 +274,7 @@ impl Pipeline {
             live: Mutex::new(None),
             outstanding: Mutex::new(None),
             users: Mutex::default(),
+            user_listeners: watch::Sender::default(),
             check_permit: Semaphore::new(1),
         });
         inner.reconcile().await?;
@@ -358,6 +363,12 @@ impl Pipeline {
         };
         // The reason is kept for `users_apply`.
         let _ = self.submit(work).await;
+    }
+
+    /// The users' ends of the names of the listeners shoes runs for single
+    /// users ([`user_listeners::suffixes`]).
+    pub fn user_listeners(&self) -> watch::Receiver<HashSet<String>> {
+        self.inner.user_listeners.subscribe()
     }
 
     pub fn users_apply(&self) -> UsersApply {
@@ -480,6 +491,16 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
         restored_from: None,
         managed: Vec::new(),
     }
+}
+
+/// See [`user_listeners::port_clashes`].
+fn port_clashes(full: &[ManagedEntry], custom: &str, main: &str) -> Vec<Problem> {
+    if user_listeners::suffixes(full).is_empty() {
+        return Vec::new();
+    }
+    let mut others = yaml_items(custom);
+    others.extend(yaml_items(main));
+    user_listeners::port_clashes(full, &others)
 }
 
 /// How many items the enabled rows render: one each.
@@ -675,6 +696,16 @@ impl Inner {
         reply
     }
 
+    /// shoes runs `rows`.
+    fn runs(&self, rows: &[ManagedEntry]) {
+        let now = user_listeners::suffixes(rows);
+        self.user_listeners.send_if_modified(|was| {
+            let changed = *was != now;
+            *was = now;
+            changed
+        });
+    }
+
     fn users_synced(&self) {
         let mut sync = lock(&self.users);
         sync.error = None;
@@ -739,13 +770,14 @@ impl Inner {
         };
         let id = live.summary.id;
         users::grant_missing(db, &live.managed).await?;
-        let rows = users::with_users(&live.managed, &self.grants(&live.managed).await?);
+        let rows = users::with_users(&live.managed, &self.access(&live.managed).await?);
         let rendered = render(&render_managed(&rows), &live.custom_yaml);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash {
             if live.rendered_yaml != rendered {
                 store::set_rendered(db, id, &rendered, &hash).await?;
             }
+            self.runs(&rows);
             let unchanged = ApplyOutcome::Unchanged;
             return Ok(Some(result(
                 unchanged,
@@ -777,6 +809,7 @@ impl Inner {
             .await;
         let recorded = match &attempted {
             Ok((Outcome::Applied | Outcome::Unconfirmed, ..)) => {
+                self.runs(&rows);
                 store::set_rendered(db, id, &rendered, &hash).await
             }
             Ok(_) => {
@@ -799,11 +832,11 @@ impl Inner {
     }
 
     /// What users have, if one of `rows` is shared with them.
-    async fn grants(&self, rows: &[ManagedEntry]) -> anyhow::Result<Vec<Grant>> {
+    async fn access(&self, rows: &[ManagedEntry]) -> anyhow::Result<Access> {
         if rows.iter().all(|r| r.users.is_none()) {
-            return Ok(Vec::new());
+            return Ok(Access::default());
         }
-        users::grants(&self.deps.db).await
+        users::access(&self.deps.db).await
     }
 
     /// Settles an earlier silent run's late answer (see `settle_outstanding`).
@@ -956,7 +989,7 @@ impl Inner {
         }
         let custom = live.as_ref().map_or("", |r| r.custom_yaml.as_str());
         let rows = live.as_ref().map_or(&[][..], |r| r.managed.as_slice());
-        let items = managed_items(&users::with_users(rows, &self.grants(rows).await?));
+        let items = managed_items(&users::with_users(rows, &self.access(rows).await?));
         let info = validate_custom(custom).map_err(ApplyError::Invalid)?;
         let revision = live.map(|r| r.summary);
         // The candidate is a copy of the live file; dropping it removes it.
@@ -1042,8 +1075,10 @@ impl Inner {
         };
         let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
         let mut clashes = name_clashes(&rows, custom, &main_text);
-        let grants = self.grants(&rows).await?;
-        clashes.extend(users::clashes(&rows, &grants));
+        let access = self.access(&rows).await?;
+        let full = users::with_users(&rows, &access);
+        clashes.extend(users::clashes(&rows, &access));
+        clashes.extend(port_clashes(&full, custom, &main_text));
         if !clashes.is_empty() {
             return Ok(CheckResult {
                 ok: false,
@@ -1051,7 +1086,7 @@ impl Inner {
                 impact: None,
             });
         }
-        let rows = users::with_users(&rows, &grants);
+        let rows = full;
         let rendered = render(&render_managed(&rows), custom);
         let plan = StubPlan::of(&rows, custom);
         let downloads = match self
@@ -1167,14 +1202,15 @@ impl Inner {
         };
         let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
         users::grant_missing(db, &rows).await?;
-        let grants = self.grants(&rows).await?;
+        let access = self.access(&rows).await?;
+        // What is written; the revision keeps `rows`, without the users.
+        let full = users::with_users(&rows, &access);
         let mut clashes = name_clashes(&rows, &req.custom_yaml, &main_text);
-        clashes.extend(users::clashes(&rows, &grants));
+        clashes.extend(users::clashes(&rows, &access));
+        clashes.extend(port_clashes(&full, &req.custom_yaml, &main_text));
         if !clashes.is_empty() {
             return Err(ApplyError::Invalid(clashes));
         }
-        // What is written; the revision keeps `rows`, without the users.
-        let full = users::with_users(&rows, &grants);
         let rendered = render(&render_managed(&full), &req.custom_yaml);
         let plan = StubPlan::of(&full, &req.custom_yaml);
         let items = managed_items(&full);
@@ -1261,6 +1297,9 @@ impl Inner {
         // Unless the hand edit being resolved is still there after a run
         // that didn't take: the drift stays for the operator to settle.
         let took = matches!(attempted, Ok((Outcome::Applied | Outcome::Unconfirmed, ..)));
+        if took {
+            self.runs(&full);
+        }
         if let (true, false, Ok(()), Some(stored)) = (drifted, took, &finished, &stored_hash) {
             let now = read_or_empty(&self.path(PANEL_FILE)).await;
             if now.is_ok_and(|now| rendered_hash(&now) == disk_hash) {
@@ -1724,6 +1763,7 @@ mod tests {
         use crate::panel_config::managed::{ManagedEntry, render_managed};
         let rows = [
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 3,
                 enabled: true,
@@ -1731,6 +1771,7 @@ mod tests {
                 entry: serde_json::json!({"address": "0.0.0.0:443", "protocol": {"type": "socks"}}),
             },
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 5,
                 enabled: false,

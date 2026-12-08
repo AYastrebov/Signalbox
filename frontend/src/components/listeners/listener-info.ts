@@ -23,13 +23,25 @@ export function renderOrder(rows: EntryRow[]): EntryRow[] {
 /**
  * The controller's name for every server and TUN row: its `name`, else `inbound-N` or `tun-N`,
  * where N is its 1-based position among every rendered entry (shoes `control/catalog.rs:234-238`).
+ * A listener users have copies of doesn't run itself: they do, after the panel's rows, and the
+ * panel knows them as `listener-<row id>` when it has no name (utils/user-listeners.ts).
  */
 export function controlNames(rows: EntryRow[]): Map<string, string> {
   const out = new Map<string, string>()
   let position = 0
+  let copies = 0
   for (const r of renderOrder(rows)) {
+    if (r.source === 'custom') {
+      position += copies
+      copies = 0
+    }
     if (r.source === 'panel' && r.enabled === false) {
       if (r.name) out.set(rowKey(r), r.name)
+      continue
+    }
+    if (r.user_ports) {
+      out.set(rowKey(r), r.name ?? `listener-${r.id}`)
+      copies += r.users ?? 0
       continue
     }
     position++
@@ -41,7 +53,8 @@ export function controlNames(rows: EntryRow[]): Map<string, string> {
 }
 
 /** How many entries shoes reads before the YAML editor's: an adopted entry's new position is this plus one. */
-export const renderedBeforeCustom = (rows: EntryRow[]) => rows.filter((r) => r.source === 'main' || (r.source === 'panel' && r.enabled !== false)).length
+export const renderedBeforeCustom = (rows: EntryRow[]) =>
+  rows.reduce((n, r) => n + (r.source === 'main' || (r.source === 'panel' && r.enabled !== false) ? (r.user_ports ? (r.users ?? 0) : 1) : 0), 0)
 
 const LAYER_NAMES: Record<string, string> = {
   vless: 'VLESS',
@@ -154,11 +167,11 @@ function addressRanges(value: unknown): Array<[number, number]> {
   return out
 }
 
-/** The port ranges a row holds: a server's addresses, or the controller's `clash_api_address`. */
+/** The port ranges a row holds: a server's addresses and its users' ports, or the controller's `clash_api_address`. */
 export function entryRanges(r: EntryRow): Array<[number, number]> {
   const e = r.entry
   if (!e) return []
-  if (r.kind === 'server') return addressRanges(e.address ?? e.addresses)
+  if (r.kind === 'server') return [...addressRanges(e.address ?? e.addresses), ...(r.user_ports ? [[r.user_ports.first, r.user_ports.last] satisfies [number, number]] : [])]
   if (r.kind === 'clash_api') return addressRanges(e.clash_api_address)
   return []
 }

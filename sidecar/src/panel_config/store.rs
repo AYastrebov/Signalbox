@@ -395,6 +395,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let rows = vec![
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 2,
                 enabled: true,
@@ -402,6 +403,7 @@ mod tests {
                 entry: serde_json::json!({"name": "b", "address": "0.0.0.0:443"}),
             },
             ManagedEntry {
+                user_ports: None,
                 users: None,
                 id: 1,
                 enabled: false,
