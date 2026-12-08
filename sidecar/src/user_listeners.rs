@@ -256,6 +256,12 @@ pub fn copied(row: &ManagedEntry) -> Option<(&str, UserPorts)> {
     (placement(&row.entry) == Ok(Placement::Copy)).then_some((mark, ports))
 }
 
+/// The start of the names of `row`'s copies: its own, if it has one.
+pub fn base_name(row: &ManagedEntry) -> String {
+    let name = row.entry.get("name").and_then(Value::as_str);
+    name.map_or_else(|| format!("listener-{}", row.id), str::to_owned)
+}
+
 /// The copy of `row` that `seat` gets, if there is a port for it.
 pub fn copy(row: &ManagedEntry, seat: &Seat) -> Option<Value> {
     let (mark, ports) = copied(row)?;
@@ -268,9 +274,7 @@ fn copy_at(row: &ManagedEntry, ports: UserPorts, seat: &Seat) -> Option<Value> {
     let address = entry.get("address")?.as_str()?;
     let (host, _) = address.rsplit_once(':')?;
     entry["address"] = format!("{host}:{port}").into();
-    let name = entry.get("name").and_then(Value::as_str);
-    let name = name.map_or_else(|| format!("listener-{}", row.id), str::to_owned);
-    entry["name"] = format!("{name}.{}", seat.suffix()).into();
+    entry["name"] = format!("{}.{}", base_name(row), seat.suffix()).into();
     let make = |field: &str, shape| seat.credential(field, shape);
     fill(entry.get_mut("protocol")?.as_object_mut()?, &make).ok()?;
     Some(entry)

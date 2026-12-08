@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use shoes_admin::amnezia::{AmneziaVersion, generate};
@@ -17,6 +17,7 @@ use shoes_admin::panel_config::pipeline::{
 };
 use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
 use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use shoes_admin::usage::{Meter, Span, read};
 use shoes_admin::users;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -64,35 +65,7 @@ async fn apply(
         .unwrap_or_else(|e| panic!("apply failed: {e}"))
 }
 
-#[tokio::test]
-async fn config_pipeline_with_real_shoes() {
-    let Some(bin) = std::env::var_os("SHOES_BIN") else {
-        eprintln!("SHOES_BIN not set; skipping");
-        return;
-    };
-    let bin = PathBuf::from(bin);
-    let dir = tempfile::tempdir().unwrap();
-    let main = dir.path().join("main.yaml");
-    let panel = dir.path().join("panel.shoes.yaml");
-    let panel_path = panel.clone();
-    let controller = SocketAddr::from(([127, 0, 0, 1], free_port()));
-    std::fs::write(
-        &main,
-        format!("- clash_api_address: \"{controller}\"\n  secret: \"e2e-secret\"\n"),
-    )
-    .unwrap();
-    std::fs::write(&panel, "[]\n").unwrap();
-
-    let sup = Supervisor::start_with_timing(
-        bin.clone(),
-        vec![
-            OsString::from("--no-reload"),
-            main.into_os_string(),
-            panel.into_os_string(),
-        ],
-        dir.path().to_path_buf(),
-        SupervisorTiming::production(),
-    );
+async fn until_ready(sup: &Supervisor) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while sup.status().state != ShoesState::Ready {
         assert!(
@@ -102,6 +75,166 @@ async fn config_pipeline_with_real_shoes() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// shoes, running the entries `panel`; and its controller's address.
+async fn start(bin: &Path, dir: &Path, panel: &str) -> (Supervisor, SocketAddr) {
+    let controller = SocketAddr::from(([127, 0, 0, 1], free_port()));
+    let main = dir.join("main.yaml");
+    std::fs::write(
+        &main,
+        format!("- clash_api_address: \"{controller}\"\n  secret: \"e2e-secret\"\n"),
+    )
+    .unwrap();
+    let panel_path = dir.join("panel.shoes.yaml");
+    std::fs::write(&panel_path, panel).unwrap();
+    let sup = Supervisor::start_with_timing(
+        bin.to_owned(),
+        vec![
+            OsString::from("--no-reload"),
+            main.into_os_string(),
+            panel_path.into_os_string(),
+        ],
+        dir.to_path_buf(),
+        SupervisorTiming::production(),
+    );
+    until_ready(&sup).await;
+    (sup, controller)
+}
+
+fn controller_at(addr: SocketAddr) -> shoes_admin::http::Controller {
+    shoes_admin::http::Controller {
+        http: shoes_admin::http::controller_client(),
+        addr,
+        secret: "e2e-secret".into(),
+    }
+}
+
+/// Serves as many bytes as each connection asks for, in 8 bytes.
+async fn origin() -> u16 {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut left = s.read_u64().await? as usize;
+                let some = [7u8; 16 * 1024];
+                while left > 0 {
+                    let n = left.min(some.len());
+                    s.write_all(&some[..n]).await?;
+                    left -= n;
+                }
+                s.shutdown().await
+            });
+        }
+    });
+    port
+}
+
+/// Downloads `bytes` from [`origin`] through the SOCKS listener at `port`.
+async fn download(port: u16, origin: u16, bytes: u64) {
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    s.write_all(&[5, 1, 0]).await.unwrap();
+    s.read_exact(&mut [0; 2]).await.unwrap();
+    s.write_all(&[5, 1, 0, 1, 127, 0, 0, 1]).await.unwrap();
+    s.write_u16(origin).await.unwrap();
+    let mut reply = [0; 10];
+    s.read_exact(&mut reply).await.unwrap();
+    assert_eq!(reply[1], 0, "the proxy refused");
+    s.write_u64(bytes).await.unwrap();
+    let got = tokio::io::copy(&mut s, &mut tokio::io::sink()).await;
+    assert_eq!(got.unwrap(), bytes);
+}
+
+/// Spec 31: what each user moved, within 2%, for one long download and for a
+/// thousand short ones at the same time, and over a restart of shoes.
+#[tokio::test]
+async fn users_traffic_with_real_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN").map(PathBuf::from) else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let mut panel = String::new();
+    let people = [1, 2].map(|n| (format!("{n:016x}"), free_port()));
+    for (id, port) in &people {
+        let user = users::User {
+            id: id.clone(),
+            name: id.clone(),
+            note: String::new(),
+            disabled: None,
+            expires_at: None,
+            created_at: 0,
+            access: None,
+        };
+        assert!(users::add(&db, user).await.unwrap());
+        let name = format!("- name: edge.{id}.89abcdef\n  ");
+        panel.push_str(&socks(*port).replace("- ", &name));
+    }
+    let (sup, controller) = start(&bin, dir.path(), &panel).await;
+    let mut meter = Meter::new(
+        db.clone(),
+        sup.clone(),
+        controller_at(controller),
+        Default::default(),
+    );
+    let origin = origin().await;
+    let [long, short] = people.clone().map(|(_, port)| port);
+    const LONG: u64 = 64 << 20;
+    const SHORT: u64 = 10 << 10;
+    let one_round = async || {
+        let many = async {
+            for _ in 0..1000 {
+                download(short, origin, SHORT).await;
+            }
+        };
+        tokio::join!(download(long, origin, LONG), many);
+    };
+    let check = async |rounds: u64| {
+        let span = Span {
+            from: 0,
+            step: 3600,
+            points: u32::MAX,
+        };
+        for ((id, _), each) in people.iter().zip([LONG, 1000 * SHORT]) {
+            let moved = read(&db, span, Some(id.clone())).await.unwrap();
+            let got: u64 = moved.iter().map(|m| m.bytes.download).sum();
+            let want = each * rounds;
+            assert!(got.abs_diff(want) * 50 <= want, "{got} of {want}");
+        }
+    };
+    one_round().await;
+    meter.read().await.unwrap();
+    check(1).await;
+    one_round().await;
+    meter.read().await.unwrap();
+    check(2).await;
+
+    let pid = sup.status().pid;
+    sup.restart_now();
+    while matches!(sup.status().pid, now if now == pid || now.is_none()) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    until_ready(&sup).await;
+    one_round().await;
+    meter.read().await.unwrap();
+    check(3).await;
+    sup.shutdown().await;
+}
+
+#[tokio::test]
+async fn config_pipeline_with_real_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let bin = PathBuf::from(bin);
+    let dir = tempfile::tempdir().unwrap();
+    let panel_path = dir.path().join("panel.shoes.yaml");
+    let (sup, controller) = start(&bin, dir.path(), "[]\n").await;
 
     let pipeline = Pipeline::start(
         PipelineDeps {
@@ -215,11 +348,7 @@ async fn config_pipeline_with_real_shoes() {
     let (running, names) = tokio::sync::watch::channel(HashSet::from([name.to_owned()]));
     tokio::spawn(shoes_admin::cutoff::keep_out(
         names,
-        shoes_admin::http::Controller {
-            http: shoes_admin::http::controller_client(),
-            addr: controller,
-            secret: "e2e-secret".into(),
-        },
+        controller_at(controller),
         Default::default(),
     ));
     assert!(ends(1).await.is_err(), "it still runs");

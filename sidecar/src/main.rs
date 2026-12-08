@@ -6,6 +6,7 @@ use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use shoes_admin::http::{self, AppState, Assets};
 use shoes_admin::supervisor::Supervisor;
+use shoes_admin::usage::Meter;
 use shoes_admin::{accounts, config, db, init};
 
 #[derive(Parser)]
@@ -86,6 +87,9 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
+/// How long the last reading of users' traffic may take.
+const LAST_READING: std::time::Duration = std::time::Duration::from_secs(2);
+
 async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     let config_path = config::AdminConfig::path_in(data_dir);
     anyhow::ensure!(
@@ -159,6 +163,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         pipeline,
         login_limiter: Default::default(),
         token_limiter: Default::default(),
+        uncounted: Default::default(),
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
@@ -170,7 +175,23 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         state.controller(),
         Default::default(),
     ));
+    let meter = Meter::new(
+        state.db.clone(),
+        supervisor.clone(),
+        state.controller(),
+        state.uncounted.clone(),
+    );
+    let (stop_meter, stopped) = tokio::sync::oneshot::channel();
+    let mut meter = tokio::spawn(meter.run(stopped));
     let result = http::serve(state, assets, shutdown).await;
+    // A last reading, while shoes still answers.
+    drop(stop_meter);
+    if tokio::time::timeout(LAST_READING, &mut meter)
+        .await
+        .is_err()
+    {
+        meter.abort();
+    }
     // Stop shoes whether serving ended by signal or by error.
     supervisor.shutdown().await;
     result

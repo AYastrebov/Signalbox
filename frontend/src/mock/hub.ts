@@ -16,6 +16,8 @@ import type {
   Problem,
   Revision,
   RevisionSummary,
+  Traffic,
+  UserUsage,
 } from '../types/hub'
 
 // An in-memory stand-in for the hub's own API (/auth, /status, /config,
@@ -336,6 +338,7 @@ function status() {
       'share-links',
       'wireguard-clients',
       'users',
+      'user-usage',
       'api-tokens',
       'mcp',
     ],
@@ -460,6 +463,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/wireguard-clients/import' && method === 'POST') return importClients(init)
   const user = /^\/users(?:\/([0-9a-f]+)(\/rotate)?)?$/.exec(route)
   if (user) return usersRoute(user[1], !!user[2], method, init)
+  if (route === '/usage' && method === 'GET') return usageRoute(url.searchParams)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
   return json(404, { message: 'Not found' })
@@ -1023,6 +1027,42 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
   else state.users.push(changed)
   grantMissing()
   return json(user ? 200 : 201, userRow(changed))
+}
+
+/** Made up, and the same whenever it is asked for: more in the evening, and some days nothing. */
+function movedInHour(user: MockUser, hour: number): number {
+  const noise = (n: number) => {
+    let h = 2166136261
+    for (const c of `${user.name}:${n}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+    h = Math.imul(h ^ (h >>> 15), 2246822507)
+    return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32
+  }
+  const day = Math.floor(hour / 24)
+  return noise(day) < 0.2 ? 0 : noise(hour) * (1 + 4 * (hour % 24 >= 17 ? 1 : 0)) * 40e6 * (0.3 + noise(-day))
+}
+
+/** `GET /usage` (sidecar/src/http/users.rs). */
+function usageRoute(q: URLSearchParams): Response {
+  const [from, step, points] = ['from', 'step', 'points'].map((k) => Number(q.get(k)))
+  if (!step || step % 60 || !points || points > 400) return unprocessable('Bad step or points')
+  const only = q.get('user')
+  if (only && !state.users.some((u) => u.id === only)) return json(404, { message: 'Not found' })
+  const now = Date.now() / 1000
+  const part = (t: Traffic, share: number): Traffic => ({ upload: Math.round(t.upload * share), download: Math.round(t.download * share) })
+  const users = state.users.flatMap((u): UserUsage[] => {
+    const through = sharedRows().filter((r) => has(u, r))
+    if ((only && u.id !== only) || !through.length) return []
+    const series = Array.from({ length: points }, (_, i): Traffic => {
+      let download = 0
+      for (let at = from + i * step; at < Math.min(now, from + (i + 1) * step); at += 3600) download += movedInHour(u, Math.floor(at / 3600)) * Math.min(1, step / 3600)
+      return { upload: Math.round(download / 12), download: Math.round(download) }
+    })
+    const total = series.reduce((a, b) => ({ upload: a.upload + b.upload, download: a.download + b.download }))
+    if (!total.download) return []
+    const listeners = through.map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), traffic: part(total, 1 / through.length) }))
+    return [{ id: u.id, name: u.name, total, points: series, listeners }]
+  })
+  return json(200, { counted: true, from, step, users })
 }
 
 /** `POST /entries/{id}/users`: shares the listener with users, or stops, and makes users of its clients. */

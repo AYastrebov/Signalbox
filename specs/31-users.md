@@ -1,6 +1,6 @@
 # Spec 31 — Users
 
-**Status:** stage 1 (1a and 1b) built, stage 2 next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
+**Status:** stages 1 (1a and 1b) and 2 built, stage 3 next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
@@ -67,10 +67,10 @@ An operator who shares a server with other people can give each of them their ow
 - **Reload grace:** when the first template is made, the hub offers to set `global_settings.reload_grace_secs` to 86400 and says why; it never overrides a value the operator wrote.
 - **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /inbounds/<name>/connections` for every copy whose name's end no running copy has (`cutoff.rs`). That ends everything shoes accepted under that name, tunnels that carry many connections (AnyTLS, h2mux) included. The hub remembers a copy's former names for as long as shoes can keep a tunnel of theirs, since renaming the listener cuts nobody off. A peer's connections end with the peer. It isn't batched.
 - **When a user change can't be applied** (a hand edit, shoes refuses the file), the change stands and the page says it isn't running yet. The next apply of any kind carries it, and the minute's check tries again, but not a file shoes has just refused.
-- **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year.
+- **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year. Deleting a user deletes their usage.
 - **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6).
 - **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (`POST /entries/{id}/share` with `user`), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30. Sharing a listener has no tool: it is a decision for the panel.
-- **Feature flags:** `users`, `user-usage`, `user-limits`, one per stage, in `/status`. The last two need a shoes that reports the totals.
+- **Feature flags:** `users`, `user-usage`, `user-limits`, one per stage, in `/status`. Usage and quotas need a shoes that reports the totals: `counted` in `/usage` says whether it does.
 
 ## Panel
 
@@ -127,6 +127,15 @@ Each stage is its own PR and can ship alone.
 **Checked** (2026-12-08) with real shoes and two people on shared SOCKS, AnyTLS over TLS, Hysteria2 and Shadowsocks 2022 listeners, all downloading: everyone connected with the link Share gave. Disabling one ended their downloads and refused new connections on all four, with the same links working again when they were enabled, while the other's TCP downloads went on. Narrowing, new credentials, moving the ports, stopping and deleting did what they say. The other's Hysteria2 download dropped, as expected.
 
 **Ending tunnels** (shoes panel-0.3.8-3, the fork's branch `feat/close-inbound-connections`): at first the hub closed the open connections by their IDs, over and over. That left a tunnel up, so someone cut off who kept an AnyTLS or h2mux one could make short requests on it until `reload_grace_secs` ran out: in the check above, such a request went through. shoes now ends all that a listener accepted, by the listener's name, and the hub asks for that once the copy is gone, then again after 1, 3, 7 seconds and so on, in case shoes was slow to reload. Checked the same way on 2026-12-08: the request on the old AnyTLS tunnel is refused, and the rest is as it was.
+
+### Stage 2
+
+1. **Counting** (`sidecar/src/usage.rs`, migration 9): `Meter` reads the totals every 10 s, and once more as the hub stops. A copy's name holds the user's id; a WireGuard peer is told by its key and its listener's name. What a listener or a key was called before still counts for its user, since shoes goes on counting under the old name. A peer's bytes are also in its listener's scope, so scopes count for copies alone. A shoes with another process id counts from zero; a total that shrank otherwise counts for nothing. Traffic from before a client became a user isn't theirs.
+2. **Service and route** (`service/usage.rs`): `GET /usage` takes a start, a step and a number of points, for every user or one, and answers each user's total, points and listeners. Listeners that aren't shared any more are one entry.
+3. **MCP:** `get_usage`, the totals of the last hours.
+4. **Panel:** 30 days on each user's row, as numbers and a small chart; a dialog with a day, a week, a month or a year, a chart to step through, and the listeners. Days are the browser's.
+
+**Checked** (2026-12-08) with real shoes and two people at once on shared SOCKS, AnyTLS over TLS, Hysteria2, Shadowsocks 2022 and AmneziaWG listeners: one made a 50 MB download through each, the other a thousand 20 KB ones. Every count was the bytes moved, HTTP headers included, to the byte. Stopping the hub right after a download lost nothing, and neither did killing shoes 11 s after one. The e2e test does the same with two copies of a SOCKS listener.
 
 ## Decisions
 
