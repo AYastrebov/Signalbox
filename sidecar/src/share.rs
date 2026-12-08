@@ -133,7 +133,7 @@ fn parse_host(raw: &str) -> Result<Host, ShareError> {
 }
 
 /// RFC 3986 percent-encoding of everything but the unreserved characters.
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {

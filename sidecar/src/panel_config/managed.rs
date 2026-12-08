@@ -606,7 +606,7 @@ mod tests {
     #[test]
     fn render_round_trips_fixtures() {
         let dir =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../schema/fixtures/shoes-panel-0.3.8-2");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../schema/fixtures/shoes-panel-0.3.8-3");
         let mut checked = 0;
         let mut skipped = Vec::new();
         for file in std::fs::read_dir(&dir).unwrap() {

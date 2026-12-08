@@ -1,30 +1,28 @@
-//! Closing the connections of users who were cut off (spec 31, stage 1b).
+//! Ending the connections of users who were cut off (spec 31, stage 1b).
 //!
-//! A reload takes a user's own listener away, but shoes lets the connections
-//! it accepted before run on, for as long as the operator's
-//! `reload_grace_secs` allows. They carry the listener's name, which is the
-//! user's alone (`user_listeners.rs`), so the hub closes them through the
-//! controller. Once isn't enough: what the controller closes is one stream of
-//! a multiplexed tunnel (AnyTLS, h2mux), and the client can open the next one
-//! on the same tunnel. So it looks again, for as long as a tunnel can last.
+//! A reload takes a user's own listener away, but shoes lets what it accepted
+//! before run on, for as long as the operator's `reload_grace_secs` allows.
+//! So the hub has the controller end everything that a listener of that name
+//! accepted. The name is the user's alone (`user_listeners.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
 
 use crate::error::ApiError;
 use crate::http::Controller;
+use crate::share::enc;
 use crate::user_listeners::split_name;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// How soon to look again after closing something.
-    pub fast: Duration,
-    /// How seldom, when there is nothing to close.
-    pub slow: Duration,
+    /// How soon to do it again: shoes may have been slow to reload, and still
+    /// have accepted connections. Then twice that, and so on.
+    pub again: Duration,
+    /// How soon to try again, at the latest, while it fails.
+    pub retry: Duration,
     /// How long a replaced listener's connections can last: the most that
     /// shoes takes for `reload_grace_secs`.
     pub drain: Duration,
@@ -33,78 +31,74 @@ pub struct Timing {
 impl Default for Timing {
     fn default() -> Self {
         Timing {
-            fast: Duration::from_secs(1),
-            slow: Duration::from_secs(3),
+            again: Duration::from_secs(1),
+            retry: Duration::from_secs(3),
             drain: Duration::from_secs(86400),
         }
     }
 }
 
-/// Closes the connections of listeners that leave `running` (see
-/// [`crate::panel_config::pipeline::Pipeline::user_listeners`]). Ends with
+/// Ends the connections of users whose listeners leave `running` (see
+/// [`crate::panel_config::pipeline::Pipeline::user_listeners`]). Returns with
 /// the pipeline.
 pub async fn keep_out(
     mut running: watch::Receiver<HashSet<String>>,
     controller: Controller,
     timing: Timing,
 ) {
-    let mut known = running.borrow_and_update().clone();
+    let mut now = running.borrow_and_update().clone();
+    // Also the former names of listeners that still run: whoever is cut off
+    // later may be on one of those.
     let mut gone: HashMap<String, Instant> = HashMap::new();
-    let mut wait = timing.fast;
+    let mut wait = timing.again;
     let mut failing = false;
     loop {
-        let changed = if gone.is_empty() {
+        let changed = if cut_off(&gone, &now).is_empty() {
             Some(running.changed().await)
         } else {
             timeout(wait, running.changed()).await.ok()
         };
         match changed {
             Some(Err(_)) => return,
-            Some(Ok(())) => wait = timing.fast,
-            None => {}
+            Some(Ok(())) => wait = timing.again,
+            None => wait *= 2,
         }
-        let now = running.borrow_and_update().clone();
-        for name in known.difference(&now) {
-            gone.insert(String::clone(name), Instant::now());
-        }
+        let before = std::mem::replace(&mut now, running.borrow_and_update().clone());
+        let left = before.into_iter().filter(|name| !now.contains(name));
+        gone.extend(left.map(|name| (name, Instant::now())));
         gone.retain(|name, at| !now.contains(name) && at.elapsed() < timing.drain);
-        known = now;
-        if gone.is_empty() {
-            continue;
-        }
-        wait = match close(&controller, &gone).await {
-            Ok(0) => (wait * 2).min(timing.slow),
-            Ok(_) => timing.fast,
-            Err(e) => {
-                if !failing {
-                    eprintln!("closing the connections of a user who was cut off: {e:?}");
-                }
-                failing = true;
-                // shoes may be on its way up.
-                continue;
+
+        let ended = end(&controller, &cut_off(&gone, &now)).await;
+        if let Err(e) = &ended {
+            if !failing {
+                eprintln!("ending the connections of a user who was cut off: {e:?}");
             }
-        };
-        failing = false;
+            // shoes may be on its way up.
+            wait = wait.min(timing.retry);
+        }
+        failing = ended.is_err();
     }
 }
 
-/// How many it closed.
-async fn close(controller: &Controller, gone: &HashMap<String, Instant>) -> Result<u32, ApiError> {
-    let open = controller.get_json("/connections").await?;
-    let mut closed = 0;
-    for c in open["connections"].as_array().into_iter().flatten() {
-        let name = c.pointer("/metadata/inboundName").and_then(Value::as_str);
-        let theirs = name
-            .and_then(split_name)
-            .is_some_and(|(_, end)| gone.contains_key(end));
-        let id = c["id"].as_str().filter(|id| {
-            id.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        });
-        if let (true, Some(id)) = (theirs, id) {
-            controller.delete(&format!("/connections/{id}")).await?;
-            closed += 1;
-        }
+/// The names of `gone` listeners whose users have none in `now` instead.
+fn cut_off<'a>(gone: &'a HashMap<String, Instant>, now: &HashSet<String>) -> Vec<&'a str> {
+    let in_use: HashSet<&str> = now.iter().filter_map(|name| user(name)).collect();
+    gone.keys()
+        .filter(|name| user(name).is_some_and(|user| !in_use.contains(user)))
+        .map(String::as_str)
+        .collect()
+}
+
+/// The end of a listener's name, which stays when the listener is renamed.
+fn user(name: &str) -> Option<&str> {
+    split_name(name).map(|(_, end)| end)
+}
+
+async fn end(controller: &Controller, names: &[&str]) -> Result<(), ApiError> {
+    let mut ended = Ok(());
+    for name in names {
+        let path = format!("/inbounds/{}/connections", enc(name));
+        ended = ended.and(controller.delete(&path).await);
     }
-    Ok(closed)
+    ended
 }
