@@ -40,6 +40,7 @@ async fn directory(answer: Answer, timeout: Duration) -> (u16, AcmeFetch) {
         rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let cert_der: CertificateDer<'static> = cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(signing_key.serialize_der()));
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut server = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
