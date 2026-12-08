@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use common::{Ctx, Req, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
 use shoes_admin::service::users::check_now;
+use shoes_admin::usage::Meter;
 use shoes_admin::users::{access, reserved_keys};
 
 const USERS: &str = "/abc123/api/v1/users";
@@ -921,5 +922,272 @@ async fn the_connections_of_who_is_cut_off_are_ended() {
     // Nor is anyone on the listener once it isn't shared.
     edit(&c, &t, sharing(false, &[]), rev).await;
     left(&["x"]).await;
+    c.shutdown().await;
+}
+
+/// A controller that answers `GET /connections` with what is in `answer`.
+async fn counting(answer: std::sync::Arc<std::sync::Mutex<Value>>) -> std::net::SocketAddr {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    let get = async move || axum::Json(answer.lock().unwrap().clone());
+    let app = axum::Router::new().route("/connections", axum::routing::get(get));
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    at
+}
+
+fn meter(c: &Ctx) -> Meter {
+    Meter::new(
+        c.db.clone(),
+        c.supervisor.clone(),
+        c.state.controller(),
+        c.state.uncounted.clone(),
+    )
+}
+
+fn scope(inbound: &str, up: u64, down: u64) -> Value {
+    json!({ "inbound": inbound, "scope": "root", "upload": up, "download": down })
+}
+
+fn peer_total(inbound: &str, key: &str, up: u64, down: u64) -> Value {
+    json!({ "inbound": inbound, "publicKey": key, "upload": up, "download": down,
+        "lastHandshake": "2026-12-08T10:00:00Z" })
+}
+
+/// The last two days, in two points.
+fn lately(more: &str) -> Req {
+    let from = (shoes_admin::accounts::now_secs() / 3600 + 1) * 3600 - 2 * 86400;
+    get(uri(format!(
+        "/abc123/api/v1/usage?from={from}&step=86400&points=2{more}"
+    )))
+}
+
+/// Each user's name and the bytes they moved, up and down.
+async fn moved(c: &Ctx, t: &str) -> Vec<(String, u64, u64)> {
+    let (st, v) = send(c, t, lately("")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let of = |u: &Value| {
+        let total = |k: &str| u["total"][k].as_u64().unwrap();
+        let name = u["name"].as_str().unwrap().to_owned();
+        (name, total("upload"), total("download"))
+    };
+    v["users"].as_array().unwrap().iter().map(of).collect()
+}
+
+fn is(name: &str, up: u64, down: u64) -> (String, u64, u64) {
+    (name.to_owned(), up, down)
+}
+
+/// Waits for a shoes other than `pid`; the one that runs then.
+async fn another(c: &Ctx, pid: Option<u32>) -> Option<u32> {
+    for _ in 0..200 {
+        let now = c.supervisor.status().pid;
+        if now.is_some() && now != pid {
+            return now;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("shoes didn't start");
+}
+
+#[tokio::test]
+async fn what_users_move_is_credited_to_them() {
+    let answer = std::sync::Arc::new(std::sync::Mutex::new(json!({})));
+    let c = common::ctx_with(false, counting(answer.clone()).await).await;
+    let says = |scopes: Vec<Value>| {
+        *answer.lock().unwrap() =
+            json!({ "connections": [], "shoesScopeTotals": scopes, "shoesPeerTotals": [] });
+    };
+    let t = login(&c).await;
+    another(&c, None).await;
+    let rev = shadowsocks(&c, &t, "edge", 0).await;
+    let rev = edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    let boris = add(&c, &t, "Boris").await;
+    done(&c, &t).await;
+    let [a, b] = names(&c).try_into().unwrap();
+    let mut meter = meter(&c);
+
+    // A shoes that doesn't count.
+    let (_, v) = send(&c, &t, lately("")).await;
+    assert_eq!(v["counted"], true);
+    meter.read().await.unwrap();
+    let (_, v) = send(&c, &t, lately("")).await;
+    assert_eq!(v["counted"], false);
+    assert_eq!(v["users"], json!([]));
+
+    // Every scope of theirs, and of nobody else.
+    let mut other = scope(&a, 1, 2);
+    other["scope"] = "root/tls/x".into();
+    says(vec![
+        scope(&a, 10, 100),
+        other,
+        scope(&b, 3, 4),
+        scope("edge", 900, 900),
+        scope("x.0123456789abcdef.89abcdef", 900, 900),
+    ]);
+    meter.read().await.unwrap();
+    meter.read().await.unwrap();
+    assert_eq!(
+        moved(&c, &t).await,
+        [is("Anna", 11, 102), is("Boris", 3, 4)]
+    );
+    let (_, v) = send(&c, &t, lately("")).await;
+    assert_eq!(v["counted"], true);
+    let u = &v["users"][0];
+    assert_eq!(u["id"], anna["id"]);
+    let traffic = json!({ "upload": 11, "download": 102 });
+    assert_eq!(
+        u["points"],
+        json!([{ "upload": 0, "download": 0 }, traffic])
+    );
+    assert_eq!(
+        u["listeners"],
+        json!([{ "id": 1, "name": "edge", "traffic": traffic }])
+    );
+
+    // What they move on is what counts.
+    says(vec![scope(&a, 20, 200), scope(&b, 3, 1004)]);
+    meter.read().await.unwrap();
+    assert_eq!(
+        moved(&c, &t).await,
+        [is("Anna", 21, 202), is("Boris", 3, 1004)]
+    );
+
+    // A new name for the listener, then new passwords: the old copy's last
+    // bytes are still theirs, and the listener's.
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    let mut entry = v["rows"][0]["entry"].clone();
+    entry["name"] = "renamed".into();
+    let body = json!({ "entry": entry }).to_string();
+    let rev = edit(&c, &t, put("/abc123/api/v1/entries/1", &body), rev).await;
+    let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
+    send(&c, &t, post(at, "")).await;
+    done(&c, &t).await;
+    let a2 = names(&c).remove(0);
+    assert!(a2.starts_with("renamed.") && a2 != a, "{a2}");
+    says(vec![
+        scope(&a, 21, 201),
+        scope(&a2, 1, 1),
+        scope(&b, 3, 1004),
+    ]);
+    meter.read().await.unwrap();
+    assert_eq!(moved(&c, &t).await[0], is("Anna", 23, 204));
+    let (_, v) = send(&c, &t, lately("")).await;
+    let listeners = v["users"][0]["listeners"].as_array().unwrap();
+    assert_eq!(listeners.len(), 1, "{v}");
+    assert_eq!(listeners[0]["name"], "renamed");
+
+    // shoes starts again, and so do its counts: past where they were, for one.
+    let pid = c.supervisor.restart_now();
+    another(&c, pid).await;
+    says(vec![scope(&a2, 7, 300), scope(&b, 1, 1)]);
+    meter.read().await.unwrap();
+    assert_eq!(
+        moved(&c, &t).await,
+        [is("Anna", 30, 504), is("Boris", 4, 1005)]
+    );
+
+    // One user's alone, and one whom there isn't.
+    let one = format!("&user={}", boris["id"].as_str().unwrap());
+    let (_, v) = send(&c, &t, lately(&one)).await;
+    assert_eq!(v["users"].as_array().unwrap().len(), 1);
+    assert_eq!(v["users"][0]["name"], "Boris");
+    let (st, _) = send(&c, &t, lately("&user=0")).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // No longer shared; then no longer there.
+    edit(&c, &t, sharing(false, &[]), rev).await;
+    let (_, v) = send(&c, &t, lately("")).await;
+    assert_eq!(v["users"][1]["listeners"][0].get("id"), None, "{v}");
+    assert_eq!(delete(&c, &t, &anna).await, StatusCode::NO_CONTENT);
+    says(vec![scope(&a2, 9, 900), scope(&b, 1, 1)]);
+    meter.read().await.unwrap();
+    assert_eq!(moved(&c, &t).await, [is("Boris", 4, 1005)]);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn what_wireguard_users_move_is_counted_once() {
+    let answer = std::sync::Arc::new(std::sync::Mutex::new(json!({})));
+    let c = common::ctx_with(false, counting(answer.clone()).await).await;
+    let says = |scopes: Vec<Value>, peers: Vec<Value>| {
+        *answer.lock().unwrap() = json!({ "shoesScopeTotals": scopes, "shoesPeerTotals": peers });
+    };
+    let t = login(&c).await;
+    another(&c, None).await;
+    let (rev, keys) = listener(&c, &t, &["phone", "tv"]).await;
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    let name = v["rows"][0]["entry"]["name"].as_str().unwrap().to_owned();
+    let mut meter = meter(&c);
+
+    // As a client, the phone's traffic is nobody's.
+    let (phone, tv) = (&keys[0], &keys[1]);
+    let totals = |phone_down, tv_down| {
+        says(
+            vec![scope(&name, 10, phone_down + tv_down)],
+            vec![
+                peer_total(&name, phone, 5, phone_down),
+                peer_total(&name, tv, 5, tv_down),
+                peer_total("other", phone, 900, 900),
+            ],
+        );
+    };
+    totals(1000, 1000);
+    meter.read().await.unwrap();
+    edit(&c, &t, sharing(true, std::slice::from_ref(phone)), rev).await;
+    done(&c, &t).await;
+    totals(1200, 2000);
+    meter.read().await.unwrap();
+    assert_eq!(moved(&c, &t).await, [is("phone", 0, 200)]);
+
+    // New keys: what the old one moved last is theirs too.
+    let (_, v) = send(&c, &t, get(USERS)).await;
+    let user = &v["users"][0];
+    let at = uri(format!("{USERS}/{}/rotate", user["id"].as_str().unwrap()));
+    let (_, user) = send(&c, &t, post(at, "")).await;
+    done(&c, &t).await;
+    says(
+        vec![],
+        vec![
+            peer_total(&name, phone, 6, 1200),
+            peer_total(&name, &key(&user), 1, 1),
+        ],
+    );
+    // A hub that stops reads once more.
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    drop(stop);
+    meter.run(stopped).await;
+    assert_eq!(moved(&c, &t).await, [is("phone", 2, 201)]);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn usage_is_for_those_who_may_read_and_ask_right() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    assert_eq!(
+        lately("").send(&c.app).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let body = json!({ "name": "ci", "scope": "read" }).to_string();
+    let (_, v) = send(&c, &t, post("/abc123/api/v1/tokens", &body)).await;
+    let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+    let r = lately("").header("authorization", &bearer).send(&c.app);
+    assert_eq!(r.await.status(), StatusCode::OK);
+    for bad in [
+        "from=0&step=90&points=2",
+        "from=0&step=0&points=2",
+        "from=0&step=4294967280&points=2",
+        "from=0&step=60&points=0",
+        "from=0&step=60&points=401",
+        "from=-1&step=60&points=1",
+        "from=9223372036854775807&step=60&points=1",
+    ] {
+        let at = uri(format!("/abc123/api/v1/usage?{bad}"));
+        let (st, v) = send(&c, &t, get(at)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {v}");
+    }
+    let (st, _) = send(&c, &t, get("/abc123/api/v1/usage?from=0")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
     c.shutdown().await;
 }

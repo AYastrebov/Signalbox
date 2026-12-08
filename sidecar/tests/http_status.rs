@@ -56,6 +56,7 @@ async fn status_reports_supervisor_state() {
             "share-links",
             "wireguard-clients",
             "users",
+            "user-usage",
             "api-tokens",
             "mcp"
         ])

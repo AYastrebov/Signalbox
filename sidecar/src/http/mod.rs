@@ -37,6 +37,7 @@ use crate::db::Db;
 use crate::error::ApiError;
 use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
+use crate::usage::Uncounted;
 
 pub use actor::{Actor, Need, Reads, ReadsSecrets, TokenLimiter, Writes};
 pub use auth::{LoginLimiter, Session};
@@ -53,6 +54,7 @@ pub struct AppState {
     /// Failed API tokens per IP (spec 30), apart from sign-ins.
     pub token_limiter: Arc<TokenLimiter>,
     pub http: HttpClient,
+    pub uncounted: Uncounted,
     /// How often an open stream (WebSocket relay, streamed REST body)
     /// re-checks its session; it ends once the session is gone.
     pub session_recheck: Duration,

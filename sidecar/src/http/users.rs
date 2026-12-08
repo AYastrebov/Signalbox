@@ -7,8 +7,8 @@
 //! `POST entries/{id}/share`, with `user`. No answer here holds a secret.
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -21,7 +21,9 @@ use super::{AppState, Reads, Writes};
 use crate::error::ApiError;
 use crate::panel_config::ApplyResult;
 use crate::panel_config::managed::UserPorts;
+use crate::service::usage::{self as service_usage, Usage};
 use crate::service::users::{self, Details, Sharing, UserList, UserRow};
+use crate::usage::Span;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -29,6 +31,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update, remove))
         .routes(routes!(rotate))
         .routes(routes!(set_shared))
+        .routes(routes!(usage))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
@@ -223,4 +226,47 @@ async fn set_shared(
     };
     let res = users::set_shared(state.hub(), &actor.audit_name(), expected, id, sharing).await?;
     Ok(applied(res))
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct UsageQuery {
+    /// When to begin, in Unix seconds.
+    from: i64,
+    /// How long a point is, in seconds: a multiple of 60. Usage is kept by the
+    /// hour for a year, and by the minute, which any other multiple than of
+    /// 3600 needs, for a week.
+    step: u32,
+    /// How many points (1 to 400).
+    points: u32,
+    /// One user's alone.
+    user: Option<String>,
+}
+
+/// What users moved, from when the hub began to count it.
+#[utoipa::path(
+    get,
+    path = "/usage",
+    tag = "users",
+    params(UsageQuery),
+    responses(
+        (status = 200, description = "What each user moved in that time, by point and by listener", body = Usage),
+        (status = 404, description = "No such user", body = ErrorBody),
+        (status = 422, description = "A bad time, step or number of points", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
+async fn usage(
+    _a: Reads,
+    State(state): State<AppState>,
+    q: Result<Query<UsageQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(q) = q.map_err(bad_request)?;
+    let span = Span {
+        from: q.from,
+        step: q.step,
+        points: q.points,
+    };
+    let usage = service_usage::read(state.hub(), &state.uncounted, span, q.user).await?;
+    Ok(no_store(Json(usage).into_response()))
 }

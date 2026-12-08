@@ -181,6 +181,7 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
             "get_logs",
             "get_revision",
             "get_status",
+            "get_usage",
             "list_clients",
             "list_connections",
             "list_entries",
@@ -190,7 +191,7 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
     );
     let (_, v) = rpc(&c, Some(&admin), &[], "tools/list", json!({})).await;
     let all = names(&v);
-    assert_eq!(all.len(), 22, "{all:?}");
+    assert_eq!(all.len(), 23, "{all:?}");
     let mut sorted = all.clone();
     sorted.sort();
     assert_eq!(all, sorted, "a fixed order");
@@ -486,7 +487,35 @@ async fn users_are_managed_without_their_keys() {
     let listed = call(&c, &read, "list_users", json!({})).await;
     let users = &listed["result"]["structuredContent"]["users"];
     assert_eq!(users[0]["name"], "Anna", "{listed}");
-    for v in [added, rotated, listed] {
+    let credit = shoes_admin::usage::Credit {
+        user: id.clone(),
+        template: before[0].template.clone(),
+        bytes: shoes_admin::usage::Bytes {
+            upload: 5,
+            download: 7,
+        },
+    };
+    let now = shoes_admin::accounts::now_secs();
+    let hour_ago = now - 3600;
+    for at in [now, hour_ago] {
+        let credits = vec![credit.clone()];
+        shoes_admin::usage::record(&c.db, at, credits)
+            .await
+            .unwrap();
+    }
+    let usage = call(&c, &read, "get_usage", json!({ "user": id })).await;
+    let u = &usage["result"]["structuredContent"]["users"][0];
+    let total = json!({ "upload": 10, "download": 14 });
+    assert_eq!(u["name"], "Anna", "{usage}");
+    assert_eq!(u["total"], total);
+    assert_eq!(u["listeners"][0]["id"], 1);
+    assert_eq!(u.get("points"), None);
+    let v = call(&c, &read, "get_usage", json!({ "hours": 1 })).await;
+    let u = &v["result"]["structuredContent"]["users"][0];
+    assert_eq!(u["total"], json!({ "upload": 5, "download": 7 }), "{v}");
+    let v = call(&c, &read, "get_usage", json!({ "user": "nobody" })).await;
+    assert!(is_error(&v), "{v}");
+    for v in [added, rotated, listed, usage] {
         for secret in before.iter().chain(&after).flat_map(|g| g.secrets()) {
             assert!(!v.to_string().contains(secret));
         }

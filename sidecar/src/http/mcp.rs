@@ -54,15 +54,17 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use super::AppState;
 use super::actor::Actor;
 use super::apply_response::BODY_LIMIT;
+use crate::accounts::now_secs;
 use crate::error::ApiError;
 use crate::panel_config::{ApplyOutcome, ApplyResult, store};
 use crate::secrets::{mask_entry, scrub_values, unmask};
 use crate::service::apply::{scrub, scrub_problems, scrub_revision, scrub_summary};
 use crate::service::entries::{self, Edit, EntryRow};
 use crate::service::users::{self, Details, UserRow};
-use crate::service::{self, clients, config as service_config, reads};
+use crate::service::{self, clients, config as service_config, reads, usage};
 use crate::settings;
 use crate::tokens::{Scope, TokenAuth};
+use crate::usage::Span;
 
 /// Calls one token may have running at once.
 const PER_TOKEN_CONCURRENT: usize = 4;
@@ -81,7 +83,7 @@ const ADMIN_ONLY_READS: &[&str] = &["check_entry"];
 
 const INSTRUCTIONS: &str = "\
 Manage a shoes proxy through its shoes-admin hub. \
-Read with get_status, get_logs, list_connections, list_entries, get_entry, list_clients (WireGuard), list_users, list_revisions and get_revision. \
+Read with get_status, get_logs, list_connections, list_entries, get_entry, list_clients (WireGuard), list_users, get_usage, list_revisions and get_revision. \
 Every secret (password, key, UUID, token-bearing URL) is shown as ••••••; there is no way to read one here. \
 To keep a secret when you change an entry, send •••••• back where it was. \
 Writes (add_entry, replace_entry, set_entry_enabled, delete_entry, add_client, remove_client, reload_shoes, restore_revision) change the running proxy: \
@@ -518,6 +520,15 @@ struct UserIn {
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
+struct UsageIn {
+    /// How far back, in hours (1 to 8784, a year; 720 by default).
+    hours: Option<u32>,
+    /// One user's alone: their id (list_users).
+    user: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
 struct RemoveClientIn {
     /// The WireGuard listener: its panel row's id.
     id: u32,
@@ -617,6 +628,17 @@ struct UsersOut {
     /// The listeners shared with users: id, name, the ports for users (unless WireGuard's), and how many users it has no port or address left for.
     listeners: Vec<Value>,
     /// id, name, note, enabled, disabled (why: admin or expired), expires_at, access (the ids of the shared listeners they may use; null for every one), and listeners: what they have on each, a public key and addresses (WireGuard) or a port.
+    users: Vec<Value>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct UsageOut {
+    /// Whether shoes counts users' traffic: not every build does.
+    counted: bool,
+    /// When the time asked for begins, in Unix seconds.
+    from: i64,
+    /// id, name, total (the bytes they uploaded and downloaded), and listeners: the same through each (without an id, those that aren't shared any more).
     users: Vec<Value>,
 }
 
@@ -800,7 +822,7 @@ impl HubMcp {
         Parameters(p): Parameters<LimitIn>,
     ) -> Result<Json<ConnectionsOut>, String> {
         let limit = p.limit.unwrap_or(50).clamp(1, 200) as usize;
-        let v = self
+        let v: Value = self
             .state
             .controller()
             .get_json("/connections")
@@ -1176,6 +1198,47 @@ impl HubMcp {
                 apply: value(&list.apply),
                 listeners: list.listeners.iter().map(value).collect(),
                 users: list.users.iter().map(value).collect(),
+            })),
+            Err(e) => Err(self.error(e).await),
+        }
+    }
+
+    #[tool(
+        description = "How many bytes each user uploaded and downloaded, in all and through each shared listener, in the last hours. Users who moved nothing are left out.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_usage(
+        &self,
+        Parameters(p): Parameters<UsageIn>,
+    ) -> Result<Json<UsageOut>, String> {
+        let hours = p.hours.unwrap_or(720).clamp(1, 8784);
+        // The hour that runs is the last of them.
+        let end = now_secs() / 3600 + 1;
+        let span = Span {
+            from: (end - i64::from(hours)) * 3600,
+            step: hours * 3600,
+            points: 1,
+        };
+        match usage::read(self.state.hub(), &self.state.uncounted, span, p.user).await {
+            Ok(u) => Ok(Json(UsageOut {
+                counted: u.counted,
+                from: u.from,
+                users: u
+                    .users
+                    .iter()
+                    .map(|u| {
+                        let mut v = value(u);
+                        if let Some(o) = v.as_object_mut() {
+                            o.remove("points");
+                        }
+                        v
+                    })
+                    .collect(),
             })),
             Err(e) => Err(self.error(e).await),
         }
