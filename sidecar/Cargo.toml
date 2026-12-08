@@ -40,7 +40,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 http-body-util = "0.1.5"
 saphyr = "0.3"
 # The event parser saphyr loads with, for scalars left unresolved (managed.rs).
-saphyr-parser = "0.3"
+saphyr-parser = "0.4"
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = { version = "0.3.0", default-features = false }
