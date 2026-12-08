@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import EntryForm from '../EntryForm.vue'
-import { withGuard } from '../../../forms/guard'
+import { resolverRule, withGuard } from '../../../forms/guard'
 import { field, generate, schema } from './helpers'
 
 vi.mock('../../../composables/useHubEntries', async () => {
@@ -123,6 +123,17 @@ describe("the addresses a listener's clients can't reach", () => {
     expect(last(w)!.rules).toEqual(withGuard('private', ['streaming']))
     await w.get('[data-route="rules"] [data-route-mode]').setValue('direct')
     expect(last(w)!.rules).toEqual(withGuard('private', undefined))
+  })
+
+  it("leaves an imported server's DNS ahead of both, and says what it does", async () => {
+    const dns = resolverRule(['10.13.13.1'], '1.1.1.1:53')
+    const w = mountForm(wg({}, { rules: withGuard('local', undefined, dns) }), { ruleGroups: new Map([['streaming', { rule_group: 'streaming', rules: [] }]]) })
+    expect(w.get('[data-route-resolver]').text()).toContain('10.13.13.1')
+    await w.get('[data-route="rules"] [data-route-mode]').setValue('group')
+    await guard(w).setValue('private')
+    expect(last(w)!.rules).toEqual(withGuard('private', ['streaming'], dns))
+    await w.get('[data-route="rules"] [data-route-mode]').setValue('custom')
+    expect(w.find('[data-route-resolver]').exists()).toBe(false)
   })
 
   it('is not offered where a listener has none', () => {

@@ -2879,6 +2879,69 @@
           }
         ]
       }
+    },
+    "/api/v1/wireguard-clients/import": {
+      "post": {
+        "tags": [
+          "entries"
+        ],
+        "operationId": "import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportClientsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The hub remembers the clients, for a listener about to be added with them as peers. One it already knows keeps its name. Nothing is applied."
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad name or key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3617,6 +3680,43 @@
           "reload",
           "restart"
         ]
+      },
+      "ImportClientsBody": {
+        "type": "object",
+        "required": [
+          "clients"
+        ],
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportedClient"
+            }
+          }
+        }
+      },
+      "ImportedClient": {
+        "type": "object",
+        "description": "A client of a server that is about to become a listener here.",
+        "required": [
+          "public_key",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "private_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the client's own config: with it, Share has the config again."
+          },
+          "public_key": {
+            "type": "string"
+          }
+        }
       },
       "InvalidBody": {
         "type": "object",

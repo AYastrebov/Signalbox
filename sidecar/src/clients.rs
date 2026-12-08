@@ -76,6 +76,34 @@ pub async fn save(
     Ok(())
 }
 
+/// Adds a record for a client made elsewhere, or keeps the one there is: its
+/// name stays, and so does its private key, unless it had none.
+pub async fn import(
+    db: &Db,
+    public_key: &str,
+    name: &str,
+    private_key: Option<&str>,
+    now: i64,
+) -> anyhow::Result<()> {
+    let row = (
+        public_key.to_owned(),
+        name.to_owned(),
+        private_key.map(str::to_owned),
+        now,
+    );
+    db.call(move |c| {
+        c.execute(
+            "INSERT INTO wireguard_clients (public_key, name, private_key, created_at) \
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT(public_key) DO UPDATE SET \
+             created_at = excluded.created_at, \
+             private_key = COALESCE(private_key, excluded.private_key)",
+            row,
+        )
+    })
+    .await?;
+    Ok(())
+}
+
 /// Drops the records no kept revision mentions, but those saved since
 /// `before`. The live config is a kept revision.
 pub async fn prune(db: &Db, before: i64) -> anyhow::Result<()> {

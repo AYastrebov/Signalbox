@@ -1,7 +1,7 @@
 <script lang="ts">
 import { isObj } from '../../forms/field-shape'
 import { chainRules } from '../../forms/exit-rules'
-import { splitGuard } from '../../forms/guard'
+import { aheadOf, splitGuard } from '../../forms/guard'
 import { isPolicyGroup } from '../../forms/routing-rules'
 import type { FieldProblem } from '../../forms/rules'
 
@@ -56,14 +56,14 @@ export function routeThrough(v: unknown): { mode: 'exit'; name: string } | { mod
 
 /**
  * The hop checks for a listener's or TUN's `rules` routed through an exit or a chain (chainRules,
- * each group expanded to its members from every source), at `<fieldKey>.0.client_chain`, or `.1.`
- * behind a guard.
+ * each group expanded to its members from every source), at `<fieldKey>.<n>.client_chain` after
+ * the rules ahead of the routing.
  */
 export function routeProblems(v: unknown, groups: Map<string, Obj>, fieldKey: string): FieldProblem[] {
-  const { guard, rest } = splitGuard(v)
-  const through = routeThrough(rest)
+  const split = splitGuard(v)
+  const through = routeThrough(split.rest)
   if (!through) return []
-  const path = `${fieldKey}.${guard === 'none' ? 0 : 1}.client_chain`
+  const path = `${fieldKey}.${aheadOf(split)}.client_chain`
   if (through.mode === 'chain') return chainRules(through.hops, groups, path)
   // An exit is a one-hop chain written as the name itself: its problems sit on the name.
   return chainRules([through.name], groups, path).map((p) => (p.path === `${path}.0` ? { ...p, path } : p))
@@ -129,7 +129,7 @@ import { getActivePinia } from 'pinia'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { withGuard, type Guard } from '../../forms/guard'
+import { withGuard, type Guard, type Guarded } from '../../forms/guard'
 import type { FieldSpec } from '../../forms/registry'
 import type { Schema } from '../../lib/schema-walk'
 import ChainEditor from './ChainEditor.vue'
@@ -164,7 +164,7 @@ const groups = computed(() =>
   props.kind === 'rules' ? [...form.ruleGroups].flatMap(([name, g]) => (isPolicyGroup(g) ? [name] : [])) : [...form.dnsGroups.keys()],
 )
 /** A listener's `rules` apart from the guard ahead of them; a `dns` value as it is. */
-const guarded = computed(() => (props.kind === 'rules' ? splitGuard(props.value) : { guard: 'none' as const, rest: props.value }))
+const guarded = computed<Guarded>(() => (props.kind === 'rules' ? splitGuard(props.value) : { guard: 'none', rest: props.value }))
 const rest = computed(() => guarded.value.rest)
 const detected = computed(() => (props.kind === 'rules' ? rulesMode(rest.value, groups.value) : dnsMode(props.value, groups.value)))
 // Custom stays custom while the operator is typing, even when the YAML happens to read as another mode.
@@ -191,7 +191,7 @@ const exitName = computed(() => (through.value?.mode === 'exit' ? through.value.
 /** The exits to pick from, with the current one even when no source defines it (it is flagged). */
 const exitChoices = computed(() => (exitName.value === '' || exits.value.includes(exitName.value) ? exits.value : [...exits.value, exitName.value]))
 const hops = computed(() => (through.value?.mode === 'chain' ? through.value.hops : []))
-const chainSegments = computed(() => [...props.segments, guarded.value.guard === 'none' ? '0' : '1', 'client_chain'])
+const chainSegments = computed(() => [...props.segments, String(aheadOf(guarded.value)), 'client_chain'])
 const disabled = (m: string) => (m === 'group' && !groups.value.length) || ((m === 'exit' || m === 'chain') && !exits.value.length && m !== mode.value)
 
 /** The value with its one rule's chain replaced, keeping the rule's own spelling (`mask`, no action). */
@@ -211,8 +211,14 @@ function label(m: string) {
 }
 
 /** Writes the routing, behind the guard it has. */
-const route = (next: unknown) => emit('update', withGuard(guarded.value.guard, next))
-const setGuard = (guard: Guard) => emit('update', withGuard(guard, rest.value))
+const route = (next: unknown) => emit('update', withGuard(guarded.value.guard, next, guarded.value.resolver))
+const setGuard = (guard: Guard) => emit('update', withGuard(guard, rest.value, guarded.value.resolver))
+/** The tunnel's own DNS (an imported server's), for a line about it. */
+const resolver = computed(() => {
+  const rule = mode.value === 'custom' ? undefined : guarded.value.resolver
+  const ip = (s: unknown) => String(s).replace(/:53$/, '')
+  return rule && { addresses: (rule.masks as string[]).map(ip).join(', '), resolver: ip(rule.override_address) }
+})
 const GUARDS: Guard[] = ['none', 'local', 'private']
 const showGuard = computed(() => props.kind === 'rules' && mode.value !== 'custom' && (!!props.explicit || guarded.value.guard !== 'none'))
 
@@ -335,6 +341,7 @@ const customSpec = computed<FieldSpec>(() => ({ ...props.spec, labelKey: `forms.
         </select>
       </template>
     </FieldShell>
+    <p v-if="resolver" class="route-note" data-route-resolver>{{ t('forms.route.guard.resolver', resolver) }}</p>
     <SchemaField
       v-if="mode === 'custom'"
       :spec="customSpec"
@@ -351,6 +358,12 @@ const customSpec = computed<FieldSpec>(() => ({ ...props.spec, labelKey: `forms.
 <style scoped>
 .route-manage {
   margin: -6px 0 0;
+  font-size: 0.8rem;
+}
+
+.route-note {
+  margin: -6px 0 0;
+  color: var(--text-muted);
   font-size: 0.8rem;
 }
 

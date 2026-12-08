@@ -385,8 +385,8 @@ fn exits_pass_shoes_check() {
     let files = fixture_files("exits");
     assert_eq!(
         files.len(),
-        29,
-        "expected three group types, the wrapped members (group-chains), two routing modes, 19 client protocols, WebSocket early data, AmneziaWG and Phobos exits and guarded WireGuard listeners"
+        30,
+        "expected three group types, the wrapped members (group-chains), two routing modes, 19 client protocols, WebSocket early data, AmneziaWG and Phobos exits and guarded and imported WireGuard listeners"
     );
     let dir = tempfile::tempdir().unwrap();
     let main = write_main(dir.path());

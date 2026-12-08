@@ -50,6 +50,7 @@ export type ClientConfig = Hub.ClientConfig
 export type WireguardClient = Hub.WireguardClient
 export type WireguardClientList = Hub.WireguardClientList
 /** A listener with one more client, to apply as an entry. */
+export type ImportedClient = Hub.ImportedClient
 export type PreparedClient = Omit<Hub.PreparedClient, 'entry'> & { entry: Record<string, unknown> }
 
 export type EntrySource = Hub.EntrySource

@@ -13,6 +13,8 @@ import { clientGroupRules, nameRules } from '../exit-rules'
 import { withGuard } from '../guard'
 import { fieldRules, type FieldProblem } from '../rules'
 import { validateEntry } from '../validate'
+import { importClient, importServer } from '../wireguard-conf'
+import { CLIENT_CONF, SERVER_CONF } from './wireguard-confs'
 
 // Exits, groups and routing modes built with the forms' own helpers. The sidecar's e2e
 // (`exits_pass_shoes_check`, `exit_refusals_match_shoes`) runs the pinned `shoes check` on them.
@@ -120,6 +122,11 @@ const ACCEPTED: Record<string, Obj[]> = {
     wgListener(1, withGuard('local', ['block-all'])),
     wgListener(2, withGuard('private', routeThroughExit('nl'))),
     wgListener(3, withGuard('private', undefined)),
+  ],
+  // Spec 32, stage 4: a docker-amneziawg server and one of its clients' files, as the dialogs import them.
+  'wireguard-imported': [
+    (await importServer([{ name: 'wg0.conf', text: SERVER_CONF }], { usedPorts: [], existingNames: [], publicOf: async () => '' })).entry,
+    oneServerExit('moved', importClient({ name: 'peer_phone.conf', text: CLIENT_CONF }).client),
   ],
   'group-round-robin': [socksExit],
   'group-selector': [
@@ -357,7 +364,7 @@ const sorted = (entries: Obj[]) => entries.map((e) => sortKeys(e, { $ref: `#/$de
 describe('exit fixtures', () => {
   it('has an accepted fixture per group type, routing mode and client protocol', () => {
     expect(Object.keys(CLIENT_SAMPLES)).toHaveLength(19)
-    expect(Object.keys(ACCEPTED)).toHaveLength(29)
+    expect(Object.keys(ACCEPTED)).toHaveLength(30)
   })
 
   it('writes every group with wrapped client_chains, never client_proxies', () => {

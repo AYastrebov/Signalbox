@@ -11,19 +11,20 @@ use std::net::Ipv4Addr;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::entries::{self, Edit, Source, label, live_matching};
 use super::{Error, Hub};
 use crate::accounts;
-use crate::clients::{Clients, all, canonical_key, save};
-use crate::generate::wireguard_pair;
+use crate::clients::{self as records, Clients, all, canonical_key, save};
+use crate::generate::{wireguard_pair, wireguard_public};
 use crate::panel_config::ApplyResult;
 use crate::panel_config::managed::ManagedEntry;
 use crate::wireguard_conf::strings;
 
 const MAX_NAME_CHARS: usize = 64;
+const BAD_KEY: &str = "The public key must be 32 bytes as base64 (44 characters)";
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = WireguardClient)]
@@ -239,9 +240,7 @@ pub async fn prepare(
     let name = check_name(name)?;
     let key = match public_key {
         Some(k) => NewKey {
-            public: canonical_key(k).ok_or_else(|| {
-                unprocessable("The public key must be 32 bytes as base64 (44 characters)")
-            })?,
+            public: canonical_key(k).ok_or_else(|| unprocessable(BAD_KEY))?,
             private: None,
         },
         None => {
@@ -259,6 +258,38 @@ pub async fn prepare(
         entry,
         public_key: key.public,
     })
+}
+
+/// A client of a server that is about to become a listener here.
+// No `Debug`: it may hold a private key.
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct ImportedClient {
+    pub public_key: String,
+    pub name: String,
+    /// From the client's own config: with it, Share has the config again.
+    pub private_key: Option<String>,
+}
+
+/// Remembers the clients of a server moving here, before the listener with
+/// them as peers is added. A client the hub knows keeps its name. Like
+/// [`prepare`]'s, a record nothing applies is dropped in a day.
+pub async fn import(hub: Hub<'_>, clients: Vec<ImportedClient>) -> Result<(), Error> {
+    let mut checked = Vec::with_capacity(clients.len());
+    for c in clients {
+        let key = canonical_key(&c.public_key).ok_or_else(|| unprocessable(BAD_KEY))?;
+        let private = c.private_key.as_deref().map(str::trim);
+        if private.is_some_and(|p| wireguard_public(p).as_ref() != Some(&key)) {
+            return Err(unprocessable(
+                "A client's private key isn't the one of its public key",
+            ));
+        }
+        checked.push((key, check_name(&c.name)?, private.map(str::to_owned)));
+    }
+    let now = accounts::now_secs();
+    for (key, name, private) in checked {
+        records::import(hub.db, &key, &name, private.as_deref(), now).await?;
+    }
+    Ok(())
 }
 
 /// Names the client `public_key` of a live listener.

@@ -433,6 +433,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
   if (route === '/wireguard-clients') return clientsRoute(method, init)
+  if (route === '/wireguard-clients/import' && method === 'POST') return importClients(init)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
   return json(404, { message: 'Not found' })
@@ -868,6 +869,14 @@ function clientsRoute(method: string, init: RequestInit): Response {
   state.clients[key] = { name, private_key: own ? null : b64(randomBytes(32)) }
   const peer = { public_key: key, ...(own ? {} : { pre_shared_key: b64(randomBytes(32)) }), allowed_ips: [address] }
   return json(200, { entry: { ...b.entry, protocol: { ...b.entry.protocol, peers: [...peers, peer] } }, public_key: key })
+}
+
+function importClients(init: RequestInit): Response {
+  for (const c of body<{ clients: Array<{ public_key: string; name: string; private_key?: string }> }>(init).clients) {
+    const known = state.clients[c.public_key]
+    state.clients[c.public_key] = { name: known?.name ?? c.name, private_key: known?.private_key ?? c.private_key ?? null }
+  }
+  return json(204)
 }
 
 interface EntryCtx {

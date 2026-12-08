@@ -14,6 +14,7 @@ import type EntryForm from '../components/forms/EntryForm.vue'
 import { renderManaged, rowKey } from '../components/listeners/listener-info'
 import { asWritten } from '../forms/entry-kinds'
 import type { EntryKind } from '../forms/validate'
+import type { Message } from '../forms/wireguard-conf'
 import { useSessionStore } from '../stores/session'
 import type { EntryRow, ManagedEntry } from '../types/hub'
 import { useEntriesReview, type EntryAction, type EntryItem } from './useEntriesReview'
@@ -36,6 +37,8 @@ export interface Editing {
   base: { live: number | null; entry: Obj } | null
   certificate: boolean
   noteKey?: string
+  /** What an import has to say, by i18n key. */
+  notes?: Message[]
   /** Which form, and which schema the entry's keys are sorted by. */
   kind: EntryKind
 }
@@ -50,6 +53,7 @@ export interface StoredDraft {
 export interface NewFrom {
   certificate: boolean
   noteKey?: string
+  notes?: Message[]
   kind?: EntryKind
 }
 
@@ -230,7 +234,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     draftRestored.value = false
     conflict.value = null
     void openForm(
-      { key: 'new', id: null, fresh: true, original: null, base: null, certificate: from.certificate, noteKey: from.noteKey, kind: from.kind ?? opts.kinds[0] },
+      { key: 'new', id: null, fresh: true, original: null, base: null, certificate: from.certificate, noteKey: from.noteKey, notes: from.notes, kind: from.kind ?? opts.kinds[0] },
       entry,
       focusBack,
     )

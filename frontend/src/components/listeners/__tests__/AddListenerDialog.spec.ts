@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import AddListenerDialog from '../AddListenerDialog.vue'
+import AddListenerDialog, { type AddedFrom } from '../AddListenerDialog.vue'
+import { CLIENT_CONF, LAPTOP, PHONE, SERVER_CONF } from '../../../forms/__tests__/wireguard-confs'
+import { splitGuard } from '../../../forms/guard'
 import type { Generators } from '../../../forms/registry'
 
 enableAutoUnmount(afterEach)
@@ -118,5 +120,66 @@ describe('AddListenerDialog', () => {
     await flushPromises()
     expect(w.get('[data-test="add-error"]').text()).toContain('shoes timed out')
     expect(w.emitted('create')).toBeUndefined()
+  })
+
+  describe('imports a server', () => {
+    async function openImport(extra: Record<string, unknown> = {}) {
+      const w = mountDialog(['streaming'], [], extra)
+      await w.setProps({ open: true })
+      await w.get('[data-test="start-import"]').setValue(true)
+      return w
+    }
+    const submit = async (w: ReturnType<typeof mountDialog>) => {
+      await w.get('.add').trigger('submit')
+      await flushPromises()
+    }
+
+    it("from its text, has the hub remember its clients' names, and keeps its DNS and block ahead of the route", async () => {
+      const saveClients = vi.fn(async () => undefined)
+      const w = await openImport({ saveClients })
+      expect(w.get('[data-test="add-next"]').attributes('disabled')).toBeDefined()
+      await w.get('[data-test="conf-text"]').setValue(SERVER_CONF)
+      await w.get('[data-test="route-streaming"]').setValue(true)
+      await submit(w)
+      expect(saveClients).toHaveBeenCalledWith([
+        { public_key: PHONE.public, name: 'phone' },
+        { public_key: LAPTOP.public, name: 'peer2' },
+      ])
+      const [entry, from] = w.emitted('create')![0] as [Record<string, unknown>, AddedFrom]
+      expect(entry).toMatchObject({ name: 'amneziawg', address: '0.0.0.0:51820' })
+      expect(splitGuard(entry.rules)).toMatchObject({ guard: 'local', rest: ['streaming'], resolver: { override_address: '1.1.1.1:53' } })
+      expect(from.notes!.map((n) => n.key)).toEqual(['forms.import.note.serverPort', 'forms.import.note.leftOut'])
+      // The keys don't wait in the dialog.
+      await w.setProps({ open: false })
+      await w.setProps({ open: true })
+      expect((w.get('[data-test="conf-text"]').element as HTMLTextAreaElement).value).toBe('')
+    })
+
+    it("from its file and its clients'", async () => {
+      ANSWERS['wireguard-public-key'] = { public_key: PHONE.public }
+      const saveClients = vi.fn(async () => undefined)
+      const w = await openImport({ saveClients })
+      const input = w.get('[data-test="conf-file"]')
+      const files = [new File([SERVER_CONF], 'wg0.conf'), new File([CLIENT_CONF], 'peer_phone.conf')]
+      Object.defineProperty(input.element, 'files', { value: files })
+      await input.trigger('change')
+      await vi.waitFor(() => expect(w.get('[data-test="conf-names"]').text()).toBe('wg0.confpeer_phone.conf'))
+      await submit(w)
+      expect(saveClients).toHaveBeenCalledWith(expect.arrayContaining([{ public_key: PHONE.public, name: 'phone', private_key: PHONE.private }]))
+      expect((w.emitted('create')![0] as [Record<string, unknown>])[0].address).toBe('0.0.0.0:443')
+      await w.get('[data-test="conf-clear"]').trigger('click')
+      expect(w.find('[data-test="conf-names"]').exists()).toBe(false)
+    })
+
+    it("and says what is wrong with a file, or that the hub couldn't", async () => {
+      const w = await openImport({ saveClients: async () => Promise.reject(new Error('offline')) })
+      await w.get('[data-test="conf-text"]').setValue(CLIENT_CONF)
+      await submit(w)
+      expect(w.get('[data-test="add-error"]').text()).toContain('import it on the Exits page')
+      await w.get('[data-test="conf-text"]').setValue(SERVER_CONF)
+      await submit(w)
+      expect(w.get('[data-test="add-error"]').text()).toContain('offline')
+      expect(w.emitted('create')).toBeUndefined()
+    })
   })
 })

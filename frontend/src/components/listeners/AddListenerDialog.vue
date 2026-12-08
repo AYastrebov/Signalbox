@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset, an empty
-// protocol form or a TUN device, and the routing (everything direct, a rule group, or through
+// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset, a WireGuard
+// server's own file (spec 32, stage 4), an empty protocol form or a TUN device, and the routing (everything direct, a rule group, or through
 // an exit, spec 27 "Routing a listener through exits"). It
 // builds the entry, keys included, and hands it to the page, whose form does the address and
 // the fields.
@@ -9,6 +9,9 @@ import { useI18n } from 'vue-i18n'
 import { splitGuard, withGuard } from '../../forms/guard'
 import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
 import { protocolSpec, SERVER_PROTOCOLS, type Generators } from '../../forms/registry'
+import { importServer, type ConfFile, type Message } from '../../forms/wireguard-conf'
+import type { ImportedClient } from '../../types/hub'
+import ConfImport, { confProblem } from '../forms/ConfImport.vue'
 import { routeThroughExit } from '../forms/RouteChoice.vue'
 
 const props = defineProps<{
@@ -27,11 +30,14 @@ const props = defineProps<{
   tunForms?: boolean
   /** Device names other TUN entries use. */
   tunDevices?: string[]
+  /** Has the hub remember an imported server's clients. */
+  saveClients?: (clients: ImportedClient[]) => Promise<void>
 }>()
 /** What the form needs to know about where the entry came from. */
 export interface AddedFrom {
   certificate: boolean
   noteKey?: string
+  notes?: Message[]
   /** A TUN device rather than a listener. */
   kind?: 'server' | 'tun'
 }
@@ -44,6 +50,8 @@ const PROTOCOLS = SERVER_PROTOCOLS.filter((p) => p.type !== 'tls')
 const start = shallowRef<string>(`preset:${PRESETS[0].id}`)
 /** `''` is everything direct, `group:<name>` a rule group, `exit:<name>` through an exit. */
 const route = shallowRef('')
+/** The files to import. They hold private keys: gone once the dialog closes. */
+const files = shallowRef<ConfFile[]>([])
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
 const dialog = shallowRef<HTMLDialogElement | null>(null)
@@ -54,6 +62,7 @@ watch(
   async (open) => {
     const el = dialog.value
     if (!el) return
+    files.value = []
     if (open) {
       error.value = null
       busy.value = false
@@ -71,6 +80,9 @@ watch(
   { flush: 'post' },
 )
 
+// The last problem was with another choice, or other files.
+watch([start, files], () => (error.value = null))
+
 const ctx = computed(() => ({ usedPorts: props.usedPorts, existingNames: props.existingNames, usedNetworks: props.usedNetworks ?? [] }))
 
 async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFrom }> {
@@ -78,6 +90,12 @@ async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFro
   if (kind === 'preset') {
     const preset = PRESETS.find((p) => p.id === id)!
     return { entry: await preset.build(props.generators, ctx.value), from: { certificate: !!preset.certificate, noteKey: preset.noteKey } }
+  }
+  if (kind === 'import') {
+    const publicOf = async (private_key: string) => (await props.generators.generate('wireguard-public-key', { private_key })).public_key
+    const { entry, clients, notes } = await importServer(files.value, { ...ctx.value, publicOf })
+    if (clients.length) await props.saveClients?.(clients)
+    return { entry, from: { certificate: false, notes: notes.map((n) => ({ ...n, key: `forms.import.note.${n.key}` })) } }
   }
   if (kind === 'tun') {
     let n = 0
@@ -113,9 +131,10 @@ async function next() {
     const [how, ...rest] = route.value.split(':')
     const name = rest.join(':')
     const rules = how === 'group' ? [name] : how === 'exit' ? routeThroughExit(name) : undefined
-    emit('create', rules ? { ...entry, rules: withGuard(splitGuard(entry.rules).guard, rules) } : entry, from)
+    const { guard, resolver } = splitGuard(entry.rules)
+    emit('create', rules ? { ...entry, rules: withGuard(guard, rules, resolver) } : entry, from)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = start.value === 'import:' ? confProblem(t, e) : t('listeners.addDialog.failed', { message: e instanceof Error ? e.message : String(e) })
   } finally {
     busy.value = false
   }
@@ -139,6 +158,12 @@ function onCancel(e: Event) {
           <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`preset:${p.id}`" :data-test="`preset-${p.id}`" />
           <span>{{ t(p.titleKey) }}</span>
         </label>
+        <p class="add-sub">{{ t('listeners.addDialog.existing') }}</p>
+        <label class="add-option">
+          <input v-model="start" class="add-radio" type="radio" name="add-start" value="import:" data-test="start-import" />
+          <span>{{ t('listeners.addDialog.import') }}</span>
+        </label>
+        <ConfImport v-if="start === 'import:'" v-model="files" class="add-import" multiple :hint="t('listeners.addDialog.importHint')" :problem="error" />
         <p class="add-sub">{{ t('listeners.addDialog.protocols') }}</p>
         <label v-for="p in PROTOCOLS" :key="p.type" class="add-option">
           <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`protocol:${p.type}`" :data-test="`protocol-${p.type}`" />
@@ -169,12 +194,12 @@ function onCancel(e: Event) {
         </label>
       </fieldset>
 
-      <p v-if="error" class="add-error" role="alert" data-test="add-error">{{ t('listeners.addDialog.failed', { message: error }) }}</p>
-      <p class="add-live" role="status" aria-live="polite">{{ busy ? t('listeners.addDialog.generating') : '' }}</p>
+      <p v-if="error && start !== 'import:'" class="add-error" role="alert" data-test="add-error">{{ error }}</p>
+      <p class="add-live" role="status" aria-live="polite">{{ busy && start !== 'import:' ? t('listeners.addDialog.generating') : '' }}</p>
 
       <div class="add-actions">
         <button type="button" class="ui-btn" :disabled="busy" data-test="add-cancel" @click="emit('close')">{{ t('listeners.addDialog.cancel') }}</button>
-        <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="add-next">{{ t('listeners.addDialog.next') }}</button>
+        <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy || (start === 'import:' && !files.length)" data-test="add-next">{{ t('listeners.addDialog.next') }}</button>
       </div>
     </form>
   </dialog>
@@ -248,6 +273,10 @@ function onCancel(e: Event) {
 
 .add-radio {
   accent-color: var(--accent);
+}
+
+.add-import {
+  margin: 2px 0 8px 26px;
 }
 
 .add-error {
