@@ -1,10 +1,12 @@
 # Spec 31 — Users
 
-**Status:** draft for review; nothing built · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
+**Status:** stage 1a built, 1b next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
 **Revised 2026-12-07** for the shoes the hub runs now (the owner's fork, since panel-0.3.8-1). It counts traffic exactly, so usage and quotas no longer read low and the sampler is gone. It has AmneziaWG, so a user can be a client of one shared listener.
+
+**Revised 2026-12-08** with the owner's go-ahead for stage 1: a user's AmneziaWG keys are kept, not derived, so a client that exists already can become a user and keep its config; users stay out of History; and stage 1 is two PRs, AmneziaWG first, released together.
 
 ## Goal
 
@@ -41,40 +43,48 @@ An operator who shares a server with other people can give each of them their ow
 
 ## Model
 
-- **User:** a random id, a name (unique, changeable), a random 32-byte secret, a note, `enabled`, a disabled reason (`admin`, `expired`, `quota`), an optional expiry, an optional quota in bytes with a reset cycle (none, daily, weekly, monthly), and when the current cycle began.
+- **User:** a random id, a name (unique, changeable), a random 32-byte secret (from the second PR, which is the first to derive from it), a note, `enabled`, a disabled reason (`admin`, `expired`, `quota`), an optional expiry, an optional quota in bytes with a reset cycle (none, daily, weekly, monthly), and when the current cycle began.
 - **Template:** a listener the operator made with the forms, marked as shared with users. A template names its placement:
-  - **Peer:** a WireGuard or AmneziaWG listener. The hub adds one peer per enabled user, beside any clients made by hand (spec 32). One port for everyone.
+  - **Peer:** a WireGuard or AmneziaWG listener. The hub adds one peer per enabled user, beside any clients made by hand (spec 32). One port for everyone. shoes refuses such a listener with no peer at all, so it isn't rendered while it has none.
   - **Dedicated:** any other listener. The hub renders one copy per enabled user, named `<listener>.<user id>`, on a port from the template's range, with the user's credentials in place of the listener's.
   - **Per-user path** (stage 4): a `ws` listener whose targets the hub writes, one per enabled user, each with its own `matching_path` and `override_rules`. One port, and it works behind a CDN.
-- **Access:** which templates a user has. Every template, unless the operator narrows it.
-- **Credentials:** `HMAC-SHA256(user secret, template id ‖ field)`, shaped for the field: a version 4 UUID, a password, a Shadowsocks 2022 key of the cipher's length, or a WireGuard private key and pre-shared key. Which fields of which protocol are credentials is one table in the hub, shared with the share builder and tested against every preset. A template's own secrets that aren't per user (a Reality private key, a certificate, the WireGuard server key) are used as written.
+- **The mark** is in the managed row: `users`, a random template id. So a revision says which listeners are shared, a listener added later can't take over a deleted one's id and its users, and what a user has on a template is kept under that id.
+- **Access:** which templates a user has. Every template; narrowing it comes with the second PR, where there can be many.
+- **AmneziaWG keys** are made once per user and template and kept, with the peer as shoes reads it. An existing client becomes a user with the peer and the private key it has, if the hub has it.
+- **Other credentials:** `HMAC-SHA256(user secret, template id ‖ field)`, shaped for the field: a version 4 UUID, a password, or a Shadowsocks 2022 key of the cipher's length. Which fields of which protocol are credentials is one table in the hub, shared with the share builder and tested against every preset. A template's own secrets that aren't per user (a Reality private key, a certificate, the WireGuard server key) are used as written.
 - **Tunnel addresses** (peer placement) are given out once per user and template and stored, so a user's config stays valid.
 - **Rotation:** a new secret for a user changes every credential they have, in one apply.
 
 ## Hub
 
-- **Storage:** migration 7 (32 takes 6) adds `users`, `user_templates` (a managed entry's id, its placement, its port range), `user_access` (with the port or tunnel address), and `usage_minutes` and `usage_hours` (user, template, bucket, upload, download).
+- **Storage:** migration 7 (32 takes 6) adds `users`, `user_access` (user, template, keys, peer) and `revoked_keys`. Stage 2 adds `usage_minutes` and `usage_hours` (user, template, bucket, upload, download).
 - **Rendering:** the pipeline renders user listeners after the managed rows, each under `# user: <template>/<user id>`, and user peers inside their template's row. They go through the same `shoes check`, swap, reload and rollback as any change. A dedicated or path template's own row is not rendered while it is a template.
-- **Revisions** keep recording the custom text and the managed rows. Users are not in a revision: restoring one doesn't bring back a deleted user or undo a quota. The History panel says so.
+- **Revisions** keep recording the custom text and the managed rows. Users are not in a revision: restoring one doesn't bring back a deleted user or undo a quota. The History panel says so. A user change makes no revision; it rewrites the live one's rendered text. Three rules keep History from reaching people:
+  - A key that is or was a user's only gets in through the user. Restoring a revision from when it was a client drops that peer, and is refused if the key is in the YAML editor's text, which the hub doesn't rewrite. `revoked_keys` remembers the keys of deleted users, and the old keys of rotated ones, for as long as a kept revision mentions them.
+  - Restoring doesn't start or stop sharing a listener that is there now: its mark stays as it is. A deleted listener comes back with its mark.
+  - A hand edit of `panel.shoes.yaml` can't be imported while a listener is shared: the file holds the users' access, which would become the operator's text. It can be overwritten.
 - **Batching:** user changes mark the config dirty and apply once after a quiet 3 s (24 §4), so adding ten users is one reload.
 - **Reload grace:** when the first template is made, the hub offers to set `global_settings.reload_grace_secs` to 86400 and says why; it never overrides a value the operator wrote.
-- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /connections/<id>` for every open connection that is theirs. A peer's connections end with the peer.
+- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /connections/<id>` for every open connection that is theirs. A peer's connections end with the peer. It isn't batched.
+- **When a user change can't be applied** (a hand edit, shoes refuses the file), the change stands and the page says it isn't running yet. The next apply of any kind carries it, and the minute's check tries again, but not a file shoes has just refused.
 - **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year.
 - **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6).
-- **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (the builder of specs 29 and 32 over their rendered listeners), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30.
+- **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (`POST /entries/{id}/share` with `user`), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30. Sharing a listener has no tool: it is a decision for the panel.
 - **Feature flags:** `users`, `user-usage`, `user-limits`, one per stage, in `/status`. The last two need a shoes that reports the totals.
 
 ## Panel
 
 - **Users** page under Configure: a row per user with their state, expiry, usage in the current cycle against the quota, and the More menu (Share, Disable or Enable, Rotate secret, Delete), in the entries pages' patterns. Bulk actions (add days, add quota, delete expired) come after the single ones work.
 - **Add user** asks for a name and, optionally, an expiry and a quota; the result offers Share at once.
-- **A template** is made on the Listeners page: a listener's More menu gets "Share with users…", which asks for the port range when the placement needs one and shows what will be rendered. A template's row shows how many users it serves.
+- **A template** is made on the Listeners page: a listener's More menu gets "Share with users…", which asks for the port range when the placement needs one and shows what will be rendered. A template's row shows how many users it serves. The same dialog offers to turn the listener's clients into users, and a shared listener's Clients dialog offers it for one client: that is how a server imported from docker-amneziawg becomes a list of people.
 - **Usage** is a number and a small chart per user.
 - English and Russian; phone-first, as every page.
 
 ## Stages
 
-1. **Users,** as AmneziaWG peers and on dedicated listeners. The model, the credential table, rendering, batching, the reload grace, cutting off, expiry, the Users page, per-user Share. No byte counts.
+1. **Users,** in two PRs released together. No byte counts.
+   - **1a, as AmneziaWG peers:** the model, rendering, batching, the reload grace, cutting off, expiry, turning clients into users, the Users page, per-user Share.
+   - **1b, on dedicated listeners:** the credential table, port ranges, narrowed access.
 2. **Usage.** Reading the totals, the buckets, the usage views.
 3. **Quotas.** The quota, reset cycles, the limit check, bulk actions.
 4. **The per-user path placement.**
@@ -96,15 +106,29 @@ Each stage is its own PR and can ship alone.
 
 ## Implementation steps
 
-To be written per stage when the draft is agreed, as spec 30 did.
+### Stage 1a
+
+1. **Storage** (`sidecar/src/users.rs`, migration 7): users, what each has on each template, revoked keys. `grant` gives every user keys and an address on every shared listener; `with_users` puts their peers in the rows.
+2. **Pipeline:** every apply and check renders the rows through `with_users`. `sync_users` applies a user change with no revision, batched or at once.
+3. **Service and routes** (`service/users.rs`, `http/users.rs`): `/users`, `/users/{id}`, `/users/{id}/rotate`, `/entries/{id}/users` (share, stop sharing, turn clients into users), `user` in `/entries/{id}/share`. Restore, Import and Edit as YAML follow the rules above. The minute's check runs from `serve`.
+4. **MCP:** `list_users`, `add_user`, `update_user`, `rotate_user`, `delete_user`.
+5. **Panel:** the Users page, "Share with users…", "Make a user" in the Clients dialog, the mock hub, English and Russian.
+
+**Checked** (2026-12-08) with the pinned shoes and two AmneziaWG clients, one downloading throughout: that download never paused while the other person was added, disabled, enabled, expired, given new keys and deleted. Disabling ended the other's traffic 1.3 s later. The expiry took effect at the next minute's check. A client made a user kept its session and its config, restoring the revision before that left it a user, and no change of users made a revision.
+
+### Stage 1b
+
+To be written when it starts.
 
 ## Decisions
+
+**The owner's (2026-12-08):** users stay out of History: undoing a deletion means adding the person again, with a new config. An AmneziaWG client can become a user and keep its config. Stage 1 starts with AmneziaWG.
 
 **The owner's (2026-12-07):** AmneziaWG peers and dedicated listeners come first, together, and the shared path after. The first draft's other three questions, about counts that read low, no longer apply.
 
 **Mine, open to challenge:**
 
 - A template is an existing listener shared with users, so the forms, presets and Share work on it unchanged, instead of a new template editor.
-- Users are outside revisions.
 - A user has every template unless narrowed, and groups of templates wait for milestone 6.
+- Turning a listener's sharing off and on again gives its users new keys.
 - The hub proposes the 24-hour reload grace once and never forces it.

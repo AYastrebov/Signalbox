@@ -10,6 +10,7 @@ vi.mock('../DiffView.vue', async () => {
   return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
 })
 
+import { useSessionStore } from '../../../stores/session'
 import HistoryPanel from '../HistoryPanel.vue'
 
 enableAutoUnmount(afterEach)
@@ -51,6 +52,12 @@ beforeEach(() => {
 })
 
 describe('HistoryPanel', () => {
+  it('says users are not in it, where there are users', async () => {
+    expect((await mountPanel()).find('[data-test="history-users"]').exists()).toBe(false)
+    useSessionStore().features = ['users']
+    expect((await mountPanel()).get('[data-test="history-users"]').text()).toContain("doesn't bring back or remove anyone")
+  })
+
   it('throws a clear error when no ancestor provides the hub config', () => {
     const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(() => mount(HistoryPanel, { props: { liveId: 30, liveCustom: '', blocked: false } })).toThrow(/useHubConfig was not provided/)

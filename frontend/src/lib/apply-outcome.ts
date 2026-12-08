@@ -35,6 +35,13 @@ export function shoesMessage(o: ApplyResponse): string {
   return /[.!?]$/.test(raw) ? raw : `${raw}.`
 }
 
+/** Why a change isn't running, when the hub answered that; null when it runs (or is unconfirmed). */
+export function refusalText(o: ApplyResponse): string | null {
+  if (o.status === 200 || o.status === 202) return null
+  if (o.result || o.status === 412) return outcomeText(o)
+  return o.problems?.length ? o.problems.map((p) => p.message).join(' ') : (o.message ?? t('config.outcome.noDetails'))
+}
+
 /** An apply's outcome sentence (not a reload's: the review dialog words those itself). */
 export function outcomeText(o: ApplyResponse): string {
   switch (outcomeKey(o)) {

@@ -205,6 +205,7 @@ describe('stage 2 protocols and wrappers', () => {
     expect(keys(wg({}, { resource_limits: { tcp_memory_bytes: 524288 } }))).not.toContain('protocol.resource_limits.tcp_memory_bytes:forms.problem.resourceTcpMemoryBuffers')
     has(wg({}, { resource_limits: { tcp_memory_bytes: 524287 } }), 'protocol.resource_limits.tcp_memory_bytes', 'resourceTcpMemoryBuffers')
     has(wg({}, { peers: [] }), 'protocol.peers', 'wireguardPeers')
+    expect(fieldRules(wg({}, { peers: [] }), { shared: true })).toEqual([])
     has(wg({}, { addresses: ['10.0.0.1/24', '10.1.0.1/24'] }), 'protocol.addresses', 'wireguardFamilies')
     clean(wg({}, { addresses: ['10.0.0.1/24', 'fd00::1/64'] }))
   })

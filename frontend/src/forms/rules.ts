@@ -249,7 +249,7 @@ function resourceLimitsRules(limits: unknown, base: string, out: FieldProblem[])
 }
 
 /** WireGuard's listener rules (config/types/wireguard.rs:184-231, :309-417, validate.rs:1203-1242 at v0.3.7). */
-function wireguardRules(entry: Obj, out: FieldProblem[]) {
+function wireguardRules(entry: Obj, shared: boolean, out: FieldProblem[]) {
   const p = isObj(entry.protocol) ? entry.protocol : {}
   const keys = ['address', 'addresses', 'path'].filter((k) => present(entry[k]))
   const chain = present(p.peer_client_chain)
@@ -266,7 +266,8 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
   const rules = pick(entry, 'rules', 'rule')
   const value = rules ? entry[rules] : undefined
   if (!present(value) || (Array.isArray(value) && value.length === 0)) out.push({ path: rules ?? 'rules', messageKey: msg('wireguardRules') })
-  if (Array.isArray(p.peers) && p.peers.length === 0) out.push({ path: 'protocol.peers', messageKey: msg('wireguardPeers') })
+  // Users' peers are the hub's to add (spec 31).
+  if (!shared && Array.isArray(p.peers) && p.peers.length === 0) out.push({ path: 'protocol.peers', messageKey: msg('wireguardPeers') })
   if (Array.isArray(p.addresses) && p.addresses.length === 0) out.push({ path: 'protocol.addresses', messageKey: msg('wireguardAddresses') })
   if (typeof p.mtu === 'number' && (p.mtu < 1280 || p.mtu > 1420)) out.push({ path: 'protocol.mtu', messageKey: msg('wireguardMtu') })
   resourceLimitsRules(p.resource_limits, 'protocol.resource_limits', out)
@@ -299,15 +300,16 @@ function wireguardRules(entry: Obj, out: FieldProblem[]) {
 /**
  * The checks for one server entry (the object shoes reads). Returns no problems for a sound entry.
  * With `sources` (every certificate source by name), identities naming one are checked against it.
+ * `shared` is a listener shared with users, which needs no clients of its own.
  */
-export function fieldRules(entry: Obj, opts: { sources?: Map<string, Obj> } = {}): FieldProblem[] {
+export function fieldRules(entry: Obj, opts: { sources?: Map<string, Obj>; shared?: boolean } = {}): FieldProblem[] {
   const out: FieldProblem[] = []
   const type = protocolType(entry)
   const wireguard = type === 'wireguard'
   const transport = effectiveTransport(entry)
 
   // shoes-config-model.md §8 row 1 (config/types/server.rs:241-273 at v0.3.7): a server needs address, addresses or path.
-  if (wireguard) wireguardRules(entry, out)
+  if (wireguard) wireguardRules(entry, !!opts.shared, out)
   else if (!['address', 'addresses', 'path'].some((k) => present(entry[k]))) {
     out.push({ path: 'address', messageKey: msg('addressRequired') })
   }

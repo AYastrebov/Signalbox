@@ -27,10 +27,11 @@ use super::render::{
 use super::store::{self, NewRevision};
 use super::{
     ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, ImpactKind, Outcome, Problem,
-    SCHEMA_VERSION,
+    ProblemSource, SCHEMA_VERSION, UsersApply, UsersState,
 };
 use crate::db::Db;
 use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
+use crate::users::{self, Grant};
 use crate::{accounts, clients};
 
 const PANEL_FILE: &str = "panel.shoes.yaml";
@@ -84,7 +85,7 @@ pub enum Urgency {
     /// Runs at once, or right after the current run (the editor's Apply).
     Now,
     /// Waits for `batch_window` without new batched requests, then runs once
-    /// with the latest one (automated changes, from M3).
+    /// with the latest one (changes of users, spec 31).
     ///
     /// The window is a debounce: each new batched request restarts it, up
     /// to four windows from the batch's first request. Each request's
@@ -175,14 +176,26 @@ pub enum DriftResolution {
 
 enum Work {
     Apply(ApplyRequest),
-    Resolve { how: DriftResolution, actor: String },
-    Reload { expected_live: Option<i64> },
+    Resolve {
+        how: DriftResolution,
+        actor: String,
+    },
+    Reload {
+        expected_live: Option<i64>,
+    },
+    /// Users changed: the live revision again, with them as they are now.
+    Users {
+        urgency: Urgency,
+        /// Not a change: the check each minute.
+        retry: bool,
+    },
 }
 
 impl Work {
     fn urgency(&self) -> Urgency {
         match self {
             Work::Apply(req) => req.urgency,
+            Work::Users { urgency, .. } => *urgency,
             Work::Resolve { .. } | Work::Reload { .. } => Urgency::Now,
         }
     }
@@ -195,11 +208,34 @@ struct Job {
     arrived: Instant,
 }
 
+/// What a late answer would settle.
+enum Settles {
+    /// After a reload or a rollback restart: it only needs to be kept from
+    /// the next run.
+    Nothing,
+    Revision(i64),
+    /// A change of users, in the live revision's file: the text shoes ran
+    /// before it.
+    Users {
+        live: i64,
+        before: String,
+    },
+}
+
+/// Whether shoes runs the users as they are.
+#[derive(Default)]
+struct UsersSync {
+    /// Changes queued or running.
+    waiting: u32,
+    /// Why the last one isn't running.
+    error: Option<String>,
+    /// The hash of the file it made, when shoes refused that.
+    refused: Option<String>,
+}
+
 /// The event stream of a run that ended silent, whose answer may still come.
 struct Outstanding {
-    /// The revision that answer would settle; `None` after a rollback
-    /// restart, whose late answer only needs to be kept from the next run.
-    revision: Option<i64>,
+    settles: Settles,
     rx: broadcast::Receiver<SupervisorEvent>,
     /// The run's apply window, kept open until the late answer is taken, so
     /// the supervisor still treats that answer as asked for.
@@ -213,6 +249,7 @@ struct Inner {
     disk: DiskState,
     /// The live revision and its outcome, for `status()`.
     live: Mutex<Option<(i64, Outcome)>>,
+    users: Mutex<UsersSync>,
     check_permit: Semaphore,
 }
 
@@ -232,6 +269,7 @@ impl Pipeline {
             disk,
             live: Mutex::new(None),
             outstanding: Mutex::new(None),
+            users: Mutex::default(),
             check_permit: Semaphore::new(1),
         });
         inner.reconcile().await?;
@@ -294,6 +332,52 @@ impl Pipeline {
         self.submit(Work::Reload { expected_live }).await
     }
 
+    /// Users changed: queues an apply of them (spec 31). It makes no
+    /// revision; [`Pipeline::users_apply`] says how it went.
+    pub fn sync_users(&self, urgency: Urgency) {
+        lock(&self.inner.users).waiting += 1;
+        let this = self.clone();
+        tokio::spawn(async move {
+            let work = Work::Users {
+                urgency,
+                retry: false,
+            };
+            if let Err(e) = this.submit(work).await {
+                eprintln!("applying a change of users: {e}");
+            }
+            lock(&this.inner.users).waiting -= 1;
+        });
+    }
+
+    /// Applies the users as they are now, if shoes doesn't run them so and
+    /// hasn't just refused it.
+    pub async fn retry_users(&self) {
+        let work = Work::Users {
+            urgency: Urgency::Now,
+            retry: true,
+        };
+        // The reason is kept for `users_apply`.
+        let _ = self.submit(work).await;
+    }
+
+    pub fn users_apply(&self) -> UsersApply {
+        let sync = lock(&self.inner.users);
+        match (&sync.error, sync.waiting) {
+            (_, 1..) => UsersApply {
+                state: UsersState::Pending,
+                message: None,
+            },
+            (Some(e), 0) => UsersApply {
+                state: UsersState::Failed,
+                message: Some(e.clone()),
+            },
+            (None, 0) => UsersApply {
+                state: UsersState::Done,
+                message: None,
+            },
+        }
+    }
+
     async fn submit(&self, work: Work) -> Reply {
         let (reply, rx) = oneshot::channel();
         self.tx
@@ -345,7 +429,14 @@ impl Pipeline {
     }
 }
 
-/// A revision that holds the disk text as it is.
+/// Whether shoes runs what the apply made.
+fn took(outcome: ApplyOutcome) -> bool {
+    matches!(
+        outcome,
+        ApplyOutcome::Applied | ApplyOutcome::Unconfirmed | ApplyOutcome::Unchanged
+    )
+}
+
 /// A checked candidate, and whether applying it downloads (see
 /// `Inner::shoes_check`).
 struct Checked {
@@ -376,6 +467,7 @@ impl StubPlan {
     }
 }
 
+/// A revision that holds the disk text as it is.
 fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
     NewRevision {
         actor: actor.to_owned(),
@@ -547,7 +639,10 @@ impl Inner {
         // After a cut-short run the stored hash may be the one it was about
         // to write, and an import makes the file the baseline; otherwise the
         // hash is kept, so edits made while the hub was down show as drift.
-        if import || !pending.is_empty() || store::disk_hash(db).await?.is_none() {
+        // A change of users cut short leaves the live revision's own file.
+        let live = store::live_revision(db).await?;
+        let as_live = live.is_some_and(|r| rendered_hash(&r.rendered_yaml) == disk_hash);
+        if import || as_live || !pending.is_empty() || store::disk_hash(db).await?.is_none() {
             store::set_disk_hash(db, &disk_hash).await?;
         }
         self.disk.load_expected(store::disk_hash(db).await?);
@@ -567,11 +662,148 @@ impl Inner {
         // Before anything reads the live revision or the file, so this run
         // sees what shoes actually runs.
         self.settle_late().await?;
-        match work {
+        let reply = match work {
             Work::Apply(req) => self.run(req, RunMode::Normal).await,
             Work::Resolve { how, actor } => self.resolve(how, &actor).await,
-            Work::Reload { expected_live } => self.reload(expected_live).await,
+            Work::Reload { expected_live } => return self.reload(expected_live).await,
+            Work::Users { retry, .. } => return self.sync_users(retry).await,
+        };
+        // An apply carries the users as they are.
+        if reply.as_ref().is_ok_and(|r| took(r.outcome)) {
+            self.users_synced();
         }
+        reply
+    }
+
+    fn users_synced(&self) {
+        let mut sync = lock(&self.users);
+        sync.error = None;
+        sync.refused = None;
+    }
+
+    /// See [`Pipeline::sync_users`]: renders the live revision with the users
+    /// as they are now, and applies that as the same revision.
+    async fn sync_users(&self, retry: bool) -> Reply {
+        let reply = match self.run_users(retry).await {
+            Ok(Some(res)) => Ok(res),
+            // Just refused: `users_apply` still says why.
+            Ok(None) => return Err(anyhow!("shoes refused this already").into()),
+            Err(e) => Err(e),
+        };
+        let error = match &reply {
+            Ok(res) if took(res.outcome) => {
+                self.users_synced();
+                return reply;
+            }
+            Ok(res) => res
+                .shoes_message
+                .clone()
+                .unwrap_or_else(|| "shoes refused the change".into()),
+            Err(e) => e.to_string(),
+        };
+        // One audit row a failure, not one a minute.
+        let new = lock(&self.users).error.replace(error).is_none();
+        if new {
+            let now = accounts::now_secs();
+            let db = &self.deps.db;
+            if let Err(e) = accounts::audit(db, "system", "users_apply_failed", "", now).await {
+                eprintln!("audit write failed for users_apply_failed: {e:#}");
+            }
+        }
+        reply
+    }
+
+    /// `None` when `retry` would only make the file shoes just refused.
+    async fn run_users(&self, retry: bool) -> Result<Option<ApplyResult>, ApplyError> {
+        let db = &self.deps.db;
+        let disk = read_or_empty(&self.path(PANEL_FILE)).await?;
+        let disk_hash = rendered_hash(&disk);
+        self.disk.saw(&disk_hash);
+        if self.disk.expected().is_some_and(|h| h != disk_hash) {
+            return Err(ApplyError::Drift);
+        }
+        let result = |outcome, revision, problems, shoes_message| ApplyResult {
+            outcome,
+            revision,
+            problems,
+            shoes_message,
+        };
+        // Without a live revision no listener is shared.
+        let Some(live) = store::live_revision(db).await? else {
+            return Ok(Some(result(
+                ApplyOutcome::Unchanged,
+                None,
+                Vec::new(),
+                None,
+            )));
+        };
+        let id = live.summary.id;
+        users::grant_missing(db, &live.managed).await?;
+        let rows = users::with_users(&live.managed, &self.grants(&live.managed).await?);
+        let rendered = render(&render_managed(&rows), &live.custom_yaml);
+        let hash = rendered_hash(&rendered);
+        if hash == disk_hash {
+            if live.rendered_yaml != rendered {
+                store::set_rendered(db, id, &rendered, &hash).await?;
+            }
+            let unchanged = ApplyOutcome::Unchanged;
+            return Ok(Some(result(
+                unchanged,
+                Some(live.summary),
+                Vec::new(),
+                None,
+            )));
+        }
+        if retry && lock(&self.users).refused.as_ref() == Some(&hash) {
+            return Ok(None);
+        }
+        let info = validate_custom(&live.custom_yaml).map_err(ApplyError::Invalid)?;
+        let running = Running {
+            text: disk.clone(),
+            name: "the previous file",
+        };
+        let plan = StubPlan::of(&rows, &live.custom_yaml);
+        let settles = Settles::Users {
+            live: id,
+            before: disk.clone(),
+        };
+        let check = CheckInput {
+            plan: plan.as_ref(),
+            info: &info,
+            managed_items: managed_items(&rows),
+        };
+        let attempted = self
+            .attempt(settles, &disk, &running, &rendered, check)
+            .await;
+        let recorded = match &attempted {
+            Ok((Outcome::Applied | Outcome::Unconfirmed, ..)) => {
+                store::set_rendered(db, id, &rendered, &hash).await
+            }
+            Ok(_) => {
+                lock(&self.users).refused = Some(hash);
+                Ok(())
+            }
+            Err(_) => Ok(()),
+        };
+        // As in an apply: the stored hash must match the file, whatever failed.
+        let finished = self.finish().await;
+        let (outcome, problems, message) = attempted?;
+        recorded?;
+        finished?;
+        Ok(Some(result(
+            outcome.into(),
+            Some(live.summary),
+            problems,
+            message,
+        )))
+    }
+
+    /// What users have, if one of `rows` is shared with them.
+    async fn grants(&self, rows: &[ManagedEntry]) -> anyhow::Result<Vec<Grant>> {
+        if rows.iter().all(|r| r.users.is_none()) {
+            return Ok(Vec::new());
+        }
+        users::grants(&self.deps.db).await
     }
 
     /// Settles an earlier silent run's late answer (see `settle_outstanding`).
@@ -630,7 +862,7 @@ impl Inner {
         for job in batch {
             let expected = match &job.work {
                 Work::Apply(req) => req.expected_live,
-                Work::Resolve { .. } => live,
+                Work::Resolve { .. } | Work::Users { .. } => live,
                 Work::Reload { expected_live } => *expected_live,
             };
             if expected == live {
@@ -639,7 +871,14 @@ impl Inner {
                 let _ = job.reply.send(Err(ApplyError::Stale { live }));
             }
         }
-        let Some(last) = current.pop() else { return };
+        // An apply carries the users, not the other way round.
+        let apply = current
+            .iter()
+            .rposition(|j| matches!(j.work, Work::Apply(_)));
+        let Some(at) = apply.or(current.len().checked_sub(1)) else {
+            return;
+        };
+        let last = current.remove(at);
         let result = self.handle(last.work).await;
         for job in current {
             let _ = job.reply.send(dup(&result));
@@ -657,6 +896,17 @@ impl Inner {
         match how {
             DriftResolution::Import => {
                 let live = store::live_revision(db).await?;
+                let rows = live.as_ref().map_or(&[][..], |r| r.managed.as_slice());
+                if rows.iter().any(|r| r.users.is_some()) {
+                    // The file holds the users' access, which would become
+                    // the operator's own text, out of the users' reach.
+                    return Err(ApplyError::Invalid(vec![Problem {
+                        source: ProblemSource::Rules,
+                        line: None,
+                        entry: None,
+                        message: "The file can't be imported while a listener is shared with users: overwrite it, and make the change in the panel".into(),
+                    }]));
+                }
                 let req = ApplyRequest {
                     custom_yaml: strip_rendered(&disk),
                     message: "Imported from disk after a hand edit".to_owned(),
@@ -705,7 +955,8 @@ impl Inner {
             return Err(ApplyError::Stale { live: live_id });
         }
         let custom = live.as_ref().map_or("", |r| r.custom_yaml.as_str());
-        let items = managed_items(live.as_ref().map_or(&[][..], |r| r.managed.as_slice()));
+        let rows = live.as_ref().map_or(&[][..], |r| r.managed.as_slice());
+        let items = managed_items(&users::with_users(rows, &self.grants(rows).await?));
         let info = validate_custom(custom).map_err(ApplyError::Invalid)?;
         let revision = live.map(|r| r.summary);
         // The candidate is a copy of the live file; dropping it removes it.
@@ -731,11 +982,12 @@ impl Inner {
                 .confirm_reload(&mut rx, timeout, settle, &exit, None)
                 .await?;
             // A late answer settles no revision; it's only kept from the next run.
-            self.leave_outstanding(&confirm, None, rx, window);
+            self.leave_outstanding(&confirm, Settles::Nothing, rx, window);
             confirm
         } else {
             drop(window);
-            self.restart(None, self.timing.confirm_timeout).await?
+            self.restart(Settles::Nothing, self.timing.confirm_timeout)
+                .await?
         };
         let (outcome, shoes_message) = match confirm {
             Confirm::Ready => (ApplyOutcome::Applied, None),
@@ -789,7 +1041,9 @@ impl Inner {
             None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
         };
         let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
-        let clashes = name_clashes(&rows, custom, &main_text);
+        let mut clashes = name_clashes(&rows, custom, &main_text);
+        let grants = self.grants(&rows).await?;
+        clashes.extend(users::clashes(&rows, &grants));
         if !clashes.is_empty() {
             return Ok(CheckResult {
                 ok: false,
@@ -797,6 +1051,7 @@ impl Inner {
                 impact: None,
             });
         }
+        let rows = users::with_users(&rows, &grants);
         let rendered = render(&render_managed(&rows), custom);
         let plan = StubPlan::of(&rows, custom);
         let downloads = match self
@@ -911,13 +1166,18 @@ impl Inner {
             None => live.as_ref().map(|r| r.managed.clone()).unwrap_or_default(),
         };
         let main_text = read_or_empty(&self.path(MAIN_FILE)).await?;
-        let clashes = name_clashes(&rows, &req.custom_yaml, &main_text);
+        users::grant_missing(db, &rows).await?;
+        let grants = self.grants(&rows).await?;
+        let mut clashes = name_clashes(&rows, &req.custom_yaml, &main_text);
+        clashes.extend(users::clashes(&rows, &grants));
         if !clashes.is_empty() {
             return Err(ApplyError::Invalid(clashes));
         }
-        let rendered = render(&render_managed(&rows), &req.custom_yaml);
-        let plan = StubPlan::of(&rows, &req.custom_yaml);
-        let items = managed_items(&rows);
+        // What is written; the revision keeps `rows`, without the users.
+        let full = users::with_users(&rows, &grants);
+        let rendered = render(&render_managed(&full), &req.custom_yaml);
+        let plan = StubPlan::of(&full, &req.custom_yaml);
+        let items = managed_items(&full);
         let hash = rendered_hash(&rendered);
         if hash == disk_hash && mode != RunMode::Import {
             let live_rows = live.as_ref().map_or(&[][..], |r| r.managed.as_slice());
@@ -975,7 +1235,7 @@ impl Inner {
         // then records whatever file is on disk, so nothing reads as drift.
         let attempted = self
             .attempt(
-                id,
+                Settles::Revision(id),
                 &disk,
                 &running,
                 &rendered,
@@ -1071,6 +1331,7 @@ impl Inner {
         store::prune(&self.deps.db, store::KEEP_REVISIONS).await?;
         let now = accounts::now_secs();
         clients::prune(&self.deps.db, now - clients::UNUSED_SECS).await?;
+        users::prune(&self.deps.db, now).await?;
         self.refresh_live().await
     }
 
@@ -1088,7 +1349,7 @@ impl Inner {
     /// outcome, the problems (for `check_failed`) and shoes' message.
     async fn attempt(
         &self,
-        id: i64,
+        settles: Settles,
         old: &str,
         running: &Running,
         rendered: &str,
@@ -1141,11 +1402,11 @@ impl Inner {
                 .confirm_reload(&mut rx, timeout, settle, &exit, recheck)
                 .await?;
             reloaded_uncached = uncached;
-            self.leave_outstanding(&confirm, Some(id), rx, window);
+            self.leave_outstanding(&confirm, settles, rx, window);
             confirm
         } else {
             drop(window);
-            self.restart(Some(id), timeout).await?
+            self.restart(settles, timeout).await?
         };
         Ok(match confirm {
             Confirm::Ready => (Outcome::Applied, Vec::new(), None),
@@ -1198,7 +1459,9 @@ impl Inner {
                 } else {
                     self.restore(had_prev, &old_hash).await
                 };
-                let restarted = self.restart(None, self.timing.confirm_timeout).await;
+                let restarted = self
+                    .restart(Settles::Nothing, self.timing.confirm_timeout)
+                    .await;
                 written?;
                 let after = match restarted? {
                     Confirm::Ready => "Servers ready".to_string(),
@@ -1287,9 +1550,9 @@ impl Inner {
             .is_ok_and(|t| t == text)
     }
 
-    /// Restarts shoes and waits for the new child's answer. `revision` is
-    /// the one a late `Servers ready` would confirm, if any.
-    async fn restart(&self, revision: Option<i64>, timeout: Duration) -> anyhow::Result<Confirm> {
+    /// Restarts shoes and waits for the new child's answer. `settles` is
+    /// what a late one would settle.
+    async fn restart(&self, settles: Settles, timeout: Duration) -> anyhow::Result<Confirm> {
         let sup = &self.deps.supervisor;
         // Window and subscription first, so no answer is missed.
         let window = sup.apply_window();
@@ -1297,7 +1560,7 @@ impl Inner {
         let killed = sup.restart_now();
         let exit = |code| exit_message(sup, code);
         let confirm = await_restart(&mut rx, timeout, killed, &exit).await?;
-        self.leave_outstanding(&confirm, revision, rx, window);
+        self.leave_outstanding(&confirm, settles, rx, window);
         Ok(confirm)
     }
 
@@ -1307,13 +1570,13 @@ impl Inner {
     fn leave_outstanding(
         &self,
         confirm: &Confirm,
-        revision: Option<i64>,
+        settles: Settles,
         rx: broadcast::Receiver<SupervisorEvent>,
         window: ApplyWindow,
     ) {
         if matches!(confirm, Confirm::Silent) {
             *lock(&self.outstanding) = Some(Outstanding {
-                revision,
+                settles,
                 rx,
                 _window: window,
             });
@@ -1330,10 +1593,22 @@ impl Inner {
         let mut late = lock(&self.outstanding).take()?;
         let deadline = Instant::now() + self.timing.late_confirm_grace;
         let verdict = late_answer(&mut late.rx, deadline).await;
-        let (Some(id), Some((outcome, message))) = (late.revision, verdict) else {
-            return None;
-        };
+        let (outcome, message) = verdict?;
         let db = &self.deps.db;
+        let id = match late.settles {
+            Settles::Nothing => return None,
+            Settles::Revision(id) => id,
+            Settles::Users { live, before } => {
+                if outcome == Outcome::Rejected {
+                    let hash = rendered_hash(&before);
+                    if let Err(e) = store::set_rendered(db, live, &before, &hash).await {
+                        eprintln!("recording the late answer for a change of users: {e:#}");
+                    }
+                    lock(&self.users).error = Some(message);
+                }
+                return Some(outcome);
+            }
+        };
         if let Err(e) = store::set_outcome(db, id, outcome, Some(message)).await {
             eprintln!("recording the late answer for revision {id} failed: {e:#}");
         }
@@ -1449,12 +1724,14 @@ mod tests {
         use crate::panel_config::managed::{ManagedEntry, render_managed};
         let rows = [
             ManagedEntry {
+                users: None,
                 id: 3,
                 enabled: true,
                 note: String::new(),
                 entry: serde_json::json!({"address": "0.0.0.0:443", "protocol": {"type": "socks"}}),
             },
             ManagedEntry {
+                users: None,
                 id: 5,
                 enabled: false,
                 note: String::new(),

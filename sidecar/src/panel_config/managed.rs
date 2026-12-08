@@ -21,6 +21,11 @@ pub struct ManagedEntry {
     pub note: String,
     /// A JSON object, in shoes' own shape.
     pub entry: Value,
+    /// Set on a listener shared with users (spec 31): a random id, under
+    /// which the hub keeps what each user has on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub users: Option<String>,
 }
 
 /// Render the enabled rows, in order, each preceded by `# managed: <id>`.
@@ -630,12 +635,14 @@ mod tests {
     fn render_managed_skips_disabled_and_marks_ids() {
         let rows = [
             ManagedEntry {
+                users: None,
                 id: 3,
                 enabled: true,
                 note: String::new(),
                 entry: json!({"address": "0.0.0.0:443", "protocol": {"type": "socks"}}),
             },
             ManagedEntry {
+                users: None,
                 id: 5,
                 enabled: false,
                 note: "off".into(),

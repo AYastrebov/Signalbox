@@ -16,6 +16,7 @@ use shoes_admin::panel_config::pipeline::{
 };
 use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
 use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use shoes_admin::users;
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -251,6 +252,7 @@ fn shoes_check(
         .into_iter()
         .enumerate()
         .map(|(i, entry)| ManagedEntry {
+            users: None,
             id: u32::try_from(i).unwrap() + 1,
             enabled: true,
             note: String::new(),
@@ -372,6 +374,49 @@ fn generated_amnezia_sets_pass_shoes_check() {
             assert!(check.ok, "{}\n{}", check.output, check.rendered);
         }
     }
+}
+
+/// Users of a shared AmneziaWG listener (spec 31): the hub's keys and
+/// addresses beside the listener's own client, some of them off.
+#[tokio::test]
+async fn users_of_a_shared_listener_pass_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let main = write_main(dir.path());
+    let mut entry = read_json(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/presets/amneziawg.json"),
+    );
+    add_wireguard_client(&mut entry);
+    let row = ManagedEntry {
+        users: Some("t".into()),
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry,
+    };
+    let db = Db::open_in_memory().unwrap();
+    for n in 0..20 {
+        let user = users::User {
+            id: users::new_id(),
+            name: format!("user {n}"),
+            note: String::new(),
+            disabled: (n % 5 == 0).then_some(users::Disabled::Admin),
+            expires_at: None,
+            created_at: 0,
+        };
+        assert!(users::add(&db, user).await.unwrap());
+    }
+    let rows = [row];
+    users::grant_missing(&db, &rows).await.unwrap();
+    let grants = users::grants(&db).await.unwrap();
+    let full = users::with_users(&rows, &grants);
+    let peers = full[0].entry["protocol"]["peers"].as_array().unwrap();
+    assert_eq!(peers.len(), 1 + 16);
+    let check = shoes_check(&bin, dir.path(), &main, vec![full[0].entry.clone()]);
+    assert!(check.ok, "{}\n{}", check.output, check.rendered);
 }
 
 /// Exits, groups and routing modes the panel's forms build (`exit-fixtures.spec.ts` writes
@@ -548,6 +593,7 @@ fn stage4_refusals_match_shoes() {
                 .iter()
                 .enumerate()
                 .map(|(i, entry)| ManagedEntry {
+                    users: None,
                     id: u32::try_from(i).unwrap() + 1,
                     enabled: true,
                     note: String::new(),
@@ -648,6 +694,7 @@ async fn remote_rule_source_with_real_shoes() {
     .unwrap();
 
     let row = |id: u32, entry: serde_json::Value| ManagedEntry {
+        users: None,
         id,
         enabled: true,
         note: String::new(),

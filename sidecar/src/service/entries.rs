@@ -12,10 +12,11 @@
 
 use saphyr::YamlOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::apply::{Audit, record, scrub, scrub_check};
 use super::{Error, Hub};
+use crate::clients::wireguard;
 use crate::panel_config::adopt::{append_item, take_item};
 use crate::panel_config::managed::{
     ManagedEntry, entry_kind, kind_noun, load_yaml, odd_anchors_by_item, yaml_to_json,
@@ -55,6 +56,11 @@ pub struct EntryRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub note: Option<String>,
+    /// How many users have access to it now; absent unless it is shared with
+    /// users.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub users: Option<usize>,
     pub entry: Value,
 }
 
@@ -77,6 +83,7 @@ impl EntryRow {
             name: own_names(&entry).into_iter().next().map(|(_, n)| n),
             enabled: None,
             note: None,
+            users: None,
             entry,
         }
     }
@@ -126,11 +133,16 @@ fn scrub_value(v: &mut Value, secret: &str) {
 pub async fn list(hub: Hub<'_>) -> anyhow::Result<EntryList> {
     let view = hub.pipeline.view().await?;
     let mut rows = Vec::new();
+    let grants = crate::users::grants(hub.db).await?;
     for (i, row) in view.managed.into_iter().enumerate() {
         let mut r = EntryRow::new(Source::Panel, i, row.entry);
         r.id = Some(row.id);
         r.enabled = Some(row.enabled);
         r.note = Some(row.note);
+        r.users = row.users.map(|t| {
+            let has = |g: &&crate::users::Grant| g.enabled && g.template == t;
+            grants.iter().filter(has).count()
+        });
         rows.push(r);
     }
     for (i, entry) in yaml_items(&view.custom_yaml).into_iter().enumerate() {
@@ -259,6 +271,11 @@ pub(super) async fn live_matching(hub: Hub<'_>, expected: Option<i64>) -> Result
     Ok(live)
 }
 
+/// The live managed rows.
+pub(super) async fn live_rows(hub: Hub<'_>) -> Result<Vec<ManagedEntry>, Error> {
+    Ok(read_live(hub).await?.rows)
+}
+
 /// A row turned off or on for [`check`], or a new one.
 pub async fn check(
     hub: Hub<'_>,
@@ -278,6 +295,7 @@ pub async fn check(
             rows[at].enabled = enabled.unwrap_or(true);
         }
         None => rows.push(ManagedEntry {
+            users: None,
             id: next_id(&rows),
             enabled: true,
             note: String::new(),
@@ -319,11 +337,44 @@ pub enum Edit {
         index: usize,
         message: Option<String>,
     },
+    /// A listener shared with users, or not any more (`service::users`).
+    Share {
+        id: u32,
+        entry: Value,
+        users: Option<String>,
+        reload_grace: bool,
+        message: String,
+    },
     /// A panel row goes back to the YAML editor's text.
     ToYaml {
         id: u32,
         message: Option<String>,
     },
+}
+
+/// How long shoes keeps a replaced listener's connections once users share
+/// one: a day. Its own default is five minutes.
+const RELOAD_GRACE_SECS: u32 = 86400;
+
+/// Sets the reload grace, unless the operator did.
+fn set_reload_grace(rows: &mut Vec<ManagedEntry>) {
+    let global = rows
+        .iter_mut()
+        .filter(|r| r.enabled)
+        .find_map(|r| r.entry.get_mut("global_settings")?.as_object_mut());
+    match global {
+        Some(g) => {
+            g.entry("reload_grace_secs")
+                .or_insert(RELOAD_GRACE_SECS.into());
+        }
+        None => rows.push(ManagedEntry {
+            users: None,
+            id: next_id(rows),
+            enabled: true,
+            note: String::new(),
+            entry: json!({ "global_settings": { "reload_grace_secs": RELOAD_GRACE_SECS } }),
+        }),
+    }
 }
 
 /// The next desired state, its revision message and its audit action.
@@ -357,6 +408,7 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
             rows.insert(
                 position,
                 ManagedEntry {
+                    users: None,
                     id,
                     enabled: true,
                     note: note.unwrap_or_default(),
@@ -387,6 +439,9 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
                 format!("{verb} {}", label(&entry, format!("entry {id}"))),
             );
             row.entry = entry;
+            if wireguard(&row.entry).is_none() {
+                row.users = None;
+            }
             if let Some(note) = note {
                 row.note = note;
             }
@@ -440,6 +495,7 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
             // Last among the panel rows: entry order doesn't change what shoes
             // 0.3.7 runs (spec 27, Adopt step 3).
             rows.push(ManagedEntry {
+                users: None,
                 id,
                 enabled: true,
                 note: String::new(),
@@ -448,8 +504,30 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
             custom = rest;
             (message, "entry_adopted")
         }
+        Edit::Share {
+            id,
+            entry,
+            users,
+            reload_grace,
+            message,
+        } => {
+            let at = find(&rows, id)?;
+            rows[at].entry = entry;
+            rows[at].users = users;
+            let global = |v: &Value| v.is_object() && entry_kind(v) == "global_settings";
+            // shoes takes one; the panel doesn't edit the YAML editor's.
+            if reload_grace && !yaml_items(&custom).iter().any(global) {
+                set_reload_grace(&mut rows);
+            }
+            (message, "entry_shared")
+        }
         Edit::ToYaml { id, message } => {
             let at = find(&rows, id)?;
+            if rows[at].users.is_some() {
+                return Err(unprocessable(
+                    "The listener is shared with users; stop sharing it before moving it to YAML",
+                ));
+            }
             if !rows[at].enabled {
                 // The YAML editor has no off switch: the entry would start running.
                 return Err(unprocessable(format!(
@@ -501,7 +579,7 @@ pub async fn edit(
 }
 
 /// Whose links to make.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum ShareTarget {
     /// An enabled panel row.
     Row(u32),
@@ -510,19 +588,42 @@ pub enum ShareTarget {
     /// editor has no off switch). `main.yaml` entries aren't served: the
     /// panel never reads that file's secrets back.
     Custom { index: usize, expected: Option<i64> },
+    /// What the user `user` has on the panel row `id`, shared with users.
+    User { id: u32, user: String },
+}
+
+/// A disabled row isn't running: there is nothing to connect to.
+async fn enabled_row(hub: Hub<'_>, id: u32) -> Result<ManagedEntry, Error> {
+    let rows = live_rows(hub).await?;
+    let row = rows.into_iter().find(|r| r.id == id && r.enabled);
+    row.ok_or(Error::NotFound)
 }
 
 /// A listener's share links. Changes nothing, logs nothing.
 pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Result<Shared, Error> {
+    let mut clients = crate::clients::all(hub.db).await?;
     let entry = match target {
-        ShareTarget::Row(id) => {
-            let live = read_live(hub).await?;
-            let row = live.rows.into_iter().find(|r| r.id == id);
-            match row {
-                // A disabled row isn't running: there is nothing to connect to.
-                Some(r) if r.enabled => r.entry,
-                _ => return Err(Error::NotFound),
+        ShareTarget::Row(id) => enabled_row(hub, id).await?.entry,
+        ShareTarget::User { id, user } => {
+            let row = enabled_row(hub, id).await?;
+            let grants = crate::users::grants(hub.db).await?;
+            let grant = grants
+                .into_iter()
+                .find(|g| g.user_id == user && Some(&g.template) == row.users.as_ref())
+                .ok_or(Error::NotFound)?;
+            if !grant.enabled {
+                return Err(unprocessable("The user is disabled"));
             }
+            let mut entry = row.entry;
+            entry["protocol"]["peers"] = json!([grant.peer]);
+            clients.insert(
+                grant.public_key,
+                crate::clients::Client {
+                    name: grant.user_name,
+                    private_key: grant.private_key,
+                },
+            );
+            entry
         }
         ShareTarget::Custom { index, expected } => {
             let live = live_matching(hub, expected).await?;
@@ -533,7 +634,6 @@ pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Res
                 .ok_or(Error::NotFound)?
         }
     };
-    let clients = crate::clients::all(hub.db).await?;
     crate::share::share(&entry, req, &clients).map_err(|e| match e {
         ShareError::NoClient => Error::NotFound,
         ShareError::NotServer | ShareError::BadHost | ShareError::NoPort => {
@@ -544,12 +644,11 @@ pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Res
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn row(id: u32, enabled: bool, entry: Value) -> ManagedEntry {
         ManagedEntry {
+            users: None,
             id,
             enabled,
             note: String::new(),

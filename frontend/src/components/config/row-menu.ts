@@ -10,7 +10,7 @@ import type { EntryAction } from '../../composables/useEntriesReview'
 
 export type RowMenuAction = EntryAction | 'reload'
 /** The Listeners page's menu also offers Share (spec 29), where the row itself doesn't offer Clients. */
-export type ListenerMenuAction = RowMenuAction | 'share'
+export type ListenerMenuAction = RowMenuAction | 'share' | 'users'
 
 export interface RowMenuOptions {
   /** The row is disabled: it offers Enable, and no Edit as YAML or Reload shoes. */
@@ -40,11 +40,13 @@ export function rowMenuItems(t: ComposerTranslation, o: RowMenuOptions): ActionM
 /**
  * A listener's menu: the same items, with Share ahead of Edit as YAML when the hub makes share
  * links for the row. A disabled listener isn't running, so there is nothing to connect to.
+ * A WireGuard listener has Share with users there (spec 31); one that is shared stays out of YAML.
  */
-export function listenerMenuItems(t: ComposerTranslation, o: RowMenuOptions & { share: boolean }): ActionMenuItem<ListenerMenuAction>[] {
+export function listenerMenuItems(t: ComposerTranslation, o: RowMenuOptions & { share: boolean; users?: 'shared' | 'unshared' | null }): ActionMenuItem<ListenerMenuAction>[] {
   const items: ActionMenuItem<ListenerMenuAction>[] = rowMenuItems(t, o)
-  if (!o.share) return items
   const at = items.findIndex((i) => i.id === 'toYaml')
-  items.splice(at, 0, { id: 'share', label: t('listeners.actions.share'), disabled: o.off, hint: o.off ? t('listeners.shareDisabled') : undefined, test: 'action-share' })
+  if (o.users === 'shared') items[at] = { ...items[at], disabled: true, hint: t('listeners.toYamlShared') }
+  if (o.users) items.splice(at, 0, { id: 'users', label: o.users === 'shared' ? t('listeners.actions.users') : t('listeners.actions.shareUsers'), test: 'action-users' })
+  if (o.share) items.splice(at, 0, { id: 'share', label: t('listeners.actions.share'), disabled: o.off, hint: o.off ? t('listeners.shareDisabled') : undefined, test: 'action-share' })
   return items
 }

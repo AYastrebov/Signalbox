@@ -54,6 +54,10 @@ const TAGS: &[(&str, &str)] = &[
         "Form-managed entries: listeners, exits, routing, certificates, global settings.",
     ),
     (
+        "users",
+        "The people who use the proxy, and the listeners shared with them.",
+    ),
+    (
         "generate",
         "Keys, IDs and passwords from shoes' generators.",
     ),

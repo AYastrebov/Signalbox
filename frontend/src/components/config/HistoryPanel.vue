@@ -7,6 +7,7 @@ import type { ApplyResponse } from '../../composables/useHubConfig'
 import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
 import { activeControl, focusBack } from '../../lib/focus-return'
+import { useSessionStore } from '../../stores/session'
 import { useSettingsStore } from '../../stores/settings'
 import { formatSince } from '../../utils/format'
 import type { Impact, ManagedEntry, Revision, RevisionSummary } from '../../types/hub'
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const settings = useSettingsStore()
+const session = useSessionStore()
 const now = useNow(1000)
 
 const rows = shallowRef<RevisionSummary[]>([])
@@ -275,6 +277,7 @@ defineExpose({ refresh: loadFirst })
 
 <template>
   <div ref="root" class="history">
+    <p v-if="session.features.includes('users')" class="state" data-test="history-users">{{ t('config.history.users') }}</p>
     <p v-if="loading && !rows.length" class="state" role="status">{{ t('config.history.loading') }}</p>
     <p v-else-if="error && !rows.length" class="state state-error" role="alert">
       {{ t('config.history.loadError', { message: error }) }}

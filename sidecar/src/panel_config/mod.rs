@@ -147,6 +147,17 @@ pub struct Revision {
     pub managed: Vec<ManagedEntry>,
 }
 
+impl Revision {
+    /// Users aren't in History (spec 31): the text as it was rendered without
+    /// them.
+    pub fn without_users(&mut self) {
+        if self.managed.iter().any(|r| r.users.is_some()) {
+            let rows = managed::render_managed(&self.managed);
+            self.rendered_yaml = render::render(&rows, &self.custom_yaml);
+        }
+    }
+}
+
 /// The shoes release the embedded schema was written against: `SHOES_VERSION`
 /// in `deploy/shoes-pins.env`.
 pub const SCHEMA_VERSION: &str = "panel-0.3.8-2";
@@ -189,4 +200,21 @@ pub struct ConfigStatus {
     #[schema(required = true)]
     pub outcome: Option<Outcome>,
     pub drift: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UsersState {
+    Done,
+    Pending,
+    Failed,
+}
+
+/// Whether shoes runs the users (spec 31) as they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct UsersApply {
+    pub state: UsersState,
+    /// Why not, when it failed.
+    #[schema(required = true)]
+    pub message: Option<String>,
 }

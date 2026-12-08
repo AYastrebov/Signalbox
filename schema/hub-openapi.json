@@ -2250,6 +2250,159 @@
         ]
       }
     },
+    "/api/v1/entries/{id}/users": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Shares a WireGuard or AmneziaWG listener with users, or stops.",
+        "operationId": "set_shared",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The panel row's id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The live revision, quoted",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Applied, or unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Not confirmed by shoes in time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such row or client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected by shoes or by its check, and rolled back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResult"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Not based on the live revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a WireGuard listener, or the desired state doesn't check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "panel.shoes.yaml was changed outside the panel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/generate/{kind}": {
       "post": {
         "tags": [
@@ -2697,6 +2850,338 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Every user and shared listener, with no secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added, with access to every shared listener. shoes reloads in a few seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad or taken name, or an expiry that has passed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{id}": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed to this. Turning someone off takes effect at once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad or taken name, or an expiry that has passed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted. Their access ends at once, and no restored revision brings it back."
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{id}/rotate": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "rotate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New keys on every listener; the old ones stop working at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
           }
         ]
       }
@@ -3380,6 +3865,11 @@
           },
           "type": {
             "type": "string"
+          },
+          "users": {
+            "type": "integer",
+            "description": "How many users have access to it now; absent unless it is shared with\nusers.",
+            "minimum": 0
           }
         }
       },
@@ -3804,6 +4294,10 @@
           },
           "note": {
             "type": "string"
+          },
+          "users": {
+            "type": "string",
+            "description": "Set on a listener shared with users (spec 31): a random id, under\nwhich the hub keeps what each user has on it."
           }
         }
       },
@@ -4164,6 +4658,13 @@
             ],
             "format": "int32",
             "minimum": 0
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What this user has on the listener (their id) instead of its own clients."
           }
         }
       },
@@ -4213,6 +4714,51 @@
             "items": {
               "$ref": "#/components/schemas/Unsupported"
             }
+          }
+        }
+      },
+      "SharedListener": {
+        "type": "object",
+        "description": "A listener shared with users.",
+        "required": [
+          "id",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its panel row.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SharingBody": {
+        "type": "object",
+        "required": [
+          "shared"
+        ],
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its clients (their public keys) to make users of, with the keys they have."
+          },
+          "reload_grace": {
+            "type": "boolean",
+            "description": "Also set `reload_grace_secs` to a day, if it isn't set."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Whether the listener is shared with users."
           }
         }
       },
@@ -4354,6 +4900,178 @@
           }
         }
       },
+      "User": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note",
+          "enabled",
+          "expires_at",
+          "created_at",
+          "listeners"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "disabled": {
+            "$ref": "#/components/schemas/UserDisabled",
+            "description": "Why they are turned off; absent while enabled."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds; `null` for never."
+          },
+          "id": {
+            "type": "string"
+          },
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserListener"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "UserBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds; without it they don't expire."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique, up to 64 characters."
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "UserDisabled": {
+        "type": "string",
+        "description": "Why a user is turned off.",
+        "enum": [
+          "admin",
+          "expired"
+        ]
+      },
+      "UserList": {
+        "type": "object",
+        "required": [
+          "apply",
+          "listeners",
+          "users"
+        ],
+        "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/UsersApply",
+            "description": "Whether shoes runs the users as they are here."
+          },
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedListener"
+            }
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "description": "Oldest first."
+          }
+        }
+      },
+      "UserListener": {
+        "type": "object",
+        "description": "What a user has on a shared listener.",
+        "required": [
+          "id",
+          "public_key",
+          "addresses",
+          "has_config"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their addresses inside the tunnel."
+          },
+          "has_config": {
+            "type": "boolean",
+            "description": "The hub keeps their private key, so Share has their config."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The listener's panel row.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        }
+      },
+      "UsersApply": {
+        "type": "object",
+        "description": "Whether shoes runs the users (spec 31) as they are.",
+        "required": [
+          "state",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, when it failed."
+          },
+          "state": {
+            "$ref": "#/components/schemas/UsersState"
+          }
+        }
+      },
+      "UsersState": {
+        "type": "string",
+        "enum": [
+          "done",
+          "pending",
+          "failed"
+        ]
+      },
       "WireguardClient": {
         "type": "object",
         "required": [
@@ -4472,6 +5190,10 @@
     {
       "name": "entries",
       "description": "Form-managed entries: listeners, exits, routing, certificates, global settings."
+    },
+    {
+      "name": "users",
+      "description": "The people who use the proxy, and the listeners shared with them."
     },
     {
       "name": "generate",

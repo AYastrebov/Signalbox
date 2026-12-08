@@ -7,6 +7,7 @@ pub mod clients;
 pub mod config;
 pub mod entries;
 pub mod reads;
+pub mod users;
 
 use crate::db::Db;
 use crate::panel_config::Problem;

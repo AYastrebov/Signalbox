@@ -24,6 +24,8 @@ const props = defineProps<{
   selfSigned: boolean
   /** One WireGuard client of the listener: only its config. */
   client?: { key: string; name: string } | null
+  /** One user of the shared listener (spec 31): only their config. */
+  user?: { id: string; name: string } | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -78,7 +80,7 @@ async function load() {
   }
   loading.value = true
   try {
-    const body = { host: address, ...(portNumber.value ? { port: portNumber.value } : {}), ...(insecure.value ? { insecure: true } : {}), ...(props.client ? { client: props.client.key } : {}) }
+    const body = { host: address, ...(portNumber.value ? { port: portNumber.value } : {}), ...(insecure.value ? { insecure: true } : {}), ...(props.client ? { client: props.client.key } : {}), ...(props.user ? { user: props.user.id } : {}) }
     // A YAML editor entry is read against the live revision, which this instance must know first.
     if ('index' in target && entries.view.value === null) await entries.load()
     const out = 'id' in target ? await entries.share(target.id, body) : await entries.shareCustom(target.index, body)
@@ -161,9 +163,11 @@ async function copy(i: number, uri: string) {
 }
 
 /** The dialog's wording: about links, or about one client's config. */
-const say = (key: 'secret' | 'needHost' | 'loading') => t(props.client ? `listeners.share.config.${key}` : `listeners.share.${key}`)
-const titleText = computed(() => (props.client ? t('listeners.share.config.title', { name: props.client.name }) : t('listeners.share.title', { name: props.name })))
-const failedText = (message: string) => t(props.client ? 'listeners.share.config.failed' : 'listeners.share.failed', { message })
+const one = computed(() => props.client ?? props.user ?? null)
+const say = (key: 'secret' | 'needHost' | 'loading') =>
+  key === 'secret' && props.user ? t('listeners.share.config.secretUser') : t(one.value ? `listeners.share.config.${key}` : `listeners.share.${key}`)
+const titleText = computed(() => (one.value ? t('listeners.share.config.title', { name: one.value.name }) : t('listeners.share.title', { name: props.name })))
+const failedText = (message: string) => t(one.value ? 'listeners.share.config.failed' : 'listeners.share.failed', { message })
 /** Configs follow the links in `shown` and `copied`. */
 const configAt = (i: number) => (result.value?.links.length ?? 0) + i
 
@@ -267,7 +271,7 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
         </section>
 
         <section v-for="(c, i) in result.configs" :key="`config-${i}`" class="share-link" data-test="share-config">
-          <h3 v-if="!client" class="share-link-title">{{ c.label }}</h3>
+          <h3 v-if="!one" class="share-link-title">{{ c.label }}</h3>
           <ShareQr :text="c.text" :label="qrLabel(c.label)" />
           <div class="share-uri">
             <pre v-if="shown.has(configAt(i))" class="share-conf" tabindex="0" :aria-label="c.filename" data-test="share-conf">{{ c.text }}</pre>

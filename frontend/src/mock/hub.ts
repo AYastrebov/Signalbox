@@ -68,8 +68,22 @@ interface HubState {
   /** API tokens (spec 30), as the hub lists them. */
   tokens: Array<{ id: number; name: string; scope: 'read' | 'admin'; created_at: number; last_used_at: number | null }>
   mcpEnabled: boolean
+  users: MockUser[]
+  /** When the last change of users has been applied, in ms. */
+  usersApplied: number
   /** What the hub keeps about WireGuard clients (spec 32), by public key. */
   clients: Record<string, { name: string; private_key: string | null }>
+}
+
+/** A user (spec 31), with what they have on each shared listener, by its template id. */
+interface MockUser {
+  id: string
+  name: string
+  note: string
+  disabled: 'admin' | 'expired' | null
+  expires_at: number | null
+  created_at: number
+  access: Record<string, { private_key: string | null; peer: Record<string, any> }>
 }
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
@@ -106,6 +120,8 @@ function fresh(): HubState {
     driftPending: false,
     tokens: [],
     mcpEnabled: false,
+    users: [],
+    usersApplied: 0,
     clients: {},
   }
 }
@@ -312,6 +328,7 @@ function status() {
       'forms-global',
       'share-links',
       'wireguard-clients',
+      'users',
       'api-tokens',
       'mcp',
     ],
@@ -430,10 +447,12 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     const schema = (await import('../../../schema/shoes-config.panel-0.3.8-2.json')).default
     return json(200, schema)
   }
-  const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share))?)?$/.exec(route)
+  const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share|users))?)?$/.exec(route)
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
   if (route === '/wireguard-clients') return clientsRoute(method, init)
   if (route === '/wireguard-clients/import' && method === 'POST') return importClients(init)
+  const user = /^\/users(?:\/([0-9a-f]+)(\/rotate)?)?$/.exec(route)
+  if (user) return usersRoute(user[1], !!user[2], method, init)
   const gen = /^\/generate\/([^/]+)$/.exec(route)
   if (gen && method === 'POST') return generateRoute(gen[1], init)
   return json(404, { message: 'Not found' })
@@ -671,6 +690,7 @@ function entriesView(): EntriesView {
     id: r.id,
     enabled: r.enabled,
     note: r.note,
+    ...(r.users ? { users: state.users.filter((u) => !u.disabled && u.access[r.users!]).length } : {}),
   }))
   customItems(state.customYaml).forEach((item, i) => rows.push(entryRow('custom', i, item.entry)))
   customItems(MAIN_YAML).forEach((item, i) => rows.push(entryRow('main', i, item.entry)))
@@ -739,6 +759,7 @@ function entriesRoute(seg: string | undefined, action: string | undefined, metho
   if (action === 'move' && method === 'POST') return mutateEntries(init, (ctx) => moveEntry(ctx, id))
   if (action === 'to-yaml' && method === 'POST') return mutateEntries(init, (ctx) => entryToYaml(ctx, id))
   if (action === 'share' && method === 'POST') return shareEntry(init, id)
+  if (action === 'users' && method === 'POST') return setSharing(init, id)
   return json(404, { message: 'Not found' })
 }
 
@@ -756,6 +777,7 @@ function shareEntry(init: RequestInit, id: number | null): Response {
     return json(400, { message: 'Invalid JSON body' })
   }
   let e: Record<string, any>
+  let known = state.clients
   if (id === null) {
     // A YAML editor entry, by its item index and the live revision (`POST entries/share`).
     const m = ifMatch(init)
@@ -768,6 +790,14 @@ function shareEntry(init: RequestInit, id: number | null): Response {
     const row = liveManaged().find((r) => r.id === id)
     if (!row || !row.enabled) return json(404, { message: 'Not found' })
     e = row.entry as Record<string, any>
+    if (b.user) {
+      const user = state.users.find((u) => u.id === b.user)
+      const access = row.users && user?.access[row.users]
+      if (!user || !access) return json(404, { message: 'Not found' })
+      if (user.disabled) return unprocessable('The user is disabled')
+      e = { ...e, protocol: { ...e.protocol, peers: [access.peer] } }
+      known = { [access.peer.public_key]: { name: user.name, private_key: access.private_key } }
+    }
   }
   if (typeof e.address !== 'string' || !isObject(e.protocol)) return json(422, { message: 'only a listener has share links' })
   const host = typeof b.host === 'string' ? b.host.trim().toLowerCase() : ''
@@ -813,13 +843,13 @@ function shareEntry(init: RequestInit, id: number | null): Response {
     if (b.client && !peers.length) return json(404, { message: 'Not found' })
     if (!peers.length) unsupported.push({ label: '', protocol: 'wireguard', reason: 'no_credential' })
     for (const peer of peers) {
-      const known = state.clients[String(peer.public_key)]
+      const client = known[String(peer.public_key)]
       const address = String(peer.allowed_ips?.[0] ?? '')
-      if (!known?.private_key) unsupported.push({ label: known?.name ?? address, protocol: 'wireguard', reason: 'client_key_unknown' })
+      if (!client?.private_key) unsupported.push({ label: client?.name ?? address, protocol: 'wireguard', reason: 'client_key_unknown' })
       else {
         const amnezia = Object.entries(p.amnezia ?? {}).map(([k, v]) => `${k.replace(/(^|_)./g, (c) => c.slice(-1).toUpperCase())} = ${v === true ? 'on' : v}\n`)
-        const text = `[Interface]\nPrivateKey = ${known.private_key}\nAddress = ${address}\nDNS = 1.1.1.1, 1.0.0.1\nMTU = ${p.mtu ?? 1408}\n${amnezia.join('')}\n[Peer]\nPublicKey = MOCK-PUBLIC-KEY\n${peer.pre_shared_key ? `PresharedKey = ${peer.pre_shared_key}\n` : ''}Endpoint = ${at}\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n`
-        configs.push({ label: known.name, filename: `${known.name.replace(/[^\w=+.-]+/g, '-').slice(0, 15)}.conf`, text })
+        const text = `[Interface]\nPrivateKey = ${client.private_key}\nAddress = ${address}\nDNS = 1.1.1.1, 1.0.0.1\nMTU = ${p.mtu ?? 1408}\n${amnezia.join('')}\n[Peer]\nPublicKey = MOCK-PUBLIC-KEY\n${peer.pre_shared_key ? `PresharedKey = ${peer.pre_shared_key}\n` : ''}Endpoint = ${at}\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n`
+        configs.push({ label: client.name, filename: `${client.name.replace(/[^\w=+.-]+/g, '-').slice(0, 15)}.conf`, text })
       }
     }
   } else unsupported.push({ label: '', protocol: String(p.type ?? ''), reason: 'no_link_format' })
@@ -863,7 +893,7 @@ function clientsRoute(method: string, init: RequestInit): Response {
   const own = typeof b.public_key === 'string'
   if (own && !/^[A-Za-z0-9+/]{43}=$/.test(b.public_key)) return unprocessable('The public key must be 32 bytes as base64 (44 characters)')
   const peers = peersOf(b.entry)
-  const address = nextPeerAddress(b.entry.protocol.addresses, peers)
+  const address = nextPeerAddress(b.entry.protocol.addresses, [...peers, ...state.users.flatMap((u) => Object.values(u.access).map((a) => a.peer))])
   if (!address) return unprocessable("The listener's IPv4 network has no free address")
   const key = own ? b.public_key : b64(randomBytes(32))
   state.clients[key] = { name, private_key: own ? null : b64(randomBytes(32)) }
@@ -877,6 +907,123 @@ function importClients(init: RequestInit): Response {
     state.clients[c.public_key] = { name: known?.name ?? c.name, private_key: known?.private_key ?? c.private_key ?? null }
   }
   return json(204)
+}
+
+// ---- Users (spec 31) -------------------------------------------------------
+
+const sharedRows = () => liveManaged().filter((r) => r.users && isWireguard(r.entry))
+const usersChanged = () => (state.usersApplied = Date.now() + 1500)
+
+/** Keys and an address for every user on every shared listener that has none for them. */
+function grantMissing() {
+  for (const row of sharedRows())
+    for (const u of state.users) {
+      const template = row.users!
+      if (u.access[template]) continue
+      const taken = [...peersOf(row.entry), ...state.users.flatMap((x) => (x.access[template] ? [x.access[template].peer] : []))]
+      const address = nextPeerAddress((row.entry.protocol as Record<string, any>).addresses, taken)
+      if (!address) continue
+      u.access[template] = { private_key: b64(randomBytes(32)), peer: { public_key: b64(randomBytes(32)), pre_shared_key: b64(randomBytes(32)), allowed_ips: [address] } }
+    }
+}
+
+const userRow = (u: MockUser) => ({
+  id: u.id,
+  name: u.name,
+  note: u.note,
+  enabled: !u.disabled,
+  ...(u.disabled ? { disabled: u.disabled } : {}),
+  expires_at: u.expires_at,
+  created_at: u.created_at,
+  listeners: sharedRows().flatMap((r) => {
+    const a = u.access[r.users!]
+    return a ? [{ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), public_key: a.peer.public_key, addresses: a.peer.allowed_ips, has_config: !!a.private_key }] : []
+  }),
+})
+
+/** `/users` (sidecar/src/http/users.rs). A change is answered at once and runs a moment later. */
+function usersRoute(id: string | undefined, rotate: boolean, method: string, init: RequestInit): Response {
+  const now = Math.floor(Date.now() / 1000)
+  for (const u of state.users) if (!u.disabled && u.expires_at !== null && u.expires_at <= now) u.disabled = 'expired'
+  const user = state.users.find((u) => u.id === id)
+  if (id !== undefined && !user) return json(404, { message: 'Not found' })
+  if (method === 'GET' && !id) {
+    grantMissing()
+    return json(200, {
+      apply: { state: Date.now() < state.usersApplied ? 'pending' : 'done', message: null },
+      listeners: sharedRows().map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), enabled: r.enabled })),
+      users: state.users.map(userRow),
+    })
+  }
+  if (user && method === 'DELETE') {
+    state.users = state.users.filter((u) => u !== user)
+    usersChanged()
+    return json(204)
+  }
+  if (user && rotate && method === 'POST') {
+    user.access = {}
+    grantMissing()
+    usersChanged()
+    return json(200, userRow(user))
+  }
+  if (rotate || (user ? method !== 'PUT' : method !== 'POST')) return json(404, { message: 'Not found' })
+  const b = body<Record<string, any>>(init)
+  const name = String(b.name ?? '').trim()
+  const enabled = b.enabled ?? true
+  const expires_at: number | null = b.expires_at ?? null
+  if (!name) return unprocessable('Give it a name')
+  if (enabled && expires_at !== null && expires_at <= now) return unprocessable('The expiry has passed: give a later one')
+  if (state.users.some((u) => u !== user && u.name === name)) return unprocessable('There is a user with this name')
+  const details = { name, note: String(b.note ?? '').trim(), expires_at, disabled: enabled ? null : (user?.disabled ?? ('admin' as const)) }
+  const changed = user ?? { id: hex(randomBytes(8)), created_at: now, access: {}, ...details }
+  if (!user || user.disabled !== details.disabled) usersChanged()
+  if (user) Object.assign(user, details)
+  else state.users.push(changed)
+  grantMissing()
+  return json(user ? 200 : 201, userRow(changed))
+}
+
+/** `POST /entries/{id}/users`: shares the listener with users, or stops, and makes users of its clients. */
+function setSharing(init: RequestInit, id: number): Response {
+  const becoming: MockUser[] = []
+  const res = mutateEntries(init, ({ b, rows, custom }) => {
+    const at = rows.findIndex((r) => r.id === id)
+    if (at < 0) return json(404, { message: 'Not found' })
+    const row = rows[at]
+    if (!isWireguard(row.entry)) return unprocessable('Only a WireGuard or AmneziaWG listener can be shared with users')
+    const what = label(row.entry, `entry ${id}`)
+    const peers = peersOf(row.entry)
+    if (!b.shared) {
+      if (!peers.length) return unprocessable('The listener has no clients of its own, and shoes runs no WireGuard listener without one: disable or delete it instead')
+      const { users: _, ...rest } = row
+      rows[at] = rest
+      return { rows, custom, message: `Stop sharing ${what} with users` }
+    }
+    const keys: string[] = b.clients ?? []
+    if (keys.some((k) => !peers.some((p) => p.public_key === k))) return json(404, { message: 'Not found' })
+    const template = row.users ?? hex(randomBytes(8))
+    for (const peer of peers.filter((p) => keys.includes(p.public_key))) {
+      const client = state.clients[peer.public_key]
+      const base = client?.name ?? String(peer.allowed_ips?.[0] ?? peer.public_key)
+      const taken = (n: string) => [...state.users, ...becoming].some((u) => u.name === n)
+      let name = base
+      for (let n = 2; taken(name); n++) name = `${base} ${n}`
+      becoming.push({ id: hex(randomBytes(8)), name, note: '', disabled: null, expires_at: null, created_at: Math.floor(Date.now() / 1000), access: { [template]: { private_key: client?.private_key ?? null, peer } } })
+    }
+    const entry = { ...row.entry, protocol: { ...(row.entry.protocol as object), peers: peers.filter((p) => !keys.includes(p.public_key)) } }
+    rows[at] = { ...row, entry, users: template }
+    if (b.reload_grace && !customItems(custom).some((i) => i.entry && 'global_settings' in i.entry)) {
+      const global = rows.findIndex((r) => r.enabled && 'global_settings' in r.entry)
+      if (global < 0) rows.push({ id: nextRowId(rows), enabled: true, note: '', entry: { global_settings: { reload_grace_secs: 86400 } } })
+      else rows[global] = { ...rows[global], entry: { global_settings: { reload_grace_secs: 86400, ...(rows[global].entry.global_settings as object) } } }
+    }
+    return { rows, custom, message: row.users ? `Make ${keys.length} clients of ${what} users` : `Share ${what} with users` }
+  })
+  if (res.ok) {
+    state.users.push(...becoming)
+    grantMissing()
+  }
+  return res
 }
 
 interface EntryCtx {
@@ -972,6 +1119,7 @@ function adoptEntry({ b, rows, custom }: EntryCtx) {
 function entryToYaml({ b, rows, custom }: EntryCtx, id: number) {
   const at = rows.findIndex((r) => r.id === id)
   if (at < 0) return json(404, { message: 'Not found' })
+  if (rows[at].users) return unprocessable('The listener is shared with users; stop sharing it before moving it to YAML')
   if (!rows[at].enabled) return unprocessable(`Entry ${id} is disabled; enable it before moving it to YAML`)
   const [row] = rows.splice(at, 1)
   const head = custom === '' || custom.endsWith('\n') ? custom : `${custom}\n`

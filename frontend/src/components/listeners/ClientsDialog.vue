@@ -28,6 +28,8 @@ const props = defineProps<{
   item: ListenerItem | null
   /** The controller's counts; absent before they arrive, and from a shoes that has none. */
   totals?: PeerTotals[]
+  /** On a listener shared with users (spec 31): makes the client one of them. Says what went wrong, or null. */
+  makeUser?: (key: string) => Promise<string | null>
 }>()
 const emit = defineEmits<{ close: []; show: [client: { key: string; name: string }]; add: [NewClient]; remove: [client: { key: string; name: string }]; disable: [] }>()
 const { t } = useI18n()
@@ -45,6 +47,7 @@ const loadError = shallowRef<string | null>(null)
 
 const panel = computed(() => props.item?.row.source === 'panel')
 const off = computed(() => panel.value && props.item?.row.enabled === false)
+const shared = computed(() => props.item?.row.users !== undefined)
 const nameOf = (c: WireguardClient) => c.name ?? t('listeners.clients.unnamed')
 /** What a button's accessible name calls it: two clients may have one name, or none. */
 const called = (c: WireguardClient) => [nameOf(c), ...c.addresses.slice(0, 1)].join(' ')
@@ -101,6 +104,7 @@ async function focusIn(key: string, test: string) {
 }
 function startRename(c: WireguardClient) {
   asked.value = null
+  becoming.value = null
   renaming.value = { key: c.public_key, name: c.name ?? '', error: null }
   void focusIn(c.public_key, 'client-rename-name')
 }
@@ -125,13 +129,38 @@ async function rename() {
 /** The last client, whose removal was asked for. */
 const asked = shallowRef<string | null>(null)
 function remove(c: WireguardClient) {
-  if (clients.value?.length !== 1) return emit('remove', idOf(c))
+  // Users keep a shared listener running.
+  if (shared.value || clients.value?.length !== 1) return emit('remove', idOf(c))
   asked.value = c.public_key
   void focusIn(c.public_key, 'client-keep')
 }
 function keep(c: WireguardClient) {
   asked.value = null
   void focusIn(c.public_key, 'client-remove')
+}
+
+// ── Make a user ──
+const becoming = shallowRef<{ key: string; busy: boolean; error: string | null } | null>(null)
+function askUser(c: WireguardClient) {
+  asked.value = null
+  becoming.value = { key: c.public_key, busy: false, error: null }
+  void focusIn(c.public_key, 'client-user-confirm')
+}
+function endUser() {
+  const key = becoming.value?.key
+  becoming.value = null
+  if (key) void focusIn(key, 'client-user')
+}
+async function makeUser() {
+  const b = becoming.value
+  if (!b || b.busy || !props.makeUser) return
+  becoming.value = { ...b, busy: true, error: null }
+  const error = await props.makeUser(b.key)
+  if (becoming.value?.key !== b.key) return
+  if (error !== null) return void (becoming.value = { ...b, busy: false, error })
+  becoming.value = null
+  await load()
+  heading.value?.focus()
 }
 
 // ── Add ──
@@ -165,6 +194,7 @@ function reset() {
   loadError.value = null
   renaming.value = null
   asked.value = null
+  becoming.value = null
   name.value = ''
   ownKey.value = false
   publicKey.value = ''
@@ -203,6 +233,7 @@ watch(
     <div v-if="open" class="clients">
       <h2 id="clients-title" ref="heading" class="clients-title" tabindex="-1">{{ t('listeners.clients.title', { name: item?.label ?? '' }) }}</h2>
       <p v-if="off" class="clients-note" data-test="clients-off">{{ t('listeners.clients.off') }}</p>
+      <p v-if="shared" class="clients-note" data-test="clients-shared">{{ t('listeners.clients.shared') }}</p>
       <p v-if="loadError" class="clients-error" role="alert">{{ t('listeners.clients.loadError', { message: loadError }) }}</p>
 
       <p v-if="clients && !clients.length" class="clients-note" data-test="clients-empty">{{ t('listeners.clients.empty') }}</p>
@@ -245,6 +276,14 @@ watch(
               <button type="button" class="ui-btn ui-btn--small" data-test="client-keep" @click="keep(c)">{{ t('listeners.clients.keep') }}</button>
             </div>
           </div>
+          <div v-else-if="becoming?.key === c.public_key" class="client-last" data-test="client-become">
+            <p class="clients-note">{{ t('listeners.clients.makeUserText') }}</p>
+            <p v-if="becoming.error" class="clients-error" role="alert">{{ becoming.error }}</p>
+            <div class="client-actions">
+              <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :aria-disabled="becoming.busy" data-test="client-user-confirm" @click="makeUser">{{ t('listeners.clients.makeUser') }}</button>
+              <button type="button" class="ui-btn ui-btn--small" @click="endUser">{{ t('listeners.clients.cancel') }}</button>
+            </div>
+          </div>
           <div v-else-if="renaming?.key !== c.public_key" class="client-actions">
             <button
               v-if="c.has_config"
@@ -259,6 +298,16 @@ watch(
             </button>
             <button type="button" class="ui-btn ui-btn--small" :aria-label="t('listeners.clients.renameLabelled', { name: called(c) })" data-test="client-rename" @click="startRename(c)">
               {{ t('listeners.clients.rename') }}
+            </button>
+            <button
+              v-if="shared && props.makeUser"
+              type="button"
+              class="ui-btn ui-btn--small"
+              :aria-label="t('listeners.clients.makeUserLabelled', { name: called(c) })"
+              data-test="client-user"
+              @click="askUser(c)"
+            >
+              {{ t('listeners.clients.makeUser') }}
             </button>
             <button
               v-if="panel"

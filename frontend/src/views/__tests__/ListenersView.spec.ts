@@ -3,7 +3,7 @@ import { shallowRef } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { PeerTotals } from '../../types/api'
-import type { EntriesView } from '../../types/hub'
+import type { EntriesView, UserList } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
@@ -1096,5 +1096,128 @@ describe('ListenersView: WireGuard clients', () => {
     await clientRows(w)[0].get('[data-test="client-show"]').trigger('click')
     await chunks()
     expect(w.find('[data-test="share-config"]').exists()).toBe(true)
+  })
+
+  // ── Users (spec 31) ──
+  const WITH_USERS = [...FEATURES, 'users']
+  const usersDialog = (w: W) => w.get('.lu-dialog')
+  async function openUsers(w: W) {
+    await chooseRowAction(rowNamed(w, 'awg'), 'users')
+    await chunks()
+  }
+  const usersNow = async () => ((await (await mockHubFetch('/users')).json()) as UserList).users
+  const menuItem = async (w: W, test: string) => {
+    await rowNamed(w, 'awg').get('[data-test="row-menu"]').trigger('click')
+    await settle()
+    return rowNamed(w, 'awg').get(`[data-test="${test}"]`)
+  }
+
+  it('share a listener with users, and become users who keep their configs', async () => {
+    await seed('phone', 'laptop')
+    const [phone, laptop] = await peersNow()
+    const w = await mountView(WITH_USERS)
+    expect(rowNamed(w, 'awg').find('[data-test="listener-users"]').exists()).toBe(false)
+    await openUsers(w)
+    expect(usersDialog(w).text()).toContain('Share awg with users')
+    await usersDialog(w).get('[data-test="lu-convert"]').setValue(true)
+    await usersDialog(w).get('form').trigger('submit')
+    await chunks()
+    expect(usersDialog(w).find('.lu').exists()).toBe(false)
+    expect((await usersNow()).map((u) => [u.name, u.listeners[0].public_key])).toEqual([
+      ['phone', phone.public_key],
+      ['laptop', laptop.public_key],
+    ])
+    const [row, global] = await entriesNow()
+    expect((row.entry!.protocol as { peers: unknown[] }).peers).toEqual([])
+    // The reload grace was offered, and taken.
+    expect(global.entry).toEqual({ global_settings: { reload_grace_secs: 86400 } })
+    expect(rowNamed(w, 'awg').get('[data-test="listener-users"]').text()).toBe('2 users')
+    expect(w.text()).toContain('Applied revision 2')
+
+    // Its form needs no clients of its own now, and it stays out of YAML.
+    await rowNamed(w, 'awg').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.find('[data-field="name"] input').setValue('awg-2')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-dialog[open]').exists()).toBe(true)
+    await w.get('.review-dialog').trigger('cancel')
+    await settle()
+    expect((await menuItem(w, 'action-to-yaml')).attributes('aria-disabled')).toBe('true')
+    await rowNamed(w, 'awg').get('[data-test="action-users"]').trigger('click')
+    await chunks()
+    expect(usersDialog(w).text()).toContain('2 people have access')
+    // Without a client of its own it can't stop.
+    expect(usersDialog(w).find('[data-test="lu-stop"]').exists()).toBe(false)
+    expect(usersDialog(w).text()).toContain("can't stop being shared")
+  })
+
+  it('become users one by one, and the rest can still go', async () => {
+    await seed('phone', 'laptop')
+    const [, laptop] = await peersNow()
+    const w = await mountView(WITH_USERS)
+    await openClients(w)
+    expect(dialog(w).find('[data-test="client-user"]').exists()).toBe(false)
+    await dialog(w).get('[data-test="clients-close"]').trigger('click')
+    await settle()
+    await openUsers(w)
+    await usersDialog(w).get('[data-test="lu-grace"]').setValue(false)
+    await usersDialog(w).get('form').trigger('submit')
+    await chunks()
+    expect(await usersNow()).toEqual([])
+    expect((await entriesNow()).some((r) => r.kind === 'global_settings')).toBe(false)
+
+    await openClients(w)
+    expect(dialog(w).find('[data-test="clients-shared"]').exists()).toBe(true)
+    await clientRows(w)[0].get('[data-test="client-user"]').trigger('click')
+    await settle()
+    expect(await usersNow()).toEqual([])
+    await clientRows(w)[0].get('[data-test="client-user-confirm"]').trigger('click')
+    await chunks()
+    expect(labels(w)).toEqual(['laptop'])
+    expect((await usersNow()).map((u) => u.name)).toEqual(['phone'])
+    // Adding a client now doesn't bring the user back as one.
+    await dialog(w).get('[data-test="client-name"]').setValue('tablet')
+    await dialog(w).get('[data-test="clients-add"]').trigger('submit')
+    await settle()
+    await confirmReview(w)
+    await chunks()
+    expect((await peersNow()).map((p) => p.public_key)).toEqual([laptop.public_key, expect.any(String)])
+    await w.get('.share-dialog [data-test="share-close"]').trigger('click')
+    // The last of its own clients can go: the users keep it running.
+    for (const left of [1, 0]) {
+      await openClients(w)
+      await clientRows(w)[0].get('[data-test="client-remove"]').trigger('click')
+      await settle()
+      await confirmReview(w)
+      expect(await peersNow()).toHaveLength(left)
+    }
+  })
+
+  it('stop being shared only when asked twice, and say why when it fails', async () => {
+    await seed('phone')
+    await hubWrite('/entries/1/users', 'POST', { shared: true })
+    const w = await mountView(WITH_USERS)
+    await openUsers(w)
+    const stop = () => usersDialog(w).get('[data-test="lu-stop"]')
+    await stop().trigger('click')
+    await settle()
+    expect((await entriesNow())[0].users).toBe(0)
+    // Someone else got in first.
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    await stop().trigger('click')
+    await chunks()
+    expect(usersDialog(w).get('[data-test="lu-error"]').text()).toContain('revision 3')
+    expect((await entriesNow())[0].users).toBe(0)
+    await stop().trigger('click')
+    await chunks()
+    expect((await entriesNow())[0].users).toBeUndefined()
+    expect(usersDialog(w).find('.lu').exists()).toBe(false)
+  })
+
+  it('are not shared with users on a hub without them', async () => {
+    await seed('phone')
+    const w = await mountView(FEATURES)
+    expect(await rowMenu(rowNamed(w, 'awg'))).not.toContain('users')
   })
 })
