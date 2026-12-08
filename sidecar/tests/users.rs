@@ -1,0 +1,589 @@
+//! Users (spec 31): added, shared with, cut off, kept out of History, and
+//! their keys kept where they belong.
+mod common;
+
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use common::{Ctx, Req, ctx, get, login, post, put, text};
+use serde_json::{Value, json};
+use shoes_admin::service::users::check_now;
+use shoes_admin::users::{grants, reserved_keys};
+
+const USERS: &str = "/abc123/api/v1/users";
+const ENTRIES: &str = "/abc123/api/v1/entries";
+/// Text in the YAML editor: comments alone aren't written.
+const SOCKS: &str = "- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n";
+const SHARING: &str = "/abc123/api/v1/entries/1/users";
+
+fn uri(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+async fn send(c: &Ctx, t: &str, req: Req) -> (StatusCode, Value) {
+    let r = req.cookie(t).send(&c.app).await;
+    let status = r.status();
+    let body = text(r).await;
+    (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+fn if_match(req: Req, rev: i64) -> Req {
+    req.header("if-match", &format!("\"{rev}\""))
+}
+
+/// Sends an edit on top of `rev` that must apply; the new revision.
+async fn edit(c: &Ctx, t: &str, req: Req, rev: i64) -> i64 {
+    let (st, v) = send(c, t, if_match(req, rev)).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    v["revision"]["id"].as_i64().unwrap()
+}
+
+/// An AmneziaWG listener with the clients `names`, as row 1: the revision
+/// and the clients' keys.
+async fn listener(c: &Ctx, t: &str, names: &[&str]) -> (i64, Vec<String>) {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/presets/amneziawg.json"
+    );
+    let mut entry: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut keys = Vec::new();
+    for name in names {
+        let body = json!({ "entry": entry, "name": name }).to_string();
+        let (st, v) = send(c, t, post("/abc123/api/v1/wireguard-clients", &body)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        entry = v["entry"].clone();
+        keys.push(v["public_key"].as_str().unwrap().to_owned());
+    }
+    let body = json!({ "entry": entry }).to_string();
+    (edit(c, t, post(ENTRIES, &body), 0).await, keys)
+}
+
+fn sharing(shared: bool, clients: &[String]) -> Req {
+    let body = json!({ "shared": shared, "clients": clients });
+    post(SHARING, &body.to_string())
+}
+
+async fn add(c: &Ctx, t: &str, name: &str) -> Value {
+    let (st, v) = send(c, t, post(USERS, &json!({ "name": name }).to_string())).await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    v
+}
+
+/// Puts `patch` over the user.
+async fn change(c: &Ctx, t: &str, user: &Value, patch: Value) -> (StatusCode, Value) {
+    let mut body = json!({});
+    for k in ["name", "note", "enabled", "expires_at"] {
+        body[k] = patch.get(k).unwrap_or(&user[k]).clone();
+    }
+    let at = uri(format!("{USERS}/{}", user["id"].as_str().unwrap()));
+    send(c, t, put(at, &body.to_string())).await
+}
+
+async fn delete(c: &Ctx, t: &str, user: &Value) -> StatusCode {
+    let at = uri(format!("{USERS}/{}", user["id"].as_str().unwrap()));
+    let req = Req {
+        method: "DELETE",
+        ..get(at)
+    };
+    send(c, t, req).await.0
+}
+
+/// The list, once the users' changes went through.
+async fn settled(c: &Ctx, t: &str) -> Value {
+    for _ in 0..200 {
+        let (st, v) = send(c, t, get(USERS)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        if v["apply"]["state"] != "pending" {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("still pending");
+}
+
+async fn done(c: &Ctx, t: &str) -> Value {
+    let v = settled(c, t).await;
+    assert_eq!(v["apply"], json!({ "state": "done", "message": null }));
+    v
+}
+
+async fn share(c: &Ctx, t: &str, user: &Value) -> (StatusCode, Value) {
+    let body = json!({ "host": "vpn.example.com", "user": user["id"] });
+    let at = "/abc123/api/v1/entries/1/share";
+    send(c, t, post(at, &body.to_string())).await
+}
+
+fn disk(c: &Ctx) -> String {
+    std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml")).unwrap()
+}
+
+fn reloads(c: &Ctx) -> u32 {
+    let hups = std::fs::read_to_string(c._dir.path().join("panel.shoes.yaml.hups")).unwrap();
+    hups.trim().parse().unwrap()
+}
+
+fn key(user: &Value) -> String {
+    user["listeners"][0]["public_key"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn revisions(c: &Ctx, t: &str) -> usize {
+    let (_, v) = send(c, t, get("/abc123/api/v1/config/revisions")).await;
+    v.as_array().unwrap().len()
+}
+
+#[tokio::test]
+async fn a_user_from_the_listener_to_their_config() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, own) = listener(&c, &t, &["mine"]).await;
+    let (_, v) = send(&c, &t, get(USERS)).await;
+    assert_eq!(v["listeners"], json!([]));
+    // Before any listener is shared: there once one is.
+    let anna = add(&c, &t, " Anna ").await;
+    assert_eq!(anna["name"], "Anna");
+    assert_eq!(anna["listeners"], json!([]));
+
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["listeners"][0]["id"], 1);
+    let anna = v["users"][0].clone();
+    assert_eq!(anna["listeners"][0]["addresses"], json!(["10.77.0.3/32"]));
+    assert!(disk(&c).contains(&key(&anna)) && disk(&c).contains(&own[0]));
+
+    let boris = add(&c, &t, "Boris").await;
+    // Theirs at once, before shoes has it.
+    let (st, v) = share(&c, &t, &boris).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let config = &v["configs"][0];
+    assert_eq!(config["label"], "Boris");
+    let conf = config["text"].as_str().unwrap();
+    assert!(conf.contains("\nAddress = 10.77.0.4/32\n"), "{conf}");
+    let private = conf.lines().find_map(|l| l.strip_prefix("PrivateKey = "));
+    let derived = shoes_admin::generate::wireguard_public(private.unwrap());
+    assert_eq!(derived, Some(key(&boris)));
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&key(&boris)));
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    assert_eq!(v["rows"][0]["users"], 2);
+    // Users are in no row and no revision.
+    assert!(!v.to_string().contains(&key(&boris)));
+    let live = v["live"].as_i64().unwrap();
+    let at = uri(format!("/abc123/api/v1/config/revisions/{live}"));
+    let (_, v) = send(&c, &t, get(at)).await;
+    assert!(!v.to_string().contains(&key(&boris)), "{v}");
+
+    // A client added by hand gets an address no user has.
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    let body = json!({ "entry": v["rows"][0]["entry"], "name": "tv" }).to_string();
+    let (_, v) = send(&c, &t, post("/abc123/api/v1/wireguard-clients", &body)).await;
+    let mut entry = v["entry"].clone();
+    assert_eq!(
+        entry["protocol"]["peers"][1]["allowed_ips"],
+        json!(["10.77.0.5/32"])
+    );
+    // One that takes a user's is refused, and says whose it is.
+    entry["protocol"]["peers"][1]["allowed_ips"] = json!(["10.77.0.4/32"]);
+    let body = json!({ "entry": entry }).to_string();
+    let req = put("/abc123/api/v1/entries/1", &body);
+    let (st, v) = send(&c, &t, if_match(req, live)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v.to_string().contains("the user Boris"), "{v}");
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn ten_users_are_one_reload_and_no_revision() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let (before, revs) = (reloads(&c), revisions(&c, &t).await);
+    for n in 0..10 {
+        add(&c, &t, &format!("user {n}")).await;
+    }
+    let v = done(&c, &t).await;
+    assert_eq!(reloads(&c), before + 1);
+    assert_eq!(revisions(&c, &t).await, revs);
+    let keys: std::collections::HashSet<_> =
+        v["users"].as_array().unwrap().iter().map(key).collect();
+    assert_eq!(keys.len(), 10);
+    // The same file again: nothing to do, and no drift.
+    check_now(&c.db, &c.pipeline).await;
+    assert_eq!(reloads(&c), before + 1);
+    assert!(!c.pipeline.status().drift);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn cutting_off_and_letting_back_in() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    // No clients of its own: it runs while someone can use it.
+    let (rev, own) = listener(&c, &t, &["phone"]).await;
+    edit(&c, &t, sharing(true, &own), rev).await;
+    let v = done(&c, &t).await;
+    let phone = v["users"][0].clone();
+    assert_eq!(phone["name"], "phone");
+    assert_eq!(key(&phone), own[0], "the key it had");
+    let (st, v) = share(&c, &t, &phone).await;
+    assert_eq!(
+        (st, &v["configs"][0]["label"]),
+        (StatusCode::OK, &json!("phone"))
+    );
+
+    let (st, v) = change(&c, &t, &phone, json!({ "enabled": false })).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(
+        (&v["enabled"], &v["disabled"]),
+        (&json!(false), &json!("admin"))
+    );
+    done(&c, &t).await;
+    assert!(!disk(&c).contains("wireguard"), "shoes refuses no peers");
+    let (st, _) = share(&c, &t, &phone).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // Stopping would leave it with nobody.
+    let live = c.pipeline.status().live_revision.unwrap();
+    let (st, v) = send(&c, &t, if_match(sharing(false, &[]), live)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    let (_, phone) = change(&c, &t, &phone, json!({ "enabled": true })).await;
+    assert!(phone.get("disabled").is_none());
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&own[0]));
+
+    // New keys, at the same address.
+    let at = uri(format!("{USERS}/{}/rotate", phone["id"].as_str().unwrap()));
+    let (st, v) = send(&c, &t, post(at, "")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&key(&v)) && !disk(&c).contains(&own[0]));
+    assert_eq!(
+        v["listeners"][0]["addresses"],
+        phone["listeners"][0]["addresses"]
+    );
+
+    assert_eq!(delete(&c, &t, &phone).await, StatusCode::NO_CONTENT);
+    assert_eq!(delete(&c, &t, &phone).await, StatusCode::NOT_FOUND);
+    done(&c, &t).await;
+    assert!(!disk(&c).contains(&key(&v)));
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_user_expires() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let now = shoes_admin::accounts::now_secs();
+    let body = json!({ "name": "guest", "expires_at": now }).to_string();
+    let (st, v) = send(&c, &t, post(USERS, &body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let body = json!({ "name": "guest", "expires_at": now + 1 }).to_string();
+    let (st, guest) = send(&c, &t, post(USERS, &body)).await;
+    assert_eq!(st, StatusCode::CREATED);
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&key(&guest)));
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["disabled"], "expired");
+    assert!(!disk(&c).contains(&key(&guest)));
+    // Enabling takes a later expiry, or none.
+    let (st, _) = change(&c, &t, &guest, json!({ "enabled": true })).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let patch = json!({ "enabled": true, "expires_at": null });
+    let (st, v) = change(&c, &t, &guest, patch).await;
+    assert_eq!((st, &v["enabled"]), (StatusCode::OK, &json!(true)));
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn history_never_brings_anyone_back() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (clients, own) = listener(&c, &t, &["mine", "phone", "tablet"]).await;
+    let shared = edit(&c, &t, sharing(true, &own[1..2]), clients).await;
+    let rev = edit(&c, &t, sharing(true, &own[2..]), shared).await;
+    let v = done(&c, &t).await;
+    let (phone, tablet) = (v["users"][0].clone(), v["users"][1].clone());
+    assert_eq!(delete(&c, &t, &phone).await, StatusCode::NO_CONTENT);
+    change(&c, &t, &tablet, json!({ "enabled": false })).await;
+    done(&c, &t).await;
+
+    // To when both were clients: neither is let in, and it is still shared.
+    let restore = |id: i64| {
+        post(
+            uri(format!("/abc123/api/v1/config/revisions/{id}/restore")),
+            "",
+        )
+    };
+    let rev = edit(&c, &t, restore(clients), rev).await;
+    let file = disk(&c);
+    assert!(file.contains(&own[0]) && !file.contains(&own[1]) && !file.contains(&own[2]));
+    let v = done(&c, &t).await;
+    assert_eq!(v["listeners"].as_array().unwrap().len(), 1);
+    // Nor once the tablet is let in again, as a user.
+    change(&c, &t, &v["users"][0], json!({ "enabled": true })).await;
+    done(&c, &t).await;
+    assert_eq!(disk(&c).matches(&own[2]).count(), 1);
+
+    // Stopped sharing: restoring doesn't start again.
+    let rev = edit(&c, &t, sharing(false, &[]), rev).await;
+    assert!(!disk(&c).contains(&own[2]));
+    let rev = edit(&c, &t, restore(shared), rev).await;
+    assert!(!disk(&c).contains(&own[2]));
+
+    // In the YAML editor's text the hub can't take it out: refused.
+    assert!(reserved_keys(&c.db).await.unwrap().contains(&own[1]));
+    let yaml = format!("# {}\n{SOCKS}", own[1]);
+    let body = json!({ "custom_yaml": yaml }).to_string();
+    let with = edit(&c, &t, put("/abc123/api/v1/config", &body), rev).await;
+    let body = json!({ "custom_yaml": "" }).to_string();
+    let rev = edit(&c, &t, put("/abc123/api/v1/config", &body), with).await;
+    let (st, v) = send(&c, &t, if_match(restore(with), rev)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_deleted_listener_comes_back_with_its_users() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, own) = listener(&c, &t, &["phone"]).await;
+    let shared = edit(&c, &t, sharing(true, &own), rev).await;
+    // It is users' now: not the YAML editor's.
+    let req = post("/abc123/api/v1/entries/1/to-yaml", "");
+    let (st, v) = send(&c, &t, if_match(req, shared)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let req = Req {
+        method: "DELETE",
+        ..get("/abc123/api/v1/entries/1")
+    };
+    let rev = edit(&c, &t, req, shared).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["listeners"], json!([]));
+    // Its row's id, given to another, doesn't bring its users.
+    let (rev, _) = {
+        let body =
+            json!({ "entry": { "address": "127.0.0.1:1080", "protocol": { "type": "socks" } } });
+        (
+            edit(&c, &t, post(ENTRIES, &body.to_string()), rev).await,
+            (),
+        )
+    };
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    assert_eq!(v["rows"][0]["id"], 1);
+    assert!(v["rows"][0].get("users").is_none());
+    let at = uri(format!("/abc123/api/v1/config/revisions/{shared}/restore"));
+    edit(&c, &t, post(at, ""), rev).await;
+    let v = done(&c, &t).await;
+    assert_eq!(key(&v["users"][0]), own[0]);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_change_that_cant_run_is_kept_and_tried_again() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    let shared = edit(&c, &t, sharing(true, &[]), rev).await;
+
+    // A hand edit.
+    let panel = c._dir.path().join("panel.shoes.yaml");
+    std::fs::write(&panel, format!("{}# mine\n", disk(&c))).unwrap();
+    let anna = add(&c, &t, "Anna").await;
+    let v = settled(&c, &t).await;
+    assert_eq!(v["apply"]["state"], "failed");
+    assert!(
+        v["apply"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("changed on disk")
+    );
+    let (st, v) = send(&c, &t, post("/abc123/api/v1/config/drift/import", "")).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (st, _) = send(&c, &t, post("/abc123/api/v1/config/drift/overwrite", "")).await;
+    assert_eq!(st, StatusCode::OK);
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&key(&anna)));
+
+    // shoes refuses the file.
+    let cache = c._dir.path().join("cache");
+    std::fs::write(&cache, "").unwrap();
+    let yaml = format!(
+        "# fake: check-uncached {}\n# bootstrap_url\n{SOCKS}",
+        cache.display()
+    );
+    let live = c.pipeline.status().live_revision.unwrap();
+    assert!(live >= shared);
+    let body = json!({ "custom_yaml": yaml }).to_string();
+    edit(&c, &t, put("/abc123/api/v1/config", &body), live).await;
+    std::fs::remove_file(&cache).unwrap();
+    let boris = add(&c, &t, "Boris").await;
+    let v = settled(&c, &t).await;
+    assert_eq!(v["apply"]["state"], "failed", "{v}");
+    assert!(
+        v["apply"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("remote cache")
+    );
+    assert!(!disk(&c).contains(&key(&boris)));
+    // Not the same file again; a new change is.
+    std::fs::write(&cache, "").unwrap();
+    check_now(&c.db, &c.pipeline).await;
+    assert_eq!(settled(&c, &t).await["apply"]["state"], "failed");
+    add(&c, &t, "Clara").await;
+    done(&c, &t).await;
+    assert!(disk(&c).contains(&key(&boris)));
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn sharing_that_doesnt_apply_leaves_clients_clients() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, own) = listener(&c, &t, &["phone"]).await;
+    let (st, _) = send(&c, &t, if_match(sharing(true, &own), rev + 5)).await;
+    assert_eq!(st, StatusCode::PRECONDITION_FAILED);
+    let nobody = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=".to_owned();
+    let both = [own[0].clone(), nobody];
+    let (st, _) = send(&c, &t, if_match(sharing(true, &both), rev)).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let panel = c._dir.path().join("panel.shoes.yaml");
+    std::fs::write(&panel, format!("{}# mine\n", disk(&c))).unwrap();
+    let (st, _) = send(&c, &t, if_match(sharing(true, &own), rev)).await;
+    assert_eq!(st, StatusCode::LOCKED);
+    let (_, v) = send(&c, &t, get(USERS)).await;
+    assert_eq!((&v["users"], &v["listeners"]), (&json!([]), &json!([])));
+    assert!(reserved_keys(&c.db).await.unwrap().is_empty());
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn sharing_can_set_the_reload_grace_once() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    let body = json!({ "shared": true, "reload_grace": true }).to_string();
+    let rev = edit(&c, &t, post(SHARING, &body), rev).await;
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    let set = |n: u32| json!({ "global_settings": { "reload_grace_secs": n } });
+    assert_eq!(v["rows"][1]["entry"], set(86400));
+    // The operator's own value stays.
+    let body = json!({ "entry": set(60) }).to_string();
+    let rev = edit(&c, &t, put("/abc123/api/v1/entries/2", &body), rev).await;
+    let body = json!({ "shared": true, "reload_grace": true }).to_string();
+    edit(&c, &t, post(SHARING, &body), rev).await;
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    assert_eq!(v["rows"][1]["entry"], set(60));
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn bad_requests_and_names() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let anna = add(&c, &t, "Anna").await;
+    for body in [
+        json!({ "name": " " }),
+        json!({ "name": "anna" }),
+        json!({ "name": "x".repeat(65) }),
+        json!({ "name": "x", "note": "x".repeat(1001) }),
+    ] {
+        let (st, v) = send(&c, &t, post(USERS, &body.to_string())).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+    let boris = add(&c, &t, "Boris").await;
+    let (st, _) = change(&c, &t, &boris, json!({ "name": "ANNA" })).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, v) = change(&c, &t, &anna, json!({ "name": "ANNA", "note": " hi " })).await;
+    assert_eq!(
+        (st, &v["name"], &v["note"]),
+        (StatusCode::OK, &json!("ANNA"), &json!("hi"))
+    );
+    let gone =
+        json!({ "id": "nope", "name": "x", "note": "", "enabled": true, "expires_at": null });
+    let (st, _) = change(&c, &t, &gone, json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Only WireGuard, so far.
+    let body = json!({ "entry": { "address": "127.0.0.1:1080", "protocol": { "type": "socks" } } });
+    let rev = edit(&c, &t, post(ENTRIES, &body.to_string()), 0).await;
+    let (st, v) = send(&c, &t, if_match(sharing(true, &[]), rev)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (st, _) = send(&c, &t, sharing(true, &[])).await;
+    assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_users_keys_are_only_in_their_config() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    done(&c, &t).await;
+    let grant = grants(&c.db).await.unwrap().remove(0);
+    let private = grant.private_key.clone().unwrap();
+    let secrets: Vec<&str> = grant.secrets().collect();
+    assert_eq!(secrets.len(), 2);
+    let psk = secrets[1];
+    assert!(disk(&c).contains(psk) && !disk(&c).contains(&private));
+
+    let body = json!({ "name": "reader", "scope": "read" }).to_string();
+    let (_, v) = send(&c, &t, post("/abc123/api/v1/tokens", &body)).await;
+    let read = format!("Bearer {}", v["token"].as_str().unwrap());
+    let live = c.pipeline.status().live_revision.unwrap();
+    for at in [
+        USERS,
+        ENTRIES,
+        "/abc123/api/v1/wireguard-clients",
+        "/abc123/api/v1/config",
+        "/abc123/api/v1/config/revisions",
+        uri(format!("/abc123/api/v1/config/revisions/{live}")),
+        "/abc123/api/v1/status",
+    ] {
+        let mine = text(get(at).cookie(&t).send(&c.app).await).await;
+        assert!(!mine.contains(&private), "{at}");
+        let r = get(at).header("authorization", &read).send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::OK, "{at}");
+        let theirs = text(r).await;
+        assert!(!theirs.contains(&private) && !theirs.contains(psk), "{at}");
+    }
+    let one = uri(format!("{USERS}/{}", anna["id"].as_str().unwrap()));
+    let body = json!({ "name": "x" }).to_string();
+    for req in [
+        post(USERS, &body),
+        put(one, &body),
+        Req {
+            method: "DELETE",
+            ..get(one)
+        },
+        post(uri(format!("{one}/rotate")), ""),
+        if_match(sharing(false, &[]), live),
+        post(
+            "/abc123/api/v1/entries/1/share",
+            r#"{"host":"a.example","user":"x"}"#,
+        ),
+    ] {
+        let at = req.uri;
+        let r = req.header("authorization", &read).send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{at}");
+    }
+    let log: Vec<String> =
+        c.db.call(|c| {
+            c.prepare("SELECT actor || ' ' || action || ' ' || detail FROM audit_log")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+        .await
+        .unwrap();
+    assert!(log.contains(&"admin user_added Anna".to_owned()), "{log:?}");
+    assert!(!log.concat().contains(&private) && !log.concat().contains(psk));
+    c.shutdown().await;
+}

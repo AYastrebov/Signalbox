@@ -233,6 +233,7 @@ async fn get_revision(
     let mut rev = store::get_revision(&state.db, id)
         .await?
         .ok_or(ApiError::ApiNotFound)?;
+    rev.without_users();
     scrub_revision(&mut rev, &state.config.controller_secret);
     if !a.sees_secrets() {
         let secrets = reads::live_secrets(state.hub()).await?;

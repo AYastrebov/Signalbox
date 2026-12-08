@@ -193,7 +193,8 @@
         "changed": "Changed: {list}",
         "removed": "Removed: {list}"
       },
-      "entriesUnavailable": "Can't compare with the previous revision, so the panel entries it changed aren't listed."
+      "entriesUnavailable": "Can't compare with the previous revision, so the panel entries it changed aren't listed.",
+      "users": "Users aren't in History: restoring a revision doesn't bring back or remove anyone."
     },
     "applyStatus": {
       "dismiss": "Dismiss"

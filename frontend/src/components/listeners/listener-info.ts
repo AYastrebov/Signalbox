@@ -249,6 +249,18 @@ export function mayBeSelfSigned(entry: Obj | null, rows: EntryRow[]): boolean {
 }
 
 /**
+ * Whether sharing a listener can set `reload_grace_secs` (spec 31): not when it is set, and not in
+ * settings outside the panel's rows, which the hub doesn't edit.
+ */
+export function canSetReloadGrace(rows: EntryRow[]): boolean {
+  return rows.every((r) => {
+    if (r.kind !== 'global_settings' || (r.source === 'panel' && r.enabled === false)) return true
+    const settings = r.source === 'panel' ? r.entry?.global_settings : undefined
+    return typeof settings === 'object' && settings !== null && !('reload_grace_secs' in settings)
+  })
+}
+
+/**
  * `global_settings.rule_cache_dir` from whichever source holds the settings, null when none
  * sets it: where shoes keeps downloaded rule sets, which the panel asks for before it offers a
  * remote rule-set source (spec 28 B11).

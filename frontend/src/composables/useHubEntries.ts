@@ -4,7 +4,7 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, ImportedClient, PreparedClient, ShareResult, WireguardClientList } from '../types/hub'
+import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, ImportedClient, PreparedClient, ShareResult, Sharing, WireguardClientList } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
@@ -23,12 +23,13 @@ export interface Generate {
   (kind: GenerateKind, body?: object): Promise<Record<string, string>>
 }
 
-/** What Share asks for; `client` is one WireGuard client's public key, for its config alone. */
+/** What Share asks for; `client` is one WireGuard client's public key and `user` a user's id, for that config alone. */
 export interface ShareRequest {
   host: string
   port?: number
   insecure?: boolean
   client?: string
+  user?: string
 }
 
 /** Client for the hub's /entries, /wireguard-clients and /generate routes. State is per instance. */
@@ -45,6 +46,8 @@ export function useHubEntries(): {
   move(id: number, position: number, message?: string): Promise<ApplyResponse>
   adopt(index: number, message?: string): Promise<ApplyResponse>
   toYaml(id: number, message?: string): Promise<ApplyResponse>
+  /** Shares a WireGuard listener with users, or stops (spec 31). */
+  setSharing(id: number, sharing: Sharing): Promise<ApplyResponse>
   /** A listener's share links (spec 29); a link is a credential, so keep the answer out of stores and logs. */
   share(id: number, body: ShareRequest): Promise<ShareResult>
   /** The same for a listener written in the YAML editor, by its item index (as Adopt names it), against the live revision. */
@@ -123,6 +126,8 @@ export function useHubEntries(): {
   const adopt = (index: number, message?: string) => write('POST', '/entries/adopt', { index, ...msg(message) })
   const toYaml = (id: number, message?: string) => write('POST', `/entries/${id}/to-yaml`, optional(message))
 
+  const setSharing = (id: number, sharing: Sharing) => write('POST', `/entries/${id}/users`, sharing)
+
   const generate = (async (kind: GenerateKind | 'acme-terms' | 'amnezia-params', body?: object) =>
     expectJson(await hubFetch(`/generate/${kind}`, body ? jsonInit('POST', body) : { method: 'POST' }))) as Generate
 
@@ -146,5 +151,5 @@ export function useHubEntries(): {
 
   const importClients = async (clients: ImportedClient[]) => done(await hubFetch('/wireguard-clients/import', jsonInit('POST', { clients })))
 
-  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom, clients, prepareClient, renameClient, importClients }
+  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, setSharing, generate, share, shareCustom, clients, prepareClient, renameClient, importClients }
 }

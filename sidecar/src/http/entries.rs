@@ -361,6 +361,8 @@ struct ShareBody {
     insecure: bool,
     /// Only the config of this WireGuard client (its public key).
     client: Option<String>,
+    /// What this user has on the listener (their id) instead of its own clients.
+    user: Option<String>,
 }
 
 impl ShareBody {
@@ -396,8 +398,12 @@ async fn share(
     body: Result<Json<ShareBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let id = row_id(id)?;
-    let req = json_body(body)?.request();
-    let shared = entries::share(state.hub(), ShareTarget::Row(id), &req).await?;
+    let mut body = json_body(body)?;
+    let target = match body.user.take() {
+        Some(user) => ShareTarget::User { id, user },
+        None => ShareTarget::Row(id),
+    };
+    let shared = entries::share(state.hub(), target, &body.request()).await?;
     Ok(no_store(Json(shared).into_response()))
 }
 

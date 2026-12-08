@@ -53,6 +53,12 @@ export type WireguardClientList = Hub.WireguardClientList
 export type ImportedClient = Hub.ImportedClient
 export type PreparedClient = Omit<Hub.PreparedClient, 'entry'> & { entry: Record<string, unknown> }
 
+/** A person with access to every shared listener (spec 31). */
+export type User = Hub.User
+export type UserList = Hub.UserList
+/** Sharing a listener with users, or stopping. */
+export type Sharing = Hub.SharingBody
+
 export type EntrySource = Hub.EntrySource
 
 /** One row of `GET entries`, in render order. Only panel rows have an id. */

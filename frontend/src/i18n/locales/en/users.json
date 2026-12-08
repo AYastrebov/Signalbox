@@ -1,0 +1,50 @@
+{
+  "users": {
+    "title": "Users",
+    "subtitle": "People with access through the listeners you share with them.",
+    "listLabel": "Users",
+    "add": "Add user",
+    "loadError": "Couldn't load the users: {message}",
+    "failed": "That didn't work: {message}",
+    "notRunning": "The latest change isn't running yet: {message}",
+    "pending": "Applying the change…",
+    "empty": "No users yet.",
+    "start": "No listener is shared with users yet, so nobody here can connect. On the Listeners page, open the More menu of a WireGuard or AmneziaWG listener and choose Share with users.",
+    "startLink": "Go to Listeners",
+    "disabled": "Disabled",
+    "expired": "Expired",
+    "until": "Until {day}",
+    "ended": "Ended {day}",
+    "noConfig": "No config to show: the hub doesn't have their key. New keys makes a config.",
+    "actions": {
+      "label": "{name} actions",
+      "show": "Show config",
+      "showNamed": "Show config of {name}",
+      "showOn": "Config for {listener}",
+      "showOnNamed": "Config of {name} for {listener}",
+      "edit": "Edit",
+      "editNamed": "Edit {name}",
+      "enable": "Enable",
+      "disable": "Disable",
+      "rotate": "New keys…",
+      "delete": "Delete…"
+    },
+    "dialog": {
+      "add": "Add a user",
+      "edit": "Edit {name}",
+      "name": "Name",
+      "until": "Last day of access",
+      "untilHelp": "Leave it empty for no end.",
+      "untilExpired": "Their access has ended. A later day, or none, lets them back in.",
+      "note": "Note",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "confirm": {
+      "rotate": "Make new keys",
+      "rotateText": "The config {name} has stops working at once. They need the new one.",
+      "delete": "Delete user",
+      "deleteText": "{name} loses access at once. To undo this, add them again and give them a new config."
+    }
+  }
+}

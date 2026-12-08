@@ -46,6 +46,7 @@ type LazyAreas = {
   routing: typeof import('./routing.json')
   certificates: typeof import('./certificates.json')
   global: typeof import('./global.json')
+  users: typeof import('./users.json')
 }
 
 export type LazyArea = keyof LazyAreas

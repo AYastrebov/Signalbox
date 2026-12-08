@@ -97,6 +97,8 @@ const props = defineProps<{
   defaultDns?: unknown
   /** `global_settings.rule_cache_dir` from any source, null when none is set: a remote rule-set source needs one (spec 28 B11). */
   ruleCacheDir?: string | null
+  /** A listener shared with users (spec 31): it needs no clients of its own. */
+  shared?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
@@ -175,7 +177,7 @@ const problems = computed<FieldProblem[]>(() => {
     ? withSchema([...clientGroupRules(e, ctx.clientGroups, props.existingNames), ...names], validateEntry(e, 'client_group'))
     : tun.value
       ? withSchema([...tunRules(e), ...route, ...names], validateEntry(e, 'tun'))
-      : withSchema([...fieldRules(e, { sources: ctx.certificateSources ?? undefined }), ...route, ...names], validateEntry(e))
+      : withSchema([...fieldRules(e, { sources: ctx.certificateSources ?? undefined, shared: props.shared }), ...route, ...names], validateEntry(e))
   return dedupe([...rules, ...ctx.locals.values()])
 })
 function dedupe(list: FieldProblem[]): FieldProblem[] {

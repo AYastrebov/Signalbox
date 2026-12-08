@@ -3,7 +3,7 @@
 import { useI18n } from 'vue-i18n'
 import ListenerRow, { type ListenerAction, type ListenerItem } from './ListenerRow.vue'
 
-defineProps<{ items: ListenerItem[]; selected: string | null; adoptable: boolean; busy: boolean; tunForms?: boolean; shareable?: boolean; clients?: boolean }>()
+defineProps<{ items: ListenerItem[]; selected: string | null; adoptable: boolean; busy: boolean; tunForms?: boolean; shareable?: boolean; clients?: boolean; users?: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction, ListenerItem] }>()
 const { t } = useI18n()
 </script>
@@ -20,6 +20,7 @@ const { t } = useI18n()
       :busy="busy"
       :shareable="shareable"
       :clients="clients"
+      :users="users"
       @action="emit('action', $event, item)"
     />
   </ul>

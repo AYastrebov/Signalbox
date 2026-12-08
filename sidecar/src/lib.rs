@@ -15,4 +15,5 @@ pub mod settings;
 pub mod share;
 pub mod supervisor;
 pub mod tokens;
+pub mod users;
 pub mod wireguard_conf;

@@ -119,6 +119,11 @@ export interface EntryRow {
   note?: string
   source: EntrySource
   type?: string
+  /**
+   * How many users have access to it now; absent unless it is shared with
+   * users.
+   */
+  users?: number
 }
 
 export type EntrySource = 'panel' | 'custom' | 'main'
@@ -246,6 +251,11 @@ export interface ManagedEntry {
   entry: unknown
   id: number
   note: string
+  /**
+   * Set on a listener shared with users (spec 31): a random id, under
+   * which the hub keeps what each user has on it.
+   */
+  users?: string
 }
 
 /** The MCP server's switch, and where it answers. */
@@ -359,6 +369,8 @@ export interface ShareBody {
   host: string
   insecure?: boolean
   port?: number | null
+  /** What this user has on the listener (their id) instead of its own clients. */
+  user?: string | null
 }
 
 export type ShareCustomBody = ShareBody & {
@@ -374,6 +386,23 @@ export interface Shared {
   configs: ClientConfig[]
   links: Link[]
   unsupported: Unsupported[]
+}
+
+/** A listener shared with users. */
+export interface SharedListener {
+  enabled: boolean
+  /** Its panel row. */
+  id: number
+  name?: string
+}
+
+export interface SharingBody {
+  /** Its clients (their public keys) to make users of, with the keys they have. */
+  clients?: string[]
+  /** Also set `reload_grace_secs` to a day, if it isn't set. */
+  reload_grace?: boolean
+  /** Whether the listener is shared with users. */
+  shared: boolean
 }
 
 export type ShoesState = 'starting' | 'ready' | 'exited'
@@ -417,6 +446,60 @@ export interface Unsupported {
    */
   reason: string
 }
+
+export interface User {
+  created_at: number
+  /** Why they are turned off; absent while enabled. */
+  disabled?: UserDisabled
+  enabled: boolean
+  /** Unix seconds; `null` for never. */
+  expires_at: number | null
+  id: string
+  listeners: UserListener[]
+  name: string
+  note: string
+}
+
+export interface UserBody {
+  enabled?: boolean
+  /** Unix seconds; without it they don't expire. */
+  expires_at?: number | null
+  /** Unique, up to 64 characters. */
+  name: string
+  note?: string
+}
+
+/** Why a user is turned off. */
+export type UserDisabled = 'admin' | 'expired'
+
+export interface UserList {
+  /** Whether shoes runs the users as they are here. */
+  apply: UsersApply
+  listeners: SharedListener[]
+  /** Oldest first. */
+  users: User[]
+}
+
+/** What a user has on a shared listener. */
+export interface UserListener {
+  /** Their addresses inside the tunnel. */
+  addresses: string[]
+  /** The hub keeps their private key, so Share has their config. */
+  has_config: boolean
+  /** The listener's panel row. */
+  id: number
+  name?: string
+  public_key: string
+}
+
+/** Whether shoes runs the users (spec 31) as they are. */
+export interface UsersApply {
+  /** Why not, when it failed. */
+  message: string | null
+  state: UsersState
+}
+
+export type UsersState = 'done' | 'pending' | 'failed'
 
 export interface WireguardClient {
   /** Its addresses inside the tunnel. */

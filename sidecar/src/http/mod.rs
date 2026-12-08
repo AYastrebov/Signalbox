@@ -14,6 +14,7 @@ mod settings;
 mod status;
 mod tokens;
 mod ui;
+mod users;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -118,6 +119,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(config::routes())
         .merge(entries::routes())
         .merge(clients::routes())
+        .merge(users::routes())
         .merge(generate::routes())
         .merge(tokens::routes())
         .merge(settings::routes());

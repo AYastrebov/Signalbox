@@ -15,6 +15,8 @@ const FORMS_AREAS: readonly LazyArea[] = ['forms', 'listeners', 'exits']
 const ROUTING_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'routing']
 const CERTIFICATES_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'certificates']
 const GLOBAL_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'global']
+// Share, on the Users page too, is the Listeners page's.
+const USERS_AREAS: readonly LazyArea[] = ['listeners', 'users']
 function withAreas<T>(names: readonly LazyArea[], view: () => Promise<T>): () => Promise<T> {
   return () => Promise.all([view(), loadAreas(names)]).then(([m]) => m)
 }
@@ -53,6 +55,12 @@ const router = createRouter({
       // Lazy: the forms (and ajv, and their strings) load with this route, never with the entry.
       component: withAreas(FORMS_AREAS, () => import('../views/ListenersView.vue')),
       meta: { feature: 'forms-listeners' },
+    },
+    {
+      path: '/users',
+      name: 'users',
+      component: withAreas(USERS_AREAS, () => import('../views/UsersView.vue')),
+      meta: { feature: 'users' },
     },
     {
       path: '/exits',
