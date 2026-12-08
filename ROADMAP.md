@@ -46,6 +46,9 @@ Users of shared AmneziaWG listeners are built: the Users page, expiry, and turni
 
 A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
 
+#### Docker Compose · **M** · [spec](specs/33-docker-compose.md) (stage 1 next)
+A Compose install that holds up in production: least privilege, no silent limits, a health status, and upgrades and backups that are written down. Caddy, for a real certificate, is optional. Its own track, beside the milestones.
+
 #### M5. Sharing · **L** · spec to write
 One link per user that keeps itself up to date: subscriptions and a landing page (UI from [22](specs/22-inbounds-and-users.md)), and the formats M5.0's link builder doesn't cover. For AmneziaWG the landing page hands out the config file and its QR code.
 
