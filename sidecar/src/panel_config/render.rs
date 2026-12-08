@@ -122,6 +122,37 @@ fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start_matches(' ').len()
 }
 
+/// The column where a leaf's text starts. saphyr places a block scalar at its
+/// `|` or `>`, and its text is indented on its own.
+fn text_column(node: &MarkedYamlOwned, lines: &[&str]) -> usize {
+    let start = &node.span.start;
+    let rest: String = lines
+        .get(start.line().saturating_sub(1))
+        .map(|l| l.chars().skip(start.col()).collect())
+        .unwrap_or_default();
+    // Past an anchor or a tag.
+    let mut words = rest.split_whitespace();
+    let header = words.find(|w| !w.starts_with(['&', '!'])).unwrap_or("");
+    if !header.starts_with(['|', '>']) {
+        return start.col();
+    }
+    // All of its lines are blank, or the next ones are comments.
+    if let YamlDataOwned::Value(saphyr::ScalarOwned::String(v)) = &node.data
+        && v.trim_matches('\n').is_empty()
+    {
+        return usize::MAX;
+    }
+    // With the indent given (`|2`), a line of text can start with spaces.
+    if header.contains(|c: char| c.is_ascii_digit()) {
+        return 1;
+    }
+    lines
+        .iter()
+        .skip(start.line())
+        .find(|l| !l.trim().is_empty())
+        .map_or(0, |l| indent_of(l))
+}
+
 /// The last line holding a value of `node`'s subtree. saphyr ends a block
 /// scalar (and sometimes an empty value) where the next token starts, so a
 /// leaf's end is walked back over blank lines, and over comment lines
@@ -141,7 +172,7 @@ fn last_value_line(node: &MarkedYamlOwned, lines: &[&str]) -> u32 {
             .unwrap_or(line_of(node)),
         _ => {
             let start = node.span.start.line() as u32;
-            let col = node.span.start.col();
+            let col = text_column(node, lines);
             let end = &node.span.end;
             let mut last = end.line() as u32;
             if end.col() == 0 && last > start {
@@ -502,6 +533,33 @@ mod tests {
         let info = validate_custom(text).unwrap();
         assert_eq!(info.item_lines, vec![2, 8, 12, 14, 17]);
         assert_eq!(info.item_ends, vec![5, 10, 12, 15, 18]);
+    }
+
+    #[test]
+    fn item_ends_of_block_scalars() {
+        for (item, end) in [
+            // Its text is left of its `|`, and ends with a `#` line.
+            ("- a_long_name: |\n    x\n    # text\n", 3),
+            ("- a:\n    - b: >-\n        x\n        # text\n", 4),
+            ("- a: &x |\n    x\n    # text\n", 3),
+            ("- a: !!str |\n    x\n    # text\n", 3),
+            // The indent given: its first line starts with spaces of its own.
+            ("- a: |2\n      x\n    # text\n", 3),
+            ("- a: |-2\n      x\n    # text\n", 3),
+            // A comment, indented less.
+            ("- a: |\n    x\n  # comment\n", 2),
+            // No text.
+            ("- a: |\n", 1),
+            ("- a: |\n  # comment\n", 1),
+            // Not block scalars.
+            ("- a: \"|\"\n", 1),
+            ("- a: x|y\n", 1),
+            // Text that comes after something wider than a byte.
+            ("- \"\u{444}\u{444}\": |\n    x\n    # text\n", 3),
+        ] {
+            let info = validate_custom(&format!("{item}# about b\n- b: 1\n")).unwrap();
+            assert_eq!(info.item_ends[0], end, "{item:?}");
+        }
     }
 
     #[test]
