@@ -50,6 +50,7 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
   { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
+  { to: { name: 'users' }, label: 'nav.users', icon: 'users', match: ['users'], feature: 'users', group: 'configure' },
   { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
   { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
   { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'configure' },
@@ -236,6 +237,10 @@ const themeLabel = computed(() => {
           <svg aria-hidden="true" v-else-if="item.icon === 'listeners'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <circle cx="4" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
             <path d="M6.5 9H16M12.5 5.5L16 9l-3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <svg aria-hidden="true" v-else-if="item.icon === 'users'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <circle cx="7" cy="6" r="2.75" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M2 15c0-2.75 2.25-4.5 5-4.5s5 1.75 5 4.5M12 3.5a2.75 2.75 0 010 5M13.5 11c1.6.7 2.5 2.1 2.5 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
           </svg>
           <svg aria-hidden="true" v-else-if="item.icon === 'exits'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
             <path d="M2 9h8.5M7 5.5L10.5 9 7 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>

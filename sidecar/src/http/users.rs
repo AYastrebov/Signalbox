@@ -1,0 +1,217 @@
+//! `/api/v1/users*`: the people who use the proxy (spec 31). The rules live
+//! in `service::users`.
+//!
+//! A change answers once it is stored; the list's `apply` says whether shoes
+//! runs it. Sharing a listener with them, `POST entries/{id}/users`, is an
+//! entry edit and answers like one. A user's config is in
+//! `POST entries/{id}/share`, with `user`. No answer here holds a key.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use super::apply_response::{BODY_LIMIT, applied, bad_request, if_match, json_body, no_store};
+use super::openapi::{ErrorBody, InvalidBody, StaleBody};
+use super::{AppState, Reads, Writes};
+use crate::error::ApiError;
+use crate::panel_config::ApplyResult;
+use crate::service::users::{self, Details, Sharing, UserList, UserRow};
+
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list, add))
+        .routes(routes!(update, remove))
+        .routes(routes!(rotate))
+        .routes(routes!(set_shared))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+#[utoipa::path(
+    get,
+    path = "/users",
+    tag = "users",
+    responses(
+        (status = 200, description = "Every user and shared listener, with no secrets", body = UserList),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
+async fn list(_a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
+    let list = users::list(state.hub()).await?;
+    Ok(no_store(Json(list).into_response()))
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+struct UserBody {
+    /// Unique, up to 64 characters.
+    name: String,
+    #[serde(default)]
+    note: String,
+    #[serde(default = "yes")]
+    enabled: bool,
+    /// Unix seconds; without it they don't expire.
+    expires_at: Option<i64>,
+}
+
+impl From<UserBody> for Details {
+    fn from(b: UserBody) -> Self {
+        Details {
+            name: b.name,
+            note: b.note,
+            enabled: b.enabled,
+            expires_at: b.expires_at,
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/users",
+    tag = "users",
+    request_body = UserBody,
+    responses(
+        (status = 201, description = "Added, with access to every shared listener. shoes reloads in a few seconds.", body = UserRow),
+        (status = 422, description = "A bad or taken name, or an expiry that has passed", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn add(
+    actor: Writes,
+    State(state): State<AppState>,
+    body: Result<Json<UserBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let details = json_body(body)?.into();
+    let user = users::add(state.hub(), &actor.audit_name(), details).await?;
+    Ok(no_store((StatusCode::CREATED, Json(user)).into_response()))
+}
+
+fn user_id(id: Result<Path<String>, PathRejection>) -> Result<String, ApiError> {
+    id.map(|Path(id)| id).map_err(bad_request)
+}
+
+#[utoipa::path(
+    put,
+    path = "/users/{id}",
+    tag = "users",
+    request_body = UserBody, params(("id" = String, Path, description = "The user")),
+    responses(
+        (status = 200, description = "Changed to this. Turning someone off takes effect at once.", body = UserRow),
+        (status = 404, description = "No such user", body = ErrorBody),
+        (status = 422, description = "A bad or taken name, or an expiry that has passed", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn update(
+    actor: Writes,
+    State(state): State<AppState>,
+    id: Result<Path<String>, PathRejection>,
+    body: Result<Json<UserBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let id = user_id(id)?;
+    let details = json_body(body)?.into();
+    let user = users::update(state.hub(), &actor.audit_name(), &id, details).await?;
+    Ok(no_store(Json(user).into_response()))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/users/{id}",
+    tag = "users",
+    params(("id" = String, Path, description = "The user")),
+    responses(
+        (status = 204, description = "Deleted. Their access ends at once, and no restored revision brings it back."),
+        (status = 404, description = "No such user", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn remove(
+    actor: Writes,
+    State(state): State<AppState>,
+    id: Result<Path<String>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    users::delete(state.hub(), &actor.audit_name(), &user_id(id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/users/{id}/rotate",
+    tag = "users",
+    params(("id" = String, Path, description = "The user")),
+    responses(
+        (status = 200, description = "New keys on every listener; the old ones stop working at once", body = UserRow),
+        (status = 404, description = "No such user", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn rotate(
+    actor: Writes,
+    State(state): State<AppState>,
+    id: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let user = users::rotate(state.hub(), &actor.audit_name(), &user_id(id)?).await?;
+    Ok(no_store(Json(user).into_response()))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+struct SharingBody {
+    /// Whether the listener is shared with users.
+    shared: bool,
+    /// Its clients (their public keys) to make users of, with the keys they have.
+    #[serde(default)]
+    clients: Vec<String>,
+    /// Also set `reload_grace_secs` to a day, if it isn't set.
+    #[serde(default)]
+    reload_grace: bool,
+}
+
+/// Shares a WireGuard or AmneziaWG listener with users, or stops.
+#[utoipa::path(
+    post,
+    path = "/entries/{id}/users",
+    tag = "users",
+    request_body = SharingBody, params(("id" = u32, Path, description = "The panel row's id"), ("If-Match" = String, Header, description = "The live revision, quoted")),
+    responses(
+        (status = 200, description = "Applied, or unchanged", body = ApplyResult),
+        (status = 202, description = "Not confirmed by shoes in time", body = ApplyResult),
+        (status = 404, description = "No such row or client", body = ErrorBody),
+        (status = 409, description = "Rejected by shoes or by its check, and rolled back", body = ApplyResult),
+        (status = 412, description = "Not based on the live revision", body = StaleBody),
+        (status = 422, description = "Not a WireGuard listener, or the desired state doesn't check", body = InvalidBody),
+        (status = 423, description = "panel.shoes.yaml was changed outside the panel", body = ErrorBody),
+        (status = 428, description = "If-Match is missing", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn set_shared(
+    actor: Writes,
+    State(state): State<AppState>,
+    id: Result<Path<u32>, PathRejection>,
+    headers: HeaderMap,
+    body: Result<Json<SharingBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Path(id) = id.map_err(bad_request)?;
+    let b = json_body(body)?;
+    let expected = if_match(&headers)?;
+    let sharing = Sharing {
+        shared: b.shared,
+        clients: b.clients,
+        reload_grace: b.reload_grace,
+    };
+    let res = users::set_shared(state.hub(), &actor.audit_name(), expected, id, sharing).await?;
+    Ok(applied(res))
+}

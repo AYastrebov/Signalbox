@@ -184,12 +184,13 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
             "list_clients",
             "list_connections",
             "list_entries",
-            "list_revisions"
+            "list_revisions",
+            "list_users"
         ]
     );
     let (_, v) = rpc(&c, Some(&admin), &[], "tools/list", json!({})).await;
     let all = names(&v);
-    assert_eq!(all.len(), 17, "{all:?}");
+    assert_eq!(all.len(), 22, "{all:?}");
     let mut sorted = all.clone();
     sorted.sort();
     assert_eq!(all, sorted, "a fixed order");
@@ -409,4 +410,78 @@ async fn clients_are_listed_added_and_removed_without_their_keys() {
     for v in [added, listed, entry, revisions, last] {
         assert!(!v.to_string().contains(&private));
     }
+}
+
+#[tokio::test]
+async fn users_are_managed_without_their_keys() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "agent", "admin").await;
+    let read = make_token(&c, &s, "watcher", "read").await;
+    let entry = json!({
+        "address": "127.0.0.1:5000",
+        "protocol": {
+            "type": "wireguard",
+            "private_key": "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=",
+            "addresses": ["10.77.0.1/24"],
+            "peers": [],
+        },
+        "rules": "allow-all-direct",
+    });
+    let args = json!({ "entry": entry, "expected_revision": 0 });
+    call(&c, &t, "add_entry", args).await;
+    let r = common::post("/abc123/api/v1/entries/1/users", r#"{"shared":true}"#)
+        .cookie(&s)
+        .header("if-match", "\"1\"")
+        .send(&c.app)
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+
+    // The users keep the listener running without a client of its own.
+    let args = json!({ "id": 1, "name": "tv", "expected_revision": 2 });
+    call(&c, &t, "add_client", args).await;
+    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let tv = known.keys().next().unwrap();
+    let args = json!({ "id": 1, "public_key": tv, "expected_revision": 3 });
+    let v = call(&c, &t, "remove_client", args).await;
+    assert!(!is_error(&v), "{v}");
+
+    let of = |v: &Value| v["result"]["structuredContent"]["user"].clone();
+    let v = call(&c, &read, "add_user", json!({ "name": "Anna" })).await;
+    assert!(is_error(&v) && tool_text(&v).contains("admin token"), "{v}");
+    let added = call(&c, &t, "add_user", json!({ "name": "Anna" })).await;
+    let id = of(&added)["id"].as_str().unwrap().to_owned();
+    let again = call(&c, &t, "add_user", json!({ "name": "Anna" })).await;
+    assert!(is_error(&again) && tool_text(&again).contains("this name"));
+
+    // What is left out stays.
+    let later = shoes_admin::accounts::now_secs() + 3600;
+    let args = json!({ "id": id, "note": "flat 4", "expires_at": later });
+    let v = call(&c, &t, "update_user", args).await;
+    assert_eq!(of(&v)["note"], "flat 4", "{v}");
+    let v = call(&c, &t, "update_user", json!({ "id": id, "enabled": false })).await;
+    assert_eq!(of(&v)["disabled"], "admin");
+    assert_eq!(of(&v)["note"], "flat 4");
+    assert_eq!(of(&v)["expires_at"], later);
+    let args = json!({ "id": id, "enabled": true, "expires_at": 0 });
+    let v = call(&c, &t, "update_user", args).await;
+    assert_eq!(of(&v)["expires_at"], Value::Null);
+
+    let before = shoes_admin::users::grants(&c.db).await.unwrap();
+    let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;
+    let after = shoes_admin::users::grants(&c.db).await.unwrap();
+    assert_ne!(before[0].public_key, after[0].public_key);
+    let listed = call(&c, &read, "list_users", json!({})).await;
+    let users = &listed["result"]["structuredContent"]["users"];
+    assert_eq!(users[0]["name"], "Anna", "{listed}");
+    for v in [added, rotated, listed] {
+        for secret in before.iter().chain(&after).flat_map(|g| g.secrets()) {
+            assert!(!v.to_string().contains(secret));
+        }
+    }
+    let v = call(&c, &t, "delete_user", json!({ "id": id })).await;
+    assert!(!is_error(&v), "{v}");
+    let v = call(&c, &t, "delete_user", json!({ "id": id })).await;
+    assert!(is_error(&v), "{v}");
 }

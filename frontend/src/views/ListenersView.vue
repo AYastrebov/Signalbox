@@ -18,11 +18,13 @@ import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { certificateSources, pemHolds, pemNames } from '../components/certificates/certificate-info'
+import ListenerUsersDialog from '../components/listeners/ListenerUsersDialog.vue'
 import ListenerList from '../components/listeners/ListenerList.vue'
 import type { NewClient } from '../components/listeners/ClientsDialog.vue'
 import type { ListenerAction, ListenerItem } from '../components/listeners/ListenerRow.vue'
 import { useLabel,
   addressText,
+  canSetReloadGrace,
   controlNames,
   entriesByName,
   globalDefaultDns,
@@ -41,9 +43,10 @@ import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
 import { clientsNeedingConfigs, withoutClient } from '../forms/wireguard-clients'
+import { refusalText } from '../lib/apply-outcome'
 import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
-import type { EntryRow } from '../types/hub'
+import type { EntryRow, Sharing } from '../types/hub'
 
 type Obj = Record<string, unknown>
 
@@ -114,6 +117,7 @@ function onRowAction(action: ListenerAction, item: ListenerItem) {
   // A menu has closed and focused its button by now: focus goes back there.
   if (action === 'share') openShare(item, null, focused())
   else if (action === 'clients') openClients(item)
+  else if (action === 'users') usersOf.value = item.key
   else return rowAction(action, item)
 }
 const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -191,6 +195,37 @@ function disableListener() {
   if (item) void nextTick(() => rowAction('toggle', item))
 }
 
+// ── Sharing a listener with users (spec 31) ──
+const hasUsers = computed(() => session.features.includes('users'))
+const usersOf = shallowRef<string | null>(null)
+const usersItem = computed(() => items.value.find((i) => i.key === usersOf.value) ?? null)
+
+/** Applies a listener's sharing. Says what went wrong, or null. */
+async function applySharing(item: ListenerItem, sharing: Sharing): Promise<string | null> {
+  const id = item.row.id
+  if (id === undefined) return null
+  let refused: string | null
+  try {
+    const res = await entries.setSharing(id, sharing)
+    refused = refusalText(res)
+    if (refused === null && res.result) status.value = res
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e)
+  }
+  await reloadAll()
+  // An open form holds the listener as it was, and saving it would undo this.
+  if (refused === null && editing.value?.id === id) closeForm()
+  return refused
+}
+async function makeUser(key: string): Promise<string | null> {
+  const item = clientsOf.value
+  if (!item) return null
+  const refused = await applySharing(item, { shared: true, clients: [key] })
+  // The open dialog adds clients to the listener as it is now.
+  if (clientsOf.value === item) clientsOf.value = items.value.find((i) => i.key === item.key) ?? null
+  return refused
+}
+
 const connectionsByName = computed(() => {
   const out = new Map<string, number>()
   for (const c of frame.value?.connections ?? []) out.set(c.metadata.inboundName, (out.get(c.metadata.inboundName) ?? 0) + 1)
@@ -257,10 +292,11 @@ const formTitle = computed(() =>
   editing.value?.id === null ? t('listeners.form.new') : t('listeners.form.edit', { name: editedName.value ?? labelOf(editing.value?.key ?? '') }),
 )
 
+const editedRow = computed(() => rows.value.find((r) => r.source === 'panel' && r.id === editing.value?.id))
 /** How many clients of the WireGuard listener being saved need a new config. */
 const newConfigs = computed(() => {
   const e = editing.value
-  return pending.value?.kind === 'form' && e?.original ? clientsNeedingConfigs(e.original, formValue.value) : 0
+  return pending.value?.kind === 'form' && e?.original ? clientsNeedingConfigs(e.original, formValue.value, editedRow.value?.users) : 0
 })
 
 // ── Add ──
@@ -302,7 +338,7 @@ const showList = computed(() => desk.value || !editing.value)
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('listeners.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('listeners.draft.discard') }}</button>
         </div>
-        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :clients="hasClients" :busy="busy || !schema" @action="onRowAction" />
+        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :clients="hasClients" :users="hasUsers" :busy="busy || !schema" @action="onRowAction" />
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" :aria-labelledby="'listener-form-title'" data-test="listener-form">
@@ -358,6 +394,7 @@ const showList = computed(() => desk.value || !editing.value)
           :dirs="session.dirs"
           :kind="editing.kind"
           :fresh="editing.fresh"
+          :shared="editedRow?.users !== undefined"
         />
         </div>
         <!-- A long form's end: Save again, so it isn't a scroll back to the top away. -->
@@ -387,11 +424,20 @@ const showList = computed(() => desk.value || !editing.value)
       :open="!!clientsOf"
       :item="clientsOf"
       :totals="frame?.shoesPeerTotals"
+      :make-user="makeUser"
       @close="closeClients"
       @show="clientsOf && openShare(clientsOf, $event, focused())"
       @add="addClient"
       @remove="removeClient"
       @disable="disableListener"
+    />
+
+    <ListenerUsersDialog
+      :open="!!usersItem"
+      :item="usersItem"
+      :offer-grace="canSetReloadGrace(rows)"
+      :apply="applySharing"
+      @close="usersOf = null"
     />
 
     <ShareDialog

@@ -25,9 +25,12 @@
       "toYaml": "Edit as YAML",
       "adopt": "Adopt",
       "share": "Share…",
-      "clients": "Clients"
+      "clients": "Clients",
+      "users": "Users…",
+      "shareUsers": "Share with users…"
     },
     "toYamlDisabled": "Enable it first: the YAML editor has no off switch.",
+    "toYamlShared": "Stop sharing it with users first.",
     "shareDisabled": "Enable the listener first: a disabled one isn't running.",
     "readOnly": "Read-only: the panel never writes main.yaml.",
     "draft": {
@@ -142,6 +145,7 @@
       "config": {
         "title": "Config for {name}",
         "secret": "This config lets one device connect. Treat it as a password, and give each device a client of its own.",
+        "secretUser": "This config lets one device connect as this user. Treat it as a password. A second device needs a user of its own.",
         "needHost": "Enter the server address to get the config.",
         "loading": "Making the config…",
         "failed": "The hub couldn't make the config: {message}",
@@ -182,7 +186,34 @@
       "ownKey": "The client has its own key",
       "publicKey": "Client's public key",
       "publicKeyHelp": "The hub then has no config to show for it.",
-      "adopt": "Adopt this listener to add or remove clients."
+      "adopt": "Adopt this listener to add or remove clients.",
+      "shared": "This listener is shared with users. They are on the Users page; these are its other clients.",
+      "makeUser": "Make a user",
+      "makeUserLabelled": "Make {name} a user",
+      "makeUserText": "They move to the Users page and keep the config they have. A user can't be made a client again."
+    },
+    "users": {
+      "count": "{n} user | {n} users",
+      "shareTitle": "Share {name} with users",
+      "title": "Users of {name}",
+      "about": "Everyone on the Users page gets their own config for this listener. You can turn one person off, or set the day their access ends, without affecting the others.",
+      "convert": "Make its client a user | Make its {n} clients users",
+      "convertHelp": "They keep the configs they have. A user can't be made a client again.",
+      "grace": "Keep connections for a day when the configuration changes",
+      "graceHelp": "Every change of users reloads shoes. Without this, a reload ends the older connections of other listeners after 5 minutes.",
+      "share": "Share",
+      "applying": "Applying…",
+      "cancel": "Cancel",
+      "close": "Done",
+      "has": "{n} person has access through this listener. | {n} people have access through this listener.",
+      "open": "Open Users",
+      "ownClients": "It also has {n} client that isn't a user. | It also has {n} clients that aren't users.",
+      "convertAll": "Make it a user | Make them users",
+      "stop": "Stop sharing",
+      "stopConfirm": "Yes, stop sharing",
+      "stopText": "If you stop sharing, users lose access through this listener. Sharing it again gives them new configs.",
+      "stopNoClients": "It can't stop being shared: it has no clients of its own, and shoes won't run it without any. Disable or delete the listener instead.",
+      "hasNone": "Nobody has access through this listener yet."
     }
   }
 }

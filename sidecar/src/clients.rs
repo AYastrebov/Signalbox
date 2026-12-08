@@ -6,11 +6,15 @@
 //! (`share.rs`); callers must not log, audit or otherwise return it.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+use serde_json::{Map, Value};
+
 use crate::db::Db;
+use crate::wireguard_conf::strings;
 
 /// How long a record may wait for its peer to be applied: the review may sit
 /// open, and a cancelled one leaves the record behind.
@@ -119,9 +123,103 @@ pub async fn prune(db: &Db, before: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The `protocol` of a WireGuard listener.
+pub fn wireguard(entry: &Value) -> Option<&Map<String, Value>> {
+    let p = entry.get("protocol")?.as_object()?;
+    (p.get("type")?.as_str()? == "wireguard" && entry.get("address").is_some()).then_some(p)
+}
+
+pub fn peers(protocol: &Map<String, Value>) -> &[Value] {
+    let peers = protocol.get("peers").and_then(Value::as_array);
+    peers.map_or(&[], Vec::as_slice)
+}
+
+pub fn key_of(peer: &Value) -> Option<String> {
+    canonical_key(peer.get("public_key")?.as_str()?)
+}
+
+/// `10.0.0.1/24` as its address and prefix; `None` for IPv6 and anything else.
+pub fn cidr(text: &str) -> Option<(u32, u32)> {
+    let (ip, prefix) = text.split_once('/').unwrap_or((text, "32"));
+    let ip: Ipv4Addr = ip.parse().ok()?;
+    let prefix = prefix.parse().ok().filter(|p| *p <= 32)?;
+    Some((u32::from(ip), prefix))
+}
+
+/// The first and last address of a network.
+pub fn span((ip, prefix): (u32, u32)) -> (u32, u32) {
+    let hosts = u32::MAX.checked_shr(prefix).unwrap_or(0);
+    (ip & !hosts, ip | hosts)
+}
+
+/// The first address of the listener's IPv4 network that neither it nor a
+/// client uses, and that isn't in `taken` (its users' addresses).
+pub fn next_address(protocol: &Map<String, Value>, taken: &[String]) -> Option<String> {
+    let own: Vec<_> = strings(protocol.get("addresses"))
+        .iter()
+        .filter_map(|a| cidr(a))
+        .collect();
+    let net = *own.iter().find(|(_, prefix)| *prefix < 31)?;
+    let mut used: Vec<(u32, u32)> = peers(protocol)
+        .iter()
+        .flat_map(|p| strings(p.get("allowed_ips")))
+        .chain(taken.iter().cloned())
+        .filter_map(|a| cidr(&a).map(span))
+        .collect();
+    used.extend(own.iter().map(|(ip, _)| (*ip, *ip)));
+    let (first, last) = span(net);
+    // Between the network and broadcast addresses; a used range is skipped whole.
+    let mut at = first + 1;
+    while at < last {
+        match used.iter().find(|(a, b)| (*a..=*b).contains(&at)) {
+            Some((_, b)) => at = b.checked_add(1)?,
+            None => return Some(format!("{}/32", Ipv4Addr::from(at))),
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    fn next(addresses: Value, used: &[&str]) -> Option<String> {
+        let peers: Vec<Value> = used.iter().map(|a| json!({ "allowed_ips": [a] })).collect();
+        let p = json!({ "addresses": addresses, "peers": peers });
+        next_address(p.as_object().unwrap(), &[])
+    }
+
+    #[test]
+    fn a_client_gets_the_first_free_address() {
+        let at = |s: &str| Some(s.to_owned());
+        assert_eq!(next(json!(["10.0.0.1/24"]), &[]), at("10.0.0.2/32"));
+        assert_eq!(
+            next(json!(["10.0.0.1/24"]), &["10.0.0.2/32", "10.0.0.4/32"]),
+            at("10.0.0.3/32")
+        );
+        // The listener's own address needn't be the first.
+        assert_eq!(next(json!(["10.0.0.254/24"]), &[]), at("10.0.0.1/32"));
+        // A client with a whole range.
+        assert_eq!(
+            next(json!(["10.0.0.1/24"]), &["10.0.0.0/25"]),
+            at("10.0.0.128/32")
+        );
+        assert_eq!(
+            next(json!(["fd00::1/64", "10.0.0.1/24"]), &["fd00::2/128"]),
+            at("10.0.0.2/32")
+        );
+    }
+
+    #[test]
+    fn a_full_or_missing_network_has_none() {
+        assert_eq!(next(json!(["10.0.0.1/30"]), &["10.0.0.2/32"]), None);
+        assert_eq!(next(json!(["10.0.0.1/32"]), &[]), None);
+        assert_eq!(next(json!(["fd00::1/64"]), &[]), None);
+        assert_eq!(next(json!(["10.0.0.1/24"]), &["0.0.0.0/0"]), None);
+        assert_eq!(next(json!([]), &[]), None);
+    }
 
     const KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 

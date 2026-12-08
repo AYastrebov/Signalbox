@@ -37,8 +37,8 @@ and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
 listener through an exit or a chain of exits) and the Routing page (`/routing`,
 stage 4: rule groups, rule-set groups, DNS groups, Reload shoes) and the Certificates
 page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker)
-and the Global page (`/global`, stage 4: the limits and the selection cache);
-users and share links come with later milestones. Project rules live
+and the Global page (`/global`, stage 4: the limits and the selection cache).
+The Users page (`/users`, spec 31) manages the people a listener is shared with. Project rules live
 in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read

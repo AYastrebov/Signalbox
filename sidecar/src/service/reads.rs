@@ -16,6 +16,9 @@ pub async fn live_secrets(hub: Hub<'_>) -> anyhow::Result<Vec<String>> {
     for row in &list.rows {
         secret_values(&row.entry, &mut out);
     }
+    for grant in crate::users::grants(hub.db).await? {
+        out.extend(grant.secrets().map(str::to_owned));
+    }
     Ok(out)
 }
 

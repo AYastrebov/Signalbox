@@ -53,6 +53,8 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 
 **WireGuard clients (spec 32).** With the hub's `wireguard-clients` feature, a WireGuard listener's row has Clients in place of Share. `ClientsDialog` lists the clients (`useHubEntries().clients()`), renames them, and emits `add`, `remove` and `show`; `ListenersView` reviews a change to the peers and saves it with `PUT entries/{id}` like any other, closing a form that holds the old listener. A new client comes from `prepareClient(entry, name, publicKey?)`: the hub makes its keys and answers the entry with its peer, so the browser never generates a client's key. Its config is ShareDialog's, with `client`. `WireguardPeers` adds one to an unsaved form the same way. A `.conf` is imported in the Add dialogs (`ConfImport`, `forms/wireguard-conf.ts`): the browser reads it, so its private keys are in the page as in any form; keep them out of stores, logs and messages (a `ConfError` names keys and lines only). `importClients` has the hub remember an imported server's clients.
 
+**Users (spec 31).** With the hub's `users` feature there is a Users page (`UsersView`, `components/users/`), on `useHubUsers`: the hub answers a change at once and applies it a moment later with no revision, so nothing there uses the review dialog, and the list polls (each second while `apply.state` is `pending`, else every 30 s). An expiry is a moment on the wire and a last day of access in the panel (`components/users/expiry.ts`). A user's config is ShareDialog's, with `user`. On the Listeners page a WireGuard row's menu has Share with users (`ListenerUsersDialog`), and ClientsDialog's Make a user turns one client into one; both call `useHubEntries().setSharing`. `row.users` (a count) is set only on a shared listener: its form takes no clients of its own (`EntryForm` `shared`), it can't move to YAML, and its last client can be removed.
+
 ## Layout
 
 ```
@@ -72,6 +74,8 @@ src/
 │   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
 │   ├── useHubEntries.ts     Hub /entries and /generate client (per instance; writes queued, each with its If-Match)
+│   ├── useHubUsers.ts       Hub /users client (spec 31), polling while the page is open
+│   ├── useModal.ts          Opens and closes a modal `<dialog>` with a prop
 │   ├── useEntryDraft.ts     An unsaved entry form in this browser (best-effort localStorage), namespaced by page
 │   ├── useEntriesPage.ts    An entries page's form, drafts, focus return; useEntriesReview.ts: review, apply, row actions, Adopt
 │   ├── useNow.ts            Refcounted reactive clock
@@ -97,7 +101,8 @@ src/
 │   │                        OtherFields, ViewYaml
 │   ├── config/              YamlEditor, ReviewDialog, DiffView, HistoryPanel, ProblemsPanel, DriftBanner, MainYamlPanel,
 │   │                        ConfigStatusStrip; EntryStaleBanner, EntryApplyStatus, EntryRowDraft, row-menu (every entries page)
-│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy)
+│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy); ListenerUsersDialog (spec 31)
+│   ├── users/               UserRow, UserDialog, expiry (spec 31)
 │   ├── exits/               ExitList, ExitRow, ExitWarning, AddExitDialog, exit-info (spec 27, stage 3)
 │   ├── routing/             RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
 │   ├── certificates/        CertificateList, CertificateRow, AddCertificateDialog, certificate-info (spec 27, stage 4)
@@ -118,7 +123,7 @@ src/
 │                            focus-return (focus back to a control that disabled itself while its dialog was open),
 │                            app-update (the update banner's state: chunk errors, the /status version baseline)
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
-├── router/                  15 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
+├── router/                  16 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /users, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
 ├── types/hub.ts             The hub's API types under the panel's names, each from hub.generated.ts (tools/gen-hub-types.mjs output from the hub's OpenAPI document; never edit it)

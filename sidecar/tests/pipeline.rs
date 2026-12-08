@@ -1655,6 +1655,7 @@ async fn unprompted_reload_answers_settle_no_revision() {
 /// markers make the fake check refuse it until `cache` exists.
 fn remote_rows() -> Vec<ManagedEntry> {
     vec![ManagedEntry {
+        users: None,
         id: 1,
         enabled: true,
         note: String::new(),

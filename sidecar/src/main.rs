@@ -148,6 +148,10 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             return Err(e);
         }
     };
+    tokio::spawn(shoes_admin::service::users::keep(
+        db.clone(),
+        pipeline.clone(),
+    ));
     let state = AppState {
         config: std::sync::Arc::new(config),
         db,

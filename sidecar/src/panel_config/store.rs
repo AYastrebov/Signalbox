@@ -105,6 +105,20 @@ pub async fn set_outcome(
     Ok(())
 }
 
+/// Records the text revision `id` runs as now: a change of users rewrites
+/// the live revision's file (spec 31).
+pub async fn set_rendered(db: &Db, id: i64, text: &str, hash: &str) -> anyhow::Result<()> {
+    let row = (id, text.to_owned(), hash.to_owned());
+    db.call(move |c| {
+        c.execute(
+            "UPDATE config_revisions SET rendered_yaml = ?2, rendered_hash = ?3 WHERE id = ?1",
+            row,
+        )
+    })
+    .await?;
+    Ok(())
+}
+
 /// The newest revision whose outcome is `applied` or `unconfirmed`.
 pub async fn live_revision(db: &Db) -> anyhow::Result<Option<Revision>> {
     db.call(|c| {
@@ -381,12 +395,14 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let rows = vec![
             ManagedEntry {
+                users: None,
                 id: 2,
                 enabled: true,
                 note: "edge".into(),
                 entry: serde_json::json!({"name": "b", "address": "0.0.0.0:443"}),
             },
             ManagedEntry {
+                users: None,
                 id: 1,
                 enabled: false,
                 note: String::new(),

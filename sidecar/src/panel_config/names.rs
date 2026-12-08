@@ -567,6 +567,7 @@ mod tests {
 
     fn row(id: u32, enabled: bool, entry: Value) -> ManagedEntry {
         ManagedEntry {
+            users: None,
             id,
             enabled,
             note: String::new(),

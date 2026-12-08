@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { layers, mayBeSelfSigned, namesInUse, networksInUse, useLabel } from '../listener-info'
+import { canSetReloadGrace, layers, mayBeSelfSigned, namesInUse, networksInUse, useLabel } from '../listener-info'
 
 const row = (index: number, kind: string, entry: Record<string, unknown>): EntryRow => ({ source: 'custom', index, kind, entry }) as EntryRow
 
@@ -13,6 +13,18 @@ describe('namesInUse', () => {
     ]
     expect(namesInUse(rows).sort()).toEqual(['edge', 'nl', 'nl-1', 'tun-a'])
     expect(namesInUse(rows, 'custom:2').sort()).toEqual(['edge', 'tun-a'])
+  })
+})
+
+describe('canSetReloadGrace', () => {
+  const settings = (source: string, entry: Record<string, unknown>, enabled = true) => ({ source, index: 0, kind: 'global_settings', enabled, entry }) as EntryRow
+
+  it('is when nobody set it, where the hub can', () => {
+    expect(canSetReloadGrace([])).toBe(true)
+    expect(canSetReloadGrace([settings('panel', { global_settings: { udp_timeout_secs: 5 } })])).toBe(true)
+    expect(canSetReloadGrace([settings('panel', { global_settings: { reload_grace_secs: 60 } })])).toBe(false)
+    expect(canSetReloadGrace([settings('panel', { global_settings: { reload_grace_secs: 60 } }, false)])).toBe(true)
+    expect(canSetReloadGrace([settings('custom', { global_settings: {} })])).toBe(false)
   })
 })
 
