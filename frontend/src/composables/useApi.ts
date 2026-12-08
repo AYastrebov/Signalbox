@@ -16,6 +16,7 @@ import { mockFetch } from '../mock/server'
 import { ApiRequestError } from '../lib/api-error'
 import { getAppMode } from '../lib/app-mode'
 import { confirmSignedOut } from '../lib/session-expiry'
+import { rulesOnce } from '../utils/user-listeners'
 import { testControllerConnection, type ConnectionTestResult } from '../lib/connection-test'
 
 const useMock = import.meta.env.VITE_MOCK === 'true'
@@ -118,7 +119,7 @@ export function useApi(serverId?: string) {
         serverId,
       ),
 
-    fetchRules: () => tracked(async () => (await getJson<RulesResponse>('/rules', serverId)).rules),
+    fetchRules: () => tracked(async () => rulesOnce((await getJson<RulesResponse>('/rules', serverId)).rules)),
 
     fetchConnections: () => tracked(() => getJson<ConnectionsResponse>('/connections', serverId)),
     closeConnection: async (id: string) => {

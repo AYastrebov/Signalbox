@@ -6,6 +6,7 @@ import type {
   LogEntry,
   LogLevel,
 } from '../types/api'
+import { underListeners } from '../utils/user-listeners'
 import { parseLogFrame } from '../utils/logs'
 import { useStream, type StreamDef } from './useStream'
 
@@ -46,7 +47,7 @@ const connectionsDef: StreamDef<ConnectionsResponse, ConnectionsResponse | null>
   key: 'connections',
   path: '/connections?interval=1000',
   initial: () => null,
-  reduce: (_s, frame) => frame,
+  reduce: (_s, frame) => ({ ...frame, connections: underListeners(frame.connections ?? []) }),
 }
 
 // One counter for every log channel and reconnect: a line's seq never repeats,

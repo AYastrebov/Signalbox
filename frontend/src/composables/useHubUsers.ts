@@ -4,9 +4,9 @@ import { errorFrom, expectJson } from '../lib/hub-apply'
 import type { User, UserList } from '../types/hub'
 
 /** What the operator says about a user. */
-export type UserDetails = Pick<User, 'name' | 'note' | 'enabled' | 'expires_at'>
+export type UserDetails = Pick<User, 'name' | 'note' | 'enabled' | 'expires_at' | 'access'>
 
-export const detailsOf = ({ name, note, enabled, expires_at }: User): UserDetails => ({ name, note, enabled, expires_at })
+export const detailsOf = ({ name, note, enabled, expires_at, access }: User): UserDetails => ({ name, note, enabled, expires_at, access })
 
 /** While a change is on its way to shoes; otherwise often enough to see someone expire. */
 const PENDING_MS = 1000
@@ -62,7 +62,7 @@ export function useHubUsers() {
     error: readonly(error),
     add: async (details: UserDetails) => (await (await send('POST', '/users', details)).json()) as User,
     update: async (id: string, details: UserDetails) => void (await send('PUT', `/users/${id}`, details)),
-    /** New keys everywhere: what they had stops working. */
+    /** New keys and passwords everywhere: what they had stops working. */
     rotate: async (id: string) => void (await send('POST', `/users/${id}/rotate`)),
     remove: async (id: string) => void (await send('DELETE', `/users/${id}`)),
   }

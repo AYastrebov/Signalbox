@@ -5,9 +5,11 @@
 //! known secret value replaced.
 
 use super::Hub;
-use super::entries::{EntryList, yaml_items};
-use crate::panel_config::{ConfigView, Revision, RevisionSummary};
+use super::entries::EntryList;
+use crate::panel_config::managed::yaml_items;
+use crate::panel_config::{ConfigView, Revision, RevisionSummary, store};
 use crate::secrets::{mask_entry, mask_yaml, scrub_values, secret_values};
+use crate::users;
 
 /// Every secret value shoes runs with now, in any source.
 pub async fn live_secrets(hub: Hub<'_>) -> anyhow::Result<Vec<String>> {
@@ -16,8 +18,14 @@ pub async fn live_secrets(hub: Hub<'_>) -> anyhow::Result<Vec<String>> {
     for row in &list.rows {
         secret_values(&row.entry, &mut out);
     }
-    for grant in crate::users::grants(hub.db).await? {
+    let access = users::access(hub.db).await?;
+    for grant in &access.peers {
         out.extend(grant.secrets().map(str::to_owned));
+    }
+    let live = store::live_revision(hub.db).await?;
+    let rows = live.map(|r| r.managed).unwrap_or_default();
+    for row in users::with_users(&rows, &access) {
+        secret_values(&row.entry, &mut out);
     }
     Ok(out)
 }

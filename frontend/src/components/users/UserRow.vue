@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// One user in the list: their state, the last day of access, the note, their config on each shared
-// listener, and what can be done with them.
+// One user in the list: their state, the last day of access, the note, their config or link for each
+// shared listener, and what can be done with them.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
-import type { User } from '../../types/hub'
+import type { SharedListener, User } from '../../types/hub'
 import { expiryDay } from './expiry'
 
 export type UserAction = 'edit' | 'toggle' | 'rotate' | 'delete'
 
 const props = defineProps<{
   user: User
+  listeners: SharedListener[]
   /** The shared listeners that run. */
   running: ReadonlySet<number>
   busy: boolean
@@ -24,16 +25,27 @@ const ends = computed(() => {
   const day = expiryDay(at, locale.value)
   return props.user.disabled === 'expired' ? t('users.ended', { day }) : t('users.until', { day })
 })
-/** Their configs: none to show without a private key. */
-const configs = computed(() =>
-  props.user.listeners
-    .filter((l) => l.has_config)
-    .map((l) => ({
+/** Their configs (WireGuard) and links: none to show without a private key. */
+const shown = computed(() => {
+  const there = props.user.listeners.filter((l) => l.has_config)
+  return there.map((l) => {
+    const names = { listener: l.name ?? `#${l.id}`, name: props.user.name }
+    const what = l.port === undefined ? 'config' : 'link'
+    return {
       id: l.id,
       off: !props.user.enabled || !props.running.has(l.id),
-      listener: l.name ?? `#${l.id}`,
-    })),
-)
+      label: t(`users.actions.${what}${there.length > 1 ? 'On' : ''}`, names),
+      named: t(`users.actions.${what}${there.length > 1 ? 'On' : ''}Named`, names),
+    }
+  })
+})
+/** Where they may connect, when that isn't everywhere. */
+const narrowed = computed(() => {
+  const access = props.user.access
+  if (access === null) return ''
+  const names = props.listeners.filter((l) => access.includes(l.id)).map((l) => l.name ?? `#${l.id}`)
+  return names.length ? t('users.access.only', { listeners: names.join(', ') }) : t('users.access.none')
+})
 const noConfig = computed(() => props.user.listeners.filter((l) => !l.has_config))
 
 const menu = computed<ActionMenuItem<UserAction>[]>(() => [
@@ -53,19 +65,20 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
       <span v-if="ends" class="user-until" data-test="user-until">{{ ends }}</span>
     </div>
     <p v-if="user.note" class="user-note" data-test="user-note">{{ user.note }}</p>
+    <p v-if="narrowed" class="user-hint" data-test="user-access">{{ narrowed }}</p>
     <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
     <div class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
       <button
-        v-for="c in configs"
+        v-for="c in shown"
         :key="c.id"
         type="button"
         class="ui-btn ui-btn--small ui-btn--tinted"
         :disabled="busy || c.off"
-        :aria-label="configs.length > 1 ? t('users.actions.showOnNamed', { listener: c.listener, name: user.name }) : t('users.actions.showNamed', { name: user.name })"
+        :aria-label="c.named"
         data-test="user-show"
         @click="emit('show', c.id)"
       >
-        {{ configs.length > 1 ? t('users.actions.showOn', { listener: c.listener }) : t('users.actions.show') }}
+        {{ c.label }}
       </button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('users.actions.editNamed', { name: user.name })" data-test="user-edit" @click="emit('action', 'edit')">
         {{ t('users.actions.edit') }}

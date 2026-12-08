@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use common::{Ctx, Req, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
 use shoes_admin::service::users::check_now;
-use shoes_admin::users::{grants, reserved_keys};
+use shoes_admin::users::{access, reserved_keys};
 
 const USERS: &str = "/abc123/api/v1/users";
 const ENTRIES: &str = "/abc123/api/v1/entries";
@@ -72,7 +72,7 @@ async fn add(c: &Ctx, t: &str, name: &str) -> Value {
 /// Puts `patch` over the user.
 async fn change(c: &Ctx, t: &str, user: &Value, patch: Value) -> (StatusCode, Value) {
     let mut body = json!({});
-    for k in ["name", "note", "enabled", "expires_at"] {
+    for k in ["name", "note", "enabled", "expires_at", "access"] {
         body[k] = patch.get(k).unwrap_or(&user[k]).clone();
     }
     let at = uri(format!("{USERS}/{}", user["id"].as_str().unwrap()));
@@ -510,7 +510,7 @@ async fn bad_requests_and_names() {
         json!({ "id": "nope", "name": "x", "note": "", "enabled": true, "expires_at": null });
     let (st, _) = change(&c, &t, &gone, json!({})).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    // Only WireGuard, so far.
+    // No password: nothing that could be one person's.
     let body = json!({ "entry": { "address": "127.0.0.1:1080", "protocol": { "type": "socks" } } });
     let rev = edit(&c, &t, post(ENTRIES, &body.to_string()), 0).await;
     let (st, v) = send(&c, &t, if_match(sharing(true, &[]), rev)).await;
@@ -528,7 +528,7 @@ async fn a_users_keys_are_only_in_their_config() {
     edit(&c, &t, sharing(true, &[]), rev).await;
     let anna = add(&c, &t, "Anna").await;
     done(&c, &t).await;
-    let grant = grants(&c.db).await.unwrap().remove(0);
+    let grant = access(&c.db).await.unwrap().peers.remove(0);
     let private = grant.private_key.clone().unwrap();
     let secrets: Vec<&str> = grant.secrets().collect();
     assert_eq!(secrets.len(), 2);
@@ -585,5 +585,348 @@ async fn a_users_keys_are_only_in_their_config() {
         .unwrap();
     assert!(log.contains(&"admin user_added Anna".to_owned()), "{log:?}");
     assert!(!log.concat().contains(&private) && !log.concat().contains(psk));
+    c.shutdown().await;
+}
+
+/// A Shadowsocks listener as the next row, on top of `rev`: the revision.
+async fn shadowsocks(c: &Ctx, t: &str, name: &str, rev: i64) -> i64 {
+    let entry = json!({ "name": name, "address": "0.0.0.0:4433",
+        "protocol": { "type": "ss", "cipher": "aes-128-gcm", "password": "the-listeners" } });
+    let body = json!({ "entry": entry }).to_string();
+    edit(c, t, post(ENTRIES, &body), rev).await
+}
+
+fn share_with(id: u32, first: u16, last: u16) -> Req {
+    let body = json!({ "shared": true, "ports": { "first": first, "last": last } });
+    let at = uri(format!("/abc123/api/v1/entries/{id}/users"));
+    post(at, &body.to_string())
+}
+
+async fn link(c: &Ctx, t: &str, id: u32, user: &Value) -> (StatusCode, Value) {
+    let body = json!({ "host": "vpn.example.com", "user": user["id"] });
+    let at = uri(format!("/abc123/api/v1/entries/{id}/share"));
+    send(c, t, post(at, &body.to_string())).await
+}
+
+/// The names of the listeners in the file.
+fn names(c: &Ctx) -> Vec<String> {
+    disk(c)
+        .lines()
+        .filter_map(|l| l.trim_start_matches("- ").strip_prefix("name: "))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test]
+async fn users_of_their_own_copies_of_a_listener() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = shadowsocks(&c, &t, "edge", 0).await;
+    for (body, why) in [
+        (json!({ "shared": true }), "Give the ports"),
+        (
+            json!({ "shared": true, "ports": { "first": 9, "last": 8 } }),
+            "lower",
+        ),
+        (
+            json!({ "shared": true, "ports": { "first": 0, "last": 8 } }),
+            "lower",
+        ),
+        (
+            json!({ "shared": true, "ports": { "first": 1, "last": 2000 } }),
+            "more than 1000",
+        ),
+        (
+            json!({ "shared": true, "clients": ["x"], "ports": { "first": 1, "last": 2 } }),
+            "WireGuard",
+        ),
+    ] {
+        let req = post(SHARING, &body.to_string());
+        let (st, v) = send(&c, &t, if_match(req, rev)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(v["message"].as_str().unwrap().contains(why), "{v}");
+    }
+    let rev = edit(&c, &t, share_with(1, 30000, 30001), rev).await;
+    // Nobody yet: nothing runs.
+    assert!(names(&c).is_empty());
+    let anna = add(&c, &t, "Anna").await;
+    let boris = add(&c, &t, "Boris").await;
+    assert_eq!(anna["access"], Value::Null);
+    assert_eq!(
+        boris["listeners"],
+        json!([{ "id": 1, "name": "edge", "addresses": [], "port": 30001, "has_config": true }])
+    );
+    let clara = add(&c, &t, "Clara").await;
+    assert_eq!(clara["listeners"], json!([]), "no port left");
+    let v = done(&c, &t).await;
+    assert_eq!(
+        v["listeners"],
+        json!([{ "id": 1, "name": "edge", "enabled": true,
+            "ports": { "first": 30000, "last": 30001 }, "left_out": 1 }])
+    );
+    let file = disk(&c);
+    assert!(file.contains("0.0.0.0:30000") && file.contains("0.0.0.0:30001"));
+    assert!(!file.contains("the-listeners") && !file.contains(":4433"));
+    let at = |u: &Value| format!("edge.{}.", u["id"].as_str().unwrap());
+    assert!(names(&c)[0].starts_with(&at(&anna)), "{:?}", names(&c));
+
+    // Their own link, under the listener's name; the listener has none.
+    let (st, v) = link(&c, &t, 1, &anna).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let first = v["links"][0]["uri"].as_str().unwrap().to_owned();
+    assert!(first.ends_with("@vpn.example.com:30000#edge"), "{first}");
+    let (_, v) = link(&c, &t, 1, &boris).await;
+    assert!(v["links"][0]["uri"].as_str().unwrap().contains(":30001#"));
+    assert_eq!(link(&c, &t, 1, &clara).await.0, StatusCode::NOT_FOUND);
+    let body = json!({ "host": "vpn.example.com" }).to_string();
+    let req = post("/abc123/api/v1/entries/1/share", &body);
+    assert_eq!(send(&c, &t, req).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // More ports: the links stay good, and Clara gets in.
+    let rev = edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    assert_eq!(names(&c).len(), 3);
+    assert_eq!(link(&c, &t, 1, &anna).await.1["links"][0]["uri"], first);
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    assert_eq!(v["rows"][0]["users"], 3);
+    assert_eq!(
+        v["rows"][0]["user_ports"],
+        json!({ "first": 30000, "last": 30009 })
+    );
+    assert_eq!(v["rows"][0]["entry"]["address"], "0.0.0.0:4433");
+
+    // An edit reaches every copy; one that leaves nothing to share doesn't.
+    let mut entry = v["rows"][0]["entry"].clone();
+    entry["name"] = "renamed".into();
+    let body = json!({ "entry": entry }).to_string();
+    let rev = edit(&c, &t, put("/abc123/api/v1/entries/1", &body), rev).await;
+    assert!(names(&c).iter().all(|n| n.starts_with("renamed.")));
+    entry["protocol"] = json!({ "type": "socks" });
+    let body = json!({ "entry": entry }).to_string();
+    let req = put("/abc123/api/v1/entries/1", &body);
+    let (st, v) = send(&c, &t, if_match(req, rev)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(
+        v["message"].as_str().unwrap().contains("shared with users"),
+        "{v}"
+    );
+
+    // Another listener where a user's is, and other users' ports.
+    let entry =
+        json!({ "name": "other", "address": "0.0.0.0:30001", "protocol": { "type": "socks" } });
+    let body = json!({ "entry": entry }).to_string();
+    let (st, v) = send(&c, &t, if_match(post(ENTRIES, &body), rev)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v.to_string().contains("a user of renamed"), "{v}");
+    let rev = shadowsocks(&c, &t, "second", rev).await;
+    let (st, v) = send(&c, &t, if_match(share_with(2, 30009, 30019), rev)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .contains("users of listener renamed"),
+        "{v}"
+    );
+
+    // No longer shared: the listener runs as it is written.
+    let rev = edit(&c, &t, sharing(false, &[]), rev).await;
+    assert_eq!(names(&c), ["renamed", "second"]);
+    assert!(disk(&c).contains("the-listeners"));
+    // Shared again: other credentials.
+    edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    assert_ne!(link(&c, &t, 1, &anna).await.1["links"][0]["uri"], first);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_users_access_is_narrowed() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = shadowsocks(&c, &t, "one", 0).await;
+    let rev = edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    let rev = shadowsocks(&c, &t, "two", rev).await;
+    let body = json!({ "name": "Anna", "access": [1, 2] }).to_string();
+    let (st, v) = send(&c, &t, post(USERS, &body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "not shared: {v}");
+    edit(&c, &t, share_with(2, 30010, 30019), rev).await;
+    let body = json!({ "name": "Anna", "access": [2] }).to_string();
+    let (st, anna) = send(&c, &t, post(USERS, &body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{anna}");
+    assert_eq!(anna["access"], json!([2]));
+    assert_eq!(anna["listeners"][0]["id"], 2);
+    let v = done(&c, &t).await;
+    assert_eq!(v["listeners"][0]["left_out"], 0);
+    let ends = |c: &Ctx| -> Vec<String> {
+        let names = names(c);
+        names
+            .iter()
+            .map(|n| n.split('.').next().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(ends(&c), ["two"]);
+    assert_eq!(link(&c, &t, 1, &anna).await.0, StatusCode::NOT_FOUND);
+
+    let (_, anna) = change(&c, &t, &anna, json!({ "access": [1] })).await;
+    done(&c, &t).await;
+    assert_eq!(
+        (ends(&c), &anna["access"]),
+        (vec!["one".to_owned()], &json!([1]))
+    );
+    assert_eq!(link(&c, &t, 1, &anna).await.0, StatusCode::OK);
+    let (_, anna) = change(&c, &t, &anna, json!({ "access": null })).await;
+    done(&c, &t).await;
+    assert_eq!(ends(&c), ["one", "two"]);
+    change(&c, &t, &anna, json!({ "access": [] })).await;
+    done(&c, &t).await;
+    assert!(ends(&c).is_empty());
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_users_password_is_only_in_their_link() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = shadowsocks(&c, &t, "edge", 0).await;
+    edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    done(&c, &t).await;
+    let file = disk(&c);
+    let password = file
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("password: "))
+        .unwrap()
+        .trim_matches('"');
+    let secret = hex::encode(&access(&c.db).await.unwrap().seats[0].secret);
+
+    let body = json!({ "name": "reader", "scope": "read" }).to_string();
+    let (_, v) = send(&c, &t, post("/abc123/api/v1/tokens", &body)).await;
+    let read = format!("Bearer {}", v["token"].as_str().unwrap());
+    let live = c.pipeline.status().live_revision.unwrap();
+    for at in [
+        USERS,
+        ENTRIES,
+        "/abc123/api/v1/config",
+        "/abc123/api/v1/config/revisions",
+        uri(format!("/abc123/api/v1/config/revisions/{live}")),
+        "/abc123/api/v1/status",
+    ] {
+        let r = get(at).header("authorization", &read).send(&c.app).await;
+        assert_eq!(r.status(), StatusCode::OK, "{at}");
+        let theirs = text(r).await;
+        assert!(
+            !theirs.contains(password) && !theirs.contains(&secret),
+            "{at}"
+        );
+        // The file itself is the operator's to see; nothing else has it.
+        if !at.ends_with("/config") {
+            let mine = text(get(at).cookie(&t).send(&c.app).await).await;
+            assert!(!mine.contains(password), "{at}");
+        }
+    }
+    // Nor when shoes quotes it.
+    let hub = c.state.hub();
+    let secrets = shoes_admin::service::reads::live_secrets(hub)
+        .await
+        .unwrap();
+    assert!(secrets.iter().any(|s| s == password));
+
+    let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
+    let before = names(&c);
+    send(&c, &t, post(at, "")).await;
+    done(&c, &t).await;
+    assert!(!disk(&c).contains(password));
+    assert_ne!(names(&c), before);
+    c.shutdown().await;
+}
+
+/// A controller with `open` connections: (id, the listener's name).
+async fn controller(
+    open: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+) -> std::net::SocketAddr {
+    use axum::extract::Path;
+    use axum::routing::{delete, get};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    let list = open.clone();
+    let app = axum::Router::new()
+        .route(
+            "/connections",
+            get(move || async move {
+                let open = list.lock().unwrap();
+                let row = |(id, name): &(String, String)| json!({ "id": id, "metadata": { "inboundName": name } });
+                let rows: Vec<Value> = open.iter().map(row).collect();
+                axum::Json(json!({ "connections": rows }))
+            }),
+        )
+        .route(
+            "/connections/{id}",
+            delete(move |Path(id): Path<String>| async move {
+                open.lock().unwrap().retain(|(i, _)| *i != id);
+                StatusCode::NO_CONTENT
+            }),
+        );
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    at
+}
+
+#[tokio::test]
+async fn the_connections_of_who_is_cut_off_are_closed() {
+    let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let c = common::ctx_with(false, controller(open.clone()).await).await;
+    let timing = shoes_admin::cutoff::Timing {
+        fast: Duration::from_millis(20),
+        slow: Duration::from_millis(40),
+        drain: Duration::from_secs(60),
+    };
+    tokio::spawn(shoes_admin::cutoff::keep_out(
+        c.pipeline.user_listeners(),
+        c.state.controller(),
+        timing,
+    ));
+    let t = login(&c).await;
+    let rev = shadowsocks(&c, &t, "edge", 0).await;
+    let rev = edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    add(&c, &t, "Boris").await;
+    done(&c, &t).await;
+    let [a, b] = names(&c).try_into().unwrap();
+    let connect = |ids: &[(&str, &str)]| {
+        let mut open = open.lock().unwrap();
+        open.extend(ids.iter().map(|(i, n)| (i.to_string(), n.to_string())));
+    };
+    let left = async || {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let open = open.lock().unwrap();
+        open.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>()
+    };
+    connect(&[("a1", &a), ("a2", &a), ("b1", &b), ("x", "edge")]);
+    assert_eq!(left().await.len(), 4);
+
+    let (_, anna) = change(&c, &t, &anna, json!({ "enabled": false })).await;
+    done(&c, &t).await;
+    assert_eq!(left().await, ["b1", "x"]);
+    // The next stream of a tunnel that is still up.
+    connect(&[("a3", &a)]);
+    assert_eq!(left().await, ["b1", "x"]);
+    // Let in again.
+    change(&c, &t, &anna, json!({ "enabled": true })).await;
+    done(&c, &t).await;
+    connect(&[("a4", &a)]);
+    assert_eq!(left().await, ["b1", "x", "a4"]);
+
+    // A new name for the listener cuts nobody off; new keys do.
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    let mut entry = v["rows"][0]["entry"].clone();
+    entry["name"] = "renamed".into();
+    let body = json!({ "entry": entry }).to_string();
+    let rev = edit(&c, &t, put("/abc123/api/v1/entries/1", &body), rev).await;
+    assert_eq!(left().await, ["b1", "x", "a4"]);
+    let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
+    send(&c, &t, post(at, "")).await;
+    done(&c, &t).await;
+    assert_eq!(left().await, ["b1", "x"]);
+    // Nor is anyone on the listener once it isn't shared.
+    edit(&c, &t, sharing(false, &[]), rev).await;
+    assert_eq!(left().await, ["x"]);
     c.shutdown().await;
 }

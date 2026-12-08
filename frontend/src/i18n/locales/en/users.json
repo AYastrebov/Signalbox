@@ -9,25 +9,29 @@
     "notRunning": "The latest change isn't running yet: {message}",
     "pending": "Applying the change…",
     "empty": "No users yet.",
-    "start": "No listener is shared with users yet, so nobody here can connect. On the Listeners page, open the More menu of a WireGuard or AmneziaWG listener and choose Share with users.",
+    "start": "No listener is shared with users yet, so nobody here can connect. On the Listeners page, open the More menu of a listener and choose Share with users.",
     "startLink": "Go to Listeners",
     "disabled": "Disabled",
     "expired": "Expired",
     "until": "Until {day}",
     "ended": "Ended {day}",
-    "noConfig": "No config to show: the hub doesn't have their key. New keys makes a config.",
+    "noConfig": "No config to show: the hub doesn't have their key. New keys and passwords makes a config.",
     "actions": {
       "label": "{name} actions",
-      "show": "Show config",
-      "showNamed": "Show config of {name}",
-      "showOn": "Config for {listener}",
-      "showOnNamed": "Config of {name} for {listener}",
       "edit": "Edit",
       "editNamed": "Edit {name}",
       "enable": "Enable",
       "disable": "Disable",
-      "rotate": "New keys…",
-      "delete": "Delete…"
+      "rotate": "New keys and passwords…",
+      "delete": "Delete…",
+      "config": "Show config",
+      "configNamed": "Show config of {name}",
+      "configOn": "Config for {listener}",
+      "configOnNamed": "Config of {name} for {listener}",
+      "link": "Show link",
+      "linkNamed": "Show link of {name}",
+      "linkOn": "Link for {listener}",
+      "linkOnNamed": "Link of {name} for {listener}"
     },
     "dialog": {
       "add": "Add a user",
@@ -41,10 +45,20 @@
       "cancel": "Cancel"
     },
     "confirm": {
-      "rotate": "Make new keys",
-      "rotateText": "The config {name} has stops working at once. They need the new one.",
+      "rotate": "Make new keys and passwords",
+      "rotateText": "The configs and links {name} has stop working at once. They need new ones.",
       "delete": "Delete user",
-      "deleteText": "{name} loses access at once. To undo this, add them again and give them a new config."
+      "deleteText": "{name} loses access at once. To undo this, add them again and give them new configs and links."
+    },
+    "leftOutPorts": "{n} user has no access through {listener}: it has no ports left for them. Give it more on the Listeners page. | {n} users have no access through {listener}: it has no ports left for them. Give it more on the Listeners page.",
+    "leftOutAddresses": "{n} user has no access through {listener}: its network has no addresses left. | {n} users have no access through {listener}: its network has no addresses left.",
+    "access": {
+      "label": "Access",
+      "all": "Every shared listener, including ones you share later",
+      "chosen": "Only these",
+      "noneHelp": "With none chosen, they can’t connect.",
+      "only": "Only through {listeners}",
+      "none": "No listener chosen"
     }
   }
 }

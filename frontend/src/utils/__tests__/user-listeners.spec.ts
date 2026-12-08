@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import type { Rule } from '../../types/api'
+import { copiedListener, rulesOnce, underListeners } from '../user-listeners'
+import { conn } from './fixtures'
+
+const ANNA = 'hy.0123456789abcdef.01234567'
+const BORIS = 'hy.fedcba9876543210.89abcdef'
+
+it('reads the listener out of a copy’s name', () => {
+  expect(copiedListener(ANNA)).toBe('hy')
+  expect(copiedListener(`a.b.${ANNA}`)).toBe('a.b.hy')
+  expect(copiedListener('hy')).toBeNull()
+  expect(copiedListener('hy.example.com')).toBeNull()
+  expect(copiedListener('hy.0123456789ABCDEF.01234567')).toBeNull()
+})
+
+it('puts connections under their listener', () => {
+  const plain = conn({ id: '1', metadata: { inboundName: 'a' } })
+  const theirs = conn({ id: '2', rulePayload: `${ANNA} (server): match all`, metadata: { inboundName: ANNA, type: 'hysteria2' } })
+  const none = [plain]
+  expect(underListeners(none)).toBe(none)
+  const [a, b] = underListeners([plain, theirs])
+  expect(a).toBe(plain)
+  expect(b.metadata).toMatchObject({ inboundName: 'hy', type: 'hysteria2' })
+  expect(b.rulePayload).toBe('hy (server): match all')
+  expect(theirs.metadata.inboundName).toBe(ANNA)
+})
+
+describe('rulesOnce', () => {
+  const rule = (index: number, inbound: string, what: string): Rule => ({ index, type: 'Shoes', payload: `${inbound} (server): ${what}`, proxy: 'DIRECT', size: -1, shoes: { inbound, scope: 'server' } })
+  it('keeps one copy’s rules, in place', () => {
+    const rules = [rule(0, 'a', 'x'), rule(1, ANNA, 'x'), rule(2, ANNA, 'x'), rule(3, BORIS, 'x'), rule(4, BORIS, 'x'), rule(5, 'b', 'x')]
+    expect(rulesOnce(rules).map((r) => [r.index, r.shoes.inbound, r.payload])).toEqual([
+      [0, 'a', 'a (server): x'],
+      [1, 'hy', 'hy (server): x'],
+      [2, 'hy', 'hy (server): x'],
+      [5, 'b', 'b (server): x'],
+    ])
+  })
+})

@@ -50,7 +50,8 @@
       "draftConflict": "You have an unsaved draft of this listener, written for {draft}; it is now {current} and has changed since.",
       "useDraft": "Use my draft",
       "dropDraft": "Discard it",
-      "draftChoose": "Choose what to do with the draft before editing."
+      "draftChoose": "Choose what to do with the draft before editing.",
+      "shared": "This listener is shared with users. Each has a copy of it with a port and a password of their own, so the port and password here aren't used."
     },
     "review": {
       "add": "Add {name}",
@@ -151,7 +152,9 @@
         "failed": "The hub couldn't make the config: {message}",
         "download": "Download"
       },
-      "tooLong": "This is too long for a QR code. Copy or download it instead."
+      "tooLong": "This is too long for a QR code. Copy or download it instead.",
+      "secretUser": "This code and link let someone connect as this user. Treat them as passwords.",
+      "titleUser": "Link for {name}"
     },
     "clients": {
       "title": "Clients of {name}",
@@ -213,7 +216,19 @@
       "stopConfirm": "Yes, stop sharing",
       "stopText": "If you stop sharing, users lose access through this listener. Sharing it again gives them new configs.",
       "stopNoClients": "It can't stop being shared: it has no clients of its own, and shoes won't run it without any. Disable or delete the listener instead.",
-      "hasNone": "Nobody has access through this listener yet."
+      "hasNone": "Nobody has access through this listener yet.",
+      "portRange": "ports {first}–{last}",
+      "aboutCopies": "Everyone on the Users page gets a copy of this listener, with a port and a password of their own, and a link to it. You can turn one person off, or set the day their access ends, without affecting the others.",
+      "ownStops": "The listener itself stops running while it's shared, so the links you've given out for it stop working. Give those people links from the Users page instead.",
+      "ports": "Ports for users",
+      "firstPort": "First port",
+      "lastPort": "Last port",
+      "portsHelp": "Room for one user. Open the port for {protocol} in the server's firewall. | Room for {n} users. Open these ports for {protocol} in the server's firewall.",
+      "portsBad": "Enter two ports from 1 to 65535, the lower one first, with at most {max} in the range.",
+      "quic": "It runs over QUIC, so adding, removing or turning off any user briefly disconnects everyone on it.",
+      "portsMove": "Users whose port changes need a new link.",
+      "portsSave": "Change ports",
+      "stopCopies": "If you stop sharing, users lose access through this listener, and it runs on its own port again. Sharing it again gives them new links."
     }
   }
 }

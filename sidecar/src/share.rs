@@ -154,7 +154,7 @@ fn obj<'a>(o: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value
 }
 
 /// shoes' canonical spelling of a protocol type.
-fn canon(ty: &str) -> &str {
+pub(crate) fn canon(ty: &str) -> &str {
     match ty {
         "ss" => "shadowsocks",
         "hy2" => "hysteria2",

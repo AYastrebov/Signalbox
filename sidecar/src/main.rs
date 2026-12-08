@@ -165,6 +165,11 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         acme: shoes_admin::acme_terms::AcmeFetch::new(),
         instance_id: http::new_instance_id(),
     };
+    tokio::spawn(shoes_admin::cutoff::keep_out(
+        state.pipeline.user_listeners(),
+        state.controller(),
+        Default::default(),
+    ));
     let result = http::serve(state, assets, shutdown).await;
     // Stop shoes whether serving ended by signal or by error.
     supervisor.shutdown().await;

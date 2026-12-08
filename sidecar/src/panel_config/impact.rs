@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::managed::{load_unresolved, resolve_scalar};
 use super::render::rendered_hash;
 use super::{Impact, ImpactKind};
+use crate::user_listeners::split_name;
 
 /// Keys under any `fake_ip` mapping that shoes reads only at startup.
 const FAKE_IP_RESTART_KEYS: &[&str] = &["ipv4_range", "ipv6_range", "max_entries", "state_file"];
@@ -140,6 +141,8 @@ fn label(entry: &MarkedYamlOwned, index: usize) -> String {
     };
     get(entry, "name")
         .and_then(scalar)
+        // A user's copy goes by the name of the listener.
+        .map(|n| split_name(&n).map_or(n.clone(), |(base, _)| base.to_owned()))
         .or_else(|| get(entry, "address").and_then(scalar))
         .or_else(first_address)
         .or_else(|| get(entry, "device_name").and_then(scalar))
@@ -370,6 +373,18 @@ mod tests {
         let i = run(A, &format!("{A}{B}"));
         assert_eq!(i.kind, ImpactKind::Reload);
         assert!(i.dropped.is_empty());
+    }
+
+    #[test]
+    fn users_copies_go_by_the_listeners_name() {
+        let copy = |n: u8| {
+            let user = hex::encode([n; 8]);
+            format!(
+                "- name: hy.{user}.0123abcd\n  address: 0.0.0.0:{n}\n  transport: quic\n  protocol:\n    type: hysteria2\n"
+            )
+        };
+        let both = copy(1) + &copy(2);
+        assert_eq!(run(&both, &copy(1)).dropped, ["hy"]);
     }
 
     #[test]

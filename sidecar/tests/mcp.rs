@@ -467,10 +467,21 @@ async fn users_are_managed_without_their_keys() {
     let args = json!({ "id": id, "enabled": true, "expires_at": 0 });
     let v = call(&c, &t, "update_user", args).await;
     assert_eq!(of(&v)["expires_at"], Value::Null);
+    let v = call(&c, &t, "update_user", json!({ "id": id, "access": [] })).await;
+    assert_eq!(of(&v)["access"], json!([]), "{v}");
+    assert_eq!(of(&v)["listeners"], json!([]));
+    let v = call(&c, &t, "update_user", json!({ "id": id, "note": "" })).await;
+    assert_eq!(of(&v)["access"], json!([]), "{v}");
+    let args = json!({ "id": id, "access": [1], "access_all": true });
+    assert!(is_error(&call(&c, &t, "update_user", args).await));
+    let args = json!({ "id": id, "access_all": true });
+    let v = call(&c, &t, "update_user", args).await;
+    assert_eq!(of(&v)["access"], Value::Null, "{v}");
+    assert_eq!(of(&v)["listeners"][0]["id"], 1);
 
-    let before = shoes_admin::users::grants(&c.db).await.unwrap();
+    let before = shoes_admin::users::access(&c.db).await.unwrap().peers;
     let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;
-    let after = shoes_admin::users::grants(&c.db).await.unwrap();
+    let after = shoes_admin::users::access(&c.db).await.unwrap().peers;
     assert_ne!(before[0].public_key, after[0].public_key);
     let listed = call(&c, &read, "list_users", json!({})).await;
     let users = &listed["result"]["structuredContent"]["users"];

@@ -53,7 +53,7 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 
 **WireGuard clients (spec 32).** With the hub's `wireguard-clients` feature, a WireGuard listener's row has Clients in place of Share. `ClientsDialog` lists the clients (`useHubEntries().clients()`), renames them, and emits `add`, `remove` and `show`; `ListenersView` reviews a change to the peers and saves it with `PUT entries/{id}` like any other, closing a form that holds the old listener. A new client comes from `prepareClient(entry, name, publicKey?)`: the hub makes its keys and answers the entry with its peer, so the browser never generates a client's key. Its config is ShareDialog's, with `client`. `WireguardPeers` adds one to an unsaved form the same way. A `.conf` is imported in the Add dialogs (`ConfImport`, `forms/wireguard-conf.ts`): the browser reads it, so its private keys are in the page as in any form; keep them out of stores, logs and messages (a `ConfError` names keys and lines only). `importClients` has the hub remember an imported server's clients.
 
-**Users (spec 31).** With the hub's `users` feature there is a Users page (`UsersView`, `components/users/`), on `useHubUsers`: the hub answers a change at once and applies it a moment later with no revision, so nothing there uses the review dialog, and the list polls (each second while `apply.state` is `pending`, else every 30 s). An expiry is a moment on the wire and a last day of access in the panel (`components/users/expiry.ts`). A user's config is ShareDialog's, with `user`. On the Listeners page a WireGuard row's menu has Share with users (`ListenerUsersDialog`), and ClientsDialog's Make a user turns one client into one; both call `useHubEntries().setSharing`. `row.users` (a count) is set only on a shared listener: its form takes no clients of its own (`EntryForm` `shared`), it can't move to YAML, and its last client can be removed.
+**Users (spec 31).** With the hub's `users` feature there is a Users page (`UsersView`, `components/users/`), on `useHubUsers`: the hub answers a change at once and applies it a moment later with no revision, so nothing there uses the review dialog, and the list polls (each second while `apply.state` is `pending`, else every 30 s). An expiry is a moment on the wire and a last day of access in the panel (`components/users/expiry.ts`). A user's config or link is ShareDialog's, with `user`. On the Listeners page a row's menu has Share with users (`ListenerUsersDialog`) when `sharedBy` (`forms/user-sharing.ts`) says how: a WireGuard listener has users as clients, and ClientsDialog's Make a user turns one client into one; of any other, each user has a copy on one of `user_ports`, and the listener itself doesn't run, so its row shows the ports and has no Share. Both call `useHubEntries().setSharing`. The controller names a copy `<listener>.<user id>.<tag>`; `utils/user-listeners.ts` turns that back into the listener's name where connections and rules come in (`streams.ts`, `useApi`), so no page sees copies. `row.users` (a count) is set only on a shared listener: its form takes no clients of its own (`EntryForm` `shared`), it can't move to YAML, and its last client can be removed.
 
 ## Layout
 
@@ -101,7 +101,7 @@ src/
 │   │                        OtherFields, ViewYaml
 │   ├── config/              YamlEditor, ReviewDialog, DiffView, HistoryPanel, ProblemsPanel, DriftBanner, MainYamlPanel,
 │   │                        ConfigStatusStrip; EntryStaleBanner, EntryApplyStatus, EntryRowDraft, row-menu (every entries page)
-│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy); ListenerUsersDialog (spec 31)
+│   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy); ListenerUsersDialog and UserPortsFields (spec 31)
 │   ├── users/               UserRow, UserDialog, expiry (spec 31)
 │   ├── exits/               ExitList, ExitRow, ExitWarning, AddExitDialog, exit-info (spec 27, stage 3)
 │   ├── routing/             RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
@@ -114,7 +114,7 @@ src/
 │                            checks), exit-rules.ts (clients, groups, chains, groupReferences), masks.ts, routing-rules.ts,
 │                            certificate-rules.ts, global-rules.ts (stage 4), secrets.ts (the secret rule and the review diff's mask), entry-yaml.ts
 │                            (Other fields, View YAML, parseEntryYaml), validate.ts (the generated ajv validators), field-shape.ts, wireguard.ts (peer addresses),
-│                            presets.ts, dns-presets.ts, custom-items.ts (locates the custom text's items: the mock hub cuts with it and the entries pages preview Adopt; the hub stays the authority)
+│                            presets.ts, dns-presets.ts, user-sharing.ts (spec 31), custom-items.ts (locates the custom text's items: the mock hub cuts with it and the entries pages preview Adopt; the hub stays the authority)
 ├── i18n/                    index (createI18n, setLocale, loadAreas, t), registry (locales, detection), locales/<code>/<area>.json
 ├── lib/                     app-mode, endpoint, hub-api, hub-apply (apply responses), apply-outcome (their wording), schema-walk
 │                            (JSON Schema walker for the editor and forms), session-expiry, api-error,
@@ -130,7 +130,7 @@ src/
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
-│                            proxyLoad.ts, delay.ts, rules.ts (spec 19)
+│                            proxyLoad.ts, delay.ts, rules.ts (spec 19), user-listeners.ts (spec 31)
 └── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, ConfigView, ListenersView, ExitsView, RoutingView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 

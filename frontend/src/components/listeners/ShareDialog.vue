@@ -24,8 +24,8 @@ const props = defineProps<{
   selfSigned: boolean
   /** One WireGuard client of the listener: only its config. */
   client?: { key: string; name: string } | null
-  /** One user of the shared listener (spec 31): only their config. */
-  user?: { id: string; name: string } | null
+  /** One user of the shared listener (spec 31): only their config, or their link. */
+  user?: { id: string; name: string; link?: boolean } | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -163,10 +163,15 @@ async function copy(i: number, uri: string) {
 }
 
 /** The dialog's wording: about links, or about one client's config. */
-const one = computed(() => props.client ?? props.user ?? null)
-const say = (key: 'secret' | 'needHost' | 'loading') =>
-  key === 'secret' && props.user ? t('listeners.share.config.secretUser') : t(one.value ? `listeners.share.config.${key}` : `listeners.share.${key}`)
-const titleText = computed(() => (one.value ? t('listeners.share.config.title', { name: one.value.name }) : t('listeners.share.title', { name: props.name })))
+const one = computed(() => props.client ?? (props.user?.link ? null : props.user) ?? null)
+const say = (key: 'secret' | 'needHost' | 'loading') => {
+  if (key === 'secret' && props.user) return t(one.value ? 'listeners.share.config.secretUser' : 'listeners.share.secretUser')
+  return t(one.value ? `listeners.share.config.${key}` : `listeners.share.${key}`)
+}
+const titleText = computed(() => {
+  if (one.value) return t('listeners.share.config.title', { name: one.value.name })
+  return props.user ? t('listeners.share.titleUser', { name: props.user.name }) : t('listeners.share.title', { name: props.name })
+})
 const failedText = (message: string) => t(one.value ? 'listeners.share.config.failed' : 'listeners.share.failed', { message })
 /** Configs follow the links in `shown` and `copied`. */
 const configAt = (i: number) => (result.value?.links.length ?? 0) + i

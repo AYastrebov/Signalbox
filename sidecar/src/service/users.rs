@@ -16,12 +16,13 @@ use super::entries::{self, Edit, label, live_matching, live_rows};
 use super::{Error, Hub, clients, reads};
 use crate::accounts::{self, now_secs};
 use crate::clients::{all as known_clients, canonical_key, key_of, peers, wireguard};
-use crate::panel_config::managed::ManagedEntry;
+use crate::panel_config::managed::{ManagedEntry, UserPorts};
 use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{Pipeline, Urgency};
 use crate::panel_config::{ApplyOutcome, ApplyResult, UsersApply};
 use crate::secrets::scrub_values;
-use crate::users::{self, Disabled, Grant, NewFromClient, User};
+use crate::user_listeners::{Placement, copied, is_udp, placement};
+use crate::users::{self, Access, Disabled, NewFromClient, User};
 use crate::wireguard_conf::strings;
 
 const MAX_NOTE_CHARS: usize = 1000;
@@ -29,7 +30,8 @@ const MAX_NOTE_CHARS: usize = 1000;
 /// How often expiries are checked, and an apply that failed is tried again.
 const CHECK_EVERY: Duration = Duration::from_secs(60);
 
-/// What a user has on a shared listener.
+/// What a user has on a shared listener: a WireGuard key and addresses, or a
+/// port.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserListener {
     /// The listener's panel row.
@@ -37,10 +39,18 @@ pub struct UserListener {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub name: Option<String>,
-    pub public_key: String,
-    /// Their addresses inside the tunnel.
+    /// Their WireGuard key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub public_key: Option<String>,
+    /// Their addresses inside the WireGuard tunnel.
     pub addresses: Vec<String>,
-    /// The hub keeps their private key, so Share has their config.
+    /// The port of the copy of the listener that is theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub port: Option<u16>,
+    /// Share has their link or config. It hasn't when the hub doesn't know
+    /// their WireGuard private key.
     pub has_config: bool,
 }
 
@@ -59,6 +69,10 @@ pub struct UserRow {
     #[schema(required = true)]
     pub expires_at: Option<i64>,
     pub created_at: i64,
+    /// The shared listeners they may use (panel rows); `null` for every one,
+    /// later ones too.
+    #[schema(required = true)]
+    pub access: Option<Vec<u32>>,
     pub listeners: Vec<UserListener>,
 }
 
@@ -71,6 +85,13 @@ pub struct SharedListener {
     #[schema(nullable = false)]
     pub name: Option<String>,
     pub enabled: bool,
+    /// The ports for users; absent for a WireGuard listener.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub ports: Option<UserPorts>,
+    /// How many users have no access to it because it has no port, or no
+    /// address, left for them.
+    pub left_out: usize,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -89,6 +110,8 @@ pub struct Details {
     pub note: String,
     pub enabled: bool,
     pub expires_at: Option<i64>,
+    /// The shared listeners (panel rows) they may use; `None` for every one.
+    pub access: Option<Vec<u32>>,
 }
 
 fn unprocessable(message: &str) -> Error {
@@ -99,24 +122,46 @@ fn name_of(entry: &Value) -> Option<String> {
     own_names(entry).into_iter().next().map(|(_, n)| n)
 }
 
-fn row(user: User, rows: &[ManagedEntry], grants: &[Grant]) -> UserRow {
+fn listener_of(r: &ManagedEntry, user: &User, access: &Access) -> Option<UserListener> {
+    let template = r.users.as_ref()?;
+    let listener = UserListener {
+        id: r.id,
+        name: name_of(&r.entry),
+        public_key: None,
+        addresses: Vec::new(),
+        port: None,
+        has_config: true,
+    };
+    if let Some((_, ports)) = copied(r) {
+        let mut seats = access.seats.iter();
+        let s = seats.find(|s| s.user_id == user.id && s.template == *template && s.allowed)?;
+        return Some(UserListener {
+            port: Some(ports.port(s.slot)?),
+            ..listener
+        });
+    }
+    wireguard(&r.entry)?;
+    let mut peers = access.peers.iter();
+    let g = peers.find(|g| g.user_id == user.id && g.template == *template && g.allowed)?;
+    Some(UserListener {
+        public_key: Some(g.public_key.clone()),
+        addresses: g.addresses(),
+        has_config: g.private_key.is_some(),
+        ..listener
+    })
+}
+
+fn row(user: User, rows: &[ManagedEntry], access: &Access) -> UserRow {
     let listeners = rows
         .iter()
-        .filter_map(|r| {
-            let template = r.users.as_ref()?;
-            wireguard(&r.entry)?;
-            let g = grants
-                .iter()
-                .find(|g| g.user_id == user.id && g.template == *template)?;
-            Some(UserListener {
-                id: r.id,
-                name: name_of(&r.entry),
-                public_key: g.public_key.clone(),
-                addresses: g.addresses(),
-                has_config: g.private_key.is_some(),
-            })
-        })
+        .filter_map(|r| listener_of(r, &user, access))
         .collect();
+    let narrowed = user.access.as_ref().map(|marks| {
+        rows.iter()
+            .filter(|r| r.users.as_ref().is_some_and(|t| marks.contains(t)))
+            .map(|r| r.id)
+            .collect()
+    });
     UserRow {
         id: user.id,
         name: user.name,
@@ -125,43 +170,68 @@ fn row(user: User, rows: &[ManagedEntry], grants: &[Grant]) -> UserRow {
         disabled: user.disabled,
         expires_at: user.expires_at,
         created_at: user.created_at,
+        access: narrowed,
         listeners,
     }
+}
+
+fn shared_listener(r: &ManagedEntry, users: &[UserRow]) -> Option<SharedListener> {
+    if r.users.is_none() || (copied(r).is_none() && wireguard(&r.entry).is_none()) {
+        return None;
+    }
+    let left_out = |u: &&UserRow| {
+        u.access.as_ref().is_none_or(|ids| ids.contains(&r.id))
+            && u.listeners.iter().all(|l| l.id != r.id)
+    };
+    Some(SharedListener {
+        id: r.id,
+        name: name_of(&r.entry),
+        enabled: r.enabled,
+        ports: r.user_ports,
+        left_out: users.iter().filter(left_out).count(),
+    })
 }
 
 /// Every user. Holds no secret.
 pub async fn list(hub: Hub<'_>) -> Result<UserList, Error> {
     let rows = live_rows(hub).await?;
-    let grants = users::grants(hub.db).await?;
+    let access = users::access(hub.db).await?;
     let mut apply = hub.pipeline.users_apply();
     if let Some(m) = &mut apply.message {
         let secrets = reads::live_secrets(hub).await?;
         *m = scrub_values(&scrub(m, hub.controller_secret), &secrets);
     }
+    let users: Vec<UserRow> = users::all(hub.db)
+        .await?
+        .into_iter()
+        .map(|u| row(u, &rows, &access))
+        .collect();
     Ok(UserList {
         apply,
         listeners: rows
             .iter()
-            .filter(|r| r.users.is_some() && wireguard(&r.entry).is_some())
-            .map(|r| SharedListener {
-                id: r.id,
-                name: name_of(&r.entry),
-                enabled: r.enabled,
-            })
+            .filter_map(|r| shared_listener(r, &users))
             .collect(),
-        users: users::all(hub.db)
-            .await?
-            .into_iter()
-            .map(|u| row(u, &rows, &grants))
-            .collect(),
+        users,
     })
 }
 
 pub async fn get(hub: Hub<'_>, id: &str) -> Result<UserRow, Error> {
     let user = users::get(hub.db, id).await?.ok_or(Error::NotFound)?;
     let rows = live_rows(hub).await?;
-    let grants = users::grants(hub.db).await?;
-    Ok(row(user, &rows, &grants))
+    let access = users::access(hub.db).await?;
+    Ok(row(user, &rows, &access))
+}
+
+/// The marks of the shared rows `ids`.
+fn marks(ids: Option<&[u32]>, rows: &[ManagedEntry]) -> Result<Option<Vec<String>>, Error> {
+    let Some(ids) = ids else { return Ok(None) };
+    let mark = |id: &u32| {
+        let mut of = rows.iter().filter(|r| r.id == *id);
+        of.find_map(|r| r.users.clone())
+            .ok_or_else(|| Error::Unprocessable(format!("Listener {id} isn't shared with users")))
+    };
+    ids.iter().map(mark).collect::<Result<_, _>>().map(Some)
 }
 
 fn check(d: &Details, now: i64) -> Result<(String, String), Error> {
@@ -185,10 +255,11 @@ async fn audit(hub: Hub<'_>, actor: &str, action: &str, name: &str) {
     }
 }
 
-/// Adds a user, with access to every shared listener.
+/// Adds a user.
 pub async fn add(hub: Hub<'_>, actor: &str, details: Details) -> Result<UserRow, Error> {
     let now = now_secs();
     let (name, note) = check(&details, now)?;
+    let rows = live_rows(hub).await?;
     let user = User {
         id: users::new_id(),
         name: name.clone(),
@@ -196,6 +267,7 @@ pub async fn add(hub: Hub<'_>, actor: &str, details: Details) -> Result<UserRow,
         disabled: (!details.enabled).then_some(Disabled::Admin),
         expires_at: details.expires_at,
         created_at: now,
+        access: marks(details.access.as_deref(), &rows)?,
     };
     let id = user.id.clone();
     if !users::add(hub.db, user).await? {
@@ -203,7 +275,7 @@ pub async fn add(hub: Hub<'_>, actor: &str, details: Details) -> Result<UserRow,
     }
     audit(hub, actor, "user_added", &name).await;
     // Now, so that their config is there to share before shoes reloads.
-    users::grant_missing(hub.db, &live_rows(hub).await?).await?;
+    users::grant_missing(hub.db, &rows).await?;
     hub.pipeline.sync_users(Urgency::Batched);
     get(hub, &id).await
 }
@@ -216,6 +288,8 @@ pub async fn update(
 ) -> Result<UserRow, Error> {
     let (name, note) = check(&details, now_secs())?;
     let old = users::get(hub.db, id).await?.ok_or(Error::NotFound)?;
+    let rows = live_rows(hub).await?;
+    let access = marks(details.access.as_deref(), &rows)?;
     let disabled = match (details.enabled, old.disabled) {
         (true, _) => None,
         (false, Some(why)) => Some(why),
@@ -226,6 +300,7 @@ pub async fn update(
         note,
         disabled,
         expires_at: details.expires_at,
+        access: access.clone(),
         ..old.clone()
     };
     if !users::update(hub.db, user).await? {
@@ -237,16 +312,22 @@ pub async fn update(
         _ => "user_updated",
     };
     audit(hub, actor, action, &name).await;
-    match action {
+    let has = |access: &Option<Vec<String>>, mark: &String| {
+        access.as_ref().is_none_or(|marks| marks.contains(mark))
+    };
+    let mut shared = rows.iter().filter_map(|r| r.users.as_ref());
+    let loses = shared.any(|m| has(&old.access, m) && !has(&access, m));
+    if action == "user_disabled" || loses {
         // Cutting someone off doesn't wait for others' changes.
-        "user_disabled" => hub.pipeline.sync_users(Urgency::Now),
-        "user_enabled" => hub.pipeline.sync_users(Urgency::Batched),
-        _ => {}
+        hub.pipeline.sync_users(Urgency::Now);
+    } else if action == "user_enabled" || old.access != access {
+        users::grant_missing(hub.db, &rows).await?;
+        hub.pipeline.sync_users(Urgency::Batched);
     }
     get(hub, id).await
 }
 
-/// New keys for a user, everywhere: what they had stops working.
+/// New keys and passwords for a user, everywhere: what they had stops working.
 pub async fn rotate(hub: Hub<'_>, actor: &str, id: &str) -> Result<UserRow, Error> {
     let user = users::get(hub.db, id).await?.ok_or(Error::NotFound)?;
     users::rotate(hub.db, id).await?;
@@ -270,11 +351,41 @@ pub async fn delete(hub: Hub<'_>, actor: &str, id: &str) -> Result<(), Error> {
 pub struct Sharing {
     /// Whether it is shared with users.
     pub shared: bool,
-    /// Its clients (their public keys) to make users of.
+    /// Its WireGuard clients (their public keys) to make users of.
     pub clients: Vec<String>,
+    /// The ports for users, if it isn't a WireGuard listener. Without it, the
+    /// ones it has.
+    pub ports: Option<UserPorts>,
     /// Have shoes keep the connections of replaced listeners for a day, as
     /// each change of users is a reload.
     pub reload_grace: bool,
+}
+
+/// More would be a slip: shoes runs a listener per user.
+const MAX_PORTS: u16 = 1000;
+
+fn check_ports(ports: UserPorts, row: &ManagedEntry, others: &[ManagedEntry]) -> Result<(), Error> {
+    if ports.first == 0 || ports.first > ports.last {
+        return Err(unprocessable(
+            "The ports for users must run from a lower one to a higher one",
+        ));
+    }
+    if ports.count() > MAX_PORTS {
+        return Err(Error::Unprocessable(format!(
+            "The ports for users are more than {MAX_PORTS}"
+        )));
+    }
+    let udp = is_udp(&row.entry);
+    let taken = others
+        .iter()
+        .find(|r| copied(r).is_some_and(|(_, p)| p.overlaps(ports)) && is_udp(&r.entry) == udp);
+    match taken {
+        Some(r) => Err(Error::Unprocessable(format!(
+            "Some of these ports are for users of {}",
+            label(&r.entry, format!("entry {}", r.id))
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Shares the panel row `id` with users, or stops, and applies it. Its
@@ -287,19 +398,14 @@ pub async fn set_shared(
     sharing: Sharing,
 ) -> Result<ApplyResult, Error> {
     let live = live_matching(hub, expected).await?;
-    let row = live.rows.into_iter().find(|r| r.id == id);
-    let row = row.ok_or(Error::NotFound)?;
-    let Some(protocol) = wireguard(&row.entry) else {
-        return Err(unprocessable(
-            "Only a WireGuard or AmneziaWG listener can be shared with users",
-        ));
-    };
+    let (row, others): (Vec<_>, Vec<_>) = live.rows.into_iter().partition(|r| r.id == id);
+    let row = row.into_iter().next().ok_or(Error::NotFound)?;
     let what = label(&row.entry, format!("entry {id}"));
     if !sharing.shared {
         if !sharing.clients.is_empty() {
             return Err(unprocessable("Clients become users of a shared listener"));
         }
-        if peers(protocol).is_empty() {
+        if wireguard(&row.entry).is_some_and(|p| peers(p).is_empty()) {
             return Err(unprocessable(
                 "The listener has no clients of its own, and shoes runs no WireGuard listener without one: disable or delete it instead",
             ));
@@ -308,10 +414,35 @@ pub async fn set_shared(
             id,
             entry: row.entry.clone(),
             users: None,
+            user_ports: None,
             reload_grace: false,
             message: format!("Stop sharing {what} with users"),
         };
         return entries::edit(hub, actor, expected, edit).await;
+    }
+    let placement = placement(&row.entry).map_err(Error::Unprocessable)?;
+    if placement == Placement::Copy {
+        if !sharing.clients.is_empty() {
+            return Err(unprocessable("Only a WireGuard listener has clients"));
+        }
+        let ports = sharing.ports.or(row.user_ports);
+        let ports = ports.ok_or_else(|| unprocessable("Give the ports for users"))?;
+        check_ports(ports, &row, &others)?;
+        let edit = Edit::Share {
+            id,
+            entry: row.entry.clone(),
+            message: match row.users {
+                Some(_) => format!("Change the ports for users of {what}"),
+                None => format!("Share {what} with users"),
+            },
+            users: Some(row.users.clone().unwrap_or_else(users::new_id)),
+            user_ports: Some(ports),
+            reload_grace: sharing.reload_grace,
+        };
+        return entries::edit(hub, actor, expected, edit).await;
+    }
+    if sharing.ports.is_some() {
+        return Err(unprocessable("Users share a WireGuard listener's port"));
     }
     let known = known_clients(hub.db).await?;
     let mut entry = row.entry.clone();
@@ -350,6 +481,7 @@ pub async fn set_shared(
         id,
         entry,
         users: Some(template),
+        user_ports: None,
         reload_grace: sharing.reload_grace,
         message,
     };

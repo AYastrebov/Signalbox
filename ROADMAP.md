@@ -41,8 +41,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 #### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (built; a phone app is left to try)
 Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. An existing server moves over from its `.conf` file, and its clients keep their configs.
 
-#### M4. Users · **XL** · [spec](specs/31-users.md) (stage 1a built)
-Users of shared AmneziaWG listeners are built: the Users page, expiry, and turning clients into users. Next is stage 1b, the other protocols; then usage and quotas.
+#### M4. Users · **XL** · [spec](specs/31-users.md) (stage 1 built)
+Users are built: the Users page, expiry, narrowed access, turning AmneziaWG clients into users, and a copy of a listener per user for the other protocols. Before it's released, a change to shoes so that cutting someone off ends their tunnels (below). Next are usage and quotas.
 
 A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
 
@@ -69,6 +69,7 @@ The hub's shoes is the `panel` branch of the owner's fork, so a feature may need
 | Traffic totals per listener and scope | M4 | in panel-0.3.8-1; cfal/shoes#294 |
 | A reload that keeps WireGuard listeners running and changes their peers in place | M8, M4 | in panel-0.3.8-2; not proposed yet |
 | Traffic and last handshake per WireGuard peer (`shoesPeerTotals`) | M8, M4 | in panel-0.3.8-2; not proposed yet |
+| Ending every tunnel of one listener from the controller ([31](specs/31-users.md#before-the-release)) | M4 | wanted before 0.4.3 |
 
 ## Phase 4 — Polish (P3, to be specced)
 

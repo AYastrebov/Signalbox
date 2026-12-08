@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use shoes_admin::amnezia::{AmneziaVersion, generate};
 use shoes_admin::db::Db;
-use shoes_admin::panel_config::managed::{ManagedEntry, render_managed};
+use shoes_admin::panel_config::managed::{ManagedEntry, UserPorts, render_managed};
 use shoes_admin::panel_config::names::name_clashes;
 use shoes_admin::panel_config::pipeline::{
     ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
@@ -252,6 +252,7 @@ fn shoes_check(
         .into_iter()
         .enumerate()
         .map(|(i, entry)| ManagedEntry {
+            user_ports: None,
             users: None,
             id: u32::try_from(i).unwrap() + 1,
             enabled: true,
@@ -298,6 +299,17 @@ fn read_json(file: &std::path::Path) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
 
+/// A self-signed certificate's files in `dir`: the certificate, the key.
+fn identity(dir: &std::path::Path) -> (String, String) {
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let (cert_path, key_path) = (dir.join("test.crt"), dir.join("test.key"));
+    std::fs::write(&cert_path, cert.pem()).unwrap();
+    std::fs::write(&key_path, signing_key.serialize_pem()).unwrap();
+    let path = |p: PathBuf| p.to_str().unwrap().to_owned();
+    (path(cert_path), path(key_path))
+}
+
 /// Each panel preset (written by frontend/src/forms/__tests__/presets.spec.ts)
 /// rendered as a managed row passes the pinned `shoes check`.
 #[test]
@@ -314,22 +326,13 @@ fn presets_pass_shoes_check() {
     );
 
     let dir = tempfile::tempdir().unwrap();
-    let rcgen::CertifiedKey { cert, signing_key } =
-        rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
-    let cert_path = dir.path().join("test.crt");
-    let key_path = dir.path().join("test.key");
-    std::fs::write(&cert_path, cert.pem()).unwrap();
-    std::fs::write(&key_path, signing_key.serialize_pem()).unwrap();
+    let (cert, key) = identity(dir.path());
     let main = write_main(dir.path());
 
     let mut failures = vec![];
     for file in &files {
         let mut entry = read_json(file);
-        fill_identity(
-            &mut entry,
-            cert_path.to_str().unwrap(),
-            key_path.to_str().unwrap(),
-        );
+        fill_identity(&mut entry, &cert, &key);
         add_wireguard_client(&mut entry);
         let check = shoes_check(&bin, dir.path(), &main, vec![entry]);
         if !check.ok {
@@ -391,6 +394,7 @@ async fn users_of_a_shared_listener_pass_shoes_check() {
     );
     add_wireguard_client(&mut entry);
     let row = ManagedEntry {
+        user_ports: None,
         users: Some("t".into()),
         id: 1,
         enabled: true,
@@ -406,16 +410,71 @@ async fn users_of_a_shared_listener_pass_shoes_check() {
             disabled: (n % 5 == 0).then_some(users::Disabled::Admin),
             expires_at: None,
             created_at: 0,
+            access: None,
         };
         assert!(users::add(&db, user).await.unwrap());
     }
     let rows = [row];
     users::grant_missing(&db, &rows).await.unwrap();
-    let grants = users::grants(&db).await.unwrap();
+    let grants = users::access(&db).await.unwrap();
     let full = users::with_users(&rows, &grants);
     let peers = full[0].entry["protocol"]["peers"].as_array().unwrap();
     assert_eq!(peers.len(), 1 + 16);
     let check = shoes_check(&bin, dir.path(), &main, vec![full[0].entry.clone()]);
+    assert!(check.ok, "{}\n{}", check.output, check.rendered);
+}
+
+/// Every preset but AmneziaWG shared with two users: their copies run together.
+#[tokio::test]
+async fn users_of_every_preset_pass_shoes_check() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let main = write_main(dir.path());
+    let (cert, key) = identity(dir.path());
+    let db = Db::open_in_memory().unwrap();
+    for name in ["anna", "boris"] {
+        let user = users::User {
+            id: users::new_id(),
+            name: name.into(),
+            note: String::new(),
+            disabled: None,
+            expires_at: None,
+            created_at: 0,
+            access: None,
+        };
+        assert!(users::add(&db, user).await.unwrap());
+    }
+    let rows: Vec<ManagedEntry> = fixture_files("presets")
+        .iter()
+        .filter(|f| !f.ends_with("amneziawg.json"))
+        .enumerate()
+        .map(|(i, f)| {
+            let mut entry = read_json(f);
+            fill_identity(&mut entry, &cert, &key);
+            let first = 30000 + 10 * i as u16;
+            ManagedEntry {
+                users: Some(format!("t{i}")),
+                user_ports: Some(UserPorts {
+                    first,
+                    last: first + 9,
+                }),
+                id: i as u32 + 1,
+                enabled: true,
+                note: String::new(),
+                entry,
+            }
+        })
+        .collect();
+    assert_eq!(rows.len(), 8);
+    users::grant_missing(&db, &rows).await.unwrap();
+    let full = users::with_users(&rows, &users::access(&db).await.unwrap());
+    let on: Vec<_> = full.into_iter().filter(|r| r.enabled).collect();
+    assert_eq!(on.len(), 16);
+    let entries = on.into_iter().map(|r| r.entry).collect();
+    let check = shoes_check(&bin, dir.path(), &main, entries);
     assert!(check.ok, "{}\n{}", check.output, check.rendered);
 }
 
@@ -593,6 +652,7 @@ fn stage4_refusals_match_shoes() {
                 .iter()
                 .enumerate()
                 .map(|(i, entry)| ManagedEntry {
+                    user_ports: None,
                     users: None,
                     id: u32::try_from(i).unwrap() + 1,
                     enabled: true,
@@ -694,6 +754,7 @@ async fn remote_rule_source_with_real_shoes() {
     .unwrap();
 
     let row = |id: u32, entry: serde_json::Value| ManagedEntry {
+        user_ports: None,
         users: None,
         id,
         enabled: true,
