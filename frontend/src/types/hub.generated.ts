@@ -203,6 +203,18 @@ export interface Impact {
 
 export type ImpactKind = 'none' | 'reload' | 'restart'
 
+export interface ImportClientsBody {
+  clients: ImportedClient[]
+}
+
+/** A client of a server that is about to become a listener here. */
+export interface ImportedClient {
+  name: string
+  /** From the client's own config: with it, Share has the config again. */
+  private_key?: string | null
+  public_key: string
+}
+
 /** 422: the desired state doesn't parse or check. */
 export interface InvalidBody {
   message: string

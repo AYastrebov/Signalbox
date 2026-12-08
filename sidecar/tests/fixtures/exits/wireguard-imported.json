@@ -1,0 +1,115 @@
+[
+  {
+    "name": "amneziawg",
+    "address": "0.0.0.0:51820",
+    "protocol": {
+      "type": "wireguard",
+      "wireguard_name": "amneziawg",
+      "private_key": "BwoNEBMWGRwfIiUoKy4xNDc6PUBDRklMT1JVWFteYWQ=",
+      "addresses": [
+        "10.13.13.1/24",
+        "fdcc:ad94:bacf:61a3::1/128"
+      ],
+      "peers": [
+        {
+          "public_key": "FRgbHiEkJyotMDM2OTw/QkVIS05RVFdaXWBjZmlsb3I=",
+          "pre_shared_key": "Ki0wMzY5PD9CRUhLTlFUV1pdYGNmaWxvcnV4e36BhIc=",
+          "allowed_ips": [
+            "10.13.13.2/32",
+            "fdcc:ad94:bacf:61a3::2/128"
+          ]
+        },
+        {
+          "public_key": "IyYpLC8yNTg7PkFER0pNUFNWWVxfYmVoa25xdHd6fYA=",
+          "allowed_ips": [
+            "10.13.13.3/32"
+          ],
+          "persistent_keepalive": 25
+        }
+      ],
+      "mtu": 1420,
+      "amnezia": {
+        "jc": 4,
+        "jmin": 40,
+        "jmax": 70,
+        "s1": 86,
+        "s2": 12,
+        "s3": 33,
+        "s4": 9,
+        "h1": "1755269708-1755270708",
+        "h2": 2101520157,
+        "h3": 1829552136,
+        "h4": 2016351429,
+        "i1": "<b 0xc700000001><r 16><t>"
+      },
+      "resource_limits": {
+        "tcp_buffer_size": 524288,
+        "tcp_memory_bytes": 1073741824,
+        "max_tcp_connections": 512
+      }
+    },
+    "rules": [
+      {
+        "masks": [
+          "10.13.13.1:53",
+          "[fdcc:ad94:bacf:61a3::1]:53"
+        ],
+        "action": "allow",
+        "override_address": "1.1.1.1:53"
+      },
+      {
+        "masks": [
+          "0.0.0.0/8",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "::/128",
+          "::1/128",
+          "fe80::/10"
+        ],
+        "action": "block"
+      },
+      "allow-all-direct"
+    ],
+    "sniff": true
+  },
+  {
+    "client_group": "moved",
+    "client_chains": [
+      {
+        "chain": [
+          {
+            "name": "moved-1",
+            "address": "vpn.example.com:443",
+            "protocol": {
+              "type": "wireguard",
+              "private_key": "DhEUFxodICMmKSwvMjU4Oz5BREdKTVBTVllcX2JlaGs=",
+              "public_key": "MTQ3Oj1AQ0ZJTE9SVVhbXmFkZ2ptcHN2eXx/goWIi44=",
+              "pre_shared_key": "Ki0wMzY5PD9CRUhLTlFUV1pdYGNmaWxvcnV4e36BhIc=",
+              "addresses": [
+                "10.13.13.2/32"
+              ],
+              "allowed_ips": [
+                "0.0.0.0/0",
+                "::/0"
+              ],
+              "amnezia": {
+                "jc": 4,
+                "jmin": 40,
+                "jmax": 70,
+                "s1": 86,
+                "s2": 12,
+                "s3": 33,
+                "s4": 9,
+                "h1": "1755269708-1755270708",
+                "h2": 2101520157,
+                "h3": 1829552136,
+                "h4": 2016351429,
+                "i1": "<b 0xc700000001><r 16><t>"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

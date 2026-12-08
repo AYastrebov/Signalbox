@@ -76,7 +76,10 @@
       "generating": "Generating keys…",
       "failed": "Couldn't generate keys: {message}",
       "devices": "A device",
-      "tun": "TUN device (VPN mode)"
+      "tun": "TUN device (VPN mode)",
+      "existing": "An existing server",
+      "import": "Import a WireGuard or AmneziaWG server",
+      "importHint": "Choose the server's .conf, in docker-amneziawg config/wg_confs/wg0.conf. Its clients keep the configs they have. Add their own .conf files too, and the panel can show them again as QR codes."
     },
     "adopt": {
       "comments": "The comment lines directly above this entry are removed from the YAML text, and so are comments inside it: a panel entry can't keep them.",

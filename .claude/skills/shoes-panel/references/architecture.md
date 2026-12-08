@@ -90,8 +90,9 @@ frontend/src/
 │   ├── exit-rules.ts                Client, client group and chain checks (clientRules, clientGroupRules, chainRules),
 │   │                                groupReferences (what uses a group, from every source)
 │   ├── amnezia.ts                   An `amnezia` or `phobos` block: what shoes refuses, warnings, plain or which version
-│   ├── guard.ts                     splitGuard/withGuard: the block rule ahead of a listener's routing (addresses clients can't reach)
+│   ├── guard.ts                     splitGuard/withGuard: the rules ahead of a listener's routing (addresses clients can't reach; an imported tunnel's own DNS)
 │   ├── wireguard.ts                 nextPeerAddress, freeTunnel
+│   ├── wireguard-conf.ts            importServer/importClient: a WireGuard or AmneziaWG `.conf` as a listener with its clients, or an exit's server
 │   ├── wireguard-clients.ts         clientsNeedingConfigs (how many clients a listener's change leaves with a dead config), isWireguardListener, withoutClient
 │   ├── masks.ts                     readMasks/writeMasks: a rule's Match as conditions (all/any/not hold conditions) or Match as YAML; no-op saves byte-equal
 │   ├── secrets.ts                   isSecret (the one secret rule: registry secret widgets and generators, PEM data, inline keys),
@@ -303,6 +304,7 @@ Pipeline, in the order data flows:
 | `POST entries/check` `{ entry, id?, enabled? }` | 200 `{ ok, problems, impact }` (with `id`, `enabled: false` checks the row turned off: the Disable and Delete reviews' impact; otherwise the row is checked enabled) (`impact.kind` is `restart` when the selection cache's `cache_file_path` is added, changed or removed); no `If-Match`; 404 unknown id; 422 an entry no form edits (the controller entry: "The controller is defined in main.yaml") |
 | `POST entries` · `PUT entries/{id}` · `DELETE entries/{id}` · `POST entries/{id}/move` · `POST entries/adopt` · `POST entries/{id}/to-yaml` | the apply responses of `PUT config`: 200 applied or unchanged, 202 unconfirmed, 409 rejected or failed-restored, 412 stale `If-Match` (checked first), 422 invalid (an entry no form edits, a position out of range, a duplicate name or an entry sent with `global_limits`, the old name of `global_settings`; a second `global_settings` (counting `global_limits`) or `cache_file_path` in any source ("… is already defined by …; shoes allows one"), a disabled row sent to `to-yaml`, an item Adopt can't take), 423 locked by drift; 404 unknown row id |
 | `GET wireguard-clients` · `POST` `{ entry, name, public_key? }` · `PUT` `{ public_key, name }` (spec 32; no `If-Match`) | 200 every WireGuard listener's clients · 200 `{ entry, public_key }`, the entry with the new peer, nothing applied · 204 renamed; 422 the hub's reason, 404 no such client |
+| `POST wireguard-clients/import` `{ clients: [{ public_key, name, private_key? }] }` (no `If-Match`) | 204, remembered for a listener about to be added; 422 the hub's reason |
 | `POST generate/{kind}` | 200 the generated fields, always `no-store`; 422 bad arguments; 404 unknown kind; 502 shoes' output unparsable or timed out |
 | `POST generate/acme-terms` `{ directory_url }` | 200 `{ terms_of_service: string \| null }` (`AcmeTerms`), `no-store`; 422 a URL that isn't https; 502 the directory couldn't be read |
 | `POST config/reload` (via `useHubConfig().reload()`) | reloads shoes on the live file for files the hub doesn't write (rule sets, PEM paths): an `ApplyResult` carrying the live revision, no new revision; 428 without `If-Match`, 412 stale, 423 drift |

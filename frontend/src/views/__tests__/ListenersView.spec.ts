@@ -17,6 +17,7 @@ vi.mock('../../components/config/DiffView.vue', async () => {
   return { default: defineComponent({ props: { base: String, next: String, label: String }, setup: (p) => () => h('pre', { class: 'diff-stub' }, `${p.base}=>${p.next}`) }) }
 })
 
+import { LAPTOP, PHONE, SERVER_CONF } from '../../forms/__tests__/wireguard-confs'
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import { useEntryDraft } from '../../composables/useEntryDraft'
@@ -889,6 +890,24 @@ describe('ListenersView: WireGuard clients', () => {
     w.unmount()
     const without = await mountView(['forms-listeners', 'share-links'])
     expect(rowNamed(without, 'awg').find('[data-test="action-clients"]').exists()).toBe(false)
+  })
+
+  it('come with an imported server, by name', async () => {
+    const w = await mountView(FEATURES)
+    await w.get('[data-test="add-listener"]').trigger('click')
+    await settle()
+    await w.get('[data-test="start-import"]').setValue(true)
+    await w.get('[data-test="conf-text"]').setValue(SERVER_CONF)
+    await w.get('.add').trigger('submit')
+    await chunks()
+    expect(w.get('[data-test="form-import-notes"]').text()).toContain('PostUp, PostDown')
+    await w.get('[data-test="form-save"]').trigger('click')
+    await chunks()
+    await w.get('.review-dialog [data-test="confirm"]').trigger('click')
+    await chunks()
+    await openClients(w, 'amneziawg')
+    expect(labels(w)).toEqual(['phone', 'peer2'])
+    expect((await peersNow()).map((p) => p.public_key)).toEqual([PHONE.public, LAPTOP.public])
   })
 
   it('shows one client’s config: a code, and the text only when asked for', async () => {

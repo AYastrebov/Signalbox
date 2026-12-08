@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import AddExitDialog from '../AddExitDialog.vue'
+import { CLIENT_CONF, SERVER_CONF } from '../../../forms/__tests__/wireguard-confs'
 
 enableAutoUnmount(afterEach)
 
@@ -83,5 +84,30 @@ describe('AddExitDialog', () => {
     const w = await open()
     await w.get('[data-test="add-cancel"]').trigger('click')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it("imports a WireGuard client's config, named after its file until the operator names it", async () => {
+    const w = await open([], ['phone'])
+    await w.get('[data-test="start-import"]').setValue(true)
+    expect(w.get('[data-test="add-next"]').attributes('disabled')).toBeDefined()
+    const input = w.get('[data-test="conf-file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File([CLIENT_CONF], 'peer_phone.conf')] })
+    await input.trigger('change')
+    const name = w.get('[data-test="add-name"]')
+    await vi.waitFor(() => expect((name.element as HTMLInputElement).value).toBe('phone-2'))
+    await w.get('.add-exit').trigger('submit')
+    expect(created(w)).toMatchObject({
+      client_group: 'phone-2',
+      client_chains: [{ chain: [{ name: 'phone-2-1', address: 'vpn.example.com:443', protocol: { type: 'wireguard', amnezia: { jc: 4 } } }] }],
+    })
+    expect((w.emitted('create') as unknown[][])[0][1]).toEqual([{ key: 'forms.import.note.leftOut', params: { keys: 'DNS' } }])
+
+    await name.setValue('nl')
+    await w.get('[data-test="conf-clear"]').trigger('click')
+    expect((name.element as HTMLInputElement).value).toBe('nl')
+    await w.get('[data-test="conf-text"]').setValue(SERVER_CONF)
+    await w.get('.add-exit').trigger('submit')
+    expect(w.get('[data-test="add-error"]').text()).toContain('import it on the Listeners page')
+    expect(w.emitted('create')).toHaveLength(1)
   })
 })

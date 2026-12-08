@@ -4,7 +4,7 @@ import { hubFetch } from '../lib/hub-api'
 import { ApiRequestError } from '../lib/api-error'
 import { expectJson, settle } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
-import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, PreparedClient, ShareResult, WireguardClientList } from '../types/hub'
+import type { AcmeTerms, AmneziaVersion, CheckResult, EntriesView, GenerateKind, ImportedClient, PreparedClient, ShareResult, WireguardClientList } from '../types/hub'
 
 const jsonInit = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
@@ -54,6 +54,8 @@ export function useHubEntries(): {
   /** `entry` with one more client. The hub keeps the key it made; nothing is applied until the entry is. */
   prepareClient(entry: object, name: string, publicKey?: string): Promise<PreparedClient>
   renameClient(publicKey: string, name: string): Promise<void>
+  /** Remembers the clients of a server about to be added (stage 4). Their keys stay out of stores and logs. */
+  importClients(clients: ImportedClient[]): Promise<void>
   generate: Generate
 } {
   const view = shallowRef<EntriesView | null>(null)
@@ -136,10 +138,13 @@ export function useHubEntries(): {
   const prepareClient = async (entry: object, name: string, publicKey?: string) =>
     expectJson<PreparedClient>(await hubFetch('/wireguard-clients', jsonInit('POST', { entry, name, public_key: publicKey })))
 
-  const renameClient = async (publicKey: string, name: string) => {
-    const res = await hubFetch('/wireguard-clients', jsonInit('PUT', { public_key: publicKey, name }))
+  const done = async (res: Response) => {
     if (!res.ok) await expectJson(res)
   }
+  const renameClient = async (publicKey: string, name: string) =>
+    done(await hubFetch('/wireguard-clients', jsonInit('PUT', { public_key: publicKey, name })))
 
-  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom, clients, prepareClient, renameClient }
+  const importClients = async (clients: ImportedClient[]) => done(await hubFetch('/wireguard-clients/import', jsonInit('POST', { clients })))
+
+  return { view, loading, error, load, check, add, replace, remove, move, adopt, toYaml, generate, share, shareCustom, clients, prepareClient, renameClient, importClients }
 }

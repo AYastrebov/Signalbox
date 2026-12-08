@@ -58,7 +58,7 @@ const REALITY_SNI = 'www.google.com'
  * sets how fast one connection can be: about 52 Mbit/s at 50 ms. TCP memory is a ceiling, four
  * buffers for every connection at once, and is used as connections move data.
  */
-const AMNEZIAWG_LIMITS = { tcp_buffer_size: 512 * 1024, tcp_memory_bytes: 1024 * 1024 * 1024, max_tcp_connections: 512 }
+export const AMNEZIAWG_LIMITS = { tcp_buffer_size: 512 * 1024, tcp_memory_bytes: 1024 * 1024 * 1024, max_tcp_connections: 512 }
 
 export const PRESETS: Preset[] = [
   {
