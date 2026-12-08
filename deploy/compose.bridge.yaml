@@ -1,0 +1,12 @@
+# For trying the panel where there's no host network, such as Docker Desktop:
+#   COMPOSE_FILE=compose.yaml:compose.bridge.yaml
+# Listeners are reachable only on the ports below. Don't serve people with it:
+# every published port costs memory, and IPv6 clients all get one address.
+services:
+  shoes-admin:
+    network_mode: !reset null
+    hostname: localhost # for the URL in the log, which else has the container's id
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "20000-20009:20000-20009/tcp"
+      - "20000-20009:20000-20009/udp"

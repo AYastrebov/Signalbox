@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
 # shoes-admin sidecar image: panel UI + admin agent + pinned upstream shoes.
 # Build from the repo root:  docker build -f deploy/Dockerfile .
+# Dependabot keeps the base images' digests current.
+
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS base
 
 # --- 1. frontend ---------------------------------------------------------
-FROM node:24-alpine AS frontend
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -14,7 +17,7 @@ COPY schema/ /src/schema/
 RUN npm run build
 
 # --- 2. shoes-admin (native musl: alpine builds for its own arch) ---------
-FROM rust:1.99.1-alpine AS agent
+FROM rust:1.99.1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS agent
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY sidecar/ sidecar/
@@ -31,7 +34,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # --- 3. pinned shoes --------------------------------------------------------
 # The release asks distributors to keep LICENSE, THIRD_PARTY_NOTICES.md and
 # licenses/ with the binary; they go to /usr/share/licenses/shoes/.
-FROM alpine:3.22 AS shoes
+FROM base AS shoes
 ARG TARGETARCH
 ARG PINS_FILE=deploy/shoes-pins.env
 COPY ${PINS_FILE} /pins.env
@@ -59,7 +62,7 @@ RUN set -eu; \
     chmod -R u+rwX,go+rX,go-w /licenses
 
 # --- 4. runtime -------------------------------------------------------------
-FROM alpine:3.22
+FROM base
 COPY --from=agent /shoes-admin /usr/local/bin/shoes-admin
 COPY --from=shoes /shoes /usr/local/bin/shoes
 COPY --from=shoes /licenses /usr/share/licenses/shoes

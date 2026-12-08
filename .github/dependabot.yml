@@ -9,3 +9,27 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+
+  - package-ecosystem: cargo
+    directory: /sidecar
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Base images. Their digests are always kept current; Rust's and Node's
+  # versions are also set elsewhere (Cargo.toml, CI), so they move by hand.
+  - package-ecosystem: docker
+    directories: [/, /deploy]
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: rust
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: node
+        update-types: [version-update:semver-major]

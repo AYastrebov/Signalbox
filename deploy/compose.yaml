@@ -1,0 +1,43 @@
+# The panel and shoes. Settings go in .env beside this file (see env.example).
+name: shoes-panel
+
+services:
+  shoes-admin:
+    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/shoes-admin:${SHOES_ADMIN_VERSION:-latest}}
+    # Listeners are added in the panel, so their ports can't be listed here.
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Passed on only when set, in .env or the shell.
+    environment:
+      - RUST_LOG
+    # Host folders work too, if uid and gid 65532 own them (see the README).
+    volumes:
+      - shoes-admin-data:/var/lib/shoes-admin
+      - shoes-config:/etc/shoes
+    # The image runs as uid 65532. Only the volumes and /tmp (SQLite's
+    # temporary files) are writable, and the one capability lets shoes use
+    # ports below 1024. no-new-privileges would take it away again.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    # Docker 29 allows 1024 open files unless told otherwise, and each proxied
+    # connection takes two.
+    ulimits:
+      nofile:
+        soft: 524288
+        hard: 524288
+    # Docker keeps logs forever unless told otherwise.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  shoes-admin-data:
+  shoes-config:

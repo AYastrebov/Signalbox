@@ -23,7 +23,7 @@ frontend/      Vue 3 + TypeScript SPA (mock-first; runs without a backend)
 sidecar/       shoes-admin: axum hub, SQLite accounts, shoes supervisor, controller proxy
 deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd unit, shoes pins, tests
 schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
-tools/         release helpers (package-sidecar.sh, bake-install.sh, version and changelog checks) and gen-shoes-schema.mjs
+tools/         release helpers (package-sidecar.sh, bake-install.sh, bake-compose.sh, version and changelog checks) and gen-shoes-schema.mjs
 specs/         numbered feature specs (the source of truth for features); research/
 docs/          implementation plans (docs/superpowers/plans/)
 .github/       CI: docker-build, sidecar (test, install-script, image, publish), release
@@ -66,6 +66,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
 | shoes-admin image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
+| Compose files | `deploy/test-compose.sh` (needs Docker; on the Mac see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
 | Workflows | `actionlint` | — |
 
 Add or update tests for the code you change, even if nobody asked.
@@ -97,7 +98,7 @@ Never commit to `master` directly.
 Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package.json` and `sidecar/Cargo.toml` (`tools/check-tag-matches-package.mjs`), and `CHANGELOG.md` must have a `## [X.Y.Z]` section (it becomes the release notes). The version is also the API document's `info.version`, so the bump regenerates `schema/hub-openapi.json` (`cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`). `release.yml` verifies the tag against the owner's GitHub SSH signing keys. It then builds:
 
 - the panel bundle and the cosign-signed `shoes-panel` image;
-- the musl `shoes-admin` tarballs and a baked `install.sh`;
+- the musl `shoes-admin` tarballs, a baked `install.sh`, and the Compose files pinned to the release;
 - the cosign-signed `shoes-admin` image.
 
 To re-run a release for an existing tag, run `gh workflow run release.yml -f tag=vX.Y.Z`. Image references must be lowercase (the owner login isn't).

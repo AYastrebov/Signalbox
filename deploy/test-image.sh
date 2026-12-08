@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the shoes-admin image, run it, and check it comes up.
+# Build the shoes-admin image, run it, and check it comes up. With docker it
+# runs as deploy/compose.yaml says, and what that file promises is checked too.
 #   CONTAINER=docker (default, CI) or container (Apple's CLI, local macOS)
 #   IMAGE=<tag>       image tag to build and run (default shoes-admin:test)
 #   PINS_FILE=<path>  override deploy/shoes-pins.env (used for the bad-sha check)
@@ -8,10 +9,21 @@ set -euo pipefail
 
 CONTAINER=${CONTAINER:-docker}
 IMAGE=${IMAGE:-shoes-admin:test}
-NAME=shoes-admin-test-$$
+PROJECT=shoes-admin-test-$$
+NAME=$PROJECT
+[ "$CONTAINER" != docker ] || NAME=$PROJECT-shoes-admin-1 # what compose calls it
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
+# The shipped file, with nothing from the caller's shell or a local deploy/.env.
+compose() {
+  SHOES_ADMIN_IMAGE=$IMAGE docker compose -p "$PROJECT" --env-file /dev/null -f "$ROOT/deploy/compose.yaml" "$@"
+}
+
 cleanup() {
+  if [ "$CONTAINER" = docker ]; then
+    compose down -v >/dev/null 2>&1 || true
+    return
+  fi
   "$CONTAINER" rm -f "$NAME" >/dev/null 2>&1 || "$CONTAINER" delete -f "$NAME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -26,10 +38,10 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   "$CONTAINER" build ${build_args[@]+"${build_args[@]}"} -t "$IMAGE" -f "$ROOT/deploy/Dockerfile" "$ROOT"
 fi
 
-# 2. run detached. Docker uses host networking (CI); Apple's container gives each
+# 2. run detached. Compose uses the host network; Apple's container gives each
 # container its own routable IP instead.
 if [ "$CONTAINER" = docker ]; then
-  "$CONTAINER" run -d --name "$NAME" --network host --cap-add NET_BIND_SERVICE "$IMAGE" >/dev/null
+  compose up -d --pull never || fail "docker compose up"
   HOST=127.0.0.1
 else
   "$CONTAINER" run -d --name "$NAME" "$IMAGE" >/dev/null
@@ -37,16 +49,22 @@ else
 fi
 
 # 3. wait up to 30 s for both markers
-ok=
-for _ in $(seq 1 30); do
-  logs=$("$CONTAINER" logs "$NAME" 2>&1 || true)
-  if grep -q 'Servers ready' <<<"$logs" && grep -q 'Password:' <<<"$logs"; then ok=1; break; fi
-  sleep 1
-done
-[ -n "$ok" ] || fail "no 'Servers ready' and 'Password:' within 30s"
+wait_log() { # wait_log <text>...: all of them, in the log; sets $logs
+  local text missing
+  for _ in $(seq 1 30); do
+    logs=$("$CONTAINER" logs "$NAME" 2>&1 || true)
+    missing=
+    for text in "$@"; do grep -qF -- "$text" <<<"$logs" || missing=$text; done
+    [ -n "$missing" ] || return 0
+    sleep 1
+  done
+  fail "no '$missing' in the log within 30s"
+}
+wait_log 'Servers ready' 'Password:'
 
 # 4. fetch config.json under the panel path
-panel=$(sed -n 's/^Panel: *//p' <<<"$logs" | head -n1)
+# (No `| head`: with pipefail, closing the pipe early can fail the pipeline.)
+panel=$(sed -n '/^Panel: */{s///p;q;}' <<<"$logs")
 [ -n "$panel" ] || fail "no 'Panel:' line in logs"
 path=$(sed -E 's#^https?://[^/]+##' <<<"$panel")
 path=${path%/}
@@ -74,7 +92,8 @@ code=$(curl -sk --max-time 10 -o /tmp/index.$$ -w '%{http_code}' "https://${HOST
 [ "$code" = 200 ] || { rm -f /tmp/index.$$; fail "GET ${path}/ returned $code, want 200"; }
 index=$(cat /tmp/index.$$); rm -f /tmp/index.$$
 grep -qF "<base href=\"${path}/\">" <<<"$index" || fail "index.html lacks <base href=\"${path}/\">"
-js=$(grep -oE 'assets/[^"]+\.js' <<<"$index" | head -n1)
+js=$(grep -oE 'assets/[^"]+\.js' <<<"$index" || true)
+js=${js%%$'\n'*}
 [ -n "$js" ] || fail "index.html references no assets/*.js"
 code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://${HOST}:8443${path}/${js}") || fail "curl ${js} failed"
 [ "$code" = 200 ] || fail "GET ${path}/${js} returned $code, want 200"
@@ -107,5 +126,31 @@ for f in LICENSE THIRD_PARTY_NOTICES.md; do
 done
 "$CONTAINER" exec "$NAME" sh -c "test -d $lic/licenses && [ -n \"\$(ls -A $lic/licenses)\" ] && cat $lic/licenses/* >/dev/null" ||
   fail "$lic/licenses missing, empty or unreadable"
+
+# 8. what deploy/compose.yaml promises
+if [ "$CONTAINER" = docker ]; then
+  got=$(docker inspect "$NAME" --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.LogConfig.Config}}')
+  [ "$got" = 'true [ALL] map[max-file:3 max-size:10m]' ] || fail "read-only root, dropped capabilities, log limits: $got"
+  # shellcheck disable=SC2016 # expanded in the container
+  files=$(docker exec "$NAME" sh -c 'awk "/open files/ {print \$4}" "/proc/$(pidof shoes)/limits"')
+  [ "$files" -gt 1024 ] || fail "shoes may open only $files files"
+  docker exec "$NAME" touch /tmp/x || fail "/tmp isn't writable"
+
+  # A new container keeps the panel's path and the config, which now has a
+  # listener on a port below 1024. (`down` first: a plain recreate carries over
+  # the image's anonymous volumes, which would hide a missing named one.)
+  docker exec -i "$NAME" sh -c 'cat >/etc/shoes/panel.shoes.yaml' <<'YAML' || fail "writing panel.shoes.yaml"
+- address: "127.0.0.1:843"
+  protocol:
+    type: http
+YAML
+  compose down || fail "docker compose down"
+  compose up -d --pull never || fail "docker compose up, again"
+  wait_log '127.0.0.1:843' 'Servers ready'
+  ! grep -qF 'shoes-admin initialized' <<<"$logs" || fail "a new container started over"
+  body=$(curl -sk --max-time 10 "https://${HOST}:8443${path}/config.json") || fail "curl failed after starting again"
+  [ "$body" = '{"mode":"hub"}' ] || fail "unexpected config.json after starting again: $body"
+  curl -s --max-time 10 -o /dev/null -p -x http://127.0.0.1:843 "https://${HOST}:8443/" -k || fail "the listener on port 843 doesn't proxy"
+fi
 
 echo "PASS: ${IMAGE} serves ${path}/ (index, ${js}) and config.json as uid ${uid}, with shoes' licences"
