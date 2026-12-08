@@ -365,8 +365,8 @@ impl Pipeline {
         let _ = self.submit(work).await;
     }
 
-    /// The users' ends of the names of the listeners shoes runs for single
-    /// users ([`user_listeners::suffixes`]).
+    /// The names of the listeners shoes runs for single users
+    /// ([`user_listeners::copy_names`]).
     pub fn user_listeners(&self) -> watch::Receiver<HashSet<String>> {
         self.inner.user_listeners.subscribe()
     }
@@ -495,7 +495,7 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
 
 /// See [`user_listeners::port_clashes`].
 fn port_clashes(full: &[ManagedEntry], custom: &str, main: &str) -> Vec<Problem> {
-    if user_listeners::suffixes(full).is_empty() {
+    if user_listeners::copy_names(full).is_empty() {
         return Vec::new();
     }
     let mut others = yaml_items(custom);
@@ -698,7 +698,7 @@ impl Inner {
 
     /// shoes runs `rows`.
     fn runs(&self, rows: &[ManagedEntry]) {
-        let now = user_listeners::suffixes(rows);
+        let now = user_listeners::copy_names(rows);
         self.user_listeners.send_if_modified(|was| {
             let changed = *was != now;
             *was = now;

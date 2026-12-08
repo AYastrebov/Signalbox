@@ -613,7 +613,7 @@ fn names(c: &Ctx) -> Vec<String> {
     disk(c)
         .lines()
         .filter_map(|l| l.trim_start_matches("- ").strip_prefix("name: "))
-        .map(str::to_owned)
+        .map(|name| name.trim_matches('"').to_owned())
         .collect()
 }
 
@@ -839,44 +839,30 @@ async fn a_users_password_is_only_in_their_link() {
     c.shutdown().await;
 }
 
-/// A controller with `open` connections: (id, the listener's name).
+/// A controller with `open` tunnels: (id, the listener's name).
 async fn controller(
     open: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
 ) -> std::net::SocketAddr {
     use axum::extract::Path;
-    use axum::routing::{delete, get};
+    use axum::routing::delete;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = l.local_addr().unwrap();
-    let list = open.clone();
-    let app = axum::Router::new()
-        .route(
-            "/connections",
-            get(move || async move {
-                let open = list.lock().unwrap();
-                let row = |(id, name): &(String, String)| json!({ "id": id, "metadata": { "inboundName": name } });
-                let rows: Vec<Value> = open.iter().map(row).collect();
-                axum::Json(json!({ "connections": rows }))
-            }),
-        )
-        .route(
-            "/connections/{id}",
-            delete(move |Path(id): Path<String>| async move {
-                open.lock().unwrap().retain(|(i, _)| *i != id);
-                StatusCode::NO_CONTENT
-            }),
-        );
+    let end = async move |Path(name): Path<String>| {
+        open.lock().unwrap().retain(|(_, n)| *n != name);
+        StatusCode::NO_CONTENT
+    };
+    let app = axum::Router::new().route("/inbounds/{name}/connections", delete(end));
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     at
 }
 
 #[tokio::test]
-async fn the_connections_of_who_is_cut_off_are_closed() {
+async fn the_connections_of_who_is_cut_off_are_ended() {
     let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let c = common::ctx_with(false, controller(open.clone()).await).await;
     let timing = shoes_admin::cutoff::Timing {
-        fast: Duration::from_millis(20),
-        slow: Duration::from_millis(40),
-        drain: Duration::from_secs(60),
+        again: Duration::from_millis(200),
+        ..Default::default()
     };
     tokio::spawn(shoes_admin::cutoff::keep_out(
         c.pipeline.user_listeners(),
@@ -884,7 +870,7 @@ async fn the_connections_of_who_is_cut_off_are_closed() {
         timing,
     ));
     let t = login(&c).await;
-    let rev = shadowsocks(&c, &t, "edge", 0).await;
+    let rev = shadowsocks(&c, &t, "edge 1/2", 0).await;
     let rev = edit(&c, &t, share_with(1, 30000, 30009), rev).await;
     let anna = add(&c, &t, "Anna").await;
     add(&c, &t, "Boris").await;
@@ -894,25 +880,32 @@ async fn the_connections_of_who_is_cut_off_are_closed() {
         let mut open = open.lock().unwrap();
         open.extend(ids.iter().map(|(i, n)| (i.to_string(), n.to_string())));
     };
-    let left = async || {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let open = open.lock().unwrap();
-        open.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>()
+    let left = async |want: &[&str]| {
+        let mut ids = Vec::new();
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let open = open.lock().unwrap();
+            ids = open.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>();
+            if ids == want {
+                return;
+            }
+        }
+        panic!("{ids:?} instead of {want:?}");
     };
-    connect(&[("a1", &a), ("a2", &a), ("b1", &b), ("x", "edge")]);
-    assert_eq!(left().await.len(), 4);
+    connect(&[("a1", &a), ("a2", &a), ("b1", &b), ("x", "edge 1/2")]);
+    left(&["a1", "a2", "b1", "x"]).await;
 
     let (_, anna) = change(&c, &t, &anna, json!({ "enabled": false })).await;
     done(&c, &t).await;
-    assert_eq!(left().await, ["b1", "x"]);
-    // The next stream of a tunnel that is still up.
+    left(&["b1", "x"]).await;
+    // Accepted late, by a shoes that was slow to reload.
     connect(&[("a3", &a)]);
-    assert_eq!(left().await, ["b1", "x"]);
+    left(&["b1", "x"]).await;
     // Let in again.
     change(&c, &t, &anna, json!({ "enabled": true })).await;
     done(&c, &t).await;
     connect(&[("a4", &a)]);
-    assert_eq!(left().await, ["b1", "x", "a4"]);
+    left(&["b1", "x", "a4"]).await;
 
     // A new name for the listener cuts nobody off; new keys do.
     let (_, v) = send(&c, &t, get(ENTRIES)).await;
@@ -920,13 +913,13 @@ async fn the_connections_of_who_is_cut_off_are_closed() {
     entry["name"] = "renamed".into();
     let body = json!({ "entry": entry }).to_string();
     let rev = edit(&c, &t, put("/abc123/api/v1/entries/1", &body), rev).await;
-    assert_eq!(left().await, ["b1", "x", "a4"]);
+    left(&["b1", "x", "a4"]).await;
     let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
     send(&c, &t, post(at, "")).await;
     done(&c, &t).await;
-    assert_eq!(left().await, ["b1", "x"]);
+    left(&["b1", "x"]).await;
     // Nor is anyone on the listener once it isn't shared.
     edit(&c, &t, sharing(false, &[]), rev).await;
-    assert_eq!(left().await, ["x"]);
+    left(&["x"]).await;
     c.shutdown().await;
 }
