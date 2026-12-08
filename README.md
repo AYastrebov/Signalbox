@@ -68,12 +68,18 @@ cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
 
 ### Docker Compose
 
+On a Linux server with Docker and its Compose plugin, put the release's `compose.yaml` in a folder of its own and start it (releases have the file from 0.4.3 on; until then it's `deploy/compose.yaml` in this repository):
+
 ```bash
-docker compose -f deploy/docker-compose.yml up -d
-docker compose -f deploy/docker-compose.yml logs shoes-admin
+mkdir shoes-panel && cd shoes-panel
+curl -fsSLO https://github.com/AYastrebov/shoes-panel/releases/latest/download/compose.yaml
+docker compose up -d
+docker compose logs shoes-admin
 ```
 
-The first start creates the config and the admin account. Look for this block in the log; the password is shown once:
+While the repository is private, download with `gh release download -R AYastrebov/shoes-panel -p compose.yaml`, and first run `docker login ghcr.io` with a token that has `read:packages`.
+
+The first start creates the config and the admin account. Look for this block in the log:
 
 ```
 shoes-admin initialized.
@@ -83,21 +89,58 @@ Password: <20 characters>          (shown once)
 TLS SHA-256 fingerprint: <fingerprint>
 ```
 
-The compose file uses host networking, so shoes can bind whatever listener ports you configure. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`, signed with cosign). Compose uses `:latest`, the newest stable release; to pin a version, set `SHOES_ADMIN_IMAGE`:
+It stays in the container's log, so change the password after signing in. If it's lost, `docker compose exec shoes-admin shoes-admin reset-password` makes a new one.
+
+The container uses the host's network, so a listener you add is reachable at once; let its port and the panel's (TCP 8443) through your firewall. It runs as an unprivileged user with a read-only filesystem, and may do nothing special but open ports below 1024. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`, signed with cosign).
+
+**Settings** go in a `.env` file beside `compose.yaml`; [`env.example`](deploy/env.example) lists them. Anything else goes in a `compose.override.yaml`, which Compose reads on its own.
+
+**Upgrade.** A release's `compose.yaml` is pinned to that release. Set the new one in `.env` (`SHOES_ADMIN_VERSION=0.4.4`), or download the new file, then:
 
 ```bash
-SHOES_ADMIN_IMAGE=ghcr.io/ayastrebov/shoes-admin:0.4.2 docker compose -f deploy/docker-compose.yml up -d
+docker compose pull && docker compose up -d
 ```
 
-The data and config live in two named volumes. To use host folders instead, the container runs as uid and gid 65532, so the folders must belong to that user or `init` can't write to them:
+This restarts shoes, which cuts off its clients for a moment. Coming from 0.4.2 or older, put `COMPOSE_PROJECT_NAME=deploy` in `.env` before the first start with the new file, or the panel starts empty: the volumes used to be named after the `deploy` folder.
+
+**Back up.** The archive holds every key and password, so keep it safe:
+
+```bash
+docker compose stop
+docker run --rm -v shoes-panel_shoes-admin-data:/data:ro -v shoes-panel_shoes-config:/config:ro -v "$PWD":/backup \
+  alpine sh -c 'umask 077; tar -czf /backup/shoes-panel.tar.gz /data /config'
+docker compose start
+```
+
+To restore it on a new server, with `compose.yaml` and the archive in the folder:
+
+```bash
+docker compose create
+docker run --rm -v shoes-panel_shoes-admin-data:/data -v shoes-panel_shoes-config:/config -v "$PWD":/backup:ro \
+  alpine tar -xzf /backup/shoes-panel.tar.gz -C /
+docker compose up -d
+```
+
+**Remove.** `docker compose down` keeps the data; `docker compose down -v` deletes it.
+
+**Host folders instead of volumes.** The container's user, uid and gid 65532, must own them:
 
 ```bash
 sudo install -d -m 0700 -o 65532 -g 65532 /srv/shoes-admin/data /srv/shoes-admin/config
-# or, for folders that already exist:
-sudo chown -R 65532:65532 /srv/shoes-admin/data /srv/shoes-admin/config
 ```
 
-Then mount them in place of the volumes (`/srv/shoes-admin/data:/var/lib/shoes-admin` and `/srv/shoes-admin/config:/etc/shoes`; add `:Z` to each under SELinux). The compose file has the same lines commented out.
+```yaml
+# compose.override.yaml (with SELinux, add :Z to each line)
+services:
+  shoes-admin:
+    volumes:
+      - /srv/shoes-admin/data:/var/lib/shoes-admin
+      - /srv/shoes-admin/config:/etc/shoes
+```
+
+**Docker Desktop.** To try the panel there, add [`compose.bridge.yaml`](deploy/compose.bridge.yaml) and put `COMPOSE_FILE=compose.yaml:compose.bridge.yaml` in `.env`. The panel is then at `https://localhost:8443/<random-path>/`, and only listeners on ports 20000 to 20009 are reachable.
+
+**From a checkout,** in `deploy/`: `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
 
 ### Bare install (systemd)
 
