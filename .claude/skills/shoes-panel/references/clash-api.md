@@ -80,7 +80,8 @@ Every error is JSON `{"message": "..."}`.
 | GET | `/providers/proxies`, `/providers/rules` | `{"providers":{}}` |
 | GET | `/connections` | `ConnectionsResponse` snapshot |
 | DELETE | `/connections` | 204, closes all |
-| DELETE | `/connections/:id` | 204, **even for an unknown id** |
+| DELETE | `/connections/:id` | 204, **even for an unknown id**. Ends that flow, not the tunnel it is in (AnyTLS, h2mux) |
+| DELETE | `/inbounds/:name/connections` | the fork's (from panel-0.3.8-3); 404 upstream. 204, even for an unknown name: ends all that the listener accepted, tunnels included, before a reload that removed it too. Only the hub calls it |
 | GET (WS or NDJSON) | `/traffic`, `/memory`, `/connections`, `/logs` | see Streams |
 
 There is no `/metrics`, no reload endpoint and no config write.

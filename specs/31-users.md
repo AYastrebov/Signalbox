@@ -38,7 +38,7 @@ An operator who shares a server with other people can give each of them their ow
 | Scopes tell users apart on a shared port, "including inherited rules" | Only when each target has its own `override_rules`; an inheriting target reports `root` | A shared placement writes the listener's rules on every target |
 | A WebSocket target's scope names the user | The scope is the target's position, which shifts when a user is removed, while the totals under it carry on | A removed user's position is kept as a blocked target and never given to someone else while shoes runs |
 | Credentials are `HMAC(user_secret, template_id)` formatted as a UUID | shoes refuses a UUID that isn't version 4 | The derivation sets the version and variant bits |
-| Disable a user by removing their entry and applying | Their open TCP connections keep running, for up to `reload_grace_secs` | Disabling also closes their connections through the controller |
+| Disable a user by removing their entry and applying | Their open TCP connections keep running, for up to `reload_grace_secs` | Disabling also ends their connections through the controller |
 | Every reload restarts QUIC services | Also: every reload cancels all older TCP connections once the grace runs out, 300 s by default | The hub sets `reload_grace_secs` to 24 hours unless the operator set it. Hysteria2 and TUIC users still drop on each change, and the panel says so |
 
 ## Model
@@ -65,8 +65,7 @@ An operator who shares a server with other people can give each of them their ow
   - A hand edit of `panel.shoes.yaml` can't be imported while a listener is shared: the file holds the users' access, which would become the operator's text. It can be overwritten.
 - **Batching:** user changes mark the config dirty and apply once after a quiet 3 s (24 §4), so adding ten users is one reload.
 - **Reload grace:** when the first template is made, the hub offers to set `global_settings.reload_grace_secs` to 86400 and says why; it never overrides a value the operator wrote.
-- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /connections/<id>` for every open connection whose listener's name ends as no running copy's does, again and again for as long as shoes can keep an old tunnel (`cutoff.rs`). A peer's connections end with the peer. It isn't batched.
-- **What this can't end:** a tunnel that carries many connections (AnyTLS, or h2mux in VLESS, Trojan and Shadowsocks clients). The controller closes a connection, not the tunnel, so someone cut off who keeps a tunnel open can make short requests on it until `reload_grace_secs` runs out. See [Before the release](#before-the-release).
+- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /inbounds/<name>/connections` for every copy whose name's end no running copy has (`cutoff.rs`). That ends everything shoes accepted under that name, tunnels that carry many connections (AnyTLS, h2mux) included. The hub remembers a copy's former names for as long as shoes can keep a tunnel of theirs, since renaming the listener cuts nobody off. A peer's connections end with the peer. It isn't batched.
 - **When a user change can't be applied** (a hand edit, shoes refuses the file), the change stands and the page says it isn't running yet. The next apply of any kind carries it, and the minute's check tries again, but not a file shoes has just refused.
 - **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year.
 - **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6).
@@ -120,16 +119,14 @@ Each stage is its own PR and can ship alone.
 ### Stage 1b
 
 1. **Copies** (`sidecar/src/user_listeners.rs`, migration 8): `placement` says how an entry is shared or why it can't be; the credential table; `copies` renders a row's; slots and their ports. An apply in which a copy would take another listener's port is refused, in the panel's words.
-2. **Cutting off** (`sidecar/src/cutoff.rs`): the pipeline publishes the names of the copies that run; whoever leaves that set has their connections closed.
+2. **Cutting off** (`sidecar/src/cutoff.rs`): the pipeline publishes the names of the copies that run; whoever leaves that set has their connections ended.
 3. **Service and routes:** `ports` in `POST /entries/{id}/users`; `access` in `/users`; a user's link from `POST /entries/{id}/share` with `user`. A shared listener can't be edited into one that isn't shared the same way, and has no link of its own. `/users` says how many people a listener has no port or address for.
 4. **MCP:** `access` in `add_user` and `update_user`.
 5. **Panel:** "Share with users…" on every listener that can be, asking for the ports and saying that the links given out before stop working; changing the ports; access in the user dialog; links on the Users page. Connections, Rules and the dashboard show the copies as the one listener they are copies of.
 
-**Checked** (2026-12-08) with real shoes and two people on shared SOCKS, AnyTLS over TLS, Hysteria2 and Shadowsocks 2022 listeners, all downloading: everyone connected with the link Share gave. Disabling one ended their downloads and refused new connections on all four, with the same links working again when they were enabled, while the other's TCP downloads went on. Narrowing, new credentials, moving the ports, stopping and deleting did what they say. The other's Hysteria2 download dropped, as expected. A short request on an AnyTLS tunnel opened before its owner was disabled still went through.
+**Checked** (2026-12-08) with real shoes and two people on shared SOCKS, AnyTLS over TLS, Hysteria2 and Shadowsocks 2022 listeners, all downloading: everyone connected with the link Share gave. Disabling one ended their downloads and refused new connections on all four, with the same links working again when they were enabled, while the other's TCP downloads went on. Narrowing, new credentials, moving the ports, stopping and deleting did what they say. The other's Hysteria2 download dropped, as expected.
 
-### Before the release
-
-A cut-off user's tunnels should end with their access. It needs a small change to shoes: ending every tunnel of one listener by its name, from the controller, which the hub then calls once instead of looking for connections. Without it, the panel and the changelog would promise more than is true for AnyTLS and h2mux clients.
+**Ending tunnels** (shoes panel-0.3.8-3, the fork's branch `feat/close-inbound-connections`): at first the hub closed the open connections by their IDs, over and over. That left a tunnel up, so someone cut off who kept an AnyTLS or h2mux one could make short requests on it until `reload_grace_secs` ran out: in the check above, such a request went through. shoes now ends all that a listener accepted, by the listener's name, and the hub asks for that once the copy is gone, then again after 1, 3, 7 seconds and so on, in case shoes was slow to reload. Checked the same way on 2026-12-08: the request on the old AnyTLS tunnel is refused, and the rest is as it was.
 
 ## Decisions
 

@@ -309,12 +309,13 @@ pub fn split_name(name: &str) -> Option<(&str, &str)> {
     (is_hex(tag, 8) && is_hex(user, 16)).then(|| (base, &name[base.len() + 1..]))
 }
 
-/// The users' ends of the names of the copies among `rows`.
-pub fn suffixes(rows: &[ManagedEntry]) -> HashSet<String> {
+/// The names of the copies among `rows`.
+pub fn copy_names(rows: &[ManagedEntry]) -> HashSet<String> {
     rows.iter()
         .filter(|r| r.enabled)
-        .filter_map(|r| split_name(r.entry.get("name")?.as_str()?))
-        .map(|(_, end)| end.to_owned())
+        .filter_map(|r| r.entry.get("name")?.as_str())
+        .filter(|name| split_name(name).is_some())
+        .map(str::to_owned)
         .collect()
 }
 
@@ -696,7 +697,9 @@ mod tests {
         let ports = r.user_ports.unwrap();
         let on = copies(&r, "t", ports, &seats);
         assert_eq!(on.len(), 1);
-        assert_eq!(suffixes(&on), HashSet::from([seat(1).suffix()]));
+        let name = on[0].entry["name"].as_str().unwrap();
+        assert!(name.ends_with(&seat(1).suffix()));
+        assert_eq!(copy_names(&on), HashSet::from([name.to_owned()]));
         r.enabled = false;
         assert!(copies(&r, "t", ports, &seats).is_empty());
     }

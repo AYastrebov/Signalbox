@@ -1,6 +1,7 @@
 //! The apply pipeline against a real shoes. Needs `SHOES_BIN` (the pinned
-//! v0.3.7); without it the test skips, like `tests/init.rs`.
+//! release); without it the test skips, like `tests/init.rs`.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -17,6 +18,7 @@ use shoes_admin::panel_config::pipeline::{
 use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
 use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
 use shoes_admin::users;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -73,12 +75,10 @@ async fn config_pipeline_with_real_shoes() {
     let main = dir.path().join("main.yaml");
     let panel = dir.path().join("panel.shoes.yaml");
     let panel_path = panel.clone();
+    let controller = SocketAddr::from(([127, 0, 0, 1], free_port()));
     std::fs::write(
         &main,
-        format!(
-            "- clash_api_address: \"127.0.0.1:{}\"\n  secret: \"e2e-secret\"\n",
-            free_port()
-        ),
+        format!("- clash_api_address: \"{controller}\"\n  secret: \"e2e-secret\"\n"),
     )
     .unwrap();
     std::fs::write(&panel, "[]\n").unwrap();
@@ -190,6 +190,41 @@ async fn config_pipeline_with_real_shoes() {
     assert!(!pipeline.status().drift);
     assert!(socks_answers(port_c), "imported listener does not answer");
     assert!(socks_answers(port_a));
+
+    // 6. What a user's listener accepted outlives it, until the hub ends it.
+    let name = "a/b c.0123456789abcdef.89abcdef";
+    let port_d = free_port();
+    let theirs = socks(port_d).replace("- ", &format!("- name: {name}\n  "));
+    let live = pipeline.status().live_revision;
+    let r = apply(&pipeline, theirs, "a user's listener", live, None).await;
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    let mut open = tokio::net::TcpStream::connect(("127.0.0.1", port_d))
+        .await
+        .unwrap();
+    open.write_all(&[5, 1, 0]).await.unwrap();
+    open.read_exact(&mut [0; 2]).await.unwrap();
+    let live = pipeline.status().live_revision;
+    let r = apply(&pipeline, socks(port_a), "cut off", live, None).await;
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    assert!(!socks_answers(port_d));
+    let mut ends = async |within| {
+        let read = open.read_u8();
+        tokio::time::timeout(Duration::from_secs(within), read).await
+    };
+    assert!(ends(1).await.is_err(), "shoes ended it by itself");
+    let (running, names) = tokio::sync::watch::channel(HashSet::from([name.to_owned()]));
+    tokio::spawn(shoes_admin::cutoff::keep_out(
+        names,
+        shoes_admin::http::Controller {
+            http: shoes_admin::http::controller_client(),
+            addr: controller,
+            secret: "e2e-secret".into(),
+        },
+        Default::default(),
+    ));
+    assert!(ends(1).await.is_err(), "it still runs");
+    running.send_replace(HashSet::new());
+    ends(5).await.expect("the hub didn't end it").unwrap_err();
 
     sup.shutdown().await;
 }
