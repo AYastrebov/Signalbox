@@ -6,9 +6,10 @@
 //! went). Sharing a listener is an entry edit like any other ([`set_shared`]).
 //! No answer here holds a key: a user's config comes from Share.
 
-use std::time::Duration;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::apply::scrub;
@@ -22,13 +23,20 @@ use crate::panel_config::pipeline::{Pipeline, Urgency};
 use crate::panel_config::{ApplyOutcome, ApplyResult, UsersApply};
 use crate::secrets::scrub_values;
 use crate::user_listeners::{Placement, copied, is_udp, placement};
-use crate::users::{self, Access, Disabled, NewFromClient, User};
+use crate::users::{self, Access, Batch, Disabled, NewFromClient, Quota, Reset, User};
 use crate::wireguard_conf::strings;
 
 const MAX_NOTE_CHARS: usize = 1000;
 
 /// How often expiries are checked, and an apply that failed is tried again.
 const CHECK_EVERY: Duration = Duration::from_secs(60);
+/// How often quotas are.
+const QUOTAS_EVERY: Duration = Duration::from_secs(10);
+
+/// As much as a browser's numbers are exact for.
+const MAX_QUOTA: u64 = 1 << 53;
+const MAX_DAYS: u32 = 3650;
+const DAY: i64 = 24 * 60 * 60;
 
 /// What a user has on a shared listener: a WireGuard key and addresses, or a
 /// port.
@@ -54,6 +62,33 @@ pub struct UserListener {
     pub has_config: bool,
 }
 
+/// How much a user may move, up and down together.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = Quota)]
+pub struct QuotaRow {
+    pub bytes: u64,
+    /// How often it starts again, at midnight UTC: weekly on Mondays, monthly
+    /// on the 1st. `null` for never.
+    #[schema(required = true)]
+    pub reset: Option<Reset>,
+    /// The bytes of it that are used.
+    pub used: u64,
+    /// When it starts again by itself, in Unix seconds; `null` for never.
+    #[schema(required = true)]
+    pub resets_at: Option<i64>,
+}
+
+impl QuotaRow {
+    fn new(q: &Quota, now: i64) -> Self {
+        QuotaRow {
+            bytes: q.bytes,
+            reset: q.reset,
+            used: q.used_at(now),
+            resets_at: q.reset.map(|r| r.cycle(now).1),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = User)]
 pub struct UserRow {
@@ -73,6 +108,9 @@ pub struct UserRow {
     /// later ones too.
     #[schema(required = true)]
     pub access: Option<Vec<u32>>,
+    /// `null` for no limit.
+    #[schema(required = true)]
+    pub quota: Option<QuotaRow>,
     pub listeners: Vec<UserListener>,
 }
 
@@ -103,15 +141,28 @@ pub struct UserList {
     pub users: Vec<UserRow>,
 }
 
+/// How much a user may move, as the operator says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+pub struct QuotaLimit {
+    /// Up and down together.
+    pub bytes: u64,
+    /// How often it starts again, at midnight UTC: weekly on Mondays, monthly
+    /// on the 1st. Without it, never.
+    pub reset: Option<Reset>,
+}
+
 /// What the operator says about a user.
 #[derive(Debug)]
 pub struct Details {
     pub name: String,
     pub note: String,
+    /// `false` turns them off until this is `true`. Someone else whose quota
+    /// is used up is off until it isn't.
     pub enabled: bool,
     pub expires_at: Option<i64>,
     /// The shared listeners (panel rows) they may use; `None` for every one.
     pub access: Option<Vec<u32>>,
+    pub quota: Option<QuotaLimit>,
 }
 
 fn unprocessable(message: &str) -> Error {
@@ -152,6 +203,7 @@ fn listener_of(r: &ManagedEntry, user: &User, access: &Access) -> Option<UserLis
 }
 
 fn row(user: User, rows: &[ManagedEntry], access: &Access) -> UserRow {
+    let now = now_secs();
     let listeners = rows
         .iter()
         .filter_map(|r| listener_of(r, &user, access))
@@ -171,6 +223,7 @@ fn row(user: User, rows: &[ManagedEntry], access: &Access) -> UserRow {
         expires_at: user.expires_at,
         created_at: user.created_at,
         access: narrowed,
+        quota: user.quota.map(|q| QuotaRow::new(&q, now)),
         listeners,
     }
 }
@@ -243,6 +296,9 @@ fn check(d: &Details, now: i64) -> Result<(String, String), Error> {
     if d.enabled && d.expires_at.is_some_and(|at| at <= now) {
         return Err(unprocessable("The expiry has passed: give a later one"));
     }
+    if d.quota.is_some_and(|q| q.bytes == 0 || q.bytes > MAX_QUOTA) {
+        return Err(unprocessable("The quota must be from 1 byte to 8 PiB"));
+    }
     Ok((name, note.to_owned()))
 }
 
@@ -253,6 +309,21 @@ async fn audit(hub: Hub<'_>, actor: &str, action: &str, name: &str) {
     if let Err(e) = accounts::audit(hub.db, actor, action, name, now_secs()).await {
         eprintln!("audit write failed for {action}: {e:#}");
     }
+}
+
+/// The quota `limit`, with what was used of `old`.
+fn quota(limit: QuotaLimit, old: Option<&Quota>, now: i64) -> Quota {
+    Quota {
+        bytes: limit.bytes,
+        reset: limit.reset,
+        used: old.map_or(0, |q| q.used),
+        since: old.map_or(now, |q| q.since),
+    }
+}
+
+/// Why someone is off whom the operator lets in.
+fn still_off(user: &User, now: i64) -> Option<Disabled> {
+    user.is_over(now).then_some(Disabled::Quota)
 }
 
 /// Adds a user.
@@ -268,6 +339,7 @@ pub async fn add(hub: Hub<'_>, actor: &str, details: Details) -> Result<UserRow,
         expires_at: details.expires_at,
         created_at: now,
         access: marks(details.access.as_deref(), &rows)?,
+        quota: details.quota.map(|q| quota(q, None, now)),
     };
     let id = user.id.clone();
     if !users::add(hub.db, user).await? {
@@ -286,28 +358,31 @@ pub async fn update(
     id: &str,
     details: Details,
 ) -> Result<UserRow, Error> {
-    let (name, note) = check(&details, now_secs())?;
+    let now = now_secs();
+    let (name, note) = check(&details, now)?;
     let old = users::get(hub.db, id).await?.ok_or(Error::NotFound)?;
     let rows = live_rows(hub).await?;
     let access = marks(details.access.as_deref(), &rows)?;
-    let disabled = match (details.enabled, old.disabled) {
-        (true, _) => None,
-        (false, Some(why)) => Some(why),
-        (false, None) => Some(Disabled::Admin),
-    };
-    let user = User {
+    let mut user = User {
         name: name.clone(),
         note,
-        disabled,
         expires_at: details.expires_at,
         access: access.clone(),
+        quota: details.quota.map(|q| quota(q, old.quota.as_ref(), now)),
         ..old.clone()
     };
+    user.disabled = match (details.enabled, old.disabled) {
+        (true, _) => still_off(&user, now),
+        (false, Some(Disabled::Expired)) => Some(Disabled::Expired),
+        (false, _) => Some(Disabled::Admin),
+    };
+    let disabled = user.disabled;
     if !users::update(hub.db, user).await? {
         return Err(unprocessable(NAME_TAKEN));
     }
     let action = match (old.disabled, disabled) {
-        (None, Some(_)) => "user_disabled",
+        (None | Some(Disabled::Quota), Some(Disabled::Admin)) => "user_disabled",
+        (None, Some(_)) => "user_over_quota",
         (Some(_), None) => "user_enabled",
         _ => "user_updated",
     };
@@ -317,7 +392,7 @@ pub async fn update(
     };
     let mut shared = rows.iter().filter_map(|r| r.users.as_ref());
     let loses = shared.any(|m| has(&old.access, m) && !has(&access, m));
-    if action == "user_disabled" || loses {
+    if (old.disabled.is_none() && disabled.is_some()) || loses {
         // Cutting someone off doesn't wait for others' changes.
         hub.pipeline.sync_users(Urgency::Now);
     } else if action == "user_enabled" || old.access != access {
@@ -344,6 +419,115 @@ pub async fn delete(hub: Hub<'_>, actor: &str, id: &str) -> Result<(), Error> {
     audit(hub, actor, "user_deleted", &user.name).await;
     hub.pipeline.sync_users(Urgency::Now);
     Ok(())
+}
+
+/// What to do to several users.
+#[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum BulkChange {
+    /// Moves the expiry of those who have one; of someone expired, from now.
+    AddDays {
+        days: u32,
+    },
+    /// Raises the quota of those who have one, for good.
+    AddQuota {
+        bytes: u64,
+    },
+    /// Starts the quota again of those who have one.
+    RestartQuota,
+    Delete,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct BulkResult {
+    /// How many users it changed.
+    pub changed: usize,
+}
+
+/// `user` after `change`, and what that is in the audit log; `None` if it
+/// doesn't change them.
+fn after(user: &User, change: BulkChange, now: i64) -> Option<(User, &'static str)> {
+    let mut new = user.clone();
+    let (action, lifted) = match change {
+        BulkChange::AddDays { days } => {
+            let from = new.expires_at?.max(now);
+            new.expires_at = Some(from + i64::from(days) * DAY);
+            ("user_updated", Disabled::Expired)
+        }
+        BulkChange::AddQuota { bytes } => {
+            let q = new.quota.as_mut()?;
+            q.bytes = q.bytes.saturating_add(bytes).min(MAX_QUOTA);
+            ("user_updated", Disabled::Quota)
+        }
+        BulkChange::RestartQuota => {
+            let q = new.quota.as_mut()?;
+            (q.used, q.since) = (0, now);
+            ("user_quota_restarted", Disabled::Quota)
+        }
+        BulkChange::Delete => return Some((new, "user_deleted")),
+    };
+    if new.disabled == Some(lifted) {
+        new.disabled = still_off(&new, now);
+    }
+    Some((new, action))
+}
+
+/// Does `change` to the users `ids`, or to none of them.
+pub async fn change_all(
+    hub: Hub<'_>,
+    actor: &str,
+    ids: &[String],
+    change: BulkChange,
+) -> Result<BulkResult, Error> {
+    match change {
+        BulkChange::AddDays { days } if days == 0 || days > MAX_DAYS => {
+            return Err(unprocessable("Add from 1 to 3650 days"));
+        }
+        BulkChange::AddQuota { bytes } if bytes == 0 || bytes > MAX_QUOTA => {
+            return Err(unprocessable("Add from 1 byte to 8 PiB"));
+        }
+        _ => {}
+    }
+    let now = now_secs();
+    let ids: HashSet<&String> = ids.iter().collect();
+    let mut chosen = users::all(hub.db).await?;
+    chosen.retain(|u| ids.contains(&u.id));
+    if chosen.len() < ids.len() {
+        return Err(Error::NotFound);
+    }
+    let mut batch = Batch::default();
+    let mut audits = Vec::new();
+    let mut let_in = false;
+    for old in &chosen {
+        let Some((user, action)) = after(old, change, now) else {
+            continue;
+        };
+        let_in |= old.disabled.is_some() && user.disabled.is_none();
+        audits.push((action, user.name.clone()));
+        match change {
+            BulkChange::Delete => {
+                batch.gone.push(user.id);
+                continue;
+            }
+            BulkChange::RestartQuota => batch.restarted.push(user.id.clone()),
+            _ => {}
+        }
+        batch.changed.push(user);
+    }
+    let deletes = !batch.gone.is_empty();
+    users::update_all(hub.db, batch, now).await?;
+    for (action, name) in &audits {
+        audit(hub, actor, action, name).await;
+    }
+    if deletes {
+        hub.pipeline.sync_users(Urgency::Now);
+    } else if let_in {
+        users::grant_missing(hub.db, &live_rows(hub).await?).await?;
+        hub.pipeline.sync_users(Urgency::Batched);
+    }
+    Ok(BulkResult {
+        changed: audits.len(),
+    })
 }
 
 /// A change of a listener's sharing.
@@ -501,27 +685,39 @@ pub async fn set_shared(
     result
 }
 
-/// Turns off users whose time is up, and applies what isn't running yet.
-/// Never returns.
+/// Turns users off and on as their time and their quotas say, and applies
+/// what isn't running yet. Never returns.
 pub async fn keep(db: crate::db::Db, pipeline: Pipeline) {
     loop {
         check_now(&db, &pipeline).await;
-        tokio::time::sleep(CHECK_EVERY).await;
+        let checked = Instant::now();
+        while checked.elapsed() < CHECK_EVERY {
+            tokio::time::sleep(QUOTAS_EVERY).await;
+            if users::any_over(&db).await.unwrap_or(false) {
+                break;
+            }
+        }
     }
 }
 
 /// One check of [`keep`].
 pub async fn check_now(db: &crate::db::Db, pipeline: &Pipeline) {
     let now = now_secs();
-    match users::expire(db, now).await {
-        Ok(names) => {
-            for name in names {
-                if let Err(e) = accounts::audit(db, "system", "user_expired", &name, now).await {
-                    eprintln!("audit write failed for user_expired: {e:#}");
+    match users::limit(db, now).await {
+        Ok(limited) => {
+            for (action, names) in [
+                ("user_expired", limited.expired),
+                ("user_over_quota", limited.over_quota),
+                ("user_enabled", limited.back),
+            ] {
+                for name in names {
+                    if let Err(e) = accounts::audit(db, "system", action, &name, now).await {
+                        eprintln!("audit write failed for {action}: {e:#}");
+                    }
                 }
             }
         }
-        Err(e) => eprintln!("checking users' expiry: {e:#}"),
+        Err(e) => eprintln!("checking users' limits: {e:#}"),
     }
     pipeline.retry_users().await;
 }

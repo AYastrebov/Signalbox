@@ -1,5 +1,5 @@
 //! Users (spec 31): the people who use the proxy, and what each has on every
-//! listener shared with users (migrations 7 and 8): a peer of a WireGuard
+//! listener shared with users (migrations 7, 8 and 10): a peer of a WireGuard
 //! listener, or a copy of any other (`user_listeners.rs`). They aren't in
 //! config revisions; the pipeline puts them in the file it writes
 //! ([`with_users`]).
@@ -11,8 +11,8 @@ use std::collections::HashSet;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::Serialize;
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::accounts::{now_secs, random_bytes};
@@ -35,6 +35,7 @@ const UNUSED_SECS: i64 = 24 * 60 * 60;
 pub enum Disabled {
     Admin,
     Expired,
+    Quota,
 }
 
 impl Disabled {
@@ -42,6 +43,7 @@ impl Disabled {
         match self {
             Disabled::Admin => "admin",
             Disabled::Expired => "expired",
+            Disabled::Quota => "quota",
         }
     }
 
@@ -50,7 +52,94 @@ impl Disabled {
     fn parse(s: &str) -> Disabled {
         match s {
             "expired" => Disabled::Expired,
+            "quota" => Disabled::Quota,
             _ => Disabled::Admin,
+        }
+    }
+}
+
+const DAY: i64 = 24 * 60 * 60;
+
+/// How often a quota starts again: at midnight UTC, of Mondays when weekly
+/// and of the 1st when monthly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = QuotaReset)]
+pub enum Reset {
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Reset {
+    const ALL: [Reset; 3] = [Reset::Daily, Reset::Weekly, Reset::Monthly];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Reset::Daily => "daily",
+            Reset::Weekly => "weekly",
+            Reset::Monthly => "monthly",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Reset> {
+        Reset::ALL.into_iter().find(|r| r.as_str() == s)
+    }
+
+    /// When the day, week or month that `now` is in began, and when it ends.
+    pub fn cycle(self, now: i64) -> (i64, i64) {
+        let day = now.div_euclid(DAY);
+        let (first, next) = match self {
+            Reset::Daily => (day, day + 1),
+            Reset::Weekly => {
+                // Day 0 was a Thursday.
+                let monday = day - (day + 3).rem_euclid(7);
+                (monday, monday + 7)
+            }
+            Reset::Monthly => {
+                let (of_month, length) = month(day);
+                let first = day - of_month;
+                (first, first + length)
+            }
+        };
+        (first * DAY, next * DAY)
+    }
+}
+
+/// Which day of its month, from 0, the day `day` after 1970-01-01 is, and how
+/// many the month has.
+fn month(day: i64) -> (i64, i64) {
+    let (mut year, mut left) = (1970, day.max(0));
+    loop {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let february = if leap { 29 } else { 28 };
+        for length in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+            if left < length {
+                return (left, length);
+            }
+            left -= length;
+        }
+        year += 1;
+    }
+}
+
+/// How much a user may move, up and down together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quota {
+    pub bytes: u64,
+    /// `None` for never.
+    pub reset: Option<Reset>,
+    pub used: u64,
+    /// Since when `used` counts, in Unix seconds.
+    pub since: i64,
+}
+
+impl Quota {
+    /// What is used of it at `now`.
+    pub fn used_at(&self, now: i64) -> u64 {
+        match self.reset {
+            Some(r) if self.since < r.cycle(now).0 => 0,
+            _ => self.used,
         }
     }
 }
@@ -67,6 +156,17 @@ pub struct User {
     pub created_at: i64,
     /// The marks of the listeners they have; `None` for every one.
     pub access: Option<Vec<String>>,
+    /// `None` for no limit.
+    pub quota: Option<Quota>,
+}
+
+impl User {
+    /// Whether nothing of their quota is left at `now`.
+    pub fn is_over(&self, now: i64) -> bool {
+        self.quota
+            .as_ref()
+            .is_some_and(|q| q.used_at(now) >= q.bytes)
+    }
 }
 
 /// What a user has on one shared WireGuard listener. No `Debug`: it holds keys.
@@ -140,7 +240,8 @@ pub fn new_id() -> String {
     hex::encode(random_bytes(8))
 }
 
-const USER_COLS: &str = "id, name, note, disabled, expires_at, created_at, access";
+const USER_COLS: &str = "id, name, note, disabled, expires_at, created_at, access, \
+                         quota, quota_reset, quota_used, quota_since";
 
 /// Whether the user `u` has the listener `t`, in SQL.
 fn has_access(u: &str, t: &str) -> String {
@@ -164,7 +265,26 @@ fn user_from_row(r: &Row<'_>) -> rusqlite::Result<User> {
         access: r
             .get::<_, Option<String>>(6)?
             .map(|s| serde_json::from_str(&s).unwrap_or_default()),
+        quota: match r.get::<_, Option<i64>>(7)? {
+            Some(bytes) => Some(Quota {
+                bytes: bytes as u64,
+                reset: r
+                    .get::<_, Option<String>>(8)?
+                    .and_then(|s| Reset::parse(&s)),
+                used: r.get::<_, i64>(9)? as u64,
+                since: r.get(10)?,
+            }),
+            None => None,
+        },
     })
+}
+
+/// The columns of a quota, but for what is used of it.
+fn quota_columns(u: &User) -> (Option<i64>, Option<&'static str>, i64) {
+    match &u.quota {
+        Some(q) => (Some(q.bytes as i64), q.reset.map(Reset::as_str), q.since),
+        None => (None, None, 0),
+    }
 }
 
 fn access_json(u: &User) -> Option<String> {
@@ -195,9 +315,11 @@ pub async fn get(db: &Db, id: &str) -> anyhow::Result<Option<User>> {
 }
 
 fn insert(c: &Connection, u: &User) -> rusqlite::Result<bool> {
+    let (quota, reset, since) = quota_columns(u);
     let added = c.execute(
-        "INSERT OR IGNORE INTO users (id, name, note, disabled, expires_at, created_at, access, secret) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT OR IGNORE INTO users (id, name, note, disabled, expires_at, created_at, access, secret, \
+         quota, quota_reset, quota_since) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             u.id,
             u.name,
@@ -206,7 +328,10 @@ fn insert(c: &Connection, u: &User) -> rusqlite::Result<bool> {
             u.expires_at,
             u.created_at,
             access_json(u),
-            new_secret()
+            new_secret(),
+            quota,
+            reset,
+            since
         ],
     )?;
     Ok(added > 0)
@@ -217,26 +342,67 @@ pub async fn add(db: &Db, user: User) -> anyhow::Result<bool> {
     db.call(move |c| insert(c, &user)).await
 }
 
-/// Writes a user's name, note, state, expiry and access; `false` when the name is
-/// another's (or there is no such user).
-pub async fn update(db: &Db, u: User) -> anyhow::Result<bool> {
-    let changed = db
-        .call(move |c| {
-            c.execute(
-                "UPDATE OR IGNORE users SET name = ?2, note = ?3, disabled = ?4, expires_at = ?5, \
-                 access = ?6 WHERE id = ?1",
-                params![
-                    u.id,
-                    u.name,
-                    u.note,
-                    u.disabled.map(Disabled::as_str),
-                    u.expires_at,
-                    access_json(&u)
-                ],
-            )
-        })
-        .await?;
+fn write(c: &Connection, u: &User) -> rusqlite::Result<bool> {
+    let (quota, reset, since) = quota_columns(u);
+    // What is used of a quota is counted meanwhile (`spend`), so it isn't
+    // written; a new quota has none used.
+    let changed = c.execute(
+        "UPDATE OR IGNORE users SET name = ?2, note = ?3, disabled = ?4, expires_at = ?5, \
+         access = ?6, quota = ?7, quota_reset = ?8, \
+         quota_used = CASE WHEN quota IS NULL THEN 0 ELSE quota_used END, \
+         quota_since = CASE WHEN quota IS NULL THEN ?9 ELSE quota_since END \
+         WHERE id = ?1",
+        params![
+            u.id,
+            u.name,
+            u.note,
+            u.disabled.map(Disabled::as_str),
+            u.expires_at,
+            access_json(u),
+            quota,
+            reset,
+            since
+        ],
+    )?;
     Ok(changed > 0)
+}
+
+/// Writes a user's name, note, state, expiry, access and quota; `false` when
+/// the name is another's (or there is no such user).
+pub async fn update(db: &Db, u: User) -> anyhow::Result<bool> {
+    db.call(move |c| write(c, &u)).await
+}
+
+/// What [`update_all`] does to several users at once.
+#[derive(Debug, Default)]
+pub struct Batch {
+    /// Written as [`update`] does.
+    pub changed: Vec<User>,
+    /// The ids of those of them whose quota starts again.
+    pub restarted: Vec<String>,
+    /// The ids of those to delete.
+    pub gone: Vec<String>,
+}
+
+/// All of it, or none.
+pub async fn update_all(db: &Db, batch: Batch, now: i64) -> anyhow::Result<()> {
+    db.call(move |c| {
+        let tx = c.transaction()?;
+        for u in &batch.changed {
+            write(&tx, u)?;
+        }
+        for id in &batch.restarted {
+            tx.execute(
+                "UPDATE users SET quota_used = 0, quota_since = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
+        }
+        for id in &batch.gone {
+            remove(&tx, id)?;
+        }
+        tx.commit()
+    })
+    .await
 }
 
 /// Remembers `user`'s keys as ones that must not come back.
@@ -248,15 +414,52 @@ fn revoke(c: &Connection, user: &str) -> rusqlite::Result<usize> {
     )
 }
 
+fn remove(c: &Connection, id: &str) -> rusqlite::Result<bool> {
+    revoke(c, id)?;
+    Ok(c.execute("DELETE FROM users WHERE id = ?1", [id])? > 0)
+}
+
 /// Deletes a user and revokes their keys; `false` when there is none.
 pub async fn delete(db: &Db, id: &str) -> anyhow::Result<bool> {
     let id = id.to_owned();
     db.call(move |c| {
         let tx = c.transaction()?;
-        revoke(&tx, &id)?;
-        let gone = tx.execute("DELETE FROM users WHERE id = ?1", [&id])?;
+        let gone = remove(&tx, &id)?;
         tx.commit()?;
-        Ok(gone > 0)
+        Ok(gone)
+    })
+    .await
+}
+
+/// Starts the quotas again whose day, week or month is over.
+pub fn start_cycles(c: &Connection, now: i64) -> rusqlite::Result<()> {
+    for reset in Reset::ALL {
+        c.execute(
+            "UPDATE users SET quota_used = 0, quota_since = ?2 \
+             WHERE quota_reset = ?1 AND quota_since < ?2",
+            params![reset.as_str(), reset.cycle(now).0],
+        )?;
+    }
+    Ok(())
+}
+
+/// Takes `bytes` off what is left of a user's quota, if they have one.
+pub fn spend(c: &Connection, id: &str, bytes: u64) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE users SET quota_used = quota_used + ?2 WHERE id = ?1 AND quota IS NOT NULL",
+        params![id, bytes as i64],
+    )?;
+    Ok(())
+}
+
+/// Whether anyone is on whose quota is used up.
+pub async fn any_over(db: &Db) -> anyhow::Result<bool> {
+    db.call(|c| {
+        c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE disabled IS NULL AND quota_used >= quota)",
+            [],
+            |r| r.get(0),
+        )
     })
     .await
 }
@@ -488,6 +691,7 @@ pub async fn add_from_clients(
                 expires_at: None,
                 created_at: now_secs(),
                 access: None,
+                quota: None,
             };
             let mut n = 2;
             while !insert(&tx, &user)? {
@@ -522,15 +726,45 @@ pub async fn forget(db: &Db, ids: Vec<String>) -> anyhow::Result<()> {
     .await
 }
 
-/// Turns off the users whose time is up; their names.
-pub async fn expire(db: &Db, now: i64) -> anyhow::Result<Vec<String>> {
+/// The names of the users whom [`limit`] turned off or on.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Limited {
+    pub expired: Vec<String>,
+    pub over_quota: Vec<String>,
+    pub back: Vec<String>,
+}
+
+/// Turns off the users whose time is up or whose quota is used up, and on
+/// those whose quota isn't any more.
+pub async fn limit(db: &Db, now: i64) -> anyhow::Result<Limited> {
     db.call(move |c| {
-        c.prepare(
-            "UPDATE users SET disabled = 'expired' \
-             WHERE disabled IS NULL AND expires_at <= ?1 RETURNING name",
-        )?
-        .query_map([now], |r| r.get(0))?
-        .collect()
+        let tx = c.transaction()?;
+        start_cycles(&tx, now)?;
+        let names = |sql: &str, p: &[&dyn ToSql]| -> rusqlite::Result<Vec<String>> {
+            tx.prepare(sql)?.query_map(p, |r| r.get(0))?.collect()
+        };
+        // Whoever's time is up too stays off for that.
+        let expired = names(
+            "UPDATE users SET disabled = 'expired' WHERE expires_at <= ?1 \
+             AND (disabled IS NULL OR disabled = 'quota') RETURNING name",
+            &[&now],
+        )?;
+        let back = names(
+            "UPDATE users SET disabled = NULL WHERE disabled = 'quota' \
+             AND (quota IS NULL OR quota_used < quota) RETURNING name",
+            &[],
+        )?;
+        let over_quota = names(
+            "UPDATE users SET disabled = 'quota' WHERE disabled IS NULL \
+             AND quota_used >= quota RETURNING name",
+            &[],
+        )?;
+        tx.commit()?;
+        Ok(Limited {
+            expired,
+            over_quota,
+            back,
+        })
     })
     .await
 }
@@ -766,6 +1000,7 @@ mod tests {
             expires_at: None,
             created_at: 1,
             access: None,
+            quota: None,
         }
     }
 
@@ -910,10 +1145,136 @@ mod tests {
             };
             add(&db, u).await.unwrap();
         }
-        assert_eq!(expire(&db, 10).await.unwrap(), ["past"]);
-        assert!(expire(&db, 11).await.unwrap().is_empty());
+        assert_eq!(limit(&db, 10).await.unwrap().expired, ["past"]);
+        assert_eq!(limit(&db, 11).await.unwrap(), Limited::default());
         let past = all(&db).await.unwrap().remove(0);
         assert_eq!(past.disabled, Some(Disabled::Expired));
+    }
+
+    /// Noon of 2026-12-08, a Tuesday.
+    const NOON: i64 = 1_796_731_200;
+
+    #[test]
+    fn cycles_begin_at_midnight() {
+        let midnight = NOON - DAY / 2;
+        let cycle = |r: Reset, now| r.cycle(now);
+        assert_eq!(cycle(Reset::Daily, NOON), (midnight, midnight + DAY));
+        assert_eq!(cycle(Reset::Daily, midnight), (midnight, midnight + DAY));
+        assert_eq!(cycle(Reset::Daily, midnight - 1).1, midnight);
+        let monday = midnight - DAY;
+        for now in [monday, NOON, monday + 7 * DAY - 1] {
+            assert_eq!(cycle(Reset::Weekly, now), (monday, monday + 7 * DAY));
+        }
+        let first = midnight - 7 * DAY;
+        for now in [first, NOON, first + 31 * DAY - 1] {
+            assert_eq!(cycle(Reset::Monthly, now), (first, first + 31 * DAY));
+        }
+        // 2028-02-29, 2100-02-28 and 2000-02-29, all at noon.
+        for (now, days) in [(1_835_438_400, 29), (4_107_499_200, 28), (951_825_600, 29)] {
+            let (began, ends) = cycle(Reset::Monthly, now);
+            assert_eq!((ends - began) / DAY, days);
+            assert_eq!(ends - now, DAY / 2);
+        }
+    }
+
+    fn with_quota(name: &str, bytes: u64, reset: Option<Reset>) -> User {
+        let (used, since) = (0, NOON);
+        User {
+            quota: Some(Quota {
+                bytes,
+                reset,
+                used,
+                since,
+            }),
+            ..user(name)
+        }
+    }
+
+    async fn move_bytes(db: &Db, user: &User, bytes: u64) {
+        let id = user.id.clone();
+        db.call(move |c| spend(c, &id, bytes)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_used_up_quota_turns_off_until_the_next_cycle() {
+        let db = Db::open_in_memory().unwrap();
+        let daily = with_quota("daily", 100, Some(Reset::Daily));
+        let once = with_quota("once", 100, None);
+        let off = User {
+            disabled: Some(Disabled::Admin),
+            ..with_quota("off", 100, Some(Reset::Daily))
+        };
+        let ending = User {
+            expires_at: Some(NOON + 60),
+            ..with_quota("ending", 100, Some(Reset::Daily))
+        };
+        let free = user("free");
+        let everyone = [&daily, &once, &off, &ending, &free];
+        for u in everyone {
+            assert!(add(&db, u.clone()).await.unwrap());
+            move_bytes(&db, u, 99).await;
+        }
+        assert_eq!(limit(&db, NOON).await.unwrap(), Limited::default());
+        assert!(!any_over(&db).await.unwrap());
+        for u in everyone {
+            move_bytes(&db, u, 1).await;
+        }
+        assert!(any_over(&db).await.unwrap());
+        let over = limit(&db, NOON).await.unwrap();
+        assert_eq!(over.over_quota, ["daily", "once", "ending"]);
+        assert!(!any_over(&db).await.unwrap());
+        assert_eq!(limit(&db, NOON + 1).await.unwrap(), Limited::default());
+        assert!(all(&db).await.unwrap()[0].is_over(NOON));
+        assert!(!all(&db).await.unwrap()[0].is_over(NOON + DAY));
+
+        // The next day.
+        let next = limit(&db, NOON + DAY).await.unwrap();
+        assert_eq!(next.back, ["daily"]);
+        assert_eq!(next.expired, ["ending"]);
+        assert!(next.over_quota.is_empty());
+        let now: Vec<_> = all(&db).await.unwrap();
+        let disabled: Vec<_> = now.iter().map(|u| u.disabled).collect();
+        let (admin, quota, expired) = (Disabled::Admin, Disabled::Quota, Disabled::Expired);
+        let want = [None, Some(quota), Some(admin), Some(expired), None];
+        assert_eq!(disabled, want);
+        assert_eq!(now[0].quota.as_ref().unwrap().used, 0);
+        assert_eq!(now[0].quota.as_ref().unwrap().since, NOON + DAY / 2);
+        assert_eq!(now[1].quota.as_ref().unwrap().used, 100);
+    }
+
+    #[tokio::test]
+    async fn changing_a_quota_keeps_what_is_used_of_it() {
+        let db = Db::open_in_memory().unwrap();
+        let u = with_quota("u", 100, None);
+        add(&db, u.clone()).await.unwrap();
+        move_bytes(&db, &u, 70).await;
+        let of = async || get(&db, &u.id).await.unwrap().unwrap().quota;
+        // Read before the 70 were counted.
+        let more = with_quota("u", 200, None).quota;
+        let changed = User {
+            quota: more,
+            ..u.clone()
+        };
+        assert!(update(&db, changed).await.unwrap());
+        assert_eq!(of().await.unwrap().used, 70);
+        let none = User {
+            quota: None,
+            ..u.clone()
+        };
+        assert!(update(&db, none).await.unwrap());
+        assert_eq!(of().await, None);
+        move_bytes(&db, &u, 70).await;
+        assert!(update(&db, u.clone()).await.unwrap());
+        assert_eq!(of().await.unwrap().used, 0);
+        move_bytes(&db, &u, 30).await;
+        let batch = Batch {
+            changed: vec![u.clone()],
+            restarted: vec![u.id.clone()],
+            ..Batch::default()
+        };
+        update_all(&db, batch, NOON + 5).await.unwrap();
+        let q = of().await.unwrap();
+        assert_eq!((q.used, q.since), (0, NOON + 5));
     }
 
     fn copied(id: u32, first: u16, last: u16) -> ManagedEntry {
