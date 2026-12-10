@@ -22,7 +22,9 @@ use crate::error::ApiError;
 use crate::panel_config::ApplyResult;
 use crate::panel_config::managed::UserPorts;
 use crate::service::usage::{self as service_usage, Usage};
-use crate::service::users::{self, Details, Sharing, UserList, UserRow};
+use crate::service::users::{
+    self, BulkChange, BulkResult, Details, QuotaLimit, Sharing, UserList, UserRow,
+};
 use crate::usage::Span;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -30,6 +32,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list, add))
         .routes(routes!(update, remove))
         .routes(routes!(rotate))
+        .routes(routes!(change_all))
         .routes(routes!(set_shared))
         .routes(routes!(usage))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -60,6 +63,8 @@ struct UserBody {
     name: String,
     #[serde(default)]
     note: String,
+    /// `false` turns them off until this is `true`, whatever else they are
+    /// off for. Someone whose quota is used up stays off with `true` too.
     #[serde(default = "yes")]
     enabled: bool,
     /// Unix seconds; without it they don't expire.
@@ -67,6 +72,8 @@ struct UserBody {
     /// The shared listeners (panel rows) they may use; without it every one,
     /// later ones too.
     access: Option<Vec<u32>>,
+    /// Without it, no limit. Changing it keeps what is used of it.
+    quota: Option<QuotaLimit>,
 }
 
 impl From<UserBody> for Details {
@@ -77,6 +84,7 @@ impl From<UserBody> for Details {
             enabled: b.enabled,
             expires_at: b.expires_at,
             access: b.access,
+            quota: b.quota,
         }
     }
 }
@@ -88,7 +96,7 @@ impl From<UserBody> for Details {
     request_body = UserBody,
     responses(
         (status = 201, description = "Added. shoes reloads in a few seconds.", body = UserRow),
-        (status = 422, description = "A bad or taken name, an expiry that has passed, or a listener that isn't shared", body = ErrorBody),
+        (status = 422, description = "A bad or taken name, an expiry that has passed, a bad quota, or a listener that isn't shared", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
@@ -115,7 +123,7 @@ fn user_id(id: Result<Path<String>, PathRejection>) -> Result<String, ApiError> 
     responses(
         (status = 200, description = "Changed to this. Taking access away takes effect at once.", body = UserRow),
         (status = 404, description = "No such user", body = ErrorBody),
-        (status = 422, description = "A bad or taken name, an expiry that has passed, or a listener that isn't shared", body = ErrorBody),
+        (status = 422, description = "A bad or taken name, an expiry that has passed, a bad quota, or a listener that isn't shared", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
@@ -172,6 +180,37 @@ async fn rotate(
 ) -> Result<Response, ApiError> {
     let user = users::rotate(state.hub(), &actor.audit_name(), &user_id(id)?).await?;
     Ok(no_store(Json(user).into_response()))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+struct BulkBody {
+    /// The users' ids.
+    users: Vec<String>,
+    change: BulkChange,
+}
+
+/// Does one thing to several users, or to none of them.
+#[utoipa::path(
+    post,
+    path = "/users/bulk",
+    tag = "users",
+    request_body = BulkBody,
+    responses(
+        (status = 200, description = "Done. Who is deleted loses access at once.", body = BulkResult),
+        (status = 404, description = "One of them isn't a user", body = ErrorBody),
+        (status = 422, description = "A bad number of days or bytes", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn change_all(
+    actor: Writes,
+    State(state): State<AppState>,
+    body: Result<Json<BulkBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let b = json_body(body)?;
+    let done = users::change_all(state.hub(), &actor.audit_name(), &b.users, b.change).await?;
+    Ok(no_store(Json(done).into_response()))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

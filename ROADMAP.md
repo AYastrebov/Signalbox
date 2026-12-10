@@ -41,8 +41,8 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 #### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (built; a phone app is left to try)
 Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. An existing server moves over from its `.conf` file, and its clients keep their configs.
 
-#### M4. Users · **XL** · [spec](specs/31-users.md) (stages 1 and 2 built)
-Users are built: the Users page, expiry, narrowed access, turning AmneziaWG clients into users, a copy of a listener per user for the other protocols, and how much each person uses. Next are quotas.
+#### M4. Users · **XL** · [spec](specs/31-users.md) (stages 1 to 3 built)
+Users are built: the Users page, expiry, narrowed access, turning AmneziaWG clients into users, a copy of a listener per user for the other protocols, how much each person uses, quotas, and changing several people at once. Next is the shared WebSocket path.
 
 A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
 

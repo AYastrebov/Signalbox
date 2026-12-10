@@ -8,6 +8,7 @@ import { provideMockPeers } from './peers'
 import type {
   User,
   ApplyResult,
+  BulkChange,
   CheckResult,
   ConfigView,
   EntriesView,
@@ -15,6 +16,8 @@ import type {
   ManagedEntry,
   Problem,
   Revision,
+  Quota,
+  QuotaLimit,
   RevisionSummary,
   Traffic,
   UserUsage,
@@ -84,8 +87,9 @@ interface MockUser {
   id: string
   name: string
   note: string
-  disabled: 'admin' | 'expired' | null
+  disabled: 'admin' | 'expired' | 'quota' | null
   expires_at: number | null
+  quota: Pick<Quota, 'bytes' | 'reset' | 'used'> | null
   created_at: number
   access: Record<string, { private_key: string | null; peer: Record<string, any> }>
   /** Which of a listener's ports for users is theirs, by its template id. */
@@ -339,6 +343,7 @@ function status() {
       'wireguard-clients',
       'users',
       'user-usage',
+      'user-limits',
       'api-tokens',
       'mcp',
     ],
@@ -461,6 +466,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (entries) return entriesRoute(entries[1], entries[2], method, init)
   if (route === '/wireguard-clients') return clientsRoute(method, init)
   if (route === '/wireguard-clients/import' && method === 'POST') return importClients(init)
+  if (route === '/users/bulk' && method === 'POST') return bulkRoute(init)
   const user = /^\/users(?:\/([0-9a-f]+)(\/rotate)?)?$/.exec(route)
   if (user) return usersRoute(user[1], !!user[2], method, init)
   if (route === '/usage' && method === 'GET') return usageRoute(url.searchParams)
@@ -942,7 +948,7 @@ function copyFor(u: MockUser, r: ManagedEntry): Record<string, any> {
   const host = String(r.entry.address).replace(/:\d+$/, '')
   return { ...r.entry, address: `${host}:${r.user_ports!.first + u.slots[r.users!]}`, protocol: own(r.entry.protocol) }
 }
-const newUser = (details: Pick<MockUser, 'name' | 'note' | 'disabled' | 'expires_at' | 'allowed'>): MockUser => ({ ...details, id: hex(randomBytes(8)), created_at: Math.floor(Date.now() / 1000), access: {}, slots: {}, secret: hex(randomBytes(8)) })
+const newUser = (details: Pick<MockUser, 'name' | 'note' | 'disabled' | 'expires_at' | 'quota' | 'allowed'>): MockUser => ({ ...details, id: hex(randomBytes(8)), created_at: Math.floor(Date.now() / 1000), access: {}, slots: {}, secret: hex(randomBytes(8)) })
 const usersChanged = () => (state.usersApplied = Date.now() + 1500)
 
 /** A key and an address, or a port, for every user on every shared listener that has none for them. */
@@ -965,6 +971,48 @@ function grantMissing() {
     }
 }
 
+/** What a new quota has used: made up. */
+const MOCK_USED = 3e9
+const isOver = (u: Pick<MockUser, 'quota'>) => !!u.quota && u.quota.used >= u.quota.bytes
+/** The next midnight UTC at which a quota starts again. */
+function resetsAt(reset: Quota['reset'] | undefined): number | null {
+  if (!reset) return null
+  const d = new Date()
+  const [y, m, day] = [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()]
+  const next = reset === 'monthly' ? Date.UTC(y, m + 1, 1) : Date.UTC(y, m, day + (reset === 'daily' ? 1 : 7 - ((d.getUTCDay() + 6) % 7)))
+  return next / 1000
+}
+
+/** `POST /users/bulk`. */
+function bulkRoute(init: RequestInit): Response {
+  const { users: ids, change } = body<{ users: string[]; change: BulkChange }>(init)
+  const chosen = state.users.filter((u) => ids.includes(u.id))
+  if (chosen.length < new Set(ids).size) return json(404, { message: 'Not found' })
+  if (change.action === 'delete') {
+    state.users = state.users.filter((u) => !chosen.includes(u))
+    usersChanged()
+    return json(200, { changed: chosen.length })
+  }
+  const now = Math.floor(Date.now() / 1000)
+  let changed = 0
+  for (const u of chosen) {
+    const was = u.disabled
+    if (change.action === 'add_days') {
+      if (u.expires_at === null) continue
+      u.expires_at = Math.max(u.expires_at, now) + change.days * 86400
+      if (was === 'expired') u.disabled = isOver(u) ? 'quota' : null
+    } else {
+      if (!u.quota) continue
+      if (change.action === 'add_quota') u.quota.bytes += change.bytes
+      else u.quota.used = 0
+      if (was === 'quota' && !isOver(u)) u.disabled = null
+    }
+    changed++
+    if (was !== u.disabled) usersChanged()
+  }
+  return json(200, { changed })
+}
+
 const userRow = (u: MockUser) => ({
   id: u.id,
   name: u.name,
@@ -972,6 +1020,7 @@ const userRow = (u: MockUser) => ({
   enabled: !u.disabled,
   ...(u.disabled ? { disabled: u.disabled } : {}),
   expires_at: u.expires_at,
+  quota: u.quota && { ...u.quota, resets_at: resetsAt(u.quota.reset) },
   created_at: u.created_at,
   access: u.allowed && sharedRows().flatMap((r) => (u.allowed!.includes(r.users!) ? [r.id] : [])),
   listeners: sharedRows().flatMap((r): User['listeners'] => {
@@ -987,6 +1036,7 @@ const userRow = (u: MockUser) => ({
 function usersRoute(id: string | undefined, rotate: boolean, method: string, init: RequestInit): Response {
   const now = Math.floor(Date.now() / 1000)
   for (const u of state.users) if (!u.disabled && u.expires_at !== null && u.expires_at <= now) u.disabled = 'expired'
+  for (const u of state.users) if (!u.disabled && isOver(u)) u.disabled = 'quota'
   const user = state.users.find((u) => u.id === id)
   if (id !== undefined && !user) return json(404, { message: 'Not found' })
   if (method === 'GET' && !id) {
@@ -1020,7 +1070,10 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
   const asked: number[] | null = b.access ?? null
   const unknown = asked?.find((a) => !sharedRows().some((r) => r.id === a))
   if (unknown !== undefined) return unprocessable(`Listener ${unknown} isn't shared with users`)
-  const details = { name, allowed: asked && sharedRows().flatMap((r) => (asked.includes(r.id) ? [r.users!] : [])), note: String(b.note ?? '').trim(), expires_at, disabled: enabled ? null : (user?.disabled ?? ('admin' as const)) }
+  const limit: QuotaLimit | null = b.quota ?? null
+  if (limit && !(limit.bytes > 0)) return unprocessable('The quota must be from 1 byte to 8 PiB')
+  const quota = limit && { bytes: limit.bytes, reset: limit.reset ?? null, used: user?.quota?.used ?? MOCK_USED }
+  const details = { name, quota, allowed: asked && sharedRows().flatMap((r) => (asked.includes(r.id) ? [r.users!] : [])), note: String(b.note ?? '').trim(), expires_at, disabled: enabled ? (user && isOver({ quota }) ? ('quota' as const) : null) : user?.disabled === 'expired' ? user.disabled : ('admin' as const) }
   const changed = user ?? newUser(details)
   if (!user || user.disabled !== details.disabled || String(user.allowed) !== String(details.allowed)) usersChanged()
   if (user) Object.assign(user, details)
@@ -1106,7 +1159,7 @@ function setSharing(init: RequestInit, id: number): Response {
       const taken = (n: string) => [...state.users, ...becoming].some((u) => u.name === n)
       let name = base
       for (let n = 2; taken(name); n++) name = `${base} ${n}`
-      becoming.push({ ...newUser({ name, note: '', disabled: null, expires_at: null, allowed: null }), access: { [template]: { private_key: client?.private_key ?? null, peer } } })
+      becoming.push({ ...newUser({ name, note: '', disabled: null, expires_at: null, quota: null, allowed: null }), access: { [template]: { private_key: client?.private_key ?? null, peer } } })
     }
     const entry = { ...row.entry, protocol: { ...(row.entry.protocol as object), peers: peers.filter((p) => !keys.includes(p.public_key)) } }
     rows[at] = { ...row, entry, users: template }

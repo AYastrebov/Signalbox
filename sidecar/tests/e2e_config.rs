@@ -169,6 +169,7 @@ async fn users_traffic_with_real_shoes() {
             expires_at: None,
             created_at: 0,
             access: None,
+            quota: None,
         };
         assert!(users::add(&db, user).await.unwrap());
         let name = format!("- name: edge.{id}.89abcdef\n  ");
@@ -575,6 +576,7 @@ async fn users_of_a_shared_listener_pass_shoes_check() {
             expires_at: None,
             created_at: 0,
             access: None,
+            quota: None,
         };
         assert!(users::add(&db, user).await.unwrap());
     }
@@ -608,6 +610,7 @@ async fn users_of_every_preset_pass_shoes_check() {
             expires_at: None,
             created_at: 0,
             access: None,
+            quota: None,
         };
         assert!(users::add(&db, user).await.unwrap());
     }

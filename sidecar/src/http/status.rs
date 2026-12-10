@@ -27,6 +27,7 @@ const FEATURES: &[&str] = &[
     "wireguard-clients",
     "users",
     "user-usage",
+    "user-limits",
     "api-tokens",
     "mcp",
 ];

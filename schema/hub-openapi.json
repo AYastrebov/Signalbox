@@ -3047,7 +3047,88 @@
             }
           },
           "422": {
-            "description": "A bad or taken name, an expiry that has passed, or a listener that isn't shared",
+            "description": "A bad or taken name, an expiry that has passed, a bad quota, or a listener that isn't shared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/v1/users/bulk": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Does one thing to several users, or to none of them.",
+        "operationId": "change_all",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done. Who is deleted loses access at once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "One of them isn't a user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bad number of days or bytes",
             "content": {
               "application/json": {
                 "schema": {
@@ -3138,7 +3219,7 @@
             }
           },
           "422": {
-            "description": "A bad or taken name, an expiry that has passed, or a listener that isn't shared",
+            "description": "A bad or taken name, an expiry that has passed, a bad quota, or a listener that isn't shared",
             "content": {
               "application/json": {
                 "schema": {
@@ -3716,6 +3797,114 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "BulkBody": {
+        "type": "object",
+        "required": [
+          "users",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/BulkChange"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The users' ids."
+          }
+        }
+      },
+      "BulkChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Moves the expiry of those who have one; of someone expired, from now.",
+            "required": [
+              "days",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "add_days"
+                ]
+              },
+              "days": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Raises the quota of those who have one, for good.",
+            "required": [
+              "bytes",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "add_quota"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Starts the quota again of those who have one.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "restart_quota"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What to do to several users."
+      },
+      "BulkResult": {
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "How many users it changed.",
+            "minimum": 0
           }
         }
       },
@@ -4628,6 +4817,83 @@
           }
         }
       },
+      "Quota": {
+        "type": "object",
+        "description": "How much a user may move, up and down together.",
+        "required": [
+          "bytes",
+          "reset",
+          "used",
+          "resets_at"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuotaReset",
+                "description": "How often it starts again, at midnight UTC: weekly on Mondays, monthly\non the 1st. `null` for never."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resets_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it starts again by itself, in Unix seconds; `null` for never."
+          },
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bytes of it that are used.",
+            "minimum": 0
+          }
+        }
+      },
+      "QuotaLimit": {
+        "type": "object",
+        "description": "How much a user may move, as the operator says it.",
+        "required": [
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Up and down together.",
+            "minimum": 0
+          },
+          "reset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuotaReset",
+                "description": "How often it starts again, at midnight UTC: weekly on Mondays, monthly\non the 1st. Without it, never."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "QuotaReset": {
+        "type": "string",
+        "description": "How often a quota starts again: at midnight UTC, of Mondays when weekly\nand of the 1st when monthly.",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      },
       "RenameClientBody": {
         "type": "object",
         "required": [
@@ -5122,6 +5388,7 @@
           "expires_at",
           "created_at",
           "access",
+          "quota",
           "listeners"
         ],
         "properties": {
@@ -5170,6 +5437,17 @@
           },
           "note": {
             "type": "string"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Quota",
+                "description": "`null` for no limit."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -5192,7 +5470,8 @@
             "description": "The shared listeners (panel rows) they may use; without it every one,\nlater ones too."
           },
           "enabled": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "`false` turns them off until this is `true`, whatever else they are\noff for. Someone whose quota is used up stays off with `true` too."
           },
           "expires_at": {
             "type": [
@@ -5208,6 +5487,17 @@
           },
           "note": {
             "type": "string"
+          },
+          "quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuotaLimit",
+                "description": "Without it, no limit. Changing it keeps what is used of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -5216,7 +5506,8 @@
         "description": "Why a user is turned off.",
         "enum": [
           "admin",
-          "expired"
+          "expired",
+          "quota"
         ]
       },
       "UserList": {

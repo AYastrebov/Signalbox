@@ -1,17 +1,19 @@
 <script setup lang="ts">
-// One user in the list: their state, the last day of access, the note, their config or link for each
+// One user in the list: their state, the last day of access, the quota, the note, their config or link for each
 // shared listener, and what can be done with them.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
+import { detailsOf } from '../../composables/useHubUsers'
 import { useSettingsStore } from '../../stores/settings'
 import type { SharedListener, User, UserUsage } from '../../types/hub'
 import { formatBytes } from '../../utils/format'
 import UsageAmount from './UsageAmount.vue'
 import UsageChart from './UsageChart.vue'
+import QuotaMeter from './QuotaMeter.vue'
 import { expiryDay } from './expiry'
 
-export type UserAction = 'edit' | 'toggle' | 'rotate' | 'delete'
+export type UserAction = 'edit' | 'toggle' | 'restart' | 'rotate' | 'delete'
 
 const props = defineProps<{
   user: User
@@ -21,7 +23,10 @@ const props = defineProps<{
   busy: boolean
   /** What they moved in 30 days: null when nothing, absent when that isn't known. */
   usage?: UserUsage | null
+  /** Whether users are being selected. */
+  selecting: boolean
 }>()
+const selected = defineModel<boolean>('selected', { required: true })
 const emit = defineEmits<{ action: [UserAction]; show: [listener: number]; usage: [] }>()
 const { t, locale } = useI18n()
 const settings = useSettingsStore()
@@ -39,6 +44,7 @@ const ends = computed(() => {
   const day = expiryDay(at, locale.value)
   return props.user.disabled === 'expired' ? t('users.ended', { day }) : t('users.until', { day })
 })
+const state = computed(() => t({ expired: 'users.expired', quota: 'users.overQuota', admin: 'users.disabled' }[props.user.disabled ?? 'admin']))
 /** Their configs (WireGuard) and links: none to show without a private key. */
 const shown = computed(() => {
   const there = props.user.listeners.filter((l) => l.has_config)
@@ -63,7 +69,8 @@ const narrowed = computed(() => {
 const noConfig = computed(() => props.user.listeners.filter((l) => !l.has_config))
 
 const menu = computed<ActionMenuItem<UserAction>[]>(() => [
-  { id: 'toggle', label: props.user.enabled ? t('users.actions.disable') : t('users.actions.enable'), test: 'action-toggle' },
+  ...(props.user.quota ? [{ id: 'restart' as const, label: t('users.actions.restart'), test: 'action-restart' }] : []),
+  { id: 'toggle', label: detailsOf(props.user).enabled ? t('users.actions.disable') : t('users.actions.enable'), test: 'action-toggle' },
   { id: 'rotate', label: t('users.actions.rotate'), test: 'action-rotate' },
   { id: 'delete', label: t('users.actions.delete'), danger: true, test: 'action-delete' },
 ])
@@ -72,14 +79,19 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
 <template>
   <li class="user" :class="{ 'user--off': !user.enabled }" data-test="user-row">
     <div class="user-head">
-      <span class="user-name">{{ user.name }}</span>
+      <label v-if="selecting" class="user-pick">
+        <input v-model="selected" type="checkbox" data-test="user-select" />
+        <span class="user-name">{{ user.name }}</span>
+      </label>
+      <span v-else class="user-name">{{ user.name }}</span>
       <span v-if="!user.enabled" class="user-state" data-test="user-state">
-        <span class="off-shape" aria-hidden="true" />{{ user.disabled === 'expired' ? t('users.expired') : t('users.disabled') }}
+        <span class="off-shape" aria-hidden="true" />{{ state }}
       </span>
       <span v-if="ends" class="user-until" data-test="user-until">{{ ends }}</span>
     </div>
     <p v-if="user.note" class="user-note" data-test="user-note">{{ user.note }}</p>
     <p v-if="narrowed" class="user-hint" data-test="user-access">{{ narrowed }}</p>
+    <QuotaMeter v-if="user.quota" :quota="user.quota" />
     <button v-if="usage !== undefined" type="button" class="user-usage" :aria-label="usageNamed" data-test="user-usage" @click="emit('usage')">
       <template v-if="usage">
         <UsageChart small :points="usage.points" />
@@ -89,7 +101,7 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
       <span v-else>{{ t('users.usage.none') }}</span>
     </button>
     <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
-    <div class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
+    <div v-if="!selecting" class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
       <button
         v-for="c in shown"
         :key="c.id"
@@ -141,6 +153,19 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
   font-size: 0.95rem;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.user-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.user-pick input {
+  flex: none;
 }
 
 .user--off .user-name {
@@ -218,6 +243,7 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  .user-pick,
   .user-usage {
     min-height: 44px;
   }

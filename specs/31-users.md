@@ -1,6 +1,6 @@
 # Spec 31 — Users
 
-**Status:** stages 1 (1a and 1b) and 2 built, stage 3 next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
+**Status:** stages 1 (1a and 1b), 2 and 3 built, stage 4 next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
@@ -57,7 +57,7 @@ An operator who shares a server with other people can give each of them their ow
 
 ## Hub
 
-- **Storage:** migration 7 (32 takes 6) adds `users`, `user_access` (user, template, keys, peer) and `revoked_keys`; migration 8 adds each user's secret and access, and `user_slots`. Stage 2 adds `usage_minutes` and `usage_hours` (user, template, bucket, upload, download).
+- **Storage:** migration 7 (32 takes 6) adds `users`, `user_access` (user, template, keys, peer) and `revoked_keys`; migration 8 adds each user's secret and access, and `user_slots`. Migration 9 adds `usage_minutes` and `usage_hours` (user, template, bucket, upload, download), and migration 10 each user's quota, how often it starts again, what is used of it and since when.
 - **Rendering:** the pipeline renders user listeners after the managed rows, each under its template's `# managed: <id>`, and user peers inside their template's row. They go through the same `shoes check`, swap, reload and rollback as any change. A dedicated or path template's own row is not rendered while it is a template.
 - **Revisions** keep recording the custom text and the managed rows. Users are not in a revision: restoring one doesn't bring back a deleted user or undo a quota. The History panel says so. A user change makes no revision; it rewrites the live one's rendered text. Three rules keep History from reaching people:
   - A key that is or was a user's only gets in through the user. Restoring a revision from when it was a client drops that peer, and is refused if the key is in the YAML editor's text, which the hub doesn't rewrite. `revoked_keys` remembers the keys of deleted users, and the old keys of rotated ones, for as long as a kept revision mentions them.
@@ -68,13 +68,13 @@ An operator who shares a server with other people can give each of them their ow
 - **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /inbounds/<name>/connections` for every copy whose name's end no running copy has (`cutoff.rs`). That ends everything shoes accepted under that name, tunnels that carry many connections (AnyTLS, h2mux) included. The hub remembers a copy's former names for as long as shoes can keep a tunnel of theirs, since renaming the listener cuts nobody off. A peer's connections end with the peer. It isn't batched.
 - **When a user change can't be applied** (a hand edit, shoes refuses the file), the change stands and the page says it isn't running yet. The next apply of any kind carries it, and the minute's check tries again, but not a file shoes has just refused.
 - **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year. Deleting a user deletes their usage.
-- **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6).
-- **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (`POST /entries/{id}/share` with `user`), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30. Sharing a listener has no tool: it is a decision for the panel.
+- **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6). Quotas are also looked at every 10 s.
+- **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (`POST /entries/{id}/share` with `user`), several users at once (add days, add to the quota, start the quota again, delete), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30. Sharing a listener has no tool: it is a decision for the panel.
 - **Feature flags:** `users`, `user-usage`, `user-limits`, one per stage, in `/status`. Usage and quotas need a shoes that reports the totals: `counted` in `/usage` says whether it does.
 
 ## Panel
 
-- **Users** page under Configure: a row per user with their state, expiry, usage in the current cycle against the quota, and the More menu (Share, Disable or Enable, Rotate secret, Delete), in the entries pages' patterns. Bulk actions (add days, add quota, delete expired) come after the single ones work.
+- **Users** page under Configure: a row per user with their state, expiry, usage in the current cycle against the quota, and the More menu (Share, Start the quota again, Disable or Enable, Rotate secret, Delete), in the entries pages' patterns. **Select** turns the list into one to pick from, for the bulk actions (add days, add quota, start quotas again, delete).
 - **Add user** asks for a name and, optionally, an expiry and a quota; the result offers Share at once.
 - **A template** is made on the Listeners page: a listener's More menu gets "Share with users…", which asks for the port range when the placement needs one and shows what will be rendered. A template's row shows how many users it serves. The same dialog offers to turn the listener's clients into users, and a shared listener's Clients dialog offers it for one client: that is how a server imported from docker-amneziawg becomes a list of people.
 - **Usage** is a number and a small chart per user.
@@ -137,6 +137,15 @@ Each stage is its own PR and can ship alone.
 
 **Checked** (2026-12-08) with real shoes and two people at once on shared SOCKS, AnyTLS over TLS, Hysteria2, Shadowsocks 2022 and AmneziaWG listeners: one made a 50 MB download through each, the other a thousand 20 KB ones. Every count was the bytes moved, HTTP headers included, to the byte. Stopping the hub right after a download lost nothing, and neither did killing shoes 11 s after one. The e2e test does the same with two copies of a SOCKS listener.
 
+### Stage 3
+
+1. **Counting** (`sidecar/src/users.rs`, migration 10): what is used of a quota is a number of its own, added to in the transaction that records the traffic, so it doesn't depend on how long usage is kept. A day, week or month that is over zeroes it there too. `users::limit` is the check: expiry first, so someone who is both stays off as expired, then who is back, then who is over.
+2. **Service and routes:** `quota` in `/users`, with what is used and when it starts again; `POST /users/bulk`. Changing a quota keeps what is used of it, and lets in or cuts off at once. `enabled: true` in a change means that the operator doesn't keep them out, so someone over quota stays off with it; `enabled: false` makes it the operator's doing, and no cycle brings them back.
+3. **MCP:** `quota_bytes` and `quota_reset` in `add_user` and `update_user`; `change_users`.
+4. **Panel:** the quota in the user dialog, in GiB or in GB as Settings has sizes; a bar on the row; "Over quota"; selecting users.
+
+**Checked** (2026-12-08) with real shoes and two people on shared SOCKS, AnyTLS over TLS, Hysteria2, Shadowsocks 2022 and AmneziaWG listeners, one of them with 60 MB a day. Downloading 20 MB a second through all five, they were off within 20 s, having got about 400 MB: every download ended and new connections were refused, while the other's TCP and AmneziaWG downloads went on. Enabling them did nothing. Starting the quota again let them back in with the same links, and so did a new day, at the next check; disabled by the operator, a new day changed nothing.
+
 ## Decisions
 
 **The owner's (2026-12-08):** users stay out of History: undoing a deletion means adding the person again, with a new config. An AmneziaWG client can become a user and keep its config. Stage 1 starts with AmneziaWG.
@@ -149,4 +158,7 @@ Each stage is its own PR and can ship alone.
 - A user has every template unless narrowed, and groups of templates wait for milestone 6.
 - Turning a listener's sharing off and on again gives its users new keys and passwords.
 - A dedicated listener stops running while it is shared, so the links already given out for it stop working, and the panel says so first. Running it beside its copies would leave a way in that belongs to no one.
+- Upload and download count together toward a quota. It starts again at midnight UTC, weekly on Mondays and monthly on the 1st: the hub doesn't know the operator's time zone, and a server's is often not theirs.
+- A quota is checked against what shoes has counted, every 10 s or so, so someone fast goes over it by what they move in about 20 s.
+- Adding to a quota that starts again raises it for good, not for the cycle.
 - The hub proposes the 24-hour reload grace once and never forces it.

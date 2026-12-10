@@ -1,14 +1,22 @@
 import { onScopeDispose, readonly, shallowRef } from 'vue'
 import { hubFetch } from '../lib/hub-api'
 import { errorFrom, expectJson } from '../lib/hub-apply'
-import type { User, UserList } from '../types/hub'
+import type { BulkChange, QuotaLimit, User, UserList } from '../types/hub'
 
 /** What the operator says about a user. */
-export type UserDetails = Pick<User, 'name' | 'note' | 'enabled' | 'expires_at' | 'access'>
+export type UserDetails = Pick<User, 'name' | 'note' | 'enabled' | 'expires_at' | 'access'> & { quota: QuotaLimit | null }
 
-export const detailsOf = ({ name, note, enabled, expires_at, access }: User): UserDetails => ({ name, note, enabled, expires_at, access })
+/** Someone whose quota is used up is enabled, as far as the operator goes. */
+export const detailsOf = ({ name, note, enabled, disabled, expires_at, access, quota }: User): UserDetails => ({
+  name,
+  note,
+  enabled: enabled || disabled === 'quota',
+  expires_at,
+  access,
+  quota: quota && { bytes: quota.bytes, reset: quota.reset },
+})
 
-/** While a change is on its way to shoes; otherwise often enough to see someone expire. */
+/** While a change is on its way to shoes; otherwise often enough to see someone expire or run out of quota. */
 const PENDING_MS = 1000
 const IDLE_MS = 30_000
 
@@ -45,7 +53,7 @@ export function useHubUsers() {
   })
   void load()
 
-  async function send(method: string, path: string, body?: UserDetails): Promise<Response> {
+  async function send(method: string, path: string, body?: object): Promise<Response> {
     const res = await hubFetch(path, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method })
     if (!res.ok) {
       const refused = await errorFrom(res)
@@ -64,6 +72,8 @@ export function useHubUsers() {
     update: async (id: string, details: UserDetails) => void (await send('PUT', `/users/${id}`, details)),
     /** New keys and passwords everywhere: what they had stops working. */
     rotate: async (id: string) => void (await send('POST', `/users/${id}/rotate`)),
+    /** Does one thing to several users; how many it changed. */
+    changeAll: async (users: string[], change: BulkChange) => ((await (await send('POST', '/users/bulk', { users, change })).json()) as { changed: number }).changed,
     remove: async (id: string) => void (await send('DELETE', `/users/${id}`)),
   }
 }

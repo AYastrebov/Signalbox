@@ -57,6 +57,7 @@ async fn status_reports_supervisor_state() {
             "wireguard-clients",
             "users",
             "user-usage",
+            "user-limits",
             "api-tokens",
             "mcp"
         ])
