@@ -49,6 +49,30 @@ export interface ApplyResult {
   shoes_message: string | null
 }
 
+export interface BulkBody {
+  change: BulkChange
+  /** The users' ids. */
+  users: string[]
+}
+
+/** What to do to several users. */
+export type BulkChange = {
+  action: 'add_days'
+  days: number
+} | {
+  action: 'add_quota'
+  bytes: number
+} | {
+  action: 'restart_quota'
+} | {
+  action: 'delete'
+}
+
+export interface BulkResult {
+  /** How many users it changed. */
+  changed: number
+}
+
 export interface CheckResult {
   impact: Impact | null
   ok: boolean
@@ -334,6 +358,29 @@ export interface PutBody {
   message?: string | null
 }
 
+/** How much a user may move, up and down together. */
+export interface Quota {
+  bytes: number
+  reset: QuotaReset | null
+  /** When it starts again by itself, in Unix seconds; `null` for never. */
+  resets_at: number | null
+  /** The bytes of it that are used. */
+  used: number
+}
+
+/** How much a user may move, as the operator says it. */
+export interface QuotaLimit {
+  /** Up and down together. */
+  bytes: number
+  reset?: QuotaReset | null
+}
+
+/**
+ * How often a quota starts again: at midnight UTC, of Mondays when weekly
+ * and of the 1st when monthly.
+ */
+export type QuotaReset = 'daily' | 'weekly' | 'monthly'
+
 export interface RenameClientBody {
   name: string
   public_key: string
@@ -502,6 +549,7 @@ export interface User {
   listeners: UserListener[]
   name: string
   note: string
+  quota: Quota | null
 }
 
 export interface UserBody {
@@ -510,16 +558,21 @@ export interface UserBody {
    * later ones too.
    */
   access?: number[] | null
+  /**
+   * `false` turns them off until this is `true`, whatever else they are
+   * off for. Someone whose quota is used up stays off with `true` too.
+   */
   enabled?: boolean
   /** Unix seconds; without it they don't expire. */
   expires_at?: number | null
   /** Unique, up to 64 characters. */
   name: string
   note?: string
+  quota?: QuotaLimit | null
 }
 
 /** Why a user is turned off. */
-export type UserDisabled = 'admin' | 'expired'
+export type UserDisabled = 'admin' | 'expired' | 'quota'
 
 export interface UserList {
   /** Whether shoes runs the users as they are here. */

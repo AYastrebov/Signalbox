@@ -81,10 +81,16 @@ pub struct Credit {
     pub bytes: Bytes,
 }
 
-/// Stores `credits` as of `now`; those of users who are gone are dropped.
+/// Stores `credits` as of `now`, and takes them off users' quotas; those of
+/// users who are gone are dropped.
 pub async fn record(db: &Db, now: i64, credits: Vec<Credit>) -> anyhow::Result<()> {
     db.call(move |c| {
         let tx = c.transaction()?;
+        users::start_cycles(&tx, now)?;
+        for credit in &credits {
+            let Bytes { upload, download } = credit.bytes;
+            users::spend(&tx, &credit.user, upload.saturating_add(download))?;
+        }
         for kept in [MINUTES, HOURS] {
             let mut add = tx.prepare(&format!(
                 "INSERT INTO {} (user_id, bucket, template, upload, download) \
@@ -419,6 +425,7 @@ mod tests {
             expires_at: None,
             created_at: 0,
             access: None,
+            quota: None,
         };
         assert!(users::add(&db, user).await.unwrap());
         db

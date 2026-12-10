@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use common::{Ctx, Req, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
 use shoes_admin::service::users::check_now;
-use shoes_admin::usage::Meter;
+use shoes_admin::usage::{Bytes, Credit, Meter, record};
 use shoes_admin::users::{access, reserved_keys};
 
 const USERS: &str = "/abc123/api/v1/users";
@@ -73,7 +73,7 @@ async fn add(c: &Ctx, t: &str, name: &str) -> Value {
 /// Puts `patch` over the user.
 async fn change(c: &Ctx, t: &str, user: &Value, patch: Value) -> (StatusCode, Value) {
     let mut body = json!({});
-    for k in ["name", "note", "enabled", "expires_at", "access"] {
+    for k in ["name", "note", "enabled", "expires_at", "access", "quota"] {
         body[k] = patch.get(k).unwrap_or(&user[k]).clone();
     }
     let at = uri(format!("{USERS}/{}", user["id"].as_str().unwrap()));
@@ -299,6 +299,170 @@ async fn a_user_expires() {
     let patch = json!({ "enabled": true, "expires_at": null });
     let (st, v) = change(&c, &t, &guest, patch).await;
     assert_eq!((st, &v["enabled"]), (StatusCode::OK, &json!(true)));
+    c.shutdown().await;
+}
+
+/// As if they had moved that much through row 1.
+async fn moves(c: &Ctx, user: &Value, upload: u64, download: u64) {
+    let credit = Credit {
+        user: user["id"].as_str().unwrap().to_owned(),
+        template: "t".into(),
+        bytes: Bytes { upload, download },
+    };
+    let now = shoes_admin::accounts::now_secs();
+    record(&c.db, now, vec![credit]).await.unwrap();
+}
+
+async fn bulk(c: &Ctx, t: &str, users: &[&Value], change: Value) -> (StatusCode, Value) {
+    let ids: Vec<&Value> = users.iter().map(|u| &u["id"]).collect();
+    let body = json!({ "users": ids, "change": change }).to_string();
+    send(c, t, post("/abc123/api/v1/users/bulk", &body)).await
+}
+
+#[tokio::test]
+async fn a_used_up_quota_ends_access() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    for bytes in [json!(0), json!(u64::MAX), json!(-1)] {
+        let body = json!({ "name": "guest", "quota": { "bytes": bytes } }).to_string();
+        let (st, v) = send(&c, &t, post(USERS, &body)).await;
+        assert!(st.is_client_error(), "{v}");
+    }
+    let body = json!({ "name": "guest", "quota": { "bytes": 1000, "reset": "monthly" } });
+    let (st, guest) = send(&c, &t, post(USERS, &body.to_string())).await;
+    assert_eq!(st, StatusCode::CREATED, "{guest}");
+    let q = &guest["quota"];
+    assert_eq!((&q["bytes"], &q["used"]), (&json!(1000), &json!(0)));
+    let resets = q["resets_at"].as_i64().unwrap();
+    assert!(resets > shoes_admin::accounts::now_secs() && resets % 86400 == 0);
+    let free = add(&c, &t, "free").await;
+    assert_eq!(free["quota"], Value::Null);
+    done(&c, &t).await;
+
+    // Both ways count.
+    moves(&c, &guest, 400, 599).await;
+    moves(&c, &free, 4000, 5000).await;
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["enabled"], true);
+    assert_eq!(v["users"][0]["quota"]["used"], 999);
+    moves(&c, &guest, 1, 0).await;
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["disabled"], "quota");
+    assert_eq!(v["users"][1]["enabled"], true);
+    assert!(!disk(&c).contains(&key(&guest)));
+
+    // Enabling doesn't help; a note changes nothing.
+    let patch = json!({ "enabled": true, "note": "asked" });
+    let (st, v) = change(&c, &t, &guest, patch).await;
+    assert_eq!((st, &v["disabled"]), (StatusCode::OK, &json!("quota")));
+    assert_eq!(v["note"], "asked");
+    // More of it does, and less turns them off at once.
+    for (bytes, disabled) in [(1001, Value::Null), (1000, json!("quota"))] {
+        let patch = json!({ "enabled": true, "quota": { "bytes": bytes, "reset": "monthly" } });
+        let (_, v) = change(&c, &t, &guest, patch).await;
+        assert_eq!(v["disabled"], disabled);
+        assert_eq!(v["quota"]["used"], 1000);
+        done(&c, &t).await;
+        assert_eq!(disk(&c).contains(&key(&guest)), disabled.is_null());
+    }
+
+    // The next month.
+    let next = |c: &Ctx| {
+        let db = c.db.clone();
+        async move { shoes_admin::users::limit(&db, resets).await.unwrap() }
+    };
+    assert_eq!(next(&c).await.back, ["guest"]);
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["enabled"], true);
+    assert!(disk(&c).contains(&key(&guest)));
+
+    // Off by the operator is off, whatever the quota says.
+    moves(&c, &guest, 1000, 0).await;
+    check_now(&c.db, &c.pipeline).await;
+    let (_, v) = change(&c, &t, &guest, json!({ "enabled": false })).await;
+    assert_eq!(v["disabled"], "admin");
+    let (st, v) = bulk(&c, &t, &[&guest], json!({ "action": "restart_quota" })).await;
+    assert_eq!((st, v), (StatusCode::OK, json!({ "changed": 1 })));
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"][0]["disabled"], "admin");
+    assert_eq!(v["users"][0]["quota"]["used"], 0);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn several_users_are_changed_at_once() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let (rev, _) = listener(&c, &t, &["mine"]).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let now = shoes_admin::accounts::now_secs();
+    let mut all = Vec::new();
+    for more in [
+        json!({ "name": "late", "expires_at": now + 1 }),
+        json!({ "name": "soon", "expires_at": now + 1000 }),
+        json!({ "name": "over", "quota": { "bytes": 100 } }),
+        json!({ "name": "free" }),
+    ] {
+        let (st, v) = send(&c, &t, post(USERS, &more.to_string())).await;
+        assert_eq!(st, StatusCode::CREATED, "{v}");
+        all.push(v);
+    }
+    let everyone: Vec<&Value> = all.iter().collect();
+    let over = &all[2];
+    moves(&c, over, 100, 0).await;
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    check_now(&c.db, &c.pipeline).await;
+    let v = done(&c, &t).await;
+    let states = |v: &Value| {
+        let users = v["users"].as_array().unwrap().iter();
+        users.map(|u| u["disabled"].clone()).collect::<Vec<_>>()
+    };
+    let off = [json!("expired"), Value::Null, json!("quota"), Value::Null];
+    assert_eq!(states(&v), off);
+
+    // Nothing that can't be done is done to anyone.
+    let gone = json!({ "id": "nobody" });
+    let days = json!({ "action": "add_days", "days": 30 });
+    let (st, _) = bulk(&c, &t, &[&all[0], &gone], days.clone()).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    for bad in [
+        json!({ "action": "add_days", "days": 0 }),
+        json!({ "action": "add_days", "days": 4000 }),
+        json!({ "action": "add_quota", "bytes": 0 }),
+        json!({ "action": "other" }),
+    ] {
+        let (st, v) = bulk(&c, &t, &everyone, bad).await;
+        assert!(st.is_client_error(), "{v}");
+    }
+    assert_eq!(states(&done(&c, &t).await), off);
+
+    let (st, v) = bulk(&c, &t, &everyone, days).await;
+    assert_eq!((st, v), (StatusCode::OK, json!({ "changed": 2 })));
+    let quota = json!({ "action": "add_quota", "bytes": 1 });
+    let (st, v) = bulk(&c, &t, &everyone, quota).await;
+    assert_eq!((st, v), (StatusCode::OK, json!({ "changed": 1 })));
+    let v = done(&c, &t).await;
+    assert_eq!(states(&v), vec![Value::Null; 4]);
+    let until = |i: usize| v["users"][i]["expires_at"].as_i64().unwrap() - 30 * 86400;
+    assert!((now + 1..now + 60).contains(&until(0)), "from now");
+    assert_eq!(until(1), now + 1000);
+    assert_eq!(v["users"][2]["quota"]["bytes"], 101);
+    assert_eq!(v["users"][3]["expires_at"], Value::Null);
+    assert!(all.iter().all(|u| disk(&c).contains(&key(u))));
+
+    let (st, v) = bulk(&c, &t, &everyone[..2], json!({ "action": "delete" })).await;
+    assert_eq!((st, v), (StatusCode::OK, json!({ "changed": 2 })));
+    let v = done(&c, &t).await;
+    assert_eq!(v["users"].as_array().unwrap().len(), 2);
+    for (i, u) in all.iter().enumerate() {
+        assert_eq!(disk(&c).contains(&key(u)), i > 1);
+    }
     c.shutdown().await;
 }
 

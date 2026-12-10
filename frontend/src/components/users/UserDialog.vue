@@ -1,12 +1,16 @@
 <script setup lang="ts">
-// Adds or changes a user (specs/31-users.md): the name, the last day of access, the listeners they
-// may use and a note. A later day, or none, lets someone whose time was up back in.
+// Adds or changes a user (specs/31-users.md): the name, the last day of access, the quota, the
+// listeners they may use and a note. A later day, or none, lets someone whose time was up back in;
+// so does a higher quota, or none, with someone whose quota is used up.
 import { computed, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { detailsOf, type UserDetails } from '../../composables/useHubUsers'
 import { useModal } from '../../composables/useModal'
+import { useSettingsStore } from '../../stores/settings'
 import type { SharedListener, User } from '../../types/hub'
+import QuotaInput from './QuotaInput.vue'
 import { fromDateInput, toDateInput } from './expiry'
+import { fromQuotaInput, toQuotaInput } from './quota'
 
 const props = defineProps<{
   open: boolean
@@ -14,11 +18,14 @@ const props = defineProps<{
   user: User | null
   /** The listeners shared with users. */
   listeners: SharedListener[]
+  /** Whether the hub has quotas. */
+  limits: boolean
   /** Throws what the hub refuses. */
   save: (details: UserDetails) => Promise<void>
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
+const settings = useSettingsStore()
 
 const dialog = shallowRef<HTMLDialogElement | null>(null)
 const nameInput = shallowRef<HTMLInputElement | null>(null)
@@ -26,6 +33,8 @@ const uid = useId()
 
 const name = shallowRef('')
 const until = shallowRef('')
+const size = shallowRef('')
+const reset = shallowRef<'never' | 'daily' | 'weekly' | 'monthly'>('never')
 const note = shallowRef('')
 /** Every shared listener, later ones too; or only the chosen ones. */
 const everywhere = shallowRef(true)
@@ -38,6 +47,7 @@ const opened = shallowRef<User | null>(null)
 /** With one listener there is nothing to choose, unless something was. */
 const choosable = computed(() => props.listeners.length > 1 || (opened.value?.access ?? null) !== null)
 const expired = computed(() => opened.value?.disabled === 'expired')
+const over = computed(() => opened.value?.disabled === 'quota')
 
 useModal(
   () => dialog.value,
@@ -47,6 +57,8 @@ useModal(
       opened.value = props.user
       name.value = props.user?.name ?? ''
       until.value = toDateInput(props.user?.expires_at ?? null)
+      size.value = toQuotaInput(props.user?.quota?.bytes, settings.byteUnits)
+      reset.value = props.user ? (props.user.quota?.reset ?? 'never') : 'monthly'
       note.value = props.user?.note ?? ''
       everywhere.value = (props.user?.access ?? null) === null
       chosen.value = props.user?.access ?? props.listeners.map((l) => l.id)
@@ -59,16 +71,19 @@ useModal(
 async function submit() {
   if (saving.value) return
   const user = opened.value
-  const was = user ? detailsOf(user) : { name: '', note: '', enabled: true, expires_at: null, access: null }
+  const was = user ? detailsOf(user) : { name: '', note: '', enabled: true, expires_at: null, access: null, quota: null }
   // A date that wasn't touched keeps the moment it stands for.
   const expires_at = until.value === toDateInput(was.expires_at) ? was.expires_at : fromDateInput(until.value)
   const extended = expired.value && (expires_at === null || expires_at * 1000 > Date.now())
+  // So does a size, which may be rounded.
+  const bytes = size.value === toQuotaInput(was.quota?.bytes, settings.byteUnits) ? (was.quota?.bytes ?? null) : fromQuotaInput(size.value, settings.byteUnits)
+  const quota = bytes === null ? null : { bytes, reset: reset.value === 'never' ? null : reset.value }
   // A listener that isn't shared any more can't be chosen.
   const access = everywhere.value ? null : chosen.value.filter((id) => props.listeners.some((l) => l.id === id))
   saving.value = true
   error.value = null
   try {
-    await props.save({ name: name.value.trim(), note: note.value.trim(), enabled: was.enabled || extended, expires_at, access })
+    await props.save({ name: name.value.trim(), note: note.value.trim(), enabled: was.enabled || extended, expires_at, access, quota })
     emit('close')
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -102,6 +117,18 @@ async function submit() {
         <label class="user-label" :for="`${uid}-until`">{{ t('users.dialog.until') }}</label>
         <input :id="`${uid}-until`" v-model="until" class="user-input user-input--date" type="date" :aria-describedby="`${uid}-until-help`" data-test="user-until" />
         <small :id="`${uid}-until-help`" class="user-help">{{ expired ? t('users.dialog.untilExpired') : t('users.dialog.untilHelp') }}</small>
+      </div>
+      <div v-if="limits" class="user-field">
+        <label class="user-label" :for="`${uid}-quota`">{{ t('users.quota.label') }}</label>
+        <div class="user-quota">
+          <QuotaInput :id="`${uid}-quota`" v-model="size" :describedby="`${uid}-quota-help`" />
+          <select v-if="size !== ''" v-model="reset" class="user-input user-reset" :aria-label="t('users.quota.reset')" data-test="user-reset">
+            <option v-for="r in ['never', 'daily', 'weekly', 'monthly']" :key="r" :value="r">{{ t(`users.quota.${r}`) }}</option>
+          </select>
+        </div>
+        <small :id="`${uid}-quota-help`" class="user-help">
+          {{ over ? t('users.quota.helpOver') : t('users.quota.help') }} <template v-if="size !== '' && reset !== 'never'">{{ t('users.quota.utc') }}</template>
+        </small>
       </div>
       <fieldset v-if="choosable" class="user-field user-access">
         <legend class="user-label">{{ t('users.access.label') }}</legend>
@@ -197,6 +224,18 @@ async function submit() {
   align-self: flex-start;
   font-family: var(--font-mono);
   color-scheme: inherit;
+}
+
+.user-quota {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.user-reset {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
 }
 
 textarea.user-input {

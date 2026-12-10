@@ -191,7 +191,7 @@ async fn a_read_token_sees_and_calls_the_read_tools_only() {
     );
     let (_, v) = rpc(&c, Some(&admin), &[], "tools/list", json!({})).await;
     let all = names(&v);
-    assert_eq!(all.len(), 23, "{all:?}");
+    assert_eq!(all.len(), 24, "{all:?}");
     let mut sorted = all.clone();
     sorted.sort();
     assert_eq!(all, sorted, "a fixed order");
@@ -479,6 +479,28 @@ async fn users_are_managed_without_their_keys() {
     let v = call(&c, &t, "update_user", args).await;
     assert_eq!(of(&v)["access"], Value::Null, "{v}");
     assert_eq!(of(&v)["listeners"][0]["id"], 1);
+
+    let args = json!({ "id": id, "quota_reset": "daily" });
+    assert!(is_error(&call(&c, &t, "update_user", args).await));
+    let args = json!({ "id": id, "quota_bytes": 1 << 30, "quota_reset": "daily" });
+    let v = call(&c, &t, "update_user", args).await;
+    assert_eq!(of(&v)["quota"]["reset"], "daily", "{v}");
+    let v = call(&c, &t, "update_user", json!({ "id": id, "note": "" })).await;
+    assert_eq!(of(&v)["quota"]["bytes"], 1 << 30, "{v}");
+    let args = json!({ "ids": [id], "add_quota_bytes": 1 << 30, "delete": false });
+    let v = call(&c, &t, "change_users", args).await;
+    assert_eq!(v["result"]["structuredContent"]["changed"], 1, "{v}");
+    let args = json!({ "ids": [id], "add_days": 1, "restart_quota": true });
+    assert!(is_error(&call(&c, &t, "change_users", args).await));
+    let args = json!({ "id": id, "quota_reset": "never" });
+    let q = of(&call(&c, &t, "update_user", args).await)["quota"].clone();
+    assert_eq!(
+        (&q["bytes"], &q["reset"]),
+        (&json!(2u64 << 30), &json!(null))
+    );
+    let args = json!({ "id": id, "quota_bytes": 0 });
+    let v = call(&c, &t, "update_user", args).await;
+    assert_eq!(of(&v)["quota"], Value::Null);
 
     let before = shoes_admin::users::access(&c.db).await.unwrap().peers;
     let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;

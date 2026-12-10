@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import type { Sharing, User, UserList } from '../../types/hub'
+import type { QuotaLimit, Sharing, User, UserList } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
@@ -42,7 +42,7 @@ async function share(entry: { name: string }, sharing: Sharing): Promise<number>
   live = (await res.json()).revision.id
   return id
 }
-const person = async (name: string, more: Partial<User> = {}) => (await call('/users', 'POST', { name, ...more })).json() as Promise<User>
+const person = async (name: string, more: Partial<Omit<User, 'quota'>> & { quota?: QuotaLimit } = {}) => (await call('/users', 'POST', { name, ...more })).json() as Promise<User>
 
 async function settle() {
   for (let i = 0; i < 6; i++) await flushPromises()
@@ -50,7 +50,7 @@ async function settle() {
   await flushPromises()
 }
 async function mountView() {
-  useSessionStore().features = ['forms-listeners', 'users', 'user-usage']
+  useSessionStore().features = ['forms-listeners', 'users', 'user-usage', 'user-limits']
   const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } } } })
   await settle()
   return w
@@ -316,6 +316,178 @@ describe('UsersView', () => {
     await w.get('[data-test="users-add"]').trigger('click')
     await settle()
     expect(w.find('[data-test="user-everywhere"]').exists()).toBe(false)
+  })
+
+  describe('quotas', () => {
+    const GIB = 2 ** 30
+    // The mock hub says that everyone used 3 GB of theirs.
+    const over = { bytes: 2 * GIB, reset: 'monthly' as const }
+
+    it('gives one, and shows what is used of it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 8, 12) })
+      const w = await mountView()
+      await w.get('[data-test="users-add"]').trigger('click')
+      await settle()
+      expect(w.find('[data-test="user-reset"]').exists()).toBe(false)
+      await w.get('[data-test="quota-size"]').setValue('1.5')
+      expect((w.get('[data-test="user-reset"]').element as HTMLSelectElement).value).toBe('monthly')
+      expect(w.get('.user-form').text()).toContain('midnight UTC')
+      await fill(w, { 'user-name': 'Anna' })
+      expect((await userNamed('Anna')).quota).toMatchObject({ bytes: 1.5 * GIB, reset: 'monthly' })
+      const day = new Date(Date.UTC(2027, 0, 1)).toLocaleDateString('en', { dateStyle: 'medium' })
+      expect(rowOf(w, 'Anna').get('[data-test="user-quota"]').text()).toBe(`2.8 GiB of 1.5 GiB used, starts again ${day}`)
+    })
+
+    it('lets someone back in with more of it, and keeps it through other changes', async () => {
+      await person('Anna', { quota: over })
+      const w = await mountView()
+      expect(rowOf(w, 'Anna').get('[data-test="user-state"]').text()).toBe('Over quota')
+      const edit = async () => {
+        await rowOf(w, 'Anna').get('[data-test="user-edit"]').trigger('click')
+        await settle()
+      }
+      await edit()
+      expect(w.get('.user-form').text()).toContain('lets them back in')
+      await fill(w, { 'user-note': 'asked' })
+      expect(await userNamed('Anna')).toMatchObject({ note: 'asked', disabled: 'quota', quota: over })
+      await edit()
+      await fill(w, { 'quota-size': '5', 'user-reset': 'never' })
+      expect(await userNamed('Anna')).toMatchObject({ enabled: true, quota: { bytes: 5 * GIB, reset: null } })
+      expect(rowOf(w, 'Anna').get('[data-test="user-quota"]').text()).toBe('2.8 GiB of 5.0 GiB used')
+      await edit()
+      await fill(w, { 'quota-size': '' })
+      expect((await userNamed('Anna')).quota).toBeNull()
+      expect(rowOf(w, 'Anna').find('[data-test="user-quota"]').exists()).toBe(false)
+    })
+
+    it('starts one again, and turns off someone who is over', async () => {
+      await person('Anna', { quota: over })
+      const w = await mountView()
+      const toggle = () => chooseRowAction(rowOf(w, 'Anna'), 'toggle').then(settle)
+      await toggle()
+      expect((await userNamed('Anna')).disabled).toBe('admin')
+      // Enabled, but still over.
+      await toggle()
+      expect((await userNamed('Anna')).disabled).toBe('quota')
+      await chooseRowAction(rowOf(w, 'Anna'), 'restart')
+      await settle()
+      expect(await userNamed('Anna')).toMatchObject({ enabled: true, quota: { used: 0 } })
+    })
+
+    it('keeps the bytes of a size that isn’t touched', async () => {
+      await person('Anna', { quota: { bytes: 5_000_000_001 } })
+      const w = await mountView()
+      await rowOf(w, 'Anna').get('[data-test="user-edit"]').trigger('click')
+      await settle()
+      await fill(w, { 'user-name': 'Ann' })
+      expect((await userNamed('Ann')).quota).toMatchObject({ bytes: 5_000_000_001, reset: null })
+    })
+
+    it('are not offered by a hub that has none', async () => {
+      await person('Anna')
+      await person('Boris')
+      const w = await mountView()
+      useSessionStore().features = ['users']
+      await settle()
+      expect(w.find('[data-test="users-select"]').exists()).toBe(false)
+      await w.get('[data-test="users-add"]').trigger('click')
+      await settle()
+      expect(w.find('[data-test="quota-size"]').exists()).toBe(false)
+    })
+  })
+
+  describe('several at once', () => {
+    const at = (w: W, test: string) => w.get(`[data-test="${test}"]`)
+    const pick = async (w: W, ...names: string[]) => {
+      for (const n of names) await rowOf(w, n).get('[data-test="user-select"]').setValue(true)
+    }
+    async function selecting() {
+      const w = await mountView()
+      await at(w, 'users-select').trigger('click')
+      return w
+    }
+
+    it('adds days', async () => {
+      await person('Anna', { expires_at: 4102444800 })
+      await person('Boris')
+      await person('Vera', { expires_at: 4102444800 })
+      const w = await selecting()
+      expect(rowOf(w, 'Anna').find('[data-test="user-edit"]').exists()).toBe(false)
+      expect(at(w, 'bulk-status').text()).toBe('None selected')
+      expect(at(w, 'bulk-days').attributes('disabled')).toBeDefined()
+      await pick(w, 'Anna', 'Boris')
+      expect(at(w, 'bulk-status').text()).toBe('2 selected')
+      await at(w, 'bulk-days').trigger('click')
+      await settle()
+      expect(w.get('.bulk-dialog h2').text()).toBe('Add days to 2 users')
+      await at(w, 'bulk-n').setValue('7')
+      await w.get('.bulk-form').trigger('submit')
+      await settle()
+      expect(w.find('.bulk-form').exists()).toBe(false)
+      expect(at(w, 'bulk-status').text()).toBe('Changed 1 of 2.')
+      expect((await now()).users.map((u) => u.expires_at)).toEqual([4102444800 + 7 * 86400, null, 4102444800])
+      await at(w, 'users-select').trigger('click')
+      expect(w.find('[data-test="bulk"]').exists()).toBe(false)
+      expect(rowOf(w, 'Anna').find('[data-test="user-edit"]').exists()).toBe(true)
+    })
+
+    it('adds to quotas, and starts them again', async () => {
+      await person('Anna', { quota: { bytes: 2 ** 30 } })
+      await person('Boris', { quota: { bytes: 2 ** 30 } })
+      const w = await selecting()
+      expect(at(w, 'bulk-over').text()).toBe('Over quota (2)')
+      await at(w, 'bulk-all').setValue(true)
+      await at(w, 'bulk-quota').trigger('click')
+      await settle()
+      await w.get('.bulk-dialog [data-test="quota-size"]').setValue('1')
+      await w.get('.bulk-form').trigger('submit')
+      await settle()
+      expect((await now()).users.map((u) => u.quota?.bytes)).toEqual([2 ** 31, 2 ** 31])
+      await at(w, 'bulk-restart').trigger('click')
+      await settle()
+      expect((await now()).users.every((u) => u.enabled && u.quota?.used === 0)).toBe(true)
+      expect(w.find('[data-test="bulk-over"]').exists()).toBe(false)
+    })
+
+    it('deletes those who have expired', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 8, 12) })
+      await person('Anna', { expires_at: fromDateInput('2026-12-09') })
+      await person('Boris')
+      await person('Vera', { expires_at: fromDateInput('2026-12-09') })
+      vi.setSystemTime(new Date(2026, 11, 20, 12))
+      const w = await selecting()
+      await at(w, 'bulk-expired').trigger('click')
+      await at(w, 'bulk-delete').trigger('click')
+      await settle()
+      const dialog = w.findAll('.confirm-dialog').find((d) => d.text().includes('Anna, Vera'))!
+      await dialog.get('input').setValue('3')
+      await dialog.get('form').trigger('submit')
+      await settle()
+      expect((await now()).users).toHaveLength(3)
+      await dialog.get('input').setValue('2')
+      await dialog.get('form').trigger('submit')
+      await settle()
+      expect((await now()).users.map((u) => u.name)).toEqual(['Boris'])
+      expect(at(w, 'bulk-status').text()).toBe('Deleted 2.')
+      expect(at(w, 'bulk-delete').attributes('disabled')).toBeDefined()
+    })
+
+    it('says what the hub refuses', async () => {
+      await person('Anna')
+      await person('Boris')
+      const w = await selecting()
+      await pick(w, 'Anna')
+      hub.fetch.mockImplementation((p: string, i?: RequestInit) => (p === '/users/bulk' ? Promise.resolve(new Response('{"message":"No"}', { status: 422 })) : mockHubFetch(p, i)))
+      await at(w, 'bulk-restart').trigger('click')
+      await settle()
+      expect(at(w, 'users-failed').text()).toContain('No')
+      await at(w, 'bulk-days').trigger('click')
+      await settle()
+      await w.get('.bulk-form').trigger('submit')
+      await settle()
+      expect(at(w, 'bulk-error').text()).toBe('No')
+      expect(at(w, 'bulk-status').text()).toBe('1 selected')
+    })
   })
 
   describe('usage', () => {

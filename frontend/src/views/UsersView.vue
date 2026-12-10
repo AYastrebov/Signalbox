@@ -6,6 +6,8 @@ import { computed, defineAsyncComponent, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
+import BulkBar, { type BulkAction } from '../components/users/BulkBar.vue'
+import BulkDialog from '../components/users/BulkDialog.vue'
 import UserDialog from '../components/users/UserDialog.vue'
 import UserRow, { type UserAction } from '../components/users/UserRow.vue'
 import { mayBeSelfSigned } from '../components/listeners/listener-info'
@@ -13,14 +15,15 @@ import { useHubUsage } from '../composables/useHubUsage'
 import { useHubEntries } from '../composables/useHubEntries'
 import { detailsOf, useHubUsers, type UserDetails } from '../composables/useHubUsers'
 import { useSessionStore } from '../stores/session'
-import type { User } from '../types/hub'
+import type { BulkChange, User } from '../types/hub'
 
 const { t } = useI18n()
 const session = useSessionStore()
-const { list, error, add, update, rotate, remove } = useHubUsers()
+const { list, error, add, update, rotate, remove, changeAll } = useHubUsers()
 
 const running = computed(() => new Set(list.value?.listeners.filter((l) => l.enabled).map((l) => l.id)))
 const leftOut = computed(() => list.value?.listeners.filter((l) => l.left_out) ?? [])
+const limits = computed(() => session.features.includes('user-limits'))
 const canShare = computed(() => session.features.includes('forms-listeners'))
 
 // ── What they moved ──
@@ -65,7 +68,7 @@ function show(user: User, listener: number) {
   if (link) void entries.load()
 }
 
-// ── Disable, new keys, delete ──
+// ── Disable, start a quota again, new keys, delete ──
 const busy = shallowRef<string | null>(null)
 const failed = shallowRef<string | null>(null)
 async function run(user: User, change: () => Promise<void>) {
@@ -90,8 +93,59 @@ function confirmed() {
 function act(action: UserAction, user: User) {
   // Someone whose time is up needs a later date first.
   if (action === 'edit' || (action === 'toggle' && user.disabled === 'expired')) dialog.value = { user }
-  else if (action === 'toggle') void run(user, () => update(user.id, { ...detailsOf(user), enabled: !user.enabled }))
+  else if (action === 'toggle') void run(user, () => update(user.id, { ...detailsOf(user), enabled: !detailsOf(user).enabled }))
+  else if (action === 'restart') void run(user, async () => void (await changeAll([user.id], { action: 'restart_quota' })))
   else asked.value = { what: action, user }
+}
+
+// ── Several at once ──
+const selecting = shallowRef(false)
+const picked = shallowRef<string[]>([])
+/** Those of them who are still there. */
+const selected = computed({
+  get: () => picked.value.filter((id) => list.value?.users.some((u) => u.id === id)),
+  set(ids) {
+    picked.value = ids
+    bulkDone.value = ''
+  },
+})
+const bulkBusy = shallowRef(false)
+const bulkDone = shallowRef('')
+const bulkAsked = shallowRef<'days' | 'quota' | 'delete' | null>(null)
+const doomed = computed(() => {
+  const names = list.value?.users.filter((u) => selected.value.includes(u.id)).map((u) => u.name) ?? []
+  return names.slice(0, 10).join(', ') + (names.length > 10 ? '…' : '')
+})
+
+function toggleSelecting() {
+  selecting.value = !selecting.value
+  selected.value = []
+}
+const pick = (id: string, on: boolean) => (selected.value = on ? [...selected.value, id] : selected.value.filter((x) => x !== id))
+
+async function changeSelected(change: BulkChange) {
+  const ids = selected.value
+  const changed = await changeAll(ids, change)
+  bulkDone.value = t(change.action === 'delete' ? 'users.bulk.deleted' : 'users.bulk.changed', { changed, n: ids.length }, ids.length)
+}
+async function runSelected(change: BulkChange) {
+  bulkBusy.value = true
+  failed.value = null
+  try {
+    await changeSelected(change)
+  } catch (e) {
+    failed.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+function actOnSelected(action: BulkAction) {
+  if (action === 'restart') void runSelected({ action: 'restart_quota' })
+  else bulkAsked.value = action
+}
+function confirmedSelected() {
+  bulkAsked.value = null
+  void runSelected({ action: 'delete' })
 }
 </script>
 
@@ -117,18 +171,36 @@ function act(action: UserAction, user: User) {
 
     <DataCard v-if="list" :title="t('users.listLabel')">
       <template #header-actions>
-        <button type="button" class="ui-btn ui-btn--tinted ui-btn--small" data-test="users-add" @click="dialog = { user: null }">{{ t('users.add') }}</button>
+        <div class="users-head">
+          <button v-if="limits && (selecting || list.users.length > 1)" type="button" class="ui-btn ui-btn--small" data-test="users-select" @click="toggleSelecting">{{ selecting ? t('users.bulk.done') : t('users.bulk.select') }}</button>
+          <button v-if="!selecting" type="button" class="ui-btn ui-btn--tinted ui-btn--small" data-test="users-add" @click="dialog = { user: null }">{{ t('users.add') }}</button>
+        </div>
       </template>
+      <BulkBar v-if="selecting" v-model="selected" :users="list.users" :busy="bulkBusy" :done="bulkDone" @action="actOnSelected" />
       <p v-if="!list.users.length" class="users-empty" data-test="users-empty">{{ t('users.empty') }}</p>
       <ul v-else class="users" :aria-label="t('users.listLabel')">
-        <UserRow v-for="u in list.users" :key="u.id" :user="u" :listeners="list.listeners" :running="running" :busy="busy === u.id" :usage="usage?.counted ? (usageOf.get(u.id) ?? null) : undefined" @usage="showUsage(u)" @action="act($event, u)" @show="show(u, $event)" />
+        <UserRow
+          v-for="u in list.users"
+          :key="u.id"
+          :user="u"
+          :listeners="list.listeners"
+          :running="running"
+          :busy="busy === u.id"
+          :usage="usage?.counted ? (usageOf.get(u.id) ?? null) : undefined"
+          :selecting="selecting"
+          :selected="selected.includes(u.id)"
+          @update:selected="pick(u.id, $event)"
+          @usage="showUsage(u)"
+          @action="act($event, u)"
+          @show="show(u, $event)"
+        />
       </ul>
       <p v-if="usage?.counted === false && list.users.length" class="users-empty users-uncounted" data-test="users-uncounted">{{ t('users.usage.uncounted') }}</p>
       <!-- Always in the page, so the announcement is heard when the text changes. -->
       <p class="users-pending" role="status" aria-live="polite" data-test="users-pending">{{ list.apply.state === 'pending' ? t('users.pending') : '' }}</p>
     </DataCard>
 
-    <UserDialog :open="!!dialog" :user="dialog?.user ?? null" :listeners="list?.listeners ?? []" :save="save" @close="dialog = null" />
+    <UserDialog :open="!!dialog" :user="dialog?.user ?? null" :listeners="list?.listeners ?? []" :limits="limits" :save="save" @close="dialog = null" />
     <ShareDialog
       v-if="shareUsed"
       :open="!!sharing"
@@ -146,6 +218,15 @@ function act(action: UserAction, user: User) {
       :confirm-text="asked?.user.name ?? ''"
       @confirm="confirmed"
       @cancel="asked = null"
+    />
+    <BulkDialog :what="bulkAsked === 'delete' ? null : bulkAsked" :count="selected.length" :save="changeSelected" @close="bulkAsked = null" />
+    <ConfirmDestructive
+      :open="bulkAsked === 'delete'"
+      :title="t('users.bulk.deleteTitle')"
+      :description="t('users.bulk.deleteText', { names: doomed })"
+      :confirm-text="String(selected.length)"
+      @confirm="confirmedSelected"
+      @cancel="bulkAsked = null"
     />
   </div>
 </template>
@@ -185,6 +266,13 @@ function act(action: UserAction, user: User) {
   flex: 1 1 18rem;
   margin: 0;
   max-width: 65ch;
+}
+
+.users-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .users {
