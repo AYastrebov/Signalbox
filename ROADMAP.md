@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-4](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-4) from the owner's fork: upstream shoes plus AmneziaWG, Phobos, WireGuard listeners that survive reloads, traffic totals per scope and WireGuard peer, and ending the connections of a listener or of one scope in it. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
+Status of **Signalbox** (the `shoes-panel` repository), a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-4](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-4) from the owner's fork: upstream shoes plus AmneziaWG, Phobos, WireGuard listeners that survive reloads, traffic totals per scope and WireGuard peer, and ending the connections of a listener or of one scope in it. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
 
 Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 

@@ -16,7 +16,7 @@ The people an operator shares proxy access with are not users of the panel today
 
 ## Product Purpose
 
-A control panel for shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and later becomes the place to manage shoes: config, users, sharing and multiple hosts (`specs/24-deep-integration.md`).
+Signalbox is a control panel for shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and later becomes the place to manage shoes: config, users, sharing and multiple hosts (`specs/24-deep-integration.md`).
 
 Success means an operator never has to read the controller's JSON or SSH in to answer "is it working, and where is my traffic going?", and can act on the answer from the same screen.
 
@@ -41,7 +41,7 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 
 ## Brand Commitments
 
-The product name is "shoes panel" (wordmark "shoes · Control Panel"), with an existing BrandMark logo in `frontend/src/components/common/BrandMark.vue`. No other brand commitments have been made.
+The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository, the Docker images, the `shoes-admin` binary and the storage keys keep their `shoes-panel` and `shoes-admin` names. No other brand commitments have been made.
 
 ## Evidence on Hand
 
