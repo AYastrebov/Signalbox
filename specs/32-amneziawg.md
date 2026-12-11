@@ -106,6 +106,8 @@ With shoes' defaults, 194 of the 450 were refused: 256 is a hard limit. So the p
 
 Checked 2026-12-07 in a Linux VM with shoes panel-0.3.8-1, the hub and amneziawg-go v3.1.20261116 as the client, given the hub's configs as they came (2.0, 3.1 and plain WireGuard; a 2.0 config also through amneziawg-tools v1.0.20260618-2, from before 3.x): two clients connected at once and Connections showed each one's tunnel address; a removed client was cut off; restoring brought back its name and the same config, which connected again. The clients' private keys were in the hub's table of them and in no log, audit row, revision or read token's answer. Not yet checked: a phone app.
 
+**Automated** on 2026-12-11 (`sidecar/tests/e2e_amneziawg.rs`): amneziawg-go v3.1.20261116 connects to the preset with the hub's 2.0 and 3.1 configs as they come and moves data both ways. With 3.1 also: traffic and last handshake per client, a client that stays connected while another is added and removed, the removed one cut off, a wrong header protection key refused, and private networks out of reach.
+
 ## Stage 3 — The fork: clients that survive a change
 
 Until this stage, adding a client, or saving any other listener, interrupts every AmneziaWG client. It comes before spec 31, where users come and go without anyone watching. Two changes to shoes, each on its own branch of the fork and written so it can be proposed upstream, as 24 §10 asks:

@@ -19,6 +19,12 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
+  # The AmneziaWG client of the sidecar's e2e test.
+  - package-ecosystem: gomod
+    directory: /tools/awg-probe
+    schedule:
+      interval: weekly
+
   # Base images. Their digests are always kept current; Rust's and Node's
   # versions are also set elsewhere (Cargo.toml, CI), so they move by hand.
   - package-ecosystem: docker

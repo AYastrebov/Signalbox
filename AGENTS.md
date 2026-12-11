@@ -23,7 +23,7 @@ frontend/      Vue 3 + TypeScript SPA (mock-first; runs without a backend)
 sidecar/       shoes-admin: axum hub, SQLite accounts, shoes supervisor, controller proxy
 deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd unit, shoes pins, tests
 schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
-tools/         release helpers (package-sidecar.sh, bake-install.sh, bake-compose.sh, version and changelog checks) and gen-shoes-schema.mjs
+tools/         release helpers (package-sidecar.sh, bake-install.sh, bake-compose.sh, version and changelog checks), gen-shoes-schema.mjs, and awg-probe/ (Go: an AmneziaWG client for the e2e test and for trying a live server)
 specs/         numbered feature specs (the source of truth for features); research/
 site/          the landing page (static, English and Russian), published to GitHub Pages by pages.yml
 docs/          user documentation and the README's screenshots (images/, retaken by frontend/scripts/screenshots.mjs)
@@ -68,6 +68,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | Panel | `cd frontend && npm run lint && npm test && npm run build` | docker-build (lint-and-typecheck) |
 | Sidecar | `cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | sidecar / test |
 | Sidecar with real shoes | `SHOES_BIN=/path/to/shoes cargo test` (otherwise the e2e test skips) | sidecar / test |
+| AmneziaWG with a real client | `cd tools/awg-probe && go test ./... && go build -o /tmp/awg-probe .`, then `SHOES_BIN=… AWG_PROBE=/tmp/awg-probe cargo test --test e2e_amneziawg` in `sidecar/` (skips without both) | sidecar / test |
 | Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
 | Hub image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
