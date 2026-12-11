@@ -1,5 +1,5 @@
 // Lint is scoped to translation: every user-visible string goes through t(),
-// every key exists, and every locale has the same keys (spec 08). Formatting
+// every key exists, and every locale has the same keys. Formatting
 // and style are not linted.
 import vueParser from 'vue-eslint-parser'
 import tsParser from '@typescript-eslint/parser'

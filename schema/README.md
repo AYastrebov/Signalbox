@@ -97,7 +97,7 @@ A fork release's notes give its `SHOES_VERSION` and SHA-256 sums for `deploy/sho
    ```sh
    old=panel-0.3.8-4        # the current pin
    v=panel-0.3.9-1          # the new pin
-   shoes=~/VibeCode/shoes   # your shoes checkout (~/VibeProjects/shoes on the Fedora box)
+   shoes=../shoes   # your shoes checkout
    rm -r schema/fixtures/shoes-*
    mkdir -p schema/fixtures/shoes-$v
    for f in $(git -C $shoes ls-tree --name-only $v examples/ | grep -E '\.ya?ml$'); do

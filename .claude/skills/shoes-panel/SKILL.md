@@ -43,8 +43,8 @@ in `AGENTS.md` (root, `frontend/`, `sidecar/`).
 
 Before touching anything that calls the controller, read
 [references/clash-api.md](references/clash-api.md): routes, auth, the CORS /
-browser-guard rules, stream formats and where shoes differs from mihomo. The
-shoes source is at `~/VibeCode/shoes` (`src/clash_api/`).
+browser-guard rules, stream formats and where shoes differs from mihomo. In the
+shoes source, the controller is `src/clash_api/`.
 
 In development, `VITE_MOCK=true` (set in `frontend/.env`) runs against an
 in-browser mock controller — no shoes instance needed.
@@ -110,14 +110,12 @@ Shared composables you'll reach for repeatedly:
 ## Spec-driven workflow
 
 Every roadmap feature has a numbered spec in `specs/` (e.g.
-`specs/18-connections.md`). Each spec is implemented in its own branch,
+`specs/31-users.md`). Each spec is implemented in its own branch,
 tracked by a GitHub issue, and landed via a pull request. Never commit spec
 work directly to `master`.
 
-Current shoes-era specs: `15-shoes-pivot`, `16-clash-api-client`,
-`17-live-dashboard`, `18-connections`, `19-proxies-and-rules`, `20-logs`,
-`21-config-editor`, `22-inbounds-and-users`. AWG-era specs are in
-`specs/archive/`.
+`specs/24-deep-integration.md` is the umbrella design. Specs 01–23 were
+implemented or superseded and removed; they are in the git history.
 
 **GitHub tool selection:** prefer the GitHub MCP server when it is available in
 the session (look for tools prefixed `mcp__github__`). Otherwise use the `gh`
@@ -134,10 +132,10 @@ With `gh`:
 
 ```bash
 gh issue create --repo AYastrebov/shoes-panel \
-  --title "Connections" \
+  --title "Users" \
   --label spec \
   --body "$(cat <<'EOF'
-Tracking issue for [`specs/18-connections.md`](../specs/18-connections.md).
+Tracking issue for [`specs/31-users.md`](../specs/31-users.md).
 
 ## Goal
 <paste the spec's Goal section>
@@ -157,12 +155,12 @@ Branch name mirrors the spec filename minus `.md`:
 
 | Spec file | Branch |
 |---|---|
-| `specs/18-connections.md` | `feat/18-connections` |
-| `specs/20-logs.md` | `feat/20-logs` |
+| `specs/31-users.md` | `feat/31-users` |
+| `specs/33-docker-compose.md` | `feat/33-docker-compose` |
 
 ```bash
 git switch master && git pull
-git switch -c feat/18-connections
+git switch -c feat/31-users
 ```
 
 ### 3. Implement against the spec
@@ -177,11 +175,11 @@ Title matches the issue title. Body starts with `Closes #<issue>`.
 
 ```bash
 gh pr create --repo AYastrebov/shoes-panel \
-  --title "Connections" \
+  --title "Users" \
   --body "$(cat <<'EOF'
 Closes #42
 
-Implements [`specs/18-connections.md`](../specs/18-connections.md).
+Implements [`specs/31-users.md`](../specs/31-users.md).
 
 ## Summary
 - ...
@@ -194,9 +192,8 @@ EOF
 
 ### 5. After merge, update ROADMAP
 
-Switch back to `master`, pull, and move the implemented item from "Planned" to
-"Already implemented" in `ROADMAP.md`. Drop the priority tier and difficulty
-markers. Commit as `docs: mark <feature> as shipped`.
+Switch back to `master`, pull, and move the implemented item to the
+"Shipped" table in `ROADMAP.md`. Commit as `docs: mark <feature> as shipped`.
 
 If the spec uncovered follow-up work, file new issues or open a fresh spec
 rather than burying it in the merged PR.

@@ -178,7 +178,7 @@ export function facets(list: readonly Connection[]) {
   }
 }
 
-/** URL-backed filter and sort over a connection list (spec 18). */
+/** URL-backed filter and sort over a connection list. */
 export function useConnectionFilter(
   connections: MaybeRefOrGetter<readonly Connection[]>,
   rates: MaybeRefOrGetter<Map<string, Rate>>,

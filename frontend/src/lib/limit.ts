@@ -2,7 +2,7 @@
  * A tiny concurrency limiter: at most `max` slots in use at once, the rest
  * wait in FIFO order. A task can take several slots (a group latency test
  * makes shoes probe each member). shoes runs at most 16 probes at once, and
- * the panel keeps its own latency tests to half of that (spec 19).
+ * the panel keeps its own latency tests to half of that.
  */
 export function createLimiter(max: number) {
   let used = 0

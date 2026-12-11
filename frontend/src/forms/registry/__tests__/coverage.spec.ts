@@ -463,8 +463,7 @@ function nestedProps(ref: string, key: string): Record<string, { minimum?: numbe
 /**
  * What the forms deliberately leave to YAML, each with the reason. A stale entry fails the walk.
  * `spec28` marks the keys shoes 0.3.7 added that a later spec 28 item places: a stage A task
- * (`A7`: Task 7 of docs/superpowers/plans/2026-11-08-shoes-0.3.7-stage-a.md), a stage B item
- * (`B1`…`B11`) or `deferred` (specs/28-shoes-0.3.7.md, "Deferred"). Each item removes its own.
+ * (`A7`), a stage B item (`B1`…`B11`) or `deferred` (specs/28-shoes-0.3.7.md, "Deferred"). Each item removes its own.
  */
 const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: string; spec28?: string }> = [
   {

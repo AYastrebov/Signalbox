@@ -1,6 +1,6 @@
 # Spec 24 — Deep integration with shoes (design)
 
-**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)), milestone 2 in v0.3.0 ([26](26-apply-pipeline.md)), milestone 3 ([27](27-protocol-forms.md), moved to shoes 0.3.7 by [28](28-shoes-0.3.7.md)) and the first slice of milestone 5 ([29](29-share-links.md)) in v0.4.0, the panel API and MCP ([30](30-panel-api.md), ROADMAP's M7) in v0.4.1 · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar) · **Supersedes:** the Phase 2/3 parts of [21](21-config-editor.md) and [22](22-inbounds-and-users.md), and the sidecar notes in [23](23-upstream-shoes.md). The Phase 1 specs (16–20) still stand.
+**Status:** approved; milestone 1 shipped in v0.1.0 ([25](25-sidecar-foundation.md)), milestone 2 in v0.3.0 ([26](26-apply-pipeline.md)), milestone 3 ([27](27-protocol-forms.md), moved to shoes 0.3.7 by [28](28-shoes-0.3.7.md)) and the first slice of milestone 5 ([29](29-share-links.md)) in v0.4.0, the panel API and MCP ([30](30-panel-api.md), ROADMAP's M7) in v0.4.1 · **Priority:** P1 · **Difficulty:** XL (panel + new Rust sidecar)
 
 Research this design rests on, all in [research/](research/):
 
@@ -8,11 +8,7 @@ Research this design rests on, all in [research/](research/):
   - [shoes-protocols.md](research/shoes-protocols.md): every protocol, with field-level tables;
   - [shoes-config-model.md](research/shoes-config-model.md): entry kinds, routing, security, cross-file rules;
   - [shoes-runtime.md](research/shoes-runtime.md): global settings, DNS, TUN, CLI, reload, distribution.
-- **Prior art:**
-  - [ref-3x-ui.md](research/ref-3x-ui.md);
-  - [ref-s-ui-hiddify.md](research/ref-s-ui-hiddify.md);
-  - [ref-multinode-panels.md](research/ref-multinode-panels.md) (Marzban, Marzneshin, Remnawave);
-  - sing-box-dashboard, summarised in §11.
+- **Prior art:** 3x-ui, s-ui, Hiddify, Marzban, Marzneshin, Remnawave and sing-box-dashboard (§11).
 
 All shoes facts were checked against upstream `cfal/shoes` at `79cfce6a` (version 0.3.6).
 
@@ -429,7 +425,7 @@ U1 is cfal/shoes#294 (open), and the shoes the hub pins has it. U3's WireGuard p
    - the hub serving the SPA; proxying the controller for Phase 1 views;
    - the supervised shoes child process;
    - both install modes (§8a): the Docker Compose bundle and `install.sh`.
-2. **Apply pipeline and revisions:** render, check, swap, SIGHUP, confirm, roll back, batching; the YAML editor with schema autocomplete. This replaces spec 21.
+2. **Apply pipeline and revisions:** render, check, swap, SIGHUP, confirm, roll back, batching; the YAML editor with schema autocomplete.
 3. **Schema registry and forms,** done protocol by protocol: server sides first, then client sides, then entry kinds (groups, rules, DNS, TUN, certificates, global settings), with Adopt.
 4. **Users:**
    - the spike first;
@@ -439,7 +435,7 @@ U1 is cfal/shoes#294 (open), and the shoes the hub pins has it. U3's WireGuard p
 5. **Sharing:** the link builder with golden tests, all four formats, subscriptions, the landing page.
 6. **Fleet:** enrollment, hub and agent sync, listener groups across hosts, usage pull.
 
-Phase 1 specs 16–20 continue alongside, reading through the hub when one is present.
+The read-only views continue alongside, reading through the hub when one is present.
 
 ## 13. Decisions made, and left to the builder
 

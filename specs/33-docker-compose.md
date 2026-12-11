@@ -1,6 +1,6 @@
 # Spec 33 — Docker Compose
 
-**Status:** stage 1 built but for the release (its item 2); stages 2 and 3 not started (tracking issue #157) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [25](25-sidecar-foundation.md) (merged). Refines [24](24-deep-integration.md) §8a, replaces nothing in [02](02-docker-images.md) (the direct-mode image).
+**Status:** stage 1 built but for the release (its item 2); stages 2 and 3 not started (tracking issue #157) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [25](25-sidecar-foundation.md) (merged). Refines [24](24-deep-integration.md) §8a.
 
 "Measured" below means: on 2026-12-08, Docker 29.10.1 and Compose 5.8.1 (both current), arm64, with the image built from f75803c. The commands are in [How it was checked](#how-it-was-checked).
 

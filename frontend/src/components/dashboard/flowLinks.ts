@@ -2,7 +2,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type { FlowColumn, FlowNode } from '../../utils/flow'
 import { t } from '../../i18n'
 
-/** The Connections view, filtered to a flow node (spec 18 deep links). */
+/** The Connections view, filtered to a flow node. */
 export function flowLink(n: Pick<FlowNode, 'column' | 'name' | 'filter'>): RouteLocationRaw {
   // A chain: no connection names it, so the link filters by its hops.
   if (n.filter) return { name: 'connections', query: { ...n.filter } }

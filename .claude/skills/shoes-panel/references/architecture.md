@@ -132,7 +132,7 @@ frontend/src/
 │   │   ├── ConnectionsTable.vue     Desktop grid table, sortable headers, virtualized
 │   │   ├── ConnectionCards.vue      ≤600 px: one card per connection, virtualized
 │   │   ├── ConnectionDrawer.vue     Details, setup-note timeline, raw JSON, close
-│   │   └── RouteBreadcrumbs.vue     rule → group… → exit (shared with spec 17)
+│   │   └── RouteBreadcrumbs.vue     rule → group… → exit (shared with the route flow)
 │   ├── proxies/
 │   │   ├── GroupCard.vue            Selector picker / URL-test health / load balance; Test group
 │   │   ├── MemberRow.vue            member: pick button (selectors), protocol, delay, sparkline, share, Test
@@ -169,10 +169,10 @@ frontend/src/
 │
 └── views/
     ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
-    ├── ConnectionsView.vue          Live connection table (spec 18)
-    ├── ProxiesView.vue              Groups and exits (spec 19); #proxy-<name> anchors
-    ├── RulesView.vue                Rules per listener (spec 19)
-    ├── LogsView.vue                 Live log tail (spec 20): ?level=&q=, pause, clear, quiet-stream and process-level hints
+    ├── ConnectionsView.vue          Live connection table
+    ├── ProxiesView.vue              Groups and exits; #proxy-<name> anchors
+    ├── RulesView.vue                Rules per listener
+    ├── LogsView.vue                 Live log tail: ?level=&q=, pause, clear, quiet-stream and process-level hints
     ├── ConfigView.vue               Hub YAML editor (spec 26): editor, review dialog, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
     ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
@@ -329,12 +329,12 @@ what shoes serializes; see `references/clash-api.md` for shapes and quirks.
 | `Hello` | `GET /` | `useApi.fetchHello` |
 | `VersionInfo` | `GET /version` | InstanceCard |
 | `Configs` | `GET /configs` | InstanceCard (log level, TUN) |
-| `LeafProxy`, `GroupProxy`, `Proxy`, `ProxiesResponse` | `GET /proxies`, `/group` | outbounds (spec 19) |
-| `Rule`, `RulesResponse` | `GET /rules` | rules (spec 19) |
+| `LeafProxy`, `GroupProxy`, `Proxy`, `ProxiesResponse` | `GET /proxies`, `/group` | outbounds |
+| `Rule`, `RulesResponse` | `GET /rules` | rules |
 | `TrafficFrame` | `/traffic` | TrafficCard, TrafficChart |
 | `MemoryFrame` | `/memory` | InstanceCard |
 | `Connection`, `ConnectionMetadata`, `ConnectionsResponse` | `/connections` | Connections view, RouteFlowCard, TopDestinationsCard, InstanceCard, TrafficCard totals |
-| `LogFrame`, `LogEntry` | `/logs` | Logs view (spec 20); `seq` never repeats across channels or reconnects |
+| `LogFrame`, `LogEntry` | `/logs` | Logs view; `seq` never repeats across channels or reconnects |
 | `ApiError` | every error body | `ApiRequestError` |
 
 Use `isGroup(p)` (`'all' in p`) to tell groups from leaves.
