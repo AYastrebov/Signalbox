@@ -25,13 +25,13 @@ Trojan, Shadowsocks and more, with users, quotas, QR codes and live traffic.
 
 </div>
 
-## Why Signalbox
+## What it does for you
 
-- **Changes are safe to make.** You see each one as a diff, and shoes checks it before it goes live. If shoes still won't run it, the previous config comes back on its own. Any earlier version can be restored.
-- **One panel for every protocol.** Start from a preset with its keys generated, fill in a form, or write YAML.
-- **Give people access, and take it back.** Each person has their own keys and link, with an end date and a quota if you like.
-- **It works on a phone.** Every page is usable at 375 px, in English and Russian, in a dark and a light theme.
-- **Secrets stay on the server.** The panel is behind HTTPS, a random path and a sign-in, and the browser never gets the controller's secret.
+- You see every change as a diff, and shoes checks it before it goes live. If shoes still won't run it, the previous config comes back on its own. Any of the last 200 versions can be restored.
+- To add a listener, start from a preset with its keys generated, fill in a form, or write YAML. One panel covers every protocol.
+- Each person has their own keys and link, with an end date and a quota if you like, and you can take their access back at any time.
+- Every page works on a phone, in English and Russian, in a dark and a light theme. Only the YAML editor is read-only there.
+- The panel is behind HTTPS, a random path and a sign-in, and the browser never gets the controller's secret.
 
 ## Quick start
 
@@ -58,11 +58,11 @@ Username: admin
 Password: <20 characters>          (shown once)
 ```
 
-Open it, sign in, and choose **Listeners → Add listener**. The VLESS + Reality and AmneziaWG presets need no domain or certificate. Let the panel's port (TCP 8443) and the listener's through your firewall.
+Open it, sign in, and choose **Listeners → Add listener**. The VLESS + Reality and AmneziaWG presets need no domain or certificate. Open the panel's port (TCP 8443) and each listener's port in your firewall.
 
 The certificate is self-signed unless you bring your own, so the browser warns on the first visit. [Installing](docs/install.md) covers that, settings, upgrades, backups and moving to another server.
 
-**Just looking?** The demo runs in your browser, with no server behind it. Sign in as `admin` / `admin`:
+To look around without a server, run the demo in your browser and sign in as `admin` / `admin`:
 
 ```bash
 git clone https://github.com/AYastrebov/signalbox && cd signalbox/frontend
@@ -73,13 +73,13 @@ npm install && VITE_MOCK_HUB=true npm run dev
 
 ### Users with their own access
 
-Share a listener, and everyone on the Users page gets access of their own: a client on a WireGuard or AmneziaWG listener, a secret path on a WebSocket one, a port and a password on the rest. Set the last day, a quota per day, week or month, and see what each person uses.
+Share a listener, and everyone on the Users page gets access of their own: a client on a WireGuard or AmneziaWG listener, a secret path on a WebSocket one, a port and a password on the rest. You can set the last day of someone's access and a quota per day, week or month, and see how much each person uses.
 
 ![The Users page: five people, each with a traffic chart, a quota bar and buttons for their links](docs/images/users.png)
 
 ### A QR code for every client
 
-Links in the formats client apps import, and `.conf` files for WireGuard and AmneziaWG.
+Each person gets a link in the format their client app imports, or a `.conf` file for WireGuard and AmneziaWG.
 
 ![A dialog with a QR code and a link for one user](docs/images/share.png)
 
@@ -97,7 +97,7 @@ The review shows the diff, with secrets hidden, and says whose connections would
 
 ### Live connections, and why each went where it did
 
-Each connection shows its listener, the rule it matched, its group and its exit, with rates and age. Filter, pause, look closer, or close it.
+Each connection shows its listener, the rule it matched, its group and its exit, with rates and age. Filter or pause the list, look closer at a connection, or close it.
 
 ![The Connections page: a table of open connections with their routes and rates](docs/images/connections.png)
 
@@ -105,13 +105,13 @@ Each connection shows its listener, the rule it matched, its group and its exit,
 
 <p align="center"><img src="docs/images/phones.png" width="820" alt="Three phones: the dashboard, the Users page, and a QR code with an AmneziaWG config"></p>
 
-### And also
+### Also in the panel
 
-- **Exits and routing:** chains of servers, selectors and URL tests, rule groups, rule sets by file or URL, DNS groups.
-- **Certificates:** your own files, or Let's Encrypt.
-- **A YAML editor** with completion, for whatever the forms don't cover.
-- **An API** with read-only and admin tokens, and an [OpenAPI document](schema/hub-openapi.json).
-- **An MCP server,** so an AI agent can manage the hub without ever seeing a password or key.
+- Exits through chains of servers, selectors and URL tests, with routing by rule groups, rule sets from files or URLs, and DNS groups.
+- Certificates from your own files or Let's Encrypt.
+- A YAML editor with completion, for whatever the forms don't cover.
+- An HTTP API with read-only and admin tokens, and an [OpenAPI document](schema/hub-openapi.json).
+- An MCP server, so an AI agent can manage the hub without ever seeing a password or key.
 
 ## Supported protocols
 
@@ -148,7 +148,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 ## Project status
 
-Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary in CI, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. AmneziaWG passes shoes' own checks and hasn't been tried with the phone app yet ([#149](https://github.com/AYastrebov/signalbox/issues/149)).
+Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary in CI, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far ([#114](https://github.com/AYastrebov/signalbox/issues/114)); AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)) and some of the others have connected in lab tests with other clients.
 
 Next are subscriptions (one link per user that keeps itself up to date), then one hub for several servers. See the [roadmap](ROADMAP.md).
 

@@ -7,6 +7,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fill } from './fill.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
@@ -25,13 +26,7 @@ await mkdir(join(dist, 'ru'), { recursive: true })
 
 for (const { text, to, ...own } of pages) {
   const strings = JSON.parse(await readFile(join(here, text), 'utf8'))
-  const values = { ...strings, ...own, '@site': site, '@repo': repo }
-  const used = new Set()
-  const html = template.replace(/\{\{([^}]+)\}\}/g, (_, key) => {
-    if (!(key in values)) throw new Error(`${text}: no "${key}"`)
-    used.add(key)
-    return values[key]
-  })
+  const { html, used } = fill(template, { ...strings, ...own, '@site': site, '@repo': repo })
   const spare = Object.keys(strings).filter((key) => !used.has(key))
   if (spare.length) throw new Error(`${text}: not on the page: ${spare.join(', ')}`)
   await writeFile(join(dist, to), html)

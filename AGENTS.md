@@ -41,7 +41,7 @@ docs/          user documentation and the README's screenshots (images/, retaken
 
 ## Landing page
 
-`site/` has no framework and no dependencies: `index.html` is a template, `en.json` and `ru.json` its text, `board.js` the route board at the top, `build.mjs` writes `site/dist`. It loads nothing from other hosts and sets no cookies, and says so in its footer. It states facts about protocols, install commands and the project's status, so a change to those in the README usually belongs here too. Pages needs a public repository: while it's private, `pages.yml` only builds.
+`site/` has no framework and no dependencies: `index.html` is a template, `en.json` and `ru.json` its text, `board.js` the route board at the top, `build.mjs` writes `site/dist`. A text goes in as `{{key}}`, escaped; only one with a link or tag of its own takes `{{{key}}}`. It loads nothing from other hosts and sets no cookies, and says so in its footer. It states facts about protocols, install commands and the project's status, so a change to those in the README usually belongs here too. Pages needs a public repository: while it's private, `pages.yml` only builds.
 
 ## Setup and build
 
@@ -72,7 +72,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
 | Hub image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
 | Compose files | `deploy/test-compose.sh` (needs Docker; on macOS see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
-| Landing page | `node site/build.mjs` (fails on a text missing from `en.json` or `ru.json`), then look at `site/dist` at 375 px and 1280 px in both languages | pages / build |
+| Landing page | `node --test site/*.test.mjs` and `node site/build.mjs` (fails on a text missing from `en.json` or `ru.json`), then look at `site/dist` at 375 px and 1280 px in both languages | pages / build |
 | Workflows | `actionlint` | — |
 
 Add or update tests for the code you change, even if nobody asked.

@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: 24
 
+      - name: Test
+        run: node --test site/*.test.mjs
+
       - name: Build
         run: node site/build.mjs
 
