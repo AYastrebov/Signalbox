@@ -1,6 +1,6 @@
 # Spec 30 — Panel API and MCP
 
-**Status:** built: stage 1 [#127](https://github.com/AYastrebov/shoes-panel/pull/127), stage 2 [#128](https://github.com/AYastrebov/shoes-panel/pull/128), stage 3 [#129](https://github.com/AYastrebov/shoes-panel/pull/129), stage 4 [#130](https://github.com/AYastrebov/shoes-panel/pull/130), stage 5 [#131](https://github.com/AYastrebov/shoes-panel/pull/131); released in 0.4.1 · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
+**Status:** built (its MCP tools replaced by [34](34-mcp-code-mode.md)): stage 1 [#127](https://github.com/AYastrebov/shoes-panel/pull/127), stage 2 [#128](https://github.com/AYastrebov/shoes-panel/pull/128), stage 3 [#129](https://github.com/AYastrebov/shoes-panel/pull/129), stage 4 [#130](https://github.com/AYastrebov/shoes-panel/pull/130), stage 5 [#131](https://github.com/AYastrebov/shoes-panel/pull/131); released in 0.4.1 · **Priority:** P1 · **Difficulty:** L · **Depends on:** [26](26-apply-pipeline.md) (shipped), [27](27-protocol-forms.md) (merged), [29](29-share-links.md) (merged) · **Part of:** milestone 7 of [ROADMAP](../ROADMAP.md), and [24](24-deep-integration.md) §8's API tokens
 
 The model is awg-manager (`~/VibeCode/awg-manager`: `openapi.md`, `internal/mcp/`, `internal/storage/mcp_keys.go`), including the fixes it needed after it shipped. What the hub has today, route by route, is under "The hub today" below.
 
@@ -105,6 +105,8 @@ The document is generated from the handlers with **utoipa** 5 (`utoipa-axum` for
 The panel's `src/types/hub.ts` becomes `hub.generated.ts` from that document (`npm run gen:hub-types`, openapi-typescript, run against a JSON the sidecar's test writes to `schema/hub-openapi.json`). Two tests fail on drift: the sidecar's (the served document equals the file) and the panel's (the generated types equal the file's output). This works without Actions too; `npm test` and `cargo test` catch it.
 
 ## MCP
+
+> [Spec 34](34-mcp-code-mode.md) replaced the tools: agents now send code to `read` and `execute`, and what this section calls tools are the methods that code calls. The rest of this section stands, but for structured output, and for what 34 says of retries.
 
 **Library.** rmcp 3.9 (the official Rust SDK) with `server`, `macros` and `transport-streamable-http-server` only: no TLS, `reqwest` or aws-lc in the tree (checked in a scratch crate on Rust 1.99.1; it shares `http` 1.5 and `tower-service` 0.3 with the hub).
 

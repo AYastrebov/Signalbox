@@ -22,7 +22,7 @@ base64 = "0.23.1"
 rcgen = "0.14.10"
 hostname = "0.4.2"
 hex = "0.4.3"
-nix = { version = "0.32", features = ["signal"] }
+nix = { version = "0.32", features = ["signal", "resource"] }
 rust-embed = { version = "8.13.0", features = ["include-exclude"] }
 mime_guess = "2.0.5"
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
@@ -44,6 +44,9 @@ saphyr-parser = "0.4"
 x25519-dalek = { version = "3", default-features = false, features = ["static_secrets"] }
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = { version = "0.3.0", default-features = false }
+# The MCP server's code sandbox (sandbox.rs): QuickJS-ng, compiled from C as
+# rusqlite's SQLite is.
+rquickjs = { version = "0.15.0", default-features = false, features = ["std"] }
 rmcp = { version = "3.9.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 
 [dev-dependencies]

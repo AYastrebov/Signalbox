@@ -62,6 +62,8 @@ pub struct AppState {
     pub generate_timeout: Duration,
     /// Fetches ACME directories for `generate/acme-terms`.
     pub acme: crate::acme_terms::AcmeFetch,
+    /// Runs the code agents send to the MCP server.
+    pub sandbox: crate::sandbox::Sandbox,
     /// A random id for this `serve` process, reported by `/status` so an open
     /// tab can tell a restart from an upgrade (with `admin_version`). Not secret.
     pub instance_id: Arc<str>,

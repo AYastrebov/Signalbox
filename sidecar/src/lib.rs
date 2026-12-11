@@ -10,6 +10,7 @@ pub mod generate;
 pub mod http;
 pub mod init;
 pub mod panel_config;
+pub mod sandbox;
 pub mod secrets;
 pub mod service;
 pub mod settings;

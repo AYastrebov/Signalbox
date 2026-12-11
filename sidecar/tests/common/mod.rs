@@ -16,6 +16,7 @@ use shoes_admin::config::AdminConfig;
 use shoes_admin::db::Db;
 use shoes_admin::http::{AppState, Assets, HttpClient, LoginLimiter, router};
 use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
+use shoes_admin::sandbox::Sandbox;
 use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
 use tower::ServiceExt;
 
@@ -182,6 +183,7 @@ async fn ctx_full(
         session_recheck: recheck,
         generate_timeout,
         acme,
+        sandbox: Sandbox::new(env!("CARGO_BIN_EXE_shoes-admin").into()),
         instance_id: shoes_admin::http::new_instance_id(),
     };
     Ctx {
