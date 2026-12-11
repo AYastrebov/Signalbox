@@ -39,12 +39,14 @@
       <a href="{{@other}}" hreflang="{{nav.otherLang}}" lang="{{nav.otherLang}}">{{nav.other}}</a>
     </nav>
   </header>
+</div>
 
-  <main id="main">
+<main id="main">
+<div class="night">
   <section class="hero wrap">
-    <h1>{{hero.title}}</h1>
+    <h1>{{{hero.title}}}</h1>
     <div class="pitch">
-      <p>{{hero.lead}}</p>
+      <p>{{{hero.lead}}}</p>
       <p class="actions"><a class="btn solid" href="#install">{{hero.install}}</a> <a class="btn" href="{{@repo}}">{{hero.source}}</a></p>
     </div>
   </section>
@@ -68,7 +70,7 @@
         <label><input type="radio" name="out" value="fastest" data-note="{{out.auto}}"><b>fastest</b><span>{{out.autoKind}}</span></label>
       </fieldset>
     </div>
-    <div class="readout" aria-live="polite">
+    <div class="readout">
       <p class="state"><i></i><span data-state>{{board.clear}}</span> <code data-route>reality → DIRECT</code></p>
       <p><span data-in>{{in.reality}}</span> <span data-out>{{out.direct}}</span></p>
     </div>
@@ -153,8 +155,10 @@ docker compose logs shoes-admin</code></pre>
     <h2>{{status.title}}</h2>
     <p>{{status.body}}</p>
   </section>
-  </main>
+</div>
+</main>
 
+<div class="night">
   <footer class="wrap">
     <nav aria-label="{{foot.label}}">
       <a href="{{@repo}}/blob/master/docs/guide.md">{{nav.docs}}</a>
@@ -163,7 +167,7 @@ docker compose logs shoes-admin</code></pre>
       <a href="{{@repo}}/blob/master/SECURITY.md">{{foot.security}}</a>
       <a href="{{@repo}}/blob/master/LICENSE">{{foot.license}}</a>
     </nav>
-    <p>{{foot.note}}</p>
+    <p>{{{foot.note}}}</p>
   </footer>
 </div>
 </body>

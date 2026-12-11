@@ -69,7 +69,8 @@ function draw(animate) {
   const say = (clear) => {
     signal.classList.toggle('stop', !clear)
     state.classList.toggle('stop', !clear)
-    $('[data-state]').textContent = clear ? board.dataset.clear : board.dataset.setting
+    const text = clear ? board.dataset.clear : board.dataset.setting
+    if ($('[data-state]').textContent !== text) $('[data-state]').textContent = text
   }
   clearTimeout(timer)
   if (!animate || still.matches) return say(true)
@@ -89,7 +90,11 @@ function read() {
 board.addEventListener('change', () => { read(); draw(true) })
 new ResizeObserver(() => draw(false)).observe(svg)
 read() // a reload can keep another choice
-document.fonts.ready.then(() => draw(true))
+document.fonts.ready.then(() => {
+  draw(true)
+  // Read out what the visitor picks, and not the first route lighting up.
+  setTimeout(() => $('.readout').setAttribute('aria-live', 'polite'), 1000)
+})
 
 for (const button of document.querySelectorAll('.copy')) {
   if (!navigator.clipboard) break

@@ -49,7 +49,7 @@ Run the checks for what you touched:
 cd frontend && npm run lint && npm test && npm run build
 cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 shellcheck deploy/*.sh tools/*.sh
-node site/build.mjs                # fails if a language lacks a text
+node --test site/*.test.mjs && node site/build.mjs
 ```
 
 `SHOES_BIN=/path/to/shoes cargo test` also runs the tests that need the real shoes.
