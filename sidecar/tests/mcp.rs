@@ -1,10 +1,14 @@
-//! The MCP server (spec 30), driven as an MCP client would, over HTTP.
+//! The MCP server (specs 30 and 34), driven as an MCP client would, over HTTP:
+//! its methods are called as an agent does, by code it sends to `execute` or `read`.
 mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::{Ctx, ctx, login, peer, post, text};
 use serde_json::{Value, json};
+use shoes_admin::panel_config::Outcome;
+use shoes_admin::panel_config::render::{render, rendered_hash};
+use shoes_admin::panel_config::store::{self, NewRevision};
 use tower::ServiceExt;
 
 const MCP: &str = "/abc123/mcp";
@@ -69,28 +73,37 @@ async fn rpc(
     )
 }
 
-fn tool_text(v: &Value) -> String {
-    v["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
+/// Runs `code` with `tool`; the answer's JSON: `result` or `error`, `logs`
+/// and `changes`.
+async fn run(c: &Ctx, t: &str, tool: &str, code: &str) -> Value {
+    let params = json!({ "name": tool, "arguments": { "code": code } });
+    let (st, v) = rpc(c, Some(t), &[], "tools/call", params).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let text = v["result"]["content"][0]["text"].as_str().unwrap();
+    let out: Value = serde_json::from_str(text).unwrap_or_else(|_| json!({ "error": text }));
+    assert_eq!(
+        v["result"]["isError"] == json!(true),
+        !out["error"].is_null()
+    );
+    out
+}
+
+/// One method, by code that an admin token runs.
+async fn call(c: &Ctx, t: &str, name: &str, args: Value) -> Value {
+    run(c, t, "execute", &format!("async () => hub.{name}({args})")).await
+}
+
+/// One method, by code that may only read.
+async fn look(c: &Ctx, t: &str, name: &str, args: Value) -> Value {
+    run(c, t, "read", &format!("async () => hub.{name}({args})")).await
 }
 
 fn is_error(v: &Value) -> bool {
-    v["result"]["isError"] == json!(true)
+    !v["error"].is_null()
 }
 
-async fn call(c: &Ctx, t: &str, name: &str, args: Value) -> Value {
-    let (st, v) = rpc(
-        c,
-        Some(t),
-        &[],
-        "tools/call",
-        json!({ "name": name, "arguments": args }),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{v}");
-    v
+fn error(v: &Value) -> &str {
+    v["error"]["message"].as_str().unwrap_or_default()
 }
 
 fn listener(name: &str, port: u16, password: &str) -> Value {
@@ -157,76 +170,245 @@ async fn off_until_switched_on_then_a_token_only() {
     assert_eq!(st, StatusCode::NOT_FOUND, "off again at once");
 }
 
+/// The tools a token lists, by name.
+async fn tools(c: &Ctx, t: &str) -> Vec<(String, Value)> {
+    let (_, v) = rpc(c, Some(t), &[], "tools/list", json!({})).await;
+    let list = v["result"]["tools"].as_array().unwrap();
+    list.iter()
+        .map(|t| (t["name"].as_str().unwrap().to_owned(), t.clone()))
+        .collect()
+}
+
 #[tokio::test]
-async fn a_read_token_sees_and_calls_the_read_tools_only() {
+async fn a_read_token_reads_and_nothing_more() {
     let c = ctx(false).await;
     let s = login(&c).await;
     switch(&c, &s, true).await;
     let read = make_token(&c, &s, "watcher", "read").await;
     let admin = make_token(&c, &s, "agent", "admin").await;
-    let names = |v: &Value| -> Vec<String> {
-        v["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap().to_owned())
+
+    let names = |l: &[(String, Value)]| l.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
+    let theirs = tools(&c, &read).await;
+    assert_eq!(names(&theirs), ["read"]);
+    let all = tools(&c, &admin).await;
+    assert_eq!(names(&all), ["read", "execute"]);
+    let hints = |t: &Value| {
+        let a = &t["annotations"];
+        ["readOnlyHint", "destructiveHint", "openWorldHint"].map(|h| a[h] == json!(true))
+    };
+    assert_eq!(hints(&all[0].1), [true, false, false]);
+    assert_eq!(hints(&all[1].1), [false, true, true]);
+    // The 24 tools they replace took 27,583 bytes.
+    let size: usize = all.iter().map(|t| t.1.to_string().len()).sum();
+    assert!(size < 8000, "{size}");
+
+    // Each method is under the tool it needs, and a read token hears only of
+    // those it can call.
+    let code = "async () => spec.methods.map(m => [m.name, m.tool])";
+    let v = run(&c, &admin, "read", code).await;
+    let by_tool = |v: &Value, tool: &str| -> Vec<String> {
+        let all = v["result"].as_array().unwrap().iter();
+        all.filter(|m| m[1] == tool)
+            .map(|m| m[0].as_str().unwrap().to_owned())
             .collect()
     };
-    let (_, v) = rpc(&c, Some(&read), &[], "tools/list", json!({})).await;
-    let read_tools = names(&v);
-    assert_eq!(
-        read_tools,
-        [
-            "get_entry",
-            "get_logs",
-            "get_revision",
-            "get_status",
-            "get_usage",
-            "list_clients",
-            "list_connections",
-            "list_entries",
-            "list_revisions",
-            "list_users"
-        ]
-    );
-    let (_, v) = rpc(&c, Some(&admin), &[], "tools/list", json!({})).await;
-    let all = names(&v);
-    assert_eq!(all.len(), 24, "{all:?}");
-    let mut sorted = all.clone();
-    sorted.sort();
-    assert_eq!(all, sorted, "a fixed order");
-    // Only writes that can make shoes fetch a rule list reach outside the hub.
-    let fetching = [
-        "add_entry",
-        "replace_entry",
-        "set_entry_enabled",
-        "reload_shoes",
-        "restore_revision",
+    let reads = [
+        "check_entry",
+        "get_entry",
+        "get_logs",
+        "get_revision",
+        "get_status",
+        "get_usage",
+        "list_clients",
+        "list_connections",
+        "list_entries",
+        "list_revisions",
+        "list_users",
     ];
-    for t in v["result"]["tools"].as_array().unwrap() {
-        let a = &t["annotations"];
-        let name = t["name"].as_str().unwrap();
-        assert_eq!(
-            a["openWorldHint"],
-            json!(fetching.contains(&name)),
-            "{name}"
-        );
-        assert!(a["readOnlyHint"].is_boolean(), "{name}");
+    assert_eq!(by_tool(&v, "read"), reads);
+    let changing = by_tool(&v, "execute");
+    assert_eq!(changing.len(), 13, "{changing:?}");
+    for (tool, methods) in [
+        (&all[0].1, &reads.map(String::from)[..]),
+        (&all[1].1, &changing),
+    ] {
+        let d = tool["description"].as_str().unwrap();
+        for m in methods {
+            assert!(d.contains(&format!("\nhub.{m}(")), "{m}: {d}");
+        }
     }
+    let v = run(&c, &read, "read", code).await;
+    assert_eq!(by_tool(&v, "read"), reads[1..]);
+    assert!(by_tool(&v, "execute").is_empty());
+    let d = theirs[0].1["description"].as_str().unwrap();
+    assert!(!d.contains("check_entry") && !d.contains("hub.add_"), "{d}");
 
-    let v = call(
-        &c,
-        &read,
-        "add_entry",
-        json!({ "entry": listener("a", 1090, "x1234567"), "expected_revision": 0 }),
-    )
-    .await;
+    let args = json!({ "entry": listener("a", 1090, "x1234567"), "expected_revision": 0 });
+    let v = look(&c, &read, "add_entry", args.clone()).await;
+    assert!(error(&v).contains("needs an admin token"), "{v}");
+    let v = look(&c, &read, "check_entry", json!({ "entry": {} })).await;
+    assert!(error(&v).contains("needs an admin token"), "{v}");
+    let v = run(&c, &read, "execute", "async () => 1").await;
     assert!(
-        is_error(&v) && tool_text(&v).contains("needs an admin token"),
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("needs an admin token"),
         "{v}"
     );
-    let v = call(&c, &read, "get_status", json!({})).await;
-    assert!(!is_error(&v), "{v}");
+    let v = look(&c, &read, "get_status", json!({})).await;
+    assert_eq!(v["result"]["live_revision"], 0, "{v}");
+
+    // `read` keeps its word with an admin token too.
+    let v = look(&c, &admin, "add_entry", args).await;
+    assert!(error(&v).contains("with the execute tool"), "{v}");
+    let v = look(&c, &admin, "list_revisions", json!({})).await;
+    assert_eq!(v["result"]["revisions"], json!([]));
+}
+
+#[tokio::test]
+async fn code_chains_calls_and_the_answer_lists_its_changes() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "agent", "admin").await;
+
+    let code = r#"async () => {
+      let revision = (await hub.get_status()).live_revision;
+      for (const [name, port] of [["a", 1090], ["b", 1091]]) {
+        const entry = { name, address: `127.0.0.1:${port}`,
+          protocol: { type: "socks", username: "u", password: "hunter2-very-secret" } };
+        ({ revision } = await hub.add_entry({ entry, expected_revision: revision }));
+      }
+      const { entries } = await hub.list_entries({ source: "panel" });
+      console.log("added", entries.length);
+      return entries.map(e => [e.entry.name, e.entry.protocol.password]);
+    }"#;
+    let v = run(&c, &t, "execute", code).await;
+    assert_eq!(
+        v["result"],
+        json!([["a", "••••••"], ["b", "••••••"]]),
+        "{v}"
+    );
+    assert_eq!(v["logs"], json!(["added 2"]));
+    let added = |rev| json!({ "method": "add_entry", "outcome": "applied", "revision": rev });
+    assert_eq!(v["changes"], json!([added(1), added(2)]));
+
+    // What applied before the code failed stays, and the answer says so.
+    let code = r#"async () => {
+      await hub.set_entry_enabled({ id: 1, enabled: false, expected_revision: 2 });
+      await hub.set_entry_enabled({ id: 2, enabled: false, expected_revision: 2 });
+      return "not reached";
+    }"#;
+    let v = run(&c, &t, "execute", code).await;
+    assert!(error(&v).contains("expected_revision: 3"), "{v}");
+    assert_eq!(v.get("result"), None);
+    assert_eq!(v["changes"][0]["outcome"], "applied");
+    assert_eq!(v["changes"][1]["outcome"], "refused");
+}
+
+#[tokio::test]
+async fn a_change_shoes_refuses_throws_what_it_said() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "agent", "admin").await;
+    // The marker the fake shoes' check fails on, stored directly: an apply
+    // through the pipeline would refuse it.
+    let custom = "- address: 127.0.0.1:1080\n  protocol:\n    type: socks\n# fake: check-fail no such thing\n".to_owned();
+    let rendered = render("", &custom);
+    let seed = NewRevision {
+        actor: "admin".into(),
+        message: "seed".into(),
+        custom_yaml: custom,
+        rendered_hash: rendered_hash(&rendered),
+        rendered_yaml: rendered,
+        outcome: Outcome::Applied,
+        shoes_message: None,
+        restored_from: None,
+        managed: vec![],
+    };
+    let rev = store::insert_revision(&c.db, seed).await.unwrap();
+
+    let args = json!({ "entry": listener("a", 1090, "x1234567"), "expected_revision": rev });
+    let code =
+        format!("async () => {{ await hub.add_entry({args}); await hub.reload_shoes({{}}) }}");
+    let v = run(&c, &t, "execute", &code).await;
+    assert_eq!(error(&v), "shoes check refused it; nothing changed.", "{v}");
+    let problems = &v["error"]["details"]["problems"];
+    assert!(problems.to_string().contains("no such thing"), "{v}");
+    let changes = v["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "the code went no further: {v}");
+    assert_eq!(changes[0]["outcome"], "check_failed");
+}
+
+#[tokio::test]
+async fn code_finds_the_shape_of_a_method_and_an_entry() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "watcher", "read").await;
+    // As the tool's description says it.
+    let code = r#"async () => spec.methods.find(m => m.name === "list_users").types"#;
+    let v = run(&c, &t, "read", code).await;
+    let types = v["result"].as_str().unwrap();
+    assert!(types.contains("hub.list_users(): Promise<{"), "{types}");
+    let code = r#"async () => spec.config.$defs.serverProtocol.allOf.find(p => p.if.properties.type.enum.includes("vless")).then"#;
+    let v = run(&c, &t, "read", code).await;
+    assert!(v["result"]["properties"]["user_id"].is_object(), "{v}");
+    let d = tools(&c, &t).await[0].1["description"].to_string();
+    for example in ["list_users", "vless"] {
+        assert!(d.contains(example));
+    }
+}
+
+#[tokio::test]
+async fn mistakes_are_explained() {
+    let c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let t = make_token(&c, &s, "agent", "admin").await;
+    for (code, says) in [
+        (
+            "async () => hub.get_state()",
+            "There is no hub.get_state. There are add_client,",
+        ),
+        (
+            "async () => hub.get_logs({ limt: 5 })",
+            "no argument limt: get_logs(args?: { limit?: number,",
+        ),
+        ("async () => hub.get_logs(5)", "takes one object: get_logs("),
+        (
+            "async () => hub.get_entry({ id: 'one' })",
+            "hub.get_entry: ",
+        ),
+        (
+            "async () => fetch('https://example.com')",
+            "ReferenceError: fetch is not defined",
+        ),
+        (
+            "async () => { for (let i = 0; i < 51; i++) await hub.get_status() }",
+            "at most 50 calls",
+        ),
+    ] {
+        let v = run(&c, &t, "execute", code).await;
+        assert!(error(&v).contains(says), "{code}: {v}");
+        assert_eq!(v.get("changes"), None);
+    }
+    let v = run(&c, &t, "read", "async () => { await hub.get_status() }").await;
+    assert!(v["note"].as_str().unwrap().contains("returned nothing"));
+    let v = run(&c, &t, "read", "async () => 'x'.repeat(30000)").await;
+    assert_eq!(v["result_cut"].as_str().unwrap().len(), 24_000);
+    assert!(
+        v["note"].as_str().unwrap().contains("30002 characters"),
+        "{v}"
+    );
+    let params = json!({ "name": "get_status", "arguments": {} });
+    let (_, v) = rpc(&c, Some(&t), &[], "tools/call", params).await;
+    assert!(
+        v["error"]["message"].as_str().unwrap().contains("No tool"),
+        "{v}"
+    );
 }
 
 #[tokio::test]
@@ -243,7 +425,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
         json!({ "entry": listener("a", 1090, "••••••"), "expected_revision": 0 }),
     )
     .await;
-    assert!(is_error(&v) && tool_text(&v).contains("real values"), "{v}");
+    assert!(is_error(&v) && error(&v).contains("real values"), "{v}");
 
     let v = call(
         &c,
@@ -252,7 +434,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
         json!({ "entry": listener("a", 1090, "hunter2-very-secret"), "expected_revision": 0 }),
     )
     .await;
-    let out = &v["result"]["structuredContent"];
+    let out = &v["result"];
     assert_eq!(out["outcome"], "applied", "{v}");
     let rev = out["revision"].as_i64().unwrap();
 
@@ -265,14 +447,14 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
     )
     .await;
     assert!(
-        is_error(&v) && tool_text(&v).contains(&format!("expected_revision: {rev}")),
+        is_error(&v) && error(&v).contains(&format!("expected_revision: {rev}")),
         "{v}"
     );
 
     let v = call(&c, &t, "list_entries", json!({ "source": "panel" })).await;
     let body = v.to_string();
     assert!(!body.contains("hunter2-very-secret"), "{body}");
-    let out = &v["result"]["structuredContent"];
+    let out = &v["result"];
     assert_eq!(out["total"], 1);
     assert_eq!(out["truncated"], false);
     let row = &out["entries"][0];
@@ -289,7 +471,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
         json!({ "id": id, "entry": entry, "expected_revision": rev }),
     )
     .await;
-    let out = &v["result"]["structuredContent"];
+    let out = &v["result"];
     assert_eq!(out["outcome"], "applied", "{v}");
     let rev2 = out["revision"].as_i64().unwrap();
     let r = common::get("/abc123/api/v1/entries")
@@ -302,10 +484,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
     assert_eq!(stored["protocol"]["password"], "hunter2-very-secret");
 
     let v = call(&c, &t, "get_revision", json!({ "id": rev2 })).await;
-    assert_eq!(
-        v["result"]["structuredContent"]["revision"]["actor"],
-        "token:agent"
-    );
+    assert_eq!(v["result"]["revision"]["actor"], "token:agent");
     assert!(!v.to_string().contains("hunter2-very-secret"));
 
     let v = call(
@@ -315,7 +494,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
         json!({ "id": id, "expected_revision": rev2 }),
     )
     .await;
-    let out = &v["result"]["structuredContent"];
+    let out = &v["result"];
     assert_eq!(out["outcome"], "applied", "{v}");
     assert_eq!(out["removed"]["entry"]["protocol"]["password"], "••••••");
 
@@ -328,10 +507,7 @@ async fn writes_mask_secrets_keep_them_and_name_the_token() {
         json!({ "id": rev2, "expected_revision": deleted_rev }),
     )
     .await;
-    assert_eq!(
-        v["result"]["structuredContent"]["outcome"], "applied",
-        "{v}"
-    );
+    assert_eq!(v["result"]["outcome"], "applied", "{v}");
     let r = common::get("/abc123/api/v1/entries")
         .cookie(&s)
         .send(&c.app)
@@ -375,13 +551,13 @@ async fn clients_are_listed_added_and_removed_without_their_keys() {
         },
         "rules": "allow-all-direct",
     });
-    let rev_of = |v: &Value| v["result"]["structuredContent"]["revision"].as_i64();
+    let rev_of = |v: &Value| v["result"]["revision"].as_i64();
     let args = json!({ "entry": entry, "expected_revision": 0 });
     let rev = rev_of(&call(&c, &t, "add_entry", args).await).unwrap();
 
     let args = |rev: i64| json!({ "id": 1, "name": "phone", "expected_revision": rev });
-    let v = call(&c, &read, "add_client", args(rev)).await;
-    assert!(is_error(&v) && tool_text(&v).contains("admin token"), "{v}");
+    let v = look(&c, &read, "add_client", args(rev)).await;
+    assert!(is_error(&v) && error(&v).contains("admin token"), "{v}");
     let v = call(&c, &t, "add_client", args(rev + 7)).await;
     assert!(is_error(&v), "stale: {v}");
     assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
@@ -392,21 +568,21 @@ async fn clients_are_listed_added_and_removed_without_their_keys() {
     let (key, client) = known.iter().next().unwrap();
     assert_eq!(client.name, "phone");
     let private = client.private_key.clone().unwrap();
-    let listed = call(&c, &read, "list_clients", json!({})).await;
-    let clients = &listed["result"]["structuredContent"]["listeners"][0]["clients"];
+    let listed = look(&c, &read, "list_clients", json!({})).await;
+    let clients = &listed["result"]["listeners"][0]["clients"];
     assert_eq!(clients[1]["name"], "phone", "{listed}");
     assert_eq!(clients[1]["addresses"], json!(["10.77.0.3/32"]));
     let args = |key: &str, rev| json!({ "id": 1, "public_key": key, "expected_revision": rev });
     let v = call(&c, &t, "remove_client", args(theirs, rev)).await;
     let rev = rev_of(&v).unwrap();
     let last = call(&c, &t, "remove_client", args(key, rev)).await;
-    assert!(tool_text(&last).contains("last client"), "{last}");
+    assert!(error(&last).contains("last client"), "{last}");
     let v = call(&c, &t, "remove_client", args(theirs, rev)).await;
     assert!(is_error(&v), "gone already: {v}");
 
     let entry = call(&c, &t, "get_entry", json!({ "id": 1 })).await;
     let revisions = call(&c, &t, "list_revisions", json!({})).await;
-    let text = tool_text(&revisions);
+    let text = revisions.to_string();
     assert!(text.contains("Add client phone to listener awg"), "{text}");
     for v in [added, listed, entry, revisions, last] {
         assert!(!v.to_string().contains(&private));
@@ -448,13 +624,13 @@ async fn users_are_managed_without_their_keys() {
     let v = call(&c, &t, "remove_client", args).await;
     assert!(!is_error(&v), "{v}");
 
-    let of = |v: &Value| v["result"]["structuredContent"]["user"].clone();
-    let v = call(&c, &read, "add_user", json!({ "name": "Anna" })).await;
-    assert!(is_error(&v) && tool_text(&v).contains("admin token"), "{v}");
+    let of = |v: &Value| v["result"]["user"].clone();
+    let v = look(&c, &read, "add_user", json!({ "name": "Anna" })).await;
+    assert!(is_error(&v) && error(&v).contains("admin token"), "{v}");
     let added = call(&c, &t, "add_user", json!({ "name": "Anna" })).await;
     let id = of(&added)["id"].as_str().unwrap().to_owned();
     let again = call(&c, &t, "add_user", json!({ "name": "Anna" })).await;
-    assert!(is_error(&again) && tool_text(&again).contains("this name"));
+    assert!(is_error(&again) && error(&again).contains("this name"));
 
     // What is left out stays.
     let later = shoes_admin::accounts::now_secs() + 3600;
@@ -489,7 +665,7 @@ async fn users_are_managed_without_their_keys() {
     assert_eq!(of(&v)["quota"]["bytes"], 1 << 30, "{v}");
     let args = json!({ "ids": [id], "add_quota_bytes": 1 << 30, "delete": false });
     let v = call(&c, &t, "change_users", args).await;
-    assert_eq!(v["result"]["structuredContent"]["changed"], 1, "{v}");
+    assert_eq!(v["result"]["changed"], 1, "{v}");
     let args = json!({ "ids": [id], "add_days": 1, "restart_quota": true });
     assert!(is_error(&call(&c, &t, "change_users", args).await));
     let args = json!({ "id": id, "quota_reset": "never" });
@@ -506,8 +682,8 @@ async fn users_are_managed_without_their_keys() {
     let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;
     let after = shoes_admin::users::access(&c.db).await.unwrap().peers;
     assert_ne!(before[0].public_key, after[0].public_key);
-    let listed = call(&c, &read, "list_users", json!({})).await;
-    let users = &listed["result"]["structuredContent"]["users"];
+    let listed = look(&c, &read, "list_users", json!({})).await;
+    let users = &listed["result"]["users"];
     assert_eq!(users[0]["name"], "Anna", "{listed}");
     let credit = shoes_admin::usage::Credit {
         user: id.clone(),
@@ -525,17 +701,17 @@ async fn users_are_managed_without_their_keys() {
             .await
             .unwrap();
     }
-    let usage = call(&c, &read, "get_usage", json!({ "user": id })).await;
-    let u = &usage["result"]["structuredContent"]["users"][0];
+    let usage = look(&c, &read, "get_usage", json!({ "user": id })).await;
+    let u = &usage["result"]["users"][0];
     let total = json!({ "upload": 10, "download": 14 });
     assert_eq!(u["name"], "Anna", "{usage}");
     assert_eq!(u["total"], total);
     assert_eq!(u["listeners"][0]["id"], 1);
     assert_eq!(u.get("points"), None);
-    let v = call(&c, &read, "get_usage", json!({ "hours": 1 })).await;
-    let u = &v["result"]["structuredContent"]["users"][0];
+    let v = look(&c, &read, "get_usage", json!({ "hours": 1 })).await;
+    let u = &v["result"]["users"][0];
     assert_eq!(u["total"], json!({ "upload": 5, "download": 7 }), "{v}");
-    let v = call(&c, &read, "get_usage", json!({ "user": "nobody" })).await;
+    let v = look(&c, &read, "get_usage", json!({ "user": "nobody" })).await;
     assert!(is_error(&v), "{v}");
     for v in [added, rotated, listed, usage] {
         for secret in before.iter().chain(&after).flat_map(|g| g.secrets()) {

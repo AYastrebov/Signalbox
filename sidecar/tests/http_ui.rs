@@ -65,6 +65,7 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         session_recheck: shoes_admin::http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
         acme: shoes_admin::acme_terms::AcmeFetch::new(),
+        sandbox: shoes_admin::sandbox::Sandbox::new(env!("CARGO_BIN_EXE_shoes-admin").into()),
         instance_id: shoes_admin::http::new_instance_id(),
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
