@@ -112,10 +112,10 @@ An upgrade that changes the hub's database schema first copies `admin.db` to `ad
 
 ## Verify the image signature
 
-Every release image is signed with cosign:
+Every release image is signed with cosign. The identity is case-sensitive:
 
 ```bash
 cosign verify ghcr.io/ayastrebov/shoes-admin:<version> \
-  --certificate-identity https://github.com/AYastrebov/signalbox/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/v<version> \
+  --certificate-identity https://github.com/AYastrebov/Signalbox/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
