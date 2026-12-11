@@ -25,7 +25,7 @@ Compose support shipped in v0.1.0 and the image still builds and starts. What's 
 
 ## Decision 1: one container, not a stack
 
-The hub stays one image: `shoes-admin` with the panel embedded, running `shoes` as its child. One optional sidecar, Caddy, adds a real certificate.
+The hub stays one image, `signalbox`: `shoes-admin` with the panel embedded, running `shoes` as its child. One optional sidecar, Caddy, adds a real certificate.
 
 | Split out | Gain | Cost | Verdict |
 |---|---|---|---|
@@ -92,7 +92,7 @@ name: signalbox
 
 services:
   shoes-admin:
-    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/shoes-admin:${SHOES_ADMIN_VERSION:-latest}}
+    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/signalbox:${SHOES_ADMIN_VERSION:-latest}}
     # Listeners are added in the panel, so their ports can't be listed here.
     network_mode: host
     restart: unless-stopped

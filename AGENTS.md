@@ -7,7 +7,7 @@ Guidance for coding agents working in this repository. See [agents.md](https://a
 
 ## Project overview
 
-Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository is `AYastrebov/Signalbox` (`shoes-panel` until 0.4.3); its links work in any case, but a cosign certificate identity needs the capital S. The hub's binary, image, service and folders are `shoes-admin`, the direct-mode image is `signalbox-panel`, and the browser's storage keys keep `shoes-panel`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. Read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
+Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository is `AYastrebov/Signalbox` (`shoes-panel` until 0.4.3); its links work in any case, but a cosign certificate identity needs the capital S. The hub's image is `signalbox` and its binary, service and folders are `shoes-admin`, the direct-mode image is `signalbox-panel`, and the browser's storage keys keep `shoes-panel`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. Read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
 
 It has two deployments:
 
@@ -65,7 +65,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | Sidecar with real shoes | `SHOES_BIN=/path/to/shoes cargo test` (otherwise the e2e test skips) | sidecar / test |
 | Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
-| shoes-admin image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
+| Hub image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
 | Compose files | `deploy/test-compose.sh` (needs Docker; on macOS see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
 | Workflows | `actionlint` | — |
 
@@ -99,7 +99,7 @@ Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package
 
 - the panel bundle and the cosign-signed `signalbox-panel` image;
 - the musl `shoes-admin` tarballs, a baked `install.sh`, and the Compose files pinned to the release;
-- the cosign-signed `shoes-admin` image.
+- the hub's cosign-signed `signalbox` image.
 
 To re-run a release for an existing tag, run `gh workflow run release.yml -f tag=vX.Y.Z`. Image references must be lowercase (the owner login isn't).
 

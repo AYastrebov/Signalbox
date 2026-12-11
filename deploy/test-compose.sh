@@ -36,9 +36,9 @@ grep -q '^SHOES_ADMIN_VERSION=' "$TMP/all.env" || fail "env.example: no settings
 
 "$ROOT/tools/bake-compose.sh" 9.9.9 "$TMP/out"
 image() { docker compose --env-file /dev/null -f "$TMP/out/compose.yaml" config --images; }
-[ "$(image)" = ghcr.io/ayastrebov/shoes-admin:9.9.9 ] || fail "a release's image is $(image)"
+[ "$(image)" = ghcr.io/ayastrebov/signalbox:9.9.9 ] || fail "a release's image is $(image)"
 got=$(SHOES_ADMIN_VERSION=1.2.3 image)
-[ "$got" = ghcr.io/ayastrebov/shoes-admin:1.2.3 ] || fail "SHOES_ADMIN_VERSION gave $got"
+[ "$got" = ghcr.io/ayastrebov/signalbox:1.2.3 ] || fail "SHOES_ADMIN_VERSION gave $got"
 got=$(SHOES_ADMIN_IMAGE=mirror/x:1 image)
 [ "$got" = mirror/x:1 ] || fail "SHOES_ADMIN_IMAGE gave $got"
 config "$TMP/out/compose.yaml" "$TMP/out/compose.bridge.yaml" >/dev/null || fail "a release's files"
