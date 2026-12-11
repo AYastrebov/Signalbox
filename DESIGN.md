@@ -282,6 +282,15 @@ The board metaphor drawn literally. Listeners on the left, groups in the middle,
 ### Live Indicators
 A small round dot plus an uppercase mono label: accent with "Live", amber with "Reconnecting", red with "Offline". Live dots pulse gently (opacity 1 → 0.5 over 2 s), and the pulse stops under reduced motion.
 
+## Landing page
+
+`site/` is the panel's world at reading size, not a second system. It is the board at night (the dark tokens) for the hero, the route board, install and footer, and the same board in daylight (the light tokens, with the dot grid) for the sections between. Its own values live at the top of `site/style.css`:
+
+- **Type ramp:** `--fs-xs` 0.8rem, `--fs-sm` 0.9rem, `--fs-ui` 1rem, `--fs-body` 1.0625rem, `--fs-lead` 1.15rem, `--fs-title` 1.6rem, `--fs-h2` clamp(1.9rem, 3.8vw, 3.1rem) and `--fs-h1` clamp(2.6rem, 6.6vw, 5.4rem), stepping to clamp(2.2rem, 11vw, 2.6rem) at 600 px. Larger than the panel's, because people read this page rather than work in it. Use a step; don't add a size.
+- **Big screens:** the panel's steps. At 1920, 2560 and 3440 px the root size goes to 17, 19 and 21 px and the column widens (1400, 1640, 1960 px), so the page grows instead of sitting small in the middle.
+- **Colours:** the panel's tokens, except a lighter Lichen (`#a3ada0`) and an opaque hairline (`#29322a` / `#d9dcd1`), so body copy and rules hold up at reading size on the plain ground.
+- **The rail:** the "No change goes live" steps are a line with a signal at each stop, drawn as an 8 px accent rail with ring stops and a dashed siding for going back. It's the board metaphor, not a side-tab accent, and it stays.
+
 ## Do's and Don'ts
 
 ### Do:
