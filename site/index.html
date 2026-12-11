@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="theme-color" content="#0b0e0c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{@url}}">
+<meta property="og:image" content="{{@site}}social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{@url}}">
+<link rel="alternate" hreflang="en" href="{{@site}}">
+<link rel="alternate" hreflang="ru" href="{{@site}}ru/">
+<link rel="icon" href="{{@root}}favicon.svg" type="image/svg+xml">
+<link rel="preload" href="{{@root}}fonts/{{@font}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{@root}}style.css">
+<script src="{{@root}}board.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+
+<div class="night">
+  <header class="top wrap">
+    <a class="lockup" href="{{@root}}{{@home}}" aria-label="Signalbox">
+      <svg aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-linecap="round">
+        <path d="M4.5 22.5h19M14.5 22.5c4 0 4-5.5 9-5.5" stroke-width="1.4" opacity=".45"/>
+        <path d="M9 22.5V5.5" stroke-width="1.8"/><path d="M9 9l10.5-4.7" stroke-width="4"/>
+        <circle cx="9" cy="15.5" r="2.5" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>signalbox</span>
+    </a>
+    <nav aria-label="{{nav.label}}">
+      <a href="{{@repo}}/blob/master/docs/guide.md">{{nav.docs}}</a>
+      <a href="{{@repo}}">GitHub</a>
+      <a href="{{@other}}" hreflang="{{nav.otherLang}}" lang="{{nav.otherLang}}">{{nav.other}}</a>
+    </nav>
+  </header>
+
+  <main id="main">
+  <section class="hero wrap">
+    <h1>{{hero.title}}</h1>
+    <div class="pitch">
+      <p>{{hero.lead}}</p>
+      <p class="actions"><a class="btn solid" href="#install">{{hero.install}}</a> <a class="btn" href="{{@repo}}">{{hero.source}}</a></p>
+    </div>
+  </section>
+
+  <section class="board wrap" aria-labelledby="board-title" data-setting="{{board.setting}}" data-clear="{{board.clear}}">
+    <h2 id="board-title">{{board.title}}</h2>
+    <div class="yard">
+      <fieldset class="ways in">
+        <legend>{{board.in}}</legend>
+        <label><input type="radio" name="in" value="reality" checked data-note="{{in.reality}}"><b>reality</b><span>VLESS + Reality</span></label>
+        <label><input type="radio" name="in" value="phones" data-note="{{in.phones}}"><b>phones</b><span>AmneziaWG</span></label>
+        <label><input type="radio" name="in" value="hy2" data-note="{{in.hy2}}"><b>hy2</b><span>Hysteria2</span></label>
+        <label><input type="radio" name="in" value="cdn" data-note="{{in.cdn}}"><b>cdn</b><span>Trojan + WebSocket</span></label>
+        <label><input type="radio" name="in" value="ss" data-note="{{in.ss}}"><b>ss</b><span>Shadowsocks 2022</span></label>
+      </fieldset>
+      <svg class="track" aria-hidden="true"></svg>
+      <fieldset class="ways out">
+        <legend>{{board.out}}</legend>
+        <label><input type="radio" name="out" value="DIRECT" checked data-note="{{out.direct}}"><b>DIRECT</b><span>{{out.directKind}}</span></label>
+        <label><input type="radio" name="out" value="amsterdam" data-note="{{out.server}}"><b>amsterdam</b><span>{{out.serverKind}}</span></label>
+        <label><input type="radio" name="out" value="fastest" data-note="{{out.auto}}"><b>fastest</b><span>{{out.autoKind}}</span></label>
+      </fieldset>
+    </div>
+    <div class="readout" aria-live="polite">
+      <p class="state"><i></i><span data-state>{{board.clear}}</span> <code data-route>reality → DIRECT</code></p>
+      <p><span data-in>{{in.reality}}</span> <span data-out>{{out.direct}}</span></p>
+    </div>
+  </section>
+</div>
+
+<div class="day">
+  <section class="wrap see">
+    <div class="text"><h2>{{see.title}}</h2><p>{{see.body}}</p></div>
+    <img src="{{@root}}images/dashboard.webp" width="2200" height="1618" alt="{{see.alt}}" loading="lazy">
+  </section>
+
+  <section class="wrap split">
+    <div class="text">
+      <h2>{{users.title}}</h2>
+      <p>{{users.body}}</p>
+      <dl class="facts">
+        <div><dt>WireGuard, AmneziaWG</dt><dd>{{users.wg}}</dd></div>
+        <div><dt>WebSocket</dt><dd>{{users.ws}}</dd></div>
+        <div><dt>{{users.restName}}</dt><dd>{{users.rest}}</dd></div>
+      </dl>
+    </div>
+    <img src="{{@root}}images/users.webp" width="1680" height="1758" alt="{{users.alt}}" loading="lazy">
+  </section>
+
+  <section class="wrap split lock">
+    <div class="text">
+      <h2>{{lock.title}}</h2>
+      <p>{{lock.body}}</p>
+      <ol class="line">
+        <li><h3>{{lock.review}}</h3><p>{{lock.reviewBody}}</p></li>
+        <li><h3>{{lock.check}}</h3><p>{{lock.checkBody}}</p></li>
+        <li><h3>{{lock.apply}}</h3><p>{{lock.applyBody}}</p></li>
+        <li class="back"><h3>{{lock.back}}</h3><p>{{lock.backBody}}</p></li>
+      </ol>
+    </div>
+    <img src="{{@root}}images/review.webp" width="1408" height="1508" alt="{{lock.alt}}" loading="lazy">
+  </section>
+
+  <section class="wrap phones">
+    <div class="text"><h2>{{phone.title}}</h2><p>{{phone.body}}</p></div>
+    <img src="{{@root}}images/phones.webp" width="1800" height="1290" alt="{{phone.alt}}" loading="lazy">
+  </section>
+
+  <section class="wrap runs">
+    <h2>{{runs.title}}</h2>
+    <dl>
+      <div><dt>{{runs.in}}</dt><dd>VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC v5, AnyTLS, NaiveProxy, Snell, WireGuard, AmneziaWG, SOCKS5, HTTP, {{runs.forward}}, TUN</dd></div>
+      <div><dt>{{runs.around}}</dt><dd>TLS, Reality, Vision, ShadowTLS, WebSocket, XHTTP</dd></div>
+      <div><dt>{{runs.links}}</dt><dd>{{runs.linksBody}}</dd></div>
+      <div><dt>{{runs.routing}}</dt><dd>{{runs.routingBody}}</dd></div>
+      <div><dt>{{runs.agents}}</dt><dd>{{runs.agentsBody}}</dd></div>
+    </dl>
+  </section>
+</div>
+
+<div class="night">
+  <section class="wrap install" id="install">
+    <div class="text">
+      <h2>{{install.title}}</h2>
+      <p>{{install.body}}</p>
+      <p><a href="{{@repo}}/blob/master/docs/install.md">{{install.guide}}</a></p>
+      <p>{{install.direct}} <a href="{{@repo}}/blob/master/docs/direct-mode.md">{{install.directLink}}</a></p>
+    </div>
+    <div class="commands">
+      <div class="cmd">
+        <h3>Docker Compose</h3><button class="btn copy" type="button" data-copied="{{install.copied}}" hidden>{{install.copy}}</button>
+        <pre><code>mkdir signalbox &amp;&amp; cd signalbox
+curl -fsSLO {{@repo}}/releases/latest/download/compose.yaml
+docker compose up -d
+docker compose logs shoes-admin</code></pre>
+      </div>
+      <div class="cmd">
+        <h3>systemd</h3><button class="btn copy" type="button" data-copied="{{install.copied}}" hidden>{{install.copy}}</button>
+        <pre><code>curl -fsSL {{@repo}}/releases/latest/download/install.sh | sudo sh</code></pre>
+      </div>
+      <p class="after">{{install.after}}</p>
+    </div>
+  </section>
+
+  <section class="wrap status">
+    <h2>{{status.title}}</h2>
+    <p>{{status.body}}</p>
+  </section>
+  </main>
+
+  <footer class="wrap">
+    <nav aria-label="{{foot.label}}">
+      <a href="{{@repo}}/blob/master/docs/guide.md">{{nav.docs}}</a>
+      <a href="{{@repo}}/blob/master/CHANGELOG.md">{{foot.changelog}}</a>
+      <a href="{{@repo}}/blob/master/ROADMAP.md">{{foot.roadmap}}</a>
+      <a href="{{@repo}}/blob/master/SECURITY.md">{{foot.security}}</a>
+      <a href="{{@repo}}/blob/master/LICENSE">{{foot.license}}</a>
+    </nav>
+    <p>{{foot.note}}</p>
+  </footer>
+</div>
+</body>
+</html>

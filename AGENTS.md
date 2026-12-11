@@ -25,8 +25,9 @@ deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd un
 schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
 tools/         release helpers (package-sidecar.sh, bake-install.sh, bake-compose.sh, version and changelog checks) and gen-shoes-schema.mjs
 specs/         numbered feature specs (the source of truth for features); research/
+site/          the landing page (static, English and Russian), published to GitHub Pages by pages.yml
 docs/          user documentation and the README's screenshots (images/, retaken by frontend/scripts/screenshots.mjs)
-.github/       CI: docker-build, sidecar (test, install-script, image, publish), release
+.github/       CI: docker-build, sidecar (test, install-script, image, publish), pages, release
 ```
 
 ## Design work
@@ -37,6 +38,10 @@ docs/          user documentation and the README's screenshots (images/, retaken
 - Use `/impeccable <command>` (`critique`, `audit`, `polish`, `layout`, …) for design passes. The frontend skill and `frontend/AGENTS.md` still own architecture and code conventions.
 - The engine binary under `scripts/bin/` is gitignored; the skill's launcher downloads it on first use and checks it against `engine-checksums.txt`. Update with `npx impeccable update`.
 - [`DESIGN.md`](DESIGN.md) is the visual authority ("The Patch Board"): tokens in its frontmatter, named rules in the body, component snippets in `.impeccable/design.json`. When the CSS tokens in `frontend/src/assets/main.css` change, re-run `/impeccable document` so it doesn't drift.
+
+## Landing page
+
+`site/` has no framework and no dependencies: `index.html` is a template, `en.json` and `ru.json` its text, `board.js` the route board at the top, `build.mjs` writes `site/dist`. It loads nothing from other hosts and sets no cookies, and says so in its footer. It states facts about protocols, install commands and the project's status, so a change to those in the README usually belongs here too. Pages needs a public repository: while it's private, `pages.yml` only builds.
 
 ## Setup and build
 
@@ -67,6 +72,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
 | Hub image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
 | Compose files | `deploy/test-compose.sh` (needs Docker; on macOS see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
+| Landing page | `node site/build.mjs` (fails on a text missing from `en.json` or `ru.json`), then look at `site/dist` at 375 px and 1280 px in both languages | pages / build |
 | Workflows | `actionlint` | — |
 
 Add or update tests for the code you change, even if nobody asked.
