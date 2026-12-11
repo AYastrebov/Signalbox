@@ -4,6 +4,7 @@ dist
 .github
 specs
 docs
+site
 *.md
 !README.md
 .claude

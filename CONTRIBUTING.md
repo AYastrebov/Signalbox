@@ -37,6 +37,7 @@ The shoes to use is the release pinned in [`deploy/shoes-pins.env`](deploy/shoes
 | `schema/` | The JSON Schema of shoes' config and the hub's OpenAPI document |
 | `specs/` | The design of each feature, and notes on how shoes behaves |
 | `docs/` | User documentation and the README's images |
+| `site/` | The landing page, in English and Russian |
 
 [AGENTS.md](AGENTS.md) and the ones in [`frontend/`](frontend/AGENTS.md) and [`sidecar/`](sidecar/AGENTS.md) are written for coding agents, and are the most complete guide to the code for people too.
 
@@ -48,6 +49,7 @@ Run the checks for what you touched:
 cd frontend && npm run lint && npm test && npm run build
 cd sidecar && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 shellcheck deploy/*.sh tools/*.sh
+node site/build.mjs                # fails if a language lacks a text
 ```
 
 `SHOES_BIN=/path/to/shoes cargo test` also runs the tests that need the real shoes.
@@ -62,4 +64,8 @@ By contributing you agree that your work is under the [MIT license](LICENSE).
 
 ## Screenshots
 
-`frontend/scripts/screenshots.mjs` retakes the README's images from the mock; its first lines say how to run it.
+`frontend/scripts/screenshots.mjs` retakes the README's images from the mock; its first lines say how to run it, and how the landing page's images are made.
+
+## The landing page
+
+`site/` is plain HTML, CSS and JavaScript, with the text in `en.json` and `ru.json`. `node site/build.mjs` writes `site/dist`; look at it with `python3 -m http.server -d site/dist`. A push to `master` publishes it to GitHub Pages.

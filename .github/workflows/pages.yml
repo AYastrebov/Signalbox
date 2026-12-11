@@ -1,0 +1,58 @@
+name: Pages
+
+# The landing page (site/). Needs Settings → Pages → Source: GitHub Actions, and, on a free
+# plan, a public repository: while it's private this only builds.
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - 'site/**'
+      - 'docs/images/social-preview.png'
+      - 'frontend/public/favicon.svg'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    branches: [master]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build
+        run: node site/build.mjs
+
+      - name: Upload the page
+        if: ${{ github.event_name != 'pull_request' && !github.event.repository.private }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  deploy:
+    needs: [build]
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v5

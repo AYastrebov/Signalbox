@@ -1,0 +1,171 @@
+/* Signalbox's landing page. The colours and type are the panel's (DESIGN.md):
+   the board at night, and the same board in daylight below it. */
+@font-face { font-family: Outfit; src: url(fonts/outfit-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap }
+@font-face { font-family: Onest; src: url(fonts/onest-cyrillic-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116 }
+@font-face { font-family: Plex; src: url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap }
+@font-face { font-family: Plex; src: url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: swap }
+
+.night {
+  --ground: #0b0e0c; --raised: #161b17; --hover: #1c231d; --line: #29322a; --track: #2b352c;
+  --text: #e6eae3; --soft: #a3ada0; --accent: #b8f34a; --on-accent: #0b0e0c; --stop: #ff6b78;
+  --select: rgba(184, 243, 74, .3);
+  color-scheme: dark;
+}
+.day {
+  --ground: #f3f4ef; --raised: #fff; --hover: #eceee6; --line: #d9dcd1; --track: #c5cabb;
+  --text: #171a14; --soft: #525a4d; --accent: #48740e; --on-accent: #fff; --stop: #bb2f3c;
+  --select: rgba(72, 116, 14, .22);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; background: #0b0e0c }
+body { margin: 0; font: 400 1.0625rem/1.6 Outfit, Onest, sans-serif; text-wrap: pretty }
+.night, .day { background: var(--ground); color: var(--text) }
+.day { background-image: radial-gradient(rgba(72, 116, 14, .13) 1px, transparent 1.5px); background-size: 24px 24px }
+::selection { background: var(--select) }
+.wrap { max-width: 1240px; margin-inline: auto; padding-inline: max(24px, env(safe-area-inset-left)) }
+h1, h2, h3, p, dl, dd, ol, pre, fieldset { margin: 0; padding: 0 }
+h1, h2 { font-weight: 600; letter-spacing: -.03em; text-wrap: balance }
+h1 { font-size: clamp(2.6rem, 6.6vw, 5.4rem); line-height: 1 }
+.whole { white-space: nowrap }
+h2 { font-size: clamp(1.9rem, 3.8vw, 3.1rem); line-height: 1.08 }
+h3 { font-size: 1.15rem; font-weight: 600; line-height: 1.35 }
+p, dd { color: var(--soft) }
+a { color: var(--text); text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: .22em }
+a:hover { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px }
+img { display: block; max-width: 100%; height: auto }
+code, pre, b { font-family: Plex, Onest, monospace; font-weight: 500 }
+.skip { position: absolute; left: 16px; top: -60px; z-index: 2; padding: 12px 16px; background: #b8f34a; color: #0b0e0c; border-radius: 6px }
+.skip:focus { top: 12px }
+
+.btn {
+  display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; font: 500 1rem/1.2 Outfit, Onest, sans-serif;
+  color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; text-decoration: none; cursor: pointer; transition: background .2s
+}
+.btn:hover { background: var(--hover); color: var(--text) }
+.btn.solid { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600 }
+.btn.solid:hover { background: #cbf87a }
+.btn:active { translate: 0 1px }
+
+/* Top */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; padding-block: 20px }
+.lockup { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 600 1.15rem/1 Outfit, sans-serif; text-decoration: none }
+.lockup svg { width: 34px; color: var(--accent) }
+.lockup:hover { color: var(--text) }
+.top nav { display: flex; gap: 4px }
+.top nav a, footer nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--soft); text-decoration: none }
+.top nav a:hover, footer nav a:hover { color: var(--text) }
+.top nav a:last-child { margin-right: -12px }
+
+.hero { display: grid; grid-template-columns: 7fr 5fr; gap: 32px 72px; align-items: end; padding-block: clamp(32px, 4vw, 56px) clamp(36px, 4vw, 52px) }
+.pitch p:first-child { font-size: 1.15rem }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px }
+
+/* The board */
+.board { padding-bottom: clamp(56px, 8vw, 104px) }
+.board h2 { font-size: 1.15rem; letter-spacing: -.01em; margin-bottom: 20px }
+.yard { --row: 64px; --gap: 10px; display: grid; grid-template-columns: 250px 1fr 210px }
+.ways { border: 0; min-width: 0; display: grid; align-content: center; gap: var(--gap) }
+.ways legend { float: left; width: 100%; padding: 0; color: var(--soft); font-size: .95rem }
+.ways label {
+  position: relative; display: grid; align-content: center; min-height: var(--row); padding: 8px 14px 8px 18px; border-radius: 6px;
+  background: var(--raised); border: 1px solid var(--line); cursor: pointer; line-height: 1.3; transition: background .2s, border-color .2s
+}
+.ways label:hover { background: var(--hover) }
+.ways label:has(:checked) { border-color: var(--accent) }
+.ways label:has(:checked) b { color: var(--accent) }
+.ways label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px }
+.ways input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer }
+.ways b { font-size: 1rem; overflow-wrap: anywhere }
+.ways span { color: var(--soft); font-size: .9rem }
+.track { width: 100%; height: 100%; min-height: 1px; overflow: visible }
+.track path { fill: none; stroke-width: var(--rail, 8); stroke-linejoin: bevel }
+.track .idle { stroke: var(--track) }
+.track .under { stroke: var(--ground); stroke-width: calc(var(--rail, 8) + 2) }
+.track .lit { stroke: var(--accent) }
+.track .arm { transform-box: view-box; transition: rotate .35s cubic-bezier(.2, .9, .3, 1) }
+.track .signal { color: var(--accent); transition: color .2s }
+.track .signal.stop { color: var(--stop) }
+.track .signal:not(.stop) .arm { rotate: -25deg }
+.readout { display: grid; grid-template-columns: 250px 1fr; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); min-height: 7.4em }
+.readout > p:last-child { max-width: 66ch }
+.state { color: var(--text); font-weight: 500; padding-right: 20px }
+.state i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--accent) }
+.state.stop i { background: none; box-shadow: inset 0 0 0 2px var(--stop) }
+.state code { display: block; color: var(--soft); font-size: .9rem; font-weight: 400 }
+
+/* Daylight */
+.day { padding-block: clamp(72px, 10vw, 136px) }
+.day section + section { margin-top: clamp(88px, 12vw, 168px) }
+.text h2 + p { margin-top: 20px; max-width: 60ch }
+.see .text { display: grid; grid-template-columns: 5fr 7fr; gap: 20px 72px; align-items: end; margin-bottom: 44px }
+.see .text p { margin: 0 }
+.see img, .split img { border-radius: 10px; border: 1px solid var(--line) }
+.split { display: grid; grid-template-columns: 5fr 7fr; gap: 48px 72px; align-items: center }
+.facts { margin-top: 32px }
+.facts div { padding-block: 14px; border-top: 1px solid var(--line) }
+dt { font-weight: 600; color: var(--text) }
+.lock { grid-template-columns: 6fr 6fr; align-items: start }
+.lock img { order: -1; position: sticky; top: 32px }
+
+/* A line with a signal at each step, and the siding back */
+.line { list-style: none; margin-top: 36px }
+.line li { position: relative; padding: 0 0 30px 56px }
+.line li::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; border-left: 8px solid var(--accent) }
+.line li::after { content: ""; position: absolute; left: 8px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--ground); border: 6px solid var(--accent) }
+.line .back { padding-bottom: 0 }
+.line .back::before { border-left-style: dashed; border-color: var(--track); top: -2px }
+.line .back::after { border-color: var(--soft) }
+
+.phones { display: grid; grid-template-columns: 4fr 8fr; gap: 32px 56px; align-items: center }
+.runs dl { margin-top: 36px; border-bottom: 1px solid var(--line) }
+.runs dl div { display: grid; grid-template-columns: 3fr 9fr; gap: 4px 32px; padding-block: 18px; border-top: 1px solid var(--line) }
+.runs dd { color: var(--text); max-width: 74ch }
+
+/* Install */
+.install { display: grid; grid-template-columns: 4fr 8fr; gap: 40px 56px; padding-block: clamp(72px, 10vw, 128px) 0; scroll-margin-top: 0 }
+.install .text p + p { margin-top: 16px }
+.commands { min-width: 0 }
+.cmd { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; margin-bottom: 32px }
+.cmd pre {
+  grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; padding: 20px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+  font-size: .86rem; line-height: 1.75
+}
+.cmd code { font-weight: 400 }
+.copy { min-height: 44px; min-width: 7em; justify-content: center }
+.copy[hidden] { display: none }
+.status { padding-block: clamp(64px, 8vw, 104px) }
+.status h2 { font-size: 1.6rem }
+.status p { margin-top: 14px; max-width: 68ch }
+footer { border-top: 1px solid var(--line); padding-block: 24px 48px }
+footer nav { display: flex; flex-wrap: wrap; margin-inline: -12px }
+footer p { margin-top: 12px; max-width: 72ch; font-size: .95rem }
+
+@media (max-width: 900px) {
+  .hero, .split, .phones, .install, .see .text { grid-template-columns: minmax(0, 1fr) }
+  .lock img { order: 0; position: static }
+  .yard { grid-template-columns: 200px 1fr 170px }
+  .readout { grid-template-columns: 1fr; gap: 10px }
+  .state code { display: inline; margin-left: 10px }
+}
+@media (max-width: 600px) {
+  .wrap { padding-inline: 16px }
+  .top nav a { padding: 0 8px }
+  .top nav a:first-child { display: none } /* it's in the footer too */
+  .top nav a:last-child { margin-right: -8px }
+  .yard { --row: 58px; --gap: 8px; grid-template-columns: minmax(0, 11fr) minmax(64px, 7fr) minmax(0, 10fr) }
+  .ways label { padding: 6px 8px 6px 10px }
+  .ways b { font-size: .88rem }
+  .ways span { font-size: .8rem; line-height: 1.2 }
+  .track { --rail: 6 }
+  .track .signal { display: none } /* no room between the tracks; the state below says it */
+  .readout { min-height: 13em; align-content: start }
+  .runs dl div { grid-template-columns: 1fr }
+  .phones img { max-width: none; width: calc(100% + 32px); margin-inline: -16px }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  .btn, .ways label, .track .arm, .track .signal { transition: none }
+}

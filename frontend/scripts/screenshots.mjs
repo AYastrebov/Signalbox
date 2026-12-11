@@ -4,6 +4,12 @@
 //   npm i --no-save playwright && npx playwright install chromium
 //   VITE_MOCK_HUB=true npm run dev -- --port 5199 &
 //   node scripts/screenshots.mjs [only,these]
+//
+// The landing page's images (site/images) are WebP made from these: dashboard-light and phones,
+// and the two close-ups of the `site` group, which runs only when it's named:
+//
+//   OUT=/tmp/shots node scripts/screenshots.mjs site
+//   cwebp -q 82 /tmp/shots/site-users.png -o ../site/images/users.webp
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -158,6 +164,23 @@ const SHOTS = {
     await save(page, 'review')
     await close()
   },
+  /** Close-ups for the landing page (site/), in the light theme. */
+  async site(save) {
+    const { page, go, close } = await open({ theme: 'light', width: 1180, height: 1000 })
+    const card = (selector) => page.locator(selector).first()
+    await go('/users')
+    await settle(page)
+    await save(card('main .data-card, main section'), 'site-users')
+    await go('/listeners')
+    await page.getByRole('button', { name: 'Add listener' }).click()
+    await settle(page)
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await settle(page, 1500)
+    await page.getByRole('button', { name: 'Save' }).first().click()
+    await settle(page, 2000)
+    await save(card('dialog[open], [role=dialog]'), 'site-review')
+    await close()
+  },
   /** Three phones side by side, on nothing, so it sits on either of GitHub's themes. */
   async phones(save) {
     const { page, go, close } = await open({ phone: true, width: 390, height: 844 })
@@ -207,7 +230,7 @@ const SHOTS = {
 
 await mkdir(OUT, { recursive: true })
 for (const [name, take] of Object.entries(SHOTS)) {
-  if (only && !only.includes(name)) continue
+  if (only ? !only.includes(name) : name === 'site') continue
   await take(async (target, as, options) => {
     await target.screenshot({ path: join(OUT, `${as}.png`), ...options })
     console.log(as)
