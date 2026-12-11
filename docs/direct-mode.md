@@ -28,11 +28,11 @@ The entrypoint writes these into `/config.json` at container start, so you don't
 
 ### Verify the image signature
 
-Every release image is signed with cosign:
+Every release image is signed with cosign. The identity is case-sensitive:
 
 ```bash
 cosign verify ghcr.io/ayastrebov/signalbox-panel:<version> \
-  --certificate-identity https://github.com/AYastrebov/signalbox/.github/workflows/docker-build-reusable.yml@refs/tags/v<version> \
+  --certificate-identity https://github.com/AYastrebov/Signalbox/.github/workflows/docker-build-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
