@@ -159,7 +159,7 @@ const themeLabel = computed(() => {
         <BrandMark />
       </div>
       <div class="logo-text">
-        <span class="logo-title">shoes</span>
+        <span class="logo-title">signalbox</span>
         <span class="logo-subtitle">{{ t('common.brand.role') }}</span>
       </div>
     </div>
@@ -726,8 +726,7 @@ const themeLabel = computed(() => {
     display: none;
   }
 
-  /* The wordmark stays; the role line ("Панель управления" runs twice as
-     wide as "Control Panel") would take the nav's room. */
+  /* The wordmark stays; the role line would take the nav's room. */
   .logo-subtitle {
     display: none;
   }
