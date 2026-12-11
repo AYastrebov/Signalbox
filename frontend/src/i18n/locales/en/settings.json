@@ -62,7 +62,7 @@
       "snippet": "Client configuration",
       "copy": "Copy",
       "copyManually": "Copy didn't work; select the text and copy it by hand.",
-      "notes": "Use a token from API tokens in place of {placeholder}. A read-only token gets the read tools only. Agents never see passwords, keys or tokens: they're masked, and sending the mask back keeps them. Every change is reviewed by shoes, recorded in History under the token's name, and can be undone by restoring a revision.",
+      "notes": "Use a token from API tokens in place of {placeholder}. Agents send JavaScript, which the hub runs in a sandbox. Their read tool can't change anything; the execute tool can, and needs an admin token, so let your client ask you before it runs. Agents never see passwords, keys or tokens: they're masked, and sending the mask back keeps them. Every change is reviewed by shoes, recorded in History under the token's name, and can be undone by restoring a revision.",
       "loadFailed": "Could not load the MCP setting",
       "saveFailed": "Could not change the MCP setting"
     },

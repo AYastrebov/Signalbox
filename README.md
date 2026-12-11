@@ -231,7 +231,7 @@ Settings → **MCP server** lets AI agents manage the hub through the Model Cont
   "headers": { "Authorization": "Bearer shp_…" } } } }
 ```
 
-An agent never sees a password, key or token over MCP, and each change it makes is checked by shoes, recorded in History under the token's name, and can be undone by restoring a revision.
+An agent gets two tools and sends JavaScript to them, which the hub runs in a sandbox that can reach nothing but the hub's own operations. `read` can't change anything, so you can let your client run it without asking; `execute` can, and needs an admin token. An agent never sees a password, key or token over MCP, and each change it makes is checked by shoes, recorded in History under the token's name, and can be undone by restoring a revision.
 
 `api/v1/openapi.json` describes every route of the hub's API (OpenAPI 3.1); load it into any OpenAPI viewer or client generator.
 

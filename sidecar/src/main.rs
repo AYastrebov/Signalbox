@@ -29,6 +29,9 @@ enum Command {
     ResetPassword,
     /// Print the version.
     Version,
+    /// Run an agent's code for the hub, over stdin and stdout (sandbox.rs).
+    #[command(name = shoes_admin::sandbox::SUBCOMMAND, hide = true)]
+    Sandbox,
 }
 
 #[derive(Args)]
@@ -60,6 +63,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Version => {
             println!("shoes-admin {}", env!("CARGO_PKG_VERSION"));
         }
+        Command::Sandbox => shoes_admin::sandbox::child()?,
         Command::Init(args) => {
             let outcome = runtime()?.block_on(init::run_init(init::InitOptions {
                 data_dir: cli.data_dir,
@@ -168,6 +172,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         session_recheck: http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
         acme: shoes_admin::acme_terms::AcmeFetch::new(),
+        sandbox: shoes_admin::sandbox::Sandbox::in_this_binary()?,
         instance_id: http::new_instance_id(),
     };
     tokio::spawn(shoes_admin::cutoff::keep_out(
