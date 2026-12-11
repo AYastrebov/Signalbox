@@ -1,4 +1,4 @@
-# shoes-panel
+# Signalbox
 
 Web UI for [shoes](https://github.com/cfal/shoes) ([docs](https://shoes-rs.github.io/)), the multi-protocol proxy server. Watch traffic, listeners and connections on one or more shoes instances from the browser.
 

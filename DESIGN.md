@@ -1,5 +1,5 @@
 ---
-name: shoes panel
+name: Signalbox
 description: A quiet routing console for the shoes proxy, where live routes light up in chartreuse on a dark patch board.
 colors:
   accent: "#b8f34a"
@@ -127,7 +127,7 @@ components:
     textColor: "{colors.accent}"
 ---
 
-# Design System: shoes panel
+# Design System: Signalbox
 
 ## Overview
 
@@ -274,7 +274,7 @@ One shared set in `main.css`: `.ui-btn` (secondary) with `--tinted`, `--solid`, 
 An entries row keeps its primary action in sight (Edit, or Adopt) and puts the rest behind one **More** button (`ActionMenu`): a secondary button with a chevron that turns over while open. The menu is the phone menus' panel (Raised Graphite, a Hairline border, the 10 px radius, no shadow), opened in the top layer beside its button and kept 8 px inside the viewport, flipping above near the bottom edge. Items are Lichen Grey Body text with the Hover Graphite fill on hover and focus and the accent ring inset; 44 px on touch, 36 px on a desk. An unavailable item stays in place at half opacity with its reason in Moss Grey below it; the destructive one comes last, after a Hairline separator, in Alarm Red. Desk and phone use the same menu.
 
 ### Auth Screens
-Sign-in, unlock and onboarding share one composition. A single card (480 px max) holds the **brand lockup**: the sidebar's mark tile plus "shoes / CONTROL PANEL", left-aligned. It's a signature, not a heading. Below it comes the **task as the `<h1>`** in the Headline role ("Sign in", "Panel locked", the onboarding step), then a Body lead in Lichen Grey, then the form. The product name is never the `<h1>`, and no icon tile stacks above a title.
+Sign-in, unlock and onboarding share one composition. A single card (480 px max) holds the **brand lockup**: the sidebar's mark tile plus "signalbox / PANEL FOR SHOES", left-aligned. It's a signature, not a heading. Below it comes the **task as the `<h1>`** in the Headline role ("Sign in", "Panel locked", the onboarding step), then a Body lead in Lichen Grey, then the form. The product name is never the `<h1>`, and no icon tile stacks above a title.
 
 ### Route Flow (signature)
 The board metaphor drawn literally. Listeners on the left, groups in the middle, exits on the right, joined by translucent chartreuse cubic bands whose width is live bytes/s or connection count. Hovering or focusing a node brightens and thickens its bands and dims the rest. Idle listeners are dashed hollow outlines. REJECT is hatched red. Below 768 px, and on any touch screen, it becomes ranked lists with thin bars: the diagram's nodes are too close for 44 px targets.

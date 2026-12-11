@@ -44,8 +44,8 @@ theme transitions.
 
 ### BrandMark
 
-The logo: one inbound node fanning out to two outbounds (one solid, one
-dashed and faded) — the shape of a shoes route. Drawn in `var(--accent)` so it
+The Signalbox logo: a semaphore signal with its arm raised over a set of
+points (the track and its branch faded). Drawn in `var(--accent)` so it
 follows the theme.
 
 ```vue
@@ -280,7 +280,7 @@ They load lazily with the `/listeners`, `/exits`, `/routing`, `/certificates` an
 
 ## BrandLockup (common)
 
-The mark tile plus "shoes / CONTROL PANEL", identical to the sidebar header.
+The mark tile plus "signalbox / PANEL FOR SHOES", identical to the sidebar header.
 Login, Unlock and Welcome put it at the top of their card, then the task as
 `<h1 class="page-title">` and a `.page-subtitle` lead. The product name is a
 signature, never the heading.

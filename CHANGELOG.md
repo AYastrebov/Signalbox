@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The panel is now called **Signalbox**, with a new logo: a railway signal with its arm raised. The repository, the Docker images and `shoes-admin` keep their names, so nothing changes in an install.
+
 ## [0.4.3] — 2026-12-11
 
 ### Added

@@ -13,7 +13,7 @@ const { t } = useI18n()
   <div class="lockup">
     <span class="lockup-mark"><BrandMark /></span>
     <span class="lockup-text">
-      <span class="lockup-name">shoes</span>
+      <span class="lockup-name">signalbox</span>
       <span class="lockup-role">{{ t('common.brand.role') }}</span>
     </span>
   </div>

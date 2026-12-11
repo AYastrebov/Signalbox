@@ -124,7 +124,7 @@ frontend/src/
 ├── components/
 │   ├── common/
 │   │   ├── DataCard.vue             Card wrapper (title + header-actions slot + body)
-│   │   ├── BrandMark.vue            Logo SVG (one inbound fanning out to two outbounds)
+│   │   ├── BrandMark.vue            Logo SVG (a semaphore signal over a set of points)
 │   │   ├── ConnectionTest.vue       "Test connection" button + result (ServerForm, ServerSetup)
 │   │   └── VirtualList.vue          Fixed-height windowed list, on past 200 items
 │   ├── connections/
