@@ -563,8 +563,12 @@ async fn clients_are_listed_added_and_removed_without_their_keys() {
     assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
     let added = call(&c, &t, "add_client", args(rev)).await;
     let rev = rev_of(&added).unwrap();
+    // The same run sent again, which reads the new revision.
+    let again = call(&c, &t, "add_client", args(rev)).await;
+    assert!(error(&again).contains("a client called phone"), "{again}");
 
     let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    assert_eq!(known.len(), 1);
     let (key, client) = known.iter().next().unwrap();
     assert_eq!(client.name, "phone");
     let private = client.private_key.clone().unwrap();

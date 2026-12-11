@@ -76,7 +76,7 @@ Calls are answered one at a time, so `Promise.all` works but isn't faster.
 
 ## What gets worse
 
-- **A retried run can apply twice.** 30 made a retried call harmless by requiring the revision the agent had read. Code reads the revision and writes in one run, so a run sent again reads the new one. A second entry or user with the same name is refused, but a WireGuard client's name needn't be unique, so `add_client` sent again adds another, and `change_users` adds its days or quota again (as it did before). The answer's `changes` is there to look at before running code again, as the instructions say, and if the client cancels, the run makes no more calls.
+- **A retried run can apply twice.** 30 made a retried call harmless by requiring the revision the agent had read. Code reads the revision and writes in one run, so a run sent again reads the new one. A second entry, user or WireGuard client (on one listener) with the same name is refused, but `change_users` adds its days or quota again (as it did before). The answer's `changes` is there to look at before running code again, as the instructions say, and if the client cancels, the run makes no more calls.
 - **A client's prompt shows code**, not a tool's name and arguments.
 - **No `outputSchema`:** a result is whatever the code returns.
 - **Agents set up for the old tools** (allowlists such as `mcp__shoes__get_status`) must allow `read` and `execute` instead.

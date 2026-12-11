@@ -993,6 +993,31 @@ describe('ListenersView: WireGuard clients', () => {
     expect(clientRows(w)[1].text()).toContain('No config to show')
   })
 
+  it('says when a name is another client’s, and shows which field is wrong', async () => {
+    await seed('phone', 'laptop')
+    const w = await mountView(FEATURES)
+    await openClients(w)
+    await dialog(w).get('[data-test="client-own-key"]').setValue(true)
+    await dialog(w).get('[data-test="client-name"]').setValue('Phone')
+    await dialog(w).get('[data-test="client-key"]').setValue(btoa('0123456789abcdef0123456789abcdef'))
+    await dialog(w).get('[data-test="clients-add"]').trigger('submit')
+    await settle()
+    expect(dialog(w).get('[data-test="client-error"]').text()).toBe('The listener has a client called phone')
+    expect(dialog(w).get('[data-test="client-name"]').attributes('aria-invalid')).toBe('true')
+    expect(dialog(w).get('[data-test="client-key"]').attributes('aria-invalid')).toBe('false')
+
+    const renameTo = async (i: number, name: string) => {
+      await clientRows(w)[i].get('[data-test="client-rename-name"]').setValue(name)
+      await clientRows(w)[i].get('form').trigger('submit')
+      await settle()
+    }
+    await clientRows(w)[1].get('[data-test="client-rename"]').trigger('click')
+    await renameTo(1, 'phone')
+    expect(clientRows(w)[1].text()).toContain('The listener has a client called phone')
+    await renameTo(1, 'Laptop')
+    expect(labels(w)).toEqual(['phone', 'Laptop'])
+  })
+
   it('renames one without a revision', async () => {
     await seed('phone')
     const w = await mountView(FEATURES)

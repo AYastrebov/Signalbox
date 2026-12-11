@@ -136,6 +136,19 @@ pub(super) fn check_name(name: &str) -> Result<String, Error> {
     Ok(name.to_owned())
 }
 
+/// Refuses a name that one of `clients` has, in any case, as users' names are
+/// compared. Only a name someone gives is checked: an import or a restored
+/// revision may still bring two alike.
+fn check_free(name: &str, clients: &[ClientRow]) -> Result<(), Error> {
+    let mut names = clients.iter().filter_map(|c| c.name.as_deref());
+    match names.find(|n| n.eq_ignore_ascii_case(name)) {
+        Some(n) => Err(Error::Unprocessable(format!(
+            "The listener has a client called {n}"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// A key the hub made, or the public key it was given.
 struct NewKey {
     public: String,
@@ -176,7 +189,9 @@ fn with_client(mut entry: Value, key: &NewKey, taken: &[String]) -> Result<Value
 /// Makes a client named `name` for the listener `entry`, as it is or as a
 /// form is about to write it: a key pair and a pre-shared key, or no secret
 /// when the client's own public key is given. Keeps the name and the private
-/// key; nothing is applied.
+/// key; nothing is applied. The name is new among the entry's own peers, so a
+/// call sent again after the change went through adds no second client, and a
+/// review given up doesn't keep its name.
 pub async fn prepare(
     hub: Hub<'_>,
     entry: Value,
@@ -184,6 +199,9 @@ pub async fn prepare(
     public_key: Option<&str>,
 ) -> Result<Prepared, Error> {
     let name = check_name(name)?;
+    if let Some(protocol) = wireguard(&entry) {
+        check_free(&name, &rows(protocol, &all(hub.db).await?))?;
+    }
     let key = match public_key {
         Some(k) => NewKey {
             public: canonical_key(k).ok_or_else(|| unprocessable(BAD_KEY))?,
@@ -248,13 +266,21 @@ pub async fn import(hub: Hub<'_>, clients: Vec<ImportedClient>) -> Result<(), Er
     Ok(())
 }
 
-/// Names the client `public_key` of a live listener.
+/// Names the client `public_key` of a live listener, as no other client there
+/// is called.
 pub async fn rename(hub: Hub<'_>, actor: &str, public_key: &str, name: &str) -> Result<(), Error> {
     let name = check_name(name)?;
     let key = canonical_key(public_key).ok_or(Error::NotFound)?;
-    let list = list(hub).await?;
-    let mut clients = list.listeners.iter().flat_map(|l| &l.clients);
-    if !clients.any(|c| c.public_key == key) {
+    let mut found = false;
+    for mut listener in list(hub).await?.listeners {
+        let before = listener.clients.len();
+        listener.clients.retain(|c| c.public_key != key);
+        if listener.clients.len() < before {
+            found = true;
+            check_free(&name, &listener.clients)?;
+        }
+    }
+    if !found {
         return Err(Error::NotFound);
     }
     let now = accounts::now_secs();
