@@ -189,12 +189,14 @@ function onSearchKey(e: KeyboardEvent) {
     flex-basis: 100%;
   }
 
+  /* Wraps, so the longer Russian labels take a second row instead of running off the screen. */
   .actions {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .actions .ui-btn {
-    flex: 1;
+    flex: 1 1 auto;
   }
 }
 

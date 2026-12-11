@@ -120,6 +120,8 @@ const router = createRouter({
       component: () => import('../views/SettingsView.vue'),
       meta: { requiresUnlock: true },
     },
+    // An address the panel has no page for (an old bookmark, a typo) goes home rather than to an empty page.
+    { path: '/:unknown(.*)*', redirect: '/' },
   ],
 })
 
