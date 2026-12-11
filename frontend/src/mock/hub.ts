@@ -907,8 +907,16 @@ function clientsRoute(method: string, init: RequestInit): Response {
   const b = body<Record<string, any>>(init)
   const name = String(b.name ?? '').trim()
   if (!name) return unprocessable('Give the client a name')
+  /** The refusal if one of these peers has the name, or undefined. */
+  const taken = (keys: string[]) => {
+    const other = keys.map((k) => state.clients[k]?.name).find((n) => n?.toLowerCase() === name.toLowerCase())
+    return other === undefined ? undefined : unprocessable(`The listener has a client called ${other}`)
+  }
   if (method === 'PUT') {
-    if (!list.some((l) => l.clients.some((c) => c.public_key === b.public_key))) return json(404, { message: 'Not found' })
+    const theirs = list.map((l) => l.clients.map((c) => c.public_key)).filter((keys) => keys.includes(b.public_key))
+    if (!theirs.length) return json(404, { message: 'Not found' })
+    const refused = taken(theirs.flat().filter((k) => k !== b.public_key))
+    if (refused) return refused
     state.clients[b.public_key] = { private_key: state.clients[b.public_key]?.private_key ?? null, name }
     return json(204)
   }
@@ -917,6 +925,8 @@ function clientsRoute(method: string, init: RequestInit): Response {
   const own = typeof b.public_key === 'string'
   if (own && !/^[A-Za-z0-9+/]{43}=$/.test(b.public_key)) return unprocessable('The public key must be 32 bytes as base64 (44 characters)')
   const peers = peersOf(b.entry)
+  const refused = taken(peers.map((p) => String(p.public_key)))
+  if (refused) return refused
   const address = nextPeerAddress(b.entry.protocol.addresses, [...peers, ...state.users.flatMap((u) => Object.values(u.access).map((a) => a.peer))])
   if (!address) return unprocessable("The listener's IPv4 network has no free address")
   const key = own ? b.public_key : b64(randomBytes(32))

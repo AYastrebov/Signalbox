@@ -280,7 +280,7 @@ struct DeleteEntryIn {
 struct AddClientIn {
     /// The WireGuard listener: its panel row's id.
     id: u32,
-    /// What to call the client (up to 64 characters).
+    /// What to call the client (up to 64 characters). No other client of the listener may have the name.
     name: String,
     /// The client's own public key, if it has one. Without it the hub makes the key, and the panel can show the client's config.
     public_key: Option<String>,

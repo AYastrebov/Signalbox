@@ -3463,7 +3463,7 @@
             }
           },
           "422": {
-            "description": "A bad name",
+            "description": "A bad name, or one another client of the listener has",
             "content": {
               "application/json": {
                 "schema": {
@@ -3531,7 +3531,7 @@
             }
           },
           "422": {
-            "description": "Not a WireGuard listener, no free address, or a bad name or key",
+            "description": "Not a WireGuard listener, no free address, a bad name or key, or a name another client of the listener has",
             "content": {
               "application/json": {
                 "schema": {

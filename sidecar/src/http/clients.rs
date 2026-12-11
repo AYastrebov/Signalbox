@@ -62,7 +62,7 @@ struct NewClientBody {
     request_body = NewClientBody,
     responses(
         (status = 200, description = "The listener with the new client, to add or replace as an entry. Nothing is applied yet. `no-store`.", body = Prepared),
-        (status = 422, description = "Not a WireGuard listener, no free address, or a bad name or key", body = ErrorBody),
+        (status = 422, description = "Not a WireGuard listener, no free address, a bad name or key, or a name another client of the listener has", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
@@ -92,7 +92,7 @@ struct RenameClientBody {
     responses(
         (status = 204, description = "Renamed. The config doesn't change."),
         (status = 404, description = "No such client", body = ErrorBody),
-        (status = 422, description = "A bad name", body = ErrorBody),
+        (status = 422, description = "A bad name, or one another client of the listener has", body = ErrorBody),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody), (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["admin"]))
