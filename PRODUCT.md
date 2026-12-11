@@ -10,19 +10,19 @@ web
 
 People who self-host the [shoes](https://github.com/cfal/shoes) multi-protocol proxy on a VPS or home server, and want to watch and steer it from a browser or a phone. The maintainer is the first and primary user today (one shoes instance on a test VPS, run through the `shoes-admin` hub). The panel is published for any shoes operator.
 
-Their job: see at a glance whether the proxy is up and where traffic is going, find a specific connection or listener, switch a selector or test latency, and, as later milestones land, configure shoes itself.
+Their job: see at a glance whether the proxy is up and where traffic is going, find a specific connection or listener, switch a selector or test latency, configure shoes, and give people access and take it back.
 
-The people an operator shares proxy access with are not users of the panel today. Share links, subscriptions and per-user limits (roadmap milestones M4–M5) will bring them in later.
+The people an operator shares proxy access with never sign in to the panel. They are managed there (access, expiry, quotas, usage) and get a link, a config or a QR code from the operator. Subscriptions, the next milestone, will give them a page of their own.
 
 ## Product Purpose
 
-Signalbox is a control panel for shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and later becomes the place to manage shoes: config, users, sharing and multiple hosts (`specs/24-deep-integration.md`).
+Signalbox is a control panel for shoes. It turns the controller's raw API (connections, traffic, proxies, rules, logs) into views an operator can act on, and it is the place to manage shoes: config and users today, subscriptions and several hosts next (`specs/24-deep-integration.md`).
 
 Success means an operator never has to read the controller's JSON or SSH in to answer "is it working, and where is my traffic going?", and can act on the answer from the same screen.
 
 ## Positioning
 
-The only panel built for upstream shoes' own model: listener → rule → group → exit, across many protocols. In hub mode it keeps the controller secret off the browser. It never fakes data shoes doesn't track: no closed-connection history, no per-outbound lifetime counters, no REJECT traffic, no uptime until shoes exposes them.
+A panel built for shoes' own model: listener → rule → group → exit, across many protocols. In hub mode it keeps the controller secret off the browser. It never fakes data shoes doesn't track: no closed-connection history, no per-outbound lifetime counters, no REJECT traffic, no uptime until shoes exposes them.
 
 ## Operating Context
 
@@ -33,9 +33,9 @@ The only panel built for upstream shoes' own model: listener → rule → group 
 ## Capabilities and Constraints
 
 - **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Proxies (selector switching, latency tests), Rules (per-listener, live hits), Logs (live tail, level and search), Settings, hub sign-in; English and Russian.
-- **Shipped in hub mode:** the checked YAML editor with revisions, protocol forms, share links, API tokens and MCP.
-- **Planned, in order:** AmneziaWG servers (spec 32), users (spec 31), sharing, fleet.
-- **The owner's shoes build.** Hub mode runs the `panel` release of the owner's fork: upstream master plus a short stack of changes proposed upstream (AmneziaWG and Phobos, per-scope traffic totals). Direct mode works with upstream shoes, so features that need the fork are hub-only or detected.
+- **Shipped in hub mode:** the checked YAML editor with revisions, protocol forms, share links, WireGuard and AmneziaWG clients, users with expiry, usage and quotas, API tokens and MCP.
+- **Planned, in order:** sharing (a subscription per user), fleet (one hub for several servers).
+- **The hub's shoes build.** Hub mode runs the `panel` release of a fork: upstream master plus a short stack of changes (AmneziaWG and Phobos, traffic totals, ending one user's connections; see the roadmap). Direct mode works with upstream shoes, so features that need the fork are hub-only or detected.
 - **Terminology** follows shoes: listener (inbound), rule, group (Selector / URL test / Load balance), exit (outbound), chain, generation (config reload counter).
 - **Current practice, not a commitment:** no UI component or chart libraries; a hand-written CSS design system and SVG charts.
 
@@ -46,7 +46,7 @@ The product name is "Signalbox": the room a railway operator watches the lit boa
 ## Evidence on Hand
 
 - A real deployment: the maintainer's test VPS in hub mode, running the shoes the hub pins.
-- A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos and screenshots.
+- A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos, and for the README's screenshots (`docs/images/`).
 - Upstream source and captured controller responses (`.claude/skills/shoes-panel/references/clash-api.md`).
 - No users, testimonials, benchmarks or adoption numbers exist. Future work must not invent them.
 
@@ -61,4 +61,4 @@ The product name is "Signalbox": the room a railway operator watches the lit boa
 
 - **Binding:** the accessibility floor in `frontend/AGENTS.md`. Colour is never the only signal; everything is keyboard-reachable with visible focus; touch targets are at least 44 px on mobile; controls are labelled; charts carry text equivalents; reduced motion is respected.
 - **Binding:** phone-first operation. Every view is fully usable at 375 px.
-- **Binding:** English and Russian (spec 08). Layouts must survive longer strings and a language switch.
+- **Binding:** English and Russian. Layouts must survive longer strings and a language switch.

@@ -1,0 +1,52 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove keys, passwords, links and your panel's address from whatever you paste. For a security problem, use [a private report](https://github.com/AYastrebov/shoes-panel/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      placeholder: |
+        1. Open Listeners
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings > About
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run it?
+      options:
+        - Hub, Docker Compose
+        - Hub, install.sh (systemd)
+        - Direct mode (the shoes-panel image)
+        - From source
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Server system, browser and device
+      placeholder: Debian 13 on ARM64, Safari on an iPhone
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`docker compose logs shoes-admin` or `journalctl -u shoes-admin`, the lines around the problem"
+      render: text

@@ -1,0 +1,83 @@
+# Using the panel
+
+What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes first.
+
+## The pages
+
+| Page | What it's for |
+|---|---|
+| **Dashboard** | Traffic now and over the last two minutes; the route flow, from listener through group to exit, as a live diagram whose every part opens the matching connections; the busiest destinations; memory, open connections and the config's generation |
+| **Connections** | Every open connection with its route, rates and age. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
+| **Proxies** | Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic |
+| **Rules** | Each listener's rules in the order they match, with live hits |
+| **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections |
+| **Listeners** | What shoes listens on. See [below](#listeners) |
+| **Users** | People with access of their own. See [below](#users) |
+| **Exits** | The servers shoes connects out through: client groups, and chains of several |
+| **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
+| **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
+| **Global** | Limits for the whole process, and whether selector choices survive a restart |
+| **Config** | The YAML behind it all, for what the forms don't cover. See [below](#editing-the-config) |
+
+## Listeners
+
+The page lists every listener shoes runs, whether it came from the panel, the YAML editor or `main.yaml`.
+
+**Add listener** starts from one of:
+
+- **A preset:** VLESS + Reality + Vision, AmneziaWG, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5 or HTTP. Keys, UUIDs and passwords are generated, and the address gets a free port.
+- **An existing server:** a WireGuard or AmneziaWG server's own `.conf`, such as docker-amneziawg's. Its clients come along and keep the configs they have.
+- **An empty form:** any server protocol, including VMess, Snell, NaiveProxy, WireGuard, port forwarding, and the WebSocket and XHTTP wrappers.
+- **A TUN device.**
+
+Two things a preset can't do for you:
+
+- Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate. Fill in the flagged field.
+- The Reality preset borrows `www.google.com` as its target. Choose a site of your own.
+
+**Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
+
+**Share…** gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
+
+**WireGuard and AmneziaWG** listeners have **Clients** instead: add a device by name, and the hub makes its keys and shows its config as a QR code or a `.conf` file. The **AmneziaWG** switch generates the values that hide the tunnel from networks that block WireGuard. **Addresses clients can't reach** keeps clients off the server's localhost and private networks.
+
+Saving goes through the same review, check and apply as the Config page. **Adopt** turns a listener you wrote in the YAML editor into a form-managed one (the comments directly above it and inside it are dropped), and **Edit as YAML** moves it back. Fields a form doesn't know stay in its "Other fields" box. An unsaved form is kept in your browser for 24 hours, passwords and keys included; signing out clears it.
+
+## Users
+
+A **user** is a person with access of their own. **Share with users…**, in a listener's More menu, opens it to everyone on the **Users** page. Adding someone there shows their config or link as a QR code. You can set the last day of their access and a quota, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
+
+- **A WireGuard or AmneziaWG listener** takes users as clients, all on its one port, each config for one device. The clients it has can become users, and keep the configs they have.
+- **A WebSocket listener**, with or without TLS, can keep its one port and give each user a secret path and a password of their own. Links you gave out before stop working while it's shared.
+- **Any other listener** is copied for each user, with a password and a port of their own. You choose the range of ports, and open it in the server's firewall. While the listener is shared it doesn't run itself, so links you gave out before stop working.
+
+**Usage:** each person's row shows what they downloaded and uploaded in the last 30 days. Open it for the last day, week or year, and for how much went through each listener. The hub keeps a year of it.
+
+A **quota** is how much someone may download and upload together: in total, or per day, week or month. Who uses theirs up is cut off, within half a minute or so, until it starts again at midnight UTC (on Mondays, or on the 1st) or you raise it. **Select** on the Users page adds days or quota to several people at once, or deletes them.
+
+Users aren't part of the config's history. Changing one makes no revision, and restoring a revision neither brings back a deleted user nor removes one.
+
+## Editing the config
+
+The **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides.
+
+shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages and your text in the editor. Don't edit it by hand.
+
+Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC and TUN listener, and of a WireGuard listener whose own settings changed). Then the hub:
+
+1. checks the candidate with `shoes check`;
+2. swaps the file and reloads shoes with SIGHUP (or restarts it when the change needs that);
+3. waits for shoes to say it is ready, up to 30 seconds;
+4. puts the previous file back if shoes refuses the change.
+
+The outcome is one of:
+
+- **Applied:** shoes confirmed the new config.
+- **Unchanged:** the text renders to what is already live; nothing was recorded.
+- **Check failed:** `shoes check` refused it. Nothing changed; the problems are listed with their lines.
+- **Rejected** or **Failed, restored:** shoes could not start the new config (a port already in use, for example). The previous file is back and shoes runs it again.
+- **Unconfirmed:** shoes did not answer within 30 seconds. It may be running the new config, so look at Logs.
+
+If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and Apply stays locked until you choose **Check and apply the file on disk** or **Overwrite with revision N**. shoes doesn't watch the file, so a hand edit only takes effect through the panel: the first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes. If shoes refuses the file, the panel keeps the running config and records the attempt in History. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
+
+Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. History lets you view a revision, diff it against the live one and restore it through the same review. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.

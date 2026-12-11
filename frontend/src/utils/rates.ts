@@ -2,7 +2,7 @@
  * Per-connection byte rates from successive /connections snapshots. shoes
  * sends cumulative `upload`/`download` per connection; a rate is the change
  * between two frames divided by the time between them. Shared by the
- * Connections view (spec 18) and the route-flow dashboard (spec 17).
+ * Connections view and the route-flow dashboard.
  */
 
 export interface ByteCounters {

@@ -2,7 +2,7 @@
 
 **Status:** implemented · **Priority:** P1 · **Difficulty:** L · **Depends on:** [25](25-sidecar-foundation.md) (shipped in v0.1.0)
 
-Milestone 2 of [24-deep-integration.md](24-deep-integration.md) (§4, §12). It replaces [21](21-config-editor.md), whose editor UI ideas it keeps. shoes behavior it relies on: [research/shoes-runtime.md](research/shoes-runtime.md) (CLI, reload, output lines).
+Milestone 2 of [24-deep-integration.md](24-deep-integration.md) (§4, §12). shoes behavior it relies on: [research/shoes-runtime.md](research/shoes-runtime.md) (CLI, reload, output lines).
 
 ## Goal
 
@@ -195,7 +195,7 @@ The route is `/config`, labelled "Config" in the nav (en and ru). It appears in 
   - the 412 flow;
   - drafts;
   - a bundle-size check for the lazy chunk.
-- **VPS check after release:** apply a test listener on TCP 2083 and remove it again. Touch nothing else.
+- **Check on a server after release:** apply a test listener and remove it again.
 
 ## Implementation steps
 

@@ -3,7 +3,7 @@ import { t } from '../i18n'
 /**
  * "Test connection" for a controller URL and secret as typed in a form,
  * before they are saved. Every outcome becomes a sentence the operator can
- * act on (spec 16 §1).
+ * act on.
  */
 export interface ConnectionTestResult {
   ok: boolean

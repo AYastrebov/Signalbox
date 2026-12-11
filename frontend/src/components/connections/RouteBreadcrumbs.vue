@@ -4,7 +4,7 @@ import type { Connection } from '../../types/api'
 import { routeParts } from '../../utils/connections'
 import { useI18n } from 'vue-i18n'
 
-// rule → group… → exit. Shared with the dashboard's route-flow tooltip (spec 17).
+// rule → group… → exit. Shared with the dashboard's route-flow tooltip.
 const props = defineProps<{ connection: Connection; wrap?: boolean }>()
 const { t } = useI18n()
 

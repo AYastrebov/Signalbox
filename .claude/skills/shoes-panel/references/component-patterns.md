@@ -121,7 +121,7 @@ controller host (or `mock`), memory RSS, open connections, config generation
 and log level from `/configs`. All props are nullable and render "—" until
 data arrives.
 
-### RouteFlowCard, RouteFlow, RouteFlowList (spec 17)
+### RouteFlowCard, RouteFlow, RouteFlowList
 
 `RouteFlowCard` takes `connections`, `rates` (from `useConnectionRates`),
 `inbounds` (from `useInbounds(generation, connectionsStatus)`, which reloads
@@ -169,7 +169,7 @@ draws a crosshair at `cursor`. While inspecting, `TrafficCard` freezes the
 history it passes down, so the visible readout (`−Ns · ↓ · ↑ · paused`)
 stays put.
 
-## Connections Components (spec 18)
+## Connections Components
 
 `views/ConnectionsView.vue` owns the state: the `/connections` stream,
 `useConnectionRates`, `useConnectionFilter` (URL query), pause (a frozen
@@ -232,7 +232,7 @@ radius, no shadow (the phone menus' panel); 44 px items on touch, the accent
 ring inset on the focused item. The entries rows build their items with
 `components/config/row-menu.ts` `rowMenuItems(t, { off, moves?, reload? })`.
 
-## Proxies and Rules Components (spec 19)
+## Proxies and Rules Components
 
 `ProxiesView` wires `useProxies()` (state, `select`, `test`, `testGroup`) to
 `GroupCard`s and `ExitCard`s, plus live load from `/connections` via

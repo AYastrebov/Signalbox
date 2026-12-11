@@ -2,7 +2,7 @@
 
 **Status:** implemented · **Priority:** P1 · **Difficulty:** XL · **Issue:** #33
 
-Milestone 1 of [24-deep-integration.md](24-deep-integration.md) (§12). Detailed plan: [docs/superpowers/plans/2026-11-04-sidecar-foundation.md](../docs/superpowers/plans/2026-11-04-sidecar-foundation.md). Research: [research/shoes-runtime.md](research/shoes-runtime.md).
+Milestone 1 of [24-deep-integration.md](24-deep-integration.md) (§12). Research: [research/shoes-runtime.md](research/shoes-runtime.md).
 
 ## Goal
 

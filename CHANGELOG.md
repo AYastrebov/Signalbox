@@ -257,16 +257,16 @@ Milestone 2: shoes-admin applies config changes through a checked, confirmed, re
 Phase 1 of the panel is complete: Connections, the route-flow dashboard, Proxies, Rules and Logs, in English and Russian, after a design and accessibility pass.
 
 ### Added
-- English and Russian (spec 08). The panel follows the browser's language until you pick one in Settings → Appearance; the choice is remembered and applies before the first paint. Numbers, sizes and durations are localised (`1,5 МиБ`, `2 ч 5 мин`). Onest draws Cyrillic beside Outfit. Built on vue-i18n 11 with typed keys; `npm run lint` (new, in CI with the frontend tests) fails on untranslated text in templates, unknown keys or a key missing in either language.
-- Logs view (spec 20): a live tail of shoes' `/logs` stream. Pick the level (each level is its own stream, so switching starts a fresh buffer), search the last 1000 lines, pause, wrap and clear. The view follows the newest line until you scroll up, then offers "Jump to latest (N new)". IP addresses and hosts in a line link to the matching connections. A note explains when shoes' own log level (from `/configs`) hides the selected level, and a stream that stays quiet for 30 s gets the `RUST_LOG` hint. Mock: `VITE_MOCK_LOG_RATE` sets lines per second for load tests.
-- Proxies view (spec 19): group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
-- Rules view (spec 19): rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.
+- English and Russian. The panel follows the browser's language until you pick one in Settings → Appearance; the choice is remembered and applies before the first paint. Numbers, sizes and durations are localised (`1,5 МиБ`, `2 ч 5 мин`). Onest draws Cyrillic beside Outfit. Built on vue-i18n 11 with typed keys; `npm run lint` (new, in CI with the frontend tests) fails on untranslated text in templates, unknown keys or a key missing in either language.
+- Logs view: a live tail of shoes' `/logs` stream. Pick the level (each level is its own stream, so switching starts a fresh buffer), search the last 1000 lines, pause, wrap and clear. The view follows the newest line until you scroll up, then offers "Jump to latest (N new)". IP addresses and hosts in a line link to the matching connections. A note explains when shoes' own log level (from `/configs`) hides the selected level, and a stream that stays quiet for 30 s gets the `RUST_LOG` hint. Mock: `VITE_MOCK_LOG_RATE` sets lines per second for load tests.
+- Proxies view: group cards with selector switching (optimistic, rolled back with shoes' message on error), URL-test health in text and shape, per-member delay with sparklines and live traffic share, per-member and per-group latency tests (timeout and failure shown distinctly, at most 8 at once), and exits with live traffic. Polls every 5 s while visible.
+- Rules view: rules grouped by listener in match order, with target chips labelled by kind (REJECT hatched), live hits per rule and search.
 - Settings → Appearance: "Latency test URL".
-- Connections view (spec 18): a live table of open connections with route breadcrumbs, per-connection rates, totals and age. Search and facet filters live in the URL, and any column sorts. Pause, a details drawer (setup notes, raw JSON, copy), close one, and close all with typed confirmation. Pre-reload connections are tagged. Cards on phones; virtualized past 200 rows.
-- Route flow on the dashboard (spec 17): listeners → groups → exits, band width by bytes/s or open connections. Hovering or focusing a node highlights its paths and shows rate, open connections and bytes moved; clicking opens Connections filtered to it. Idle listeners from `/rules` are drawn hollow. Ranked lists below 768 px. Replaces the Listeners card.
+- Connections view: a live table of open connections with route breadcrumbs, per-connection rates, totals and age. Search and facet filters live in the URL, and any column sorts. Pause, a details drawer (setup notes, raw JSON, copy), close one, and close all with typed confirmation. Pre-reload connections are tagged. Cards on phones; virtualized past 200 rows.
+- Route flow on the dashboard: listeners → groups → exits, band width by bytes/s or open connections. Hovering or focusing a node highlights its paths and shows rate, open connections and bytes moved; clicking opens Connections filtered to it. Idle listeners from `/rules` are drawn hollow. Ranked lists below 768 px. Replaces the Listeners card.
 - Top destinations card, and peak and average on the Traffic card, plus a crosshair that pauses the chart while hovering.
 - Mock: `VITE_MOCK_CONNECTIONS` sets the table size for load tests; long-lived, pre-reload and noted connections; an idle listener (`ss-legacy`).
-- "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints (spec 16).
+- "Test connection" in the server forms: checks `/version` with the URL and secret as typed, and explains wrong secrets, CORS, mixed content and non-shoes endpoints.
 - The sidebar badge shows stream health: Live, Reconnecting, Offline (unreachable for 30 s) or Error.
 
 ### Changed
@@ -287,7 +287,7 @@ Phase 1 of the panel is complete: Connections, the route-flow dashboard, Proxies
 
 ## [0.1.0] — 2026-11-04
 
-The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg. See `specs/15-shoes-pivot.md` and `specs/23-upstream-shoes.md`.
+The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of docker-amneziawg.
 
 ### Added (shoes-admin sidecar, spec 25)
 - `shoes-admin`: a Rust sidecar that supervises stock shoes, stores one admin account in SQLite, serves the panel under a random HTTPS path and proxies the controller. Subcommands: `init`, `serve`, `reset-password`, `version`.

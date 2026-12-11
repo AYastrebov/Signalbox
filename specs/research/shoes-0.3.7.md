@@ -3,7 +3,7 @@
 Research for the pin bump from `SHOES_VERSION=v0.3.6` (`deploy/shoes-pins.env`) to v0.3.7, as of shoes-panel master `066538c`.
 
 - **Sources:**
-  - shoes tags `v0.3.6` and `v0.3.7` in `~/VibeProjects/shoes`, from the `upstream` remote (cfal/shoes). master was not read.
+  - shoes tags `v0.3.6` and `v0.3.7` of cfal/shoes. master was not read.
   - The v0.3.7 release notes (`gh release view v0.3.7 -R cfal/shoes`). They were used as a list of claims to check, not as the source of truth.
   - The released `shoes-x86_64-unknown-linux-musl.tar.gz`, run against the panel's own fixtures.
 - **Citations:** `path:line` means the v0.3.7 tree unless marked v0.3.6.
