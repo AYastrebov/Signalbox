@@ -7,9 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- The panel is now called **Signalbox**, with a new logo: a railway signal with its arm raised. The repository, the Docker images and `shoes-admin` keep their names, so nothing changes in an install.
-
 ## [0.4.3] — 2026-12-11
 
 ### Added
@@ -23,12 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AmneziaWG's header protection key and the Phobos key are hidden like other secrets, in the panel, from read-only tokens and over MCP.
 
 ### Changed
+- The panel is now called **Signalbox**, with a new logo: a railway signal with its arm raised. The repository, the Docker images and `shoes-admin` keep their names, so nothing changes in an install.
 - **MCP: agents send code.** Instead of a tool per operation, the MCP server has two that take JavaScript: `read`, which can't change anything, and `execute`. One run does several steps, the tool list takes a seventh of the space in an agent's context, and an agent can look up the shape of any entry shoes takes. The code runs in a process of its own with no network, files or credentials, and everything it does goes through the same checks, masking, History and audit as before. **If your MCP client has a list of allowed tools**, replace the old names (`get_status`, `add_entry`, …) with `read`, and `execute` if you want it to run without asking.
-- **Docker Compose:** the file is now `compose.yaml`, attached to each release and pinned to it. shoes is no longer held to Docker 29's 1024 open files (about 500 connections), logs are capped at 30 MB, and the container has a read-only filesystem and one capability. **Upgrading a Compose install:** put `COMPOSE_PROJECT_NAME=deploy` in `.env` first, or the panel starts empty. The README has upgrades, backups and moving to another server.
+- **Docker Compose:** the file is now `compose.yaml`, attached to each release and pinned to it. shoes is no longer held to Docker 29's 1024 open files (about 500 connections), logs are capped at 30 MB, and the container has a read-only filesystem and one capability. **Upgrading a Compose install:** put `COMPOSE_PROJECT_NAME=deploy` in `.env` first, or the panel starts empty. [Installing](https://github.com/AYastrebov/shoes-panel/blob/master/docs/install.md) has upgrades, backups and moving to another server.
 - The hub runs **shoes [panel-0.3.8-4](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-4)** (pinned with its SHA-256 sums), from a fork of shoes: upstream master as of 2026-12-06, with AmneziaWG, Phobos, traffic totals per listener and per WireGuard client, and a way to end one user's connections. The panel on its own still works with upstream shoes.
 - **WireGuard and AmneziaWG listeners stay up** when their clients or rules, or other entries, change: applying no longer drops their sessions, and the review names one only when its own settings changed. A connection open across a reload has the drain time (5 minutes unless set on the Global page) to finish.
 - WireGuard's TCP buffer now defaults to 128 KiB (and its TCP memory to 128 MiB), so a WireGuard listener or exit that sets `tcp_memory_bytes` below 512 KiB without a `tcp_buffer_size` no longer passes `shoes check`. **Check yours before upgrading**: shoes won't start on such a config. The form flags it on a listener.
-- The hub's database moves to schema version 11 (clients, users, usage and quotas). Going back to 0.4.2 afterwards means restoring `admin.db.pre-v5`, as "Upgrading and going back" in the README describes.
+- The hub's database moves to schema version 11 (clients, users, usage and quotas). Going back to 0.4.2 afterwards means restoring `admin.db.pre-v5`, as [Upgrading and going back](https://github.com/AYastrebov/shoes-panel/blob/master/docs/install.md#upgrading-and-going-back) describes.
 
 ## [0.4.2] — 2026-11-24
 
