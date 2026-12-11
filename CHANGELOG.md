@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] — 2026-12-11
+
 ### Added
 - **AmneziaWG**: the new **AmneziaWG** preset makes a server, with its key and obfuscation values generated, a free tunnel network, and the server's localhost and private networks out of its clients' reach. On any WireGuard listener, **AmneziaWG** is a switch with **Generate** (version 2.0, or 3.1 on request), and an exit takes a server's values. The form flags what shoes refuses and warns of values that connect but run slowly. A **review** says how many clients need a new config.
 - **Clients** on a WireGuard or AmneziaWG listener: add one by name, and the hub makes its keys, picks its address and shows its config as a **QR code** or a `.conf` file for the WireGuard or AmneziaWG app, again whenever you need it. Rename or remove a client there too. A client that made its own key goes in by its public key. Two clients of one listener can't have the same name. Restoring a revision brings a removed client's name and config back. Adding or removing one leaves the others connected, and each shows its **traffic** and when it was **last seen**.
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The hub runs **shoes [panel-0.3.8-4](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-4)** (pinned with its SHA-256 sums), from a fork of shoes: upstream master as of 2026-12-06, with AmneziaWG, Phobos, traffic totals per listener and per WireGuard client, and a way to end one user's connections. The panel on its own still works with upstream shoes.
 - **WireGuard and AmneziaWG listeners stay up** when their clients or rules, or other entries, change: applying no longer drops their sessions, and the review names one only when its own settings changed. A connection open across a reload has the drain time (5 minutes unless set on the Global page) to finish.
 - WireGuard's TCP buffer now defaults to 128 KiB (and its TCP memory to 128 MiB), so a WireGuard listener or exit that sets `tcp_memory_bytes` below 512 KiB without a `tcp_buffer_size` no longer passes `shoes check`. **Check yours before upgrading**: shoes won't start on such a config. The form flags it on a listener.
+- The hub's database moves to schema version 11 (clients, users, usage and quotas). Going back to 0.4.2 afterwards means restoring `admin.db.pre-v5`, as "Upgrading and going back" in the README describes.
 
 ## [0.4.2] — 2026-11-24
 
@@ -319,7 +322,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.2...HEAD
+[unreleased]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/AYastrebov/shoes-panel/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/AYastrebov/shoes-panel/compare/v0.3.6...v0.4.0
