@@ -74,6 +74,22 @@ pub async fn ctx_gen(
         generate_timeout,
         shoes_admin::acme_terms::AcmeFetch::new(),
         shoes_admin::http::controller_client(),
+        None,
+    )
+    .await
+}
+
+/// Like `ctx_with`, running the real shoes at `bin`.
+pub async fn ctx_shoes(bin: PathBuf, controller_addr: SocketAddr) -> Ctx {
+    ctx_full(
+        false,
+        controller_addr,
+        shoes_admin::http::SESSION_RECHECK,
+        Some(bin.clone()),
+        Duration::from_secs(15),
+        shoes_admin::acme_terms::AcmeFetch::new(),
+        shoes_admin::http::controller_client(),
+        Some(bin),
     )
     .await
 }
@@ -88,6 +104,7 @@ pub async fn ctx_acme(acme: shoes_admin::acme_terms::AcmeFetch) -> Ctx {
         Duration::from_secs(5),
         acme,
         shoes_admin::http::controller_client(),
+        None,
     )
     .await
 }
@@ -103,10 +120,12 @@ pub async fn ctx_http(controller_addr: SocketAddr, http: HttpClient) -> Ctx {
         Duration::from_secs(5),
         shoes_admin::acme_terms::AcmeFetch::new(),
         http,
+        None,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ctx_full(
     tls: bool,
     controller_addr: SocketAddr,
@@ -115,6 +134,7 @@ async fn ctx_full(
     generate_timeout: Duration,
     acme: shoes_admin::acme_terms::AcmeFetch,
     http: HttpClient,
+    shoes: Option<PathBuf>,
 ) -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<html></html>").unwrap();
@@ -145,26 +165,40 @@ async fn ctx_full(
     };
     let db = Db::open_in_memory().unwrap();
     accounts::create_account(&db, "admin", PW).await.unwrap();
+    let real = shoes.is_some();
+    let shoes = shoes.unwrap_or(fake);
+    let (mode, supervising, timeout) = match real {
+        true => (
+            "--no-reload",
+            SupervisorTiming::production(),
+            Duration::from_secs(30),
+        ),
+        false => (
+            "reloadable",
+            SupervisorTiming::scaled(Duration::from_millis(50)),
+            Duration::from_secs(2),
+        ),
+    };
     let supervisor = Supervisor::start_with_timing(
-        fake.clone(),
+        shoes.clone(),
         vec![
-            OsString::from("reloadable"),
+            OsString::from(mode),
             main_yaml.into_os_string(),
             panel_yaml.into_os_string(),
         ],
         dir.path().to_path_buf(),
-        SupervisorTiming::scaled(Duration::from_millis(50)),
+        supervising,
     );
     let pipeline = Pipeline::start(
         PipelineDeps {
             db: db.clone(),
             supervisor: supervisor.clone(),
-            shoes_bin: fake,
+            shoes_bin: shoes,
             config_dir: dir.path().to_path_buf(),
         },
         PipelineTiming {
-            check_timeout: Duration::from_secs(2),
-            confirm_timeout: Duration::from_secs(2),
+            check_timeout: timeout,
+            confirm_timeout: timeout,
             batch_window: Duration::from_millis(300),
             ..PipelineTiming::production(Duration::ZERO)
         },

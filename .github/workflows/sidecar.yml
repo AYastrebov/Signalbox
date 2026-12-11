@@ -81,6 +81,22 @@ jobs:
           "$bin" --version
           echo "SHOES_BIN=$bin" >> "$GITHUB_ENV"
 
+      # The AmneziaWG client of tests/e2e_amneziawg.rs.
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: tools/awg-probe/go.sum
+
+      - name: Test and build awg-probe
+        working-directory: tools/awg-probe
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./...
+          go build -o "$RUNNER_TEMP/awg-probe" .
+          echo "AWG_PROBE=$RUNNER_TEMP/awg-probe" >> "$GITHUB_ENV"
+
       - name: Test
         working-directory: sidecar
         run: cargo test
