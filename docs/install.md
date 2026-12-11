@@ -25,7 +25,7 @@ TLS SHA-256 fingerprint: <fingerprint>
 
 It stays in the container's log, so change the password after signing in. If it's lost, `docker compose exec shoes-admin shoes-admin reset-password` makes a new one.
 
-The container uses the host's network, so a listener you add is reachable at once; let its port and the panel's (TCP 8443) through your firewall. It runs as an unprivileged user with a read-only filesystem, and may do nothing special but open ports below 1024. The image is `ghcr.io/ayastrebov/shoes-admin` (`linux/amd64`, `linux/arm64`, signed with cosign).
+The container uses the host's network, so a listener you add is reachable at once; let its port and the panel's (TCP 8443) through your firewall. It runs as an unprivileged user with a read-only filesystem, and may do nothing special but open ports below 1024. The image is `ghcr.io/ayastrebov/signalbox` (`linux/amd64`, `linux/arm64`, signed with cosign).
 
 **Settings** go in a `.env` file beside `compose.yaml`; [`env.example`](../deploy/env.example) lists them. Anything else goes in a `compose.override.yaml`, which Compose reads on its own.
 
@@ -35,7 +35,7 @@ The container uses the host's network, so a listener you add is reachable at onc
 docker compose pull && docker compose up -d
 ```
 
-This restarts shoes, which cuts off its clients for a moment. Coming from 0.4.2 or older, put `COMPOSE_PROJECT_NAME=deploy` in `.env` before the first start with the new file, or the panel starts empty: the volumes used to be named after the `deploy` folder.
+This restarts shoes, which cuts off its clients for a moment. Coming from 0.4.2 or older, download the new file (the image was called `shoes-admin` then), and put `COMPOSE_PROJECT_NAME=deploy` in `.env` before the first start with the new file, or the panel starts empty: the volumes used to be named after the `deploy` folder.
 
 **Back up.** The archive holds every key and password, so keep it safe:
 
@@ -115,7 +115,7 @@ An upgrade that changes the hub's database schema first copies `admin.db` to `ad
 Every release image is signed with cosign. The identity is case-sensitive:
 
 ```bash
-cosign verify ghcr.io/ayastrebov/shoes-admin:<version> \
+cosign verify ghcr.io/ayastrebov/signalbox:<version> \
   --certificate-identity https://github.com/AYastrebov/Signalbox/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

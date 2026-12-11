@@ -41,7 +41,7 @@ A panel built for shoes' own model: listener → rule → group → exit, across
 
 ## Brand Commitments
 
-The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository is `signalbox` and the direct-mode image `signalbox-panel`; the hub's binary, image and service stay `shoes-admin`, so installs carry on. No other brand commitments have been made.
+The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository is `signalbox` and the images `signalbox` (the hub) and `signalbox-panel` (direct mode); the hub's binary, service and folders stay `shoes-admin`, so installs carry on. No other brand commitments have been made.
 
 ## Evidence on Hand
 

@@ -336,7 +336,7 @@ A plain-HTTP listener exists only for `127.0.0.1`, or with an explicit `--insecu
 **Two supported install modes.** In both, `shoes-admin` launches shoes as its child process.
 
 1. **Docker Compose.**
-   - Our image (`ghcr.io/<owner>/shoes-admin`) contains `shoes-admin` and the pinned `shoes` binary (`deploy/shoes-pins.env`). The panel SPA is embedded in `shoes-admin`.
+   - Our image (`ghcr.io/<owner>/signalbox`) contains `shoes-admin` and the pinned `shoes` binary (`deploy/shoes-pins.env`). The panel SPA is embedded in `shoes-admin`.
    - **Networking:** the Compose file uses `network_mode: host`, so per-user ports and UDP work without port mapping.
    - **Privileges:** it adds `NET_BIND_SERVICE`, plus `NET_ADMIN` and `/dev/net/tun` only when TUN is enabled. The process runs as a non-root user with those capabilities.
 2. **Bare install script** (`install.sh`, for Linux with systemd):
