@@ -11,7 +11,7 @@ services:
     # Passed on only when set, in .env or the shell.
     environment:
       - RUST_LOG
-    # Host folders work too, if uid and gid 65532 own them (see the README).
+    # Host folders work too, if uid and gid 65532 own them (see docs/install.md).
     volumes:
       - shoes-admin-data:/var/lib/shoes-admin
       - shoes-config:/etc/shoes

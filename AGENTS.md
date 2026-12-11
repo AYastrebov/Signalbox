@@ -7,14 +7,14 @@ Guidance for coding agents working in this repository. See [agents.md](https://a
 
 ## Project overview
 
-Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository, the images and the code keep `shoes-panel` and `shoes-admin`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. A local checkout lives at `~/VibeCode/shoes` on the Mac and `~/VibeProjects/shoes` on the Fedora box (`origin` is the fork, `upstream` is cfal/shoes); read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
+Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository, the images and the code keep `shoes-panel` and `shoes-admin`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. Read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
 
 It has two deployments:
 
 - **Hub mode:** `shoes-admin` (`sidecar/`, Rust) runs the pinned shoes as a supervised child process. It serves the built panel under a random HTTPS path with cookie sign-in, and proxies the shoes controller so the controller secret never reaches the browser. It installs with Docker Compose or `deploy/install.sh` (systemd).
 - **Direct mode:** the panel on its own (the `shoes-panel` Docker image, or `npm run dev`) talks straight to one or more shoes controllers (`clash_api_address` entries). The user enters each controller's URL and secret in the browser.
 
-Status and plans: [`ROADMAP.md`](ROADMAP.md). The umbrella design for managing shoes is [`specs/24-deep-integration.md`](specs/24-deep-integration.md). Milestone 1 ([`specs/25-sidecar-foundation.md`](specs/25-sidecar-foundation.md)) shipped in v0.1.0 and milestone 2 ([`specs/26-apply-pipeline.md`](specs/26-apply-pipeline.md)) in v0.3.0. Milestone 3, the protocol forms ([`specs/27-protocol-forms.md`](specs/27-protocol-forms.md)), is merged in all five stages (listeners, presets and Adopt; every server protocol, wrapper and TUN; exits and chains; routing, certificates and global settings; polish) and tagged in 0.3.3; only the real-client check of stage 1's presets on the test VPS is still open. Stage 5's recorded follow-ups are in the spec. The M1 and M2 follow-ups ([#36](https://github.com/AYastrebov/shoes-panel/issues/36), [#59](https://github.com/AYastrebov/shoes-panel/issues/59)) are closed. The panel and the hub target shoes panel-0.3.8-4 (`deploy/shoes-pins.env`). The forms were built for 0.3.7 ([`specs/28-shoes-0.3.7.md`](specs/28-shoes-0.3.7.md)): stage A (the pin, schema, fixtures, hub kinds and the forms' 0.3.7 shapes) is merged, and ships as the patch release 0.3.4; stage B (forms for 0.3.7's new options, B1 to B11) is merged and shipped in 0.4.0 with spec 29's share links. Milestone 7, API tokens, an OpenAPI document and an MCP server ([`specs/30-panel-api.md`](specs/30-panel-api.md)), shipped in 0.4.1; its MCP tools are now two that run an agent's code ([`specs/34-mcp-code-mode.md`](specs/34-mcp-code-mode.md)), in 0.4.3. Milestone 8, AmneziaWG servers ([`specs/32-amneziawg.md`](specs/32-amneziawg.md)), whose four stages (forms, preset and generator; clients and their configs; clients that survive a reload, and their traffic; importing `.conf` files) are in 0.4.3 too, with only the check with a phone app open, and so is milestone 4, users ([`specs/31-users.md`](specs/31-users.md)): all four stages (users of shared AmneziaWG listeners, 1a, and a copy of any other listener per user, 1b; usage; quotas; a path per user of one WebSocket listener). Next: milestone 5, sharing (spec to write). `specs/archive/` holds the old docker-amneziawg panel specs; ignore them.
+Status and plans: [`ROADMAP.md`](ROADMAP.md), which lists what shipped with the spec of each feature, and what's next (sharing, then fleet). The umbrella design is [`specs/24-deep-integration.md`](specs/24-deep-integration.md). Still open from shipped work: the checks with real clients, of the presets ([spec 27](specs/27-protocol-forms.md)) and of AmneziaWG with a phone app ([spec 32](specs/32-amneziawg.md)). The specs of finished direct-mode features (01 to 23) and the old implementation plans are in git history only.
 
 ## Repository layout
 
@@ -25,7 +25,7 @@ deploy/        Dockerfile (panel + shoes-admin), compose, install.sh, systemd un
 schema/        JSON Schema for the pinned shoes config (YAML editor hints), tested against shoes' examples
 tools/         release helpers (package-sidecar.sh, bake-install.sh, bake-compose.sh, version and changelog checks) and gen-shoes-schema.mjs
 specs/         numbered feature specs (the source of truth for features); research/
-docs/          implementation plans (docs/superpowers/plans/)
+docs/          user documentation and the README's screenshots (images/, retaken by frontend/scripts/screenshots.mjs)
 .github/       CI: docker-build, sidecar (test, install-script, image, publish), release
 ```
 
@@ -66,7 +66,7 @@ Run the checks for whatever you touched before you finish. Fix the failures; don
 | Shell scripts | `shellcheck deploy/*.sh tools/*.sh` | sidecar / test |
 | install.sh | `SHOES_TARBALL=… SHOES_ADMIN_TARBALL=… deploy/test-install.sh` in a Debian container, as root | sidecar / install-script |
 | shoes-admin image | `deploy/test-image.sh` (`CONTAINER=container` for Apple container) | sidecar / image |
-| Compose files | `deploy/test-compose.sh` (needs Docker; on the Mac see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
+| Compose files | `deploy/test-compose.sh` (needs Docker; on macOS see [spec 33](specs/33-docker-compose.md), "How it was checked") | sidecar / image |
 | Workflows | `actionlint` | — |
 
 Add or update tests for the code you change, even if nobody asked.
@@ -75,9 +75,9 @@ Add or update tests for the code you change, even if nobody asked.
 
 - Conventional commits: `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, optionally scoped (`fix(sidecar): …`).
 - Commits and tags must be signed (SSH). Never pass `--no-gpg-sign` or `-c commit.gpgsign=false`. If signing fails, stop and ask.
-- Author commits as `Andrey Yastrebov <ayastrebov@gmail.com>`; the repo-local git config sets this.
+- Commit with the identity the repo-local git config sets; don't override it.
 - Indentation: 2 spaces for Vue, TypeScript, CSS, YAML and shell; rustfmt defaults for Rust.
-- Keep docs in step with the code. If a change makes a spec, the README, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
+- Keep docs in step with the code. If a change makes a spec, the README, a page in `docs/`, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
 - When a hub route or a type it sends or takes changes, regenerate its API document and the panel's types in the same PR: `cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`, then `cd frontend && npm run gen:hub-types`. Tests on both sides fail while either is stale.
 - When `SHOES_VERSION` in `deploy/shoes-pins.env` changes, update `schema/` (schema and fixtures) in the same PR, and regenerate the forms' entry validator (`cd frontend && npm run gen:validator`, which writes `frontend/src/forms/entry-validator.generated.js`). `entry-validator.spec.ts` fails while it's stale.
 
@@ -89,7 +89,7 @@ Every roadmap feature has a numbered spec in [`specs/`](specs/) and ships throug
 2. **Branch off `master`** as `feat/<spec-filename-without-md>` (spec `18-connections.md` → `feat/18-connections`). Use `fix/…`, `docs/…` or `ci/…` for work that isn't a spec.
 3. **Implement** against the spec's "Implementation steps". If reality diverges, update the spec in the same PR.
 4. **Open a PR** with `Closes #<issue>` in the body.
-5. **After merge,** move the item to "Already implemented" in `ROADMAP.md`.
+5. **After merge,** move the item to "Shipped" in `ROADMAP.md`.
 
 Never commit to `master` directly.
 

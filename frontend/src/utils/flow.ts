@@ -2,7 +2,7 @@ import type { Connection } from '../types/api'
 import type { Rate } from './rates'
 
 /**
- * Route flow (spec 17): open connections aggregated into paths
+ * Route flow: open connections aggregated into paths
  * listener → group? → exit. The group is the outermost one in the chain
  * (the rule's target); nested groups stay visible in the Connections view.
  * A connection that went through a group's chain member (a Relay node in

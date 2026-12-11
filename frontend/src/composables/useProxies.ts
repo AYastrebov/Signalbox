@@ -42,7 +42,7 @@ function toProbeResult(e: unknown): ProbeResult {
 
 /**
  * /proxies with visibility-aware polling, optimistic selector switching and
- * latency tests (spec 19).
+ * latency tests.
  */
 export function useProxies() {
   const api = useApi()

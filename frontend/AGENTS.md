@@ -131,7 +131,7 @@ src/
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
-│                            proxyLoad.ts, delay.ts, rules.ts (spec 19), user-listeners.ts (spec 31)
+│                            proxyLoad.ts, delay.ts, rules.ts, user-listeners.ts (spec 31)
 └── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, ConfigView, ListenersView, ExitsView, RoutingView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
@@ -177,7 +177,7 @@ Views are thin composition surfaces that wire composables to feature components.
   - Charts get `role="img"` and an `aria-label` that states the current values.
   - Form labels are tied to their inputs (`for`/`id`), and icon-only buttons get an `aria-label`.
 
-## Translations (spec 08)
+## Translations
 
 The panel ships in English and Russian through vue-i18n 11 (Composition API, `legacy: false`). Every string a person reads or hears goes through `t()`.
 

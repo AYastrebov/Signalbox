@@ -278,7 +278,7 @@ What stage 4 builds: three Configure pages for the entries that aren't listeners
 
 ### Routing (`/routing`, behind `forms-routing`)
 
-The page lists every `rule_group` and `dns_group` from the three sources, in two sections, with Panel, YAML editor and main.yaml rows as on the other pages. Groups are named, never placed, so their rows have no Up or Down. A row shows the name and kind (Rules, Rule-set files or DNS), a one-line summary (`3 rules · 1 through nl`, `2 files · geosite`, `https://1.1.1.1/dns-query · fake IP`) and the entries that use it. Uses are found by shape, as the Exits page does: a name in a server's, TUN's or target's `rules`/`override_rules`, a `{rule_group: name}` mask, a `dns: {servers: name}`, a DNS group's member or `bootstrap_url`. The Observe page **Rules** (`/rules`, spec 19) stays as it is. The controller expands rule groups before it projects rules (`control/rules.rs:52-78`), so it can't attribute live hits to a group, and the Routing page shows none.
+The page lists every `rule_group` and `dns_group` from the three sources, in two sections, with Panel, YAML editor and main.yaml rows as on the other pages. Groups are named, never placed, so their rows have no Up or Down. A row shows the name and kind (Rules, Rule-set files or DNS), a one-line summary (`3 rules · 1 through nl`, `2 files · geosite`, `https://1.1.1.1/dns-query · fake IP`) and the entries that use it. Uses are found by shape, as the Exits page does: a name in a server's, TUN's or target's `rules`/`override_rules`, a `{rule_group: name}` mask, a `dns: {servers: name}`, a DNS group's member or `bootstrap_url`. The Observe page **Rules** (`/rules`) stays as it is. The controller expands rule groups before it projects rules (`control/rules.rs:52-78`), so it can't attribute live hits to a group, and the Routing page shows none.
 
 **What a rule group is in 0.3.6.** `{rule_group: <name>, rules: […]}` (alias `rule`, `deny_unknown_fields`, `types/groups.rs:430-436`) is one of two kinds, decided by its items (`groups.rs:445-497`). A string or a mapping with `path` is a rule-set file source, and anything else is a rule object. A group that mixes them is refused: "rule group cannot mix policies with file sources" (`groups.rs:480-481`).
 - A **policy group** (all rule objects) is named in a server's, TUN's or target's `rules:`. It can't contain another group's name, because a bare string would be read as a file path. So policy groups don't nest, and cycles can't arise.
@@ -593,7 +593,7 @@ Later stages get their steps in their own PRs.
 - Managed rows live in the revision (`managed_json`), not in a table. Key order is the stored JSON order; the panel sorts keys in schema order before sending.
 - Form saves apply at once, through the review dialog; the batch window stays for M4's automated changes.
 - `main.yaml` entries are read-only, with no Adopt.
-- Stage 1's protocol set follows spec 22's wizard presets plus SOCKS, HTTP and Mixed for testing.
+- Stage 1's protocol set is the common presets plus SOCKS, HTTP and Mixed for testing.
 - Stage 4: the rules form edits the one-level conditions a rule usually has. `all` and `not` stay YAML on that card rather than in a tree editor.
 - Stage 4: no file uploads. Rule sets, certificate files and PEM paths are typed as paths on the hub's machine.
 - Stage 4: the hub fetches the ACME terms URL, its one outbound request, so the form can show the exact URL being accepted. Otherwise a wrong value fails only at issuance.

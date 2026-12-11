@@ -1,7 +1,7 @@
 import { metricOf, nodeId, rankNodes, type FlowGraph, type FlowMetric, type FlowNode, type FlowPath } from './flow'
 
 /**
- * Hand-rolled layout for the route flow (spec 17): fixed columns, nodes ranked
+ * Hand-rolled layout for the route flow: fixed columns, nodes ranked
  * by weight, one band per path stacked inside each node, cubic Bézier links.
  * Pure and deterministic, so the same graph always draws the same picture.
  */

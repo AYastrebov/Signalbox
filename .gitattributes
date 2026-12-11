@@ -1,0 +1,14 @@
+# Skills for coding agents, copied from their own repositories.
+.agents/**                        linguist-vendored
+.pi/**                            linguist-vendored
+.claude/skills/impeccable/**      linguist-vendored
+.claude/skills/frontend-design/** linguist-vendored
+
+# Written by the scripts and tests that own them.
+frontend/src/forms/entry-validator.generated.* linguist-generated
+frontend/src/types/hub.generated.ts            linguist-generated
+schema/hub-openapi.json                        linguist-generated
+schema/secret-keys.json                        linguist-generated
+schema/secret-cases.json                       linguist-generated
+schema/fixtures/**                             linguist-generated
+sidecar/tests/fixtures/**/*.json               linguist-generated
