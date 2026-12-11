@@ -8,9 +8,9 @@ Images are published to GitHub Container Registry for every release, for `linux/
 
 ```bash
 docker run -d \
-  --name shoes-panel \
+  --name signalbox-panel \
   -p 8080:80 \
-  ghcr.io/ayastrebov/shoes-panel:latest
+  ghcr.io/ayastrebov/signalbox-panel:latest
 ```
 
 Open `http://localhost:8080`. On first visit you pick an auth mode (none or passphrase) and add a server: a name, the controller URL, and the controller's `secret`.
@@ -31,8 +31,8 @@ The entrypoint writes these into `/config.json` at container start, so you don't
 Every release image is signed with cosign:
 
 ```bash
-cosign verify ghcr.io/ayastrebov/shoes-panel:<version> \
-  --certificate-identity https://github.com/AYastrebov/shoes-panel/.github/workflows/docker-build-reusable.yml@refs/tags/v<version> \
+cosign verify ghcr.io/ayastrebov/signalbox-panel:<version> \
+  --certificate-identity https://github.com/AYastrebov/signalbox/.github/workflows/docker-build-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -56,4 +56,4 @@ The rules that matter for the panel:
 - The listener, secret and origins only change on a shoes restart. Everything else hot-reloads.
 - shoes logs at `error` by default, and the log stream only carries what shoes logs. Run it with `RUST_LOG=info` if you want a useful log view.
 
-The full controller reference (routes, CORS table, stream formats, differences from mihomo) is in [`.claude/skills/shoes-panel/references/clash-api.md`](../.claude/skills/shoes-panel/references/clash-api.md).
+The full controller reference (routes, CORS table, stream formats, differences from mihomo) is in [`.claude/skills/signalbox/references/clash-api.md`](../.claude/skills/signalbox/references/clash-api.md).

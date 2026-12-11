@@ -54,7 +54,7 @@ follows the theme.
 ```
 
 **Props:** `size?: number` (default 28). Always `aria-hidden` — pair it with
-visible text ("shoes panel") where it identifies the app.
+visible text ("signalbox") where it identifies the app.
 `public/favicon.svg` is a simplified version on a dark tile (solid route
 only, hardcoded colours since favicons can't read CSS variables); update it
 when the mark changes.

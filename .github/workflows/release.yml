@@ -103,8 +103,8 @@ jobs:
       - name: Create archives
         run: |
           VERSION="${{ needs.validate.outputs.version }}"
-          ZIP="shoes-panel-${VERSION}-dist.zip"
-          TAR="shoes-panel-${VERSION}-dist.tar.gz"
+          ZIP="signalbox-panel-${VERSION}-dist.zip"
+          TAR="signalbox-panel-${VERSION}-dist.tar.gz"
           (cd dist && zip -r "../${ZIP}" .)
           tar -czf "${TAR}" -C dist .
           sha256sum "${ZIP}" "${TAR}" > SHA256SUMS
@@ -116,8 +116,8 @@ jobs:
         with:
           name: release-artifacts
           path: |
-            shoes-panel-*-dist.zip
-            shoes-panel-*-dist.tar.gz
+            signalbox-panel-*-dist.zip
+            signalbox-panel-*-dist.tar.gz
             SHA256SUMS
           retention-days: 1
 
@@ -247,13 +247,13 @@ jobs:
             node tools/extract-changelog-section.mjs "$VERSION"
             echo ""
             echo "## Container images"
-            echo "- \`ghcr.io/${OWNER}/shoes-panel:${VERSION}\`"
+            echo "- \`ghcr.io/${OWNER}/signalbox-panel:${VERSION}\`"
             if [[ "$VERSION" != *-* ]]; then
               MAJOR_MINOR="${VERSION%.*}"
               MAJOR="${VERSION%%.*}"
-              echo "- \`ghcr.io/${OWNER}/shoes-panel:${MAJOR_MINOR}\`"
-              echo "- \`ghcr.io/${OWNER}/shoes-panel:${MAJOR}\`"
-              echo "- \`ghcr.io/${OWNER}/shoes-panel:latest\`"
+              echo "- \`ghcr.io/${OWNER}/signalbox-panel:${MAJOR_MINOR}\`"
+              echo "- \`ghcr.io/${OWNER}/signalbox-panel:${MAJOR}\`"
+              echo "- \`ghcr.io/${OWNER}/signalbox-panel:latest\`"
             fi
             echo ""
             echo "Multi-arch: \`linux/amd64\`, \`linux/arm64\`."
@@ -266,7 +266,7 @@ jobs:
             echo ""
             echo "The certificate identity names the ref this release run started from."
             echo '```bash'
-            echo "cosign verify ghcr.io/${OWNER}/shoes-panel:${VERSION} \\"
+            echo "cosign verify ghcr.io/${OWNER}/signalbox-panel:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@${{ github.ref }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo "cosign verify ghcr.io/${OWNER}/shoes-admin:${VERSION} \\"

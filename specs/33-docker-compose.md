@@ -88,7 +88,7 @@ COMPOSE_FILE=compose.yaml:compose.caddy.yaml
 ### `compose.yaml`
 
 ```yaml
-name: shoes-panel
+name: signalbox
 
 services:
   shoes-admin:

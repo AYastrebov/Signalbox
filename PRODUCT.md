@@ -41,13 +41,13 @@ A panel built for shoes' own model: listener → rule → group → exit, across
 
 ## Brand Commitments
 
-The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository, the Docker images, the `shoes-admin` binary and the storage keys keep their `shoes-panel` and `shoes-admin` names. No other brand commitments have been made.
+The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository is `signalbox` and the direct-mode image `signalbox-panel`; the hub's binary, image and service stay `shoes-admin`, so installs carry on. No other brand commitments have been made.
 
 ## Evidence on Hand
 
 - A real deployment: the maintainer's test VPS in hub mode, running the shoes the hub pins.
 - A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos, and for the README's screenshots (`docs/images/`).
-- Upstream source and captured controller responses (`.claude/skills/shoes-panel/references/clash-api.md`).
+- Upstream source and captured controller responses (`.claude/skills/signalbox/references/clash-api.md`).
 - No users, testimonials, benchmarks or adoption numbers exist. Future work must not invent them.
 
 ## Product Principles

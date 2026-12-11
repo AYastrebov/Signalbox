@@ -1,7 +1,7 @@
 ---
-name: shoes-panel
+name: signalbox
 description: >
-  Development guide for shoes-panel — a Vue 3 + TypeScript web panel for the shoes
+  Development guide for Signalbox (formerly shoes-panel) — a Vue 3 + TypeScript web panel for the shoes
   multi-protocol proxy, talking to its Clash-compatible controller (and later the
   shoes-admin sidecar). Use this skill whenever working on the frontend/ directory:
   adding views, creating components, writing composables or streams, styling,
@@ -17,7 +17,7 @@ description: >
   this skill.
 ---
 
-# shoes-panel — Development Skill
+# Signalbox — Development Skill
 
 Architecture, design patterns, style conventions and reuse guidelines for the
 shoes control panel. Follow these when adding features, fixing bugs, or
@@ -119,7 +119,7 @@ implemented or superseded and removed; they are in the git history.
 
 **GitHub tool selection:** prefer the GitHub MCP server when it is available in
 the session (look for tools prefixed `mcp__github__`). Otherwise use the `gh`
-CLI against `AYastrebov/shoes-panel`. Same payloads, same workflow — only the
+CLI against `AYastrebov/signalbox`. Same payloads, same workflow — only the
 invocation changes.
 
 ### 1. Open a tracking issue
@@ -131,7 +131,7 @@ lists the spec's **Acceptance criteria** as a GitHub task list.
 With `gh`:
 
 ```bash
-gh issue create --repo AYastrebov/shoes-panel \
+gh issue create --repo AYastrebov/signalbox \
   --title "Users" \
   --label spec \
   --body "$(cat <<'EOF'
@@ -174,7 +174,7 @@ wrong, update the spec file in the same PR — the spec is the contract.
 Title matches the issue title. Body starts with `Closes #<issue>`.
 
 ```bash
-gh pr create --repo AYastrebov/shoes-panel \
+gh pr create --repo AYastrebov/signalbox \
   --title "Users" \
   --body "$(cat <<'EOF'
 Closes #42

@@ -1,6 +1,6 @@
 [Unit]
 Description=shoes-admin panel hub and shoes supervisor
-Documentation=https://github.com/AYastrebov/shoes-panel
+Documentation=https://github.com/AYastrebov/signalbox
 After=network-online.target
 Wants=network-online.target
 

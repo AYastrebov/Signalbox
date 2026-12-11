@@ -1515,7 +1515,7 @@ for (const [def, byType] of Object.entries(optionalProtocolFields)) {
 
 const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  $id: `https://github.com/AYastrebov/shoes-panel/schema/shoes-config.${SHOES_VERSION}.json`,
+  $id: `https://github.com/AYastrebov/signalbox/schema/shoes-config.${SHOES_VERSION}.json`,
   title: 'shoes config',
   description: `A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes ${SHOES_VERSION}. Hints only; shoes check is authoritative.`,
   'x-shoes-version': SHOES_VERSION,

@@ -7,8 +7,8 @@ Signalbox's hub, `shoes-admin`, runs shoes for you and serves the panel with sig
 On a Linux server with Docker and its Compose plugin, put the release's `compose.yaml` in a folder of its own and start it:
 
 ```bash
-mkdir shoes-panel && cd shoes-panel
-curl -fsSLO https://github.com/AYastrebov/shoes-panel/releases/latest/download/compose.yaml
+mkdir signalbox && cd signalbox
+curl -fsSLO https://github.com/AYastrebov/signalbox/releases/latest/download/compose.yaml
 docker compose up -d
 docker compose logs shoes-admin
 ```
@@ -41,8 +41,8 @@ This restarts shoes, which cuts off its clients for a moment. Coming from 0.4.2 
 
 ```bash
 docker compose stop
-docker run --rm -v shoes-panel_shoes-admin-data:/data:ro -v shoes-panel_shoes-config:/config:ro -v "$PWD":/backup \
-  alpine sh -c 'umask 077; tar -czf /backup/shoes-panel.tar.gz /data /config'
+docker run --rm -v signalbox_shoes-admin-data:/data:ro -v signalbox_shoes-config:/config:ro -v "$PWD":/backup \
+  alpine sh -c 'umask 077; tar -czf /backup/signalbox.tar.gz /data /config'
 docker compose start
 ```
 
@@ -50,8 +50,8 @@ To restore it on a new server, with `compose.yaml` and the archive in the folder
 
 ```bash
 docker compose create
-docker run --rm -v shoes-panel_shoes-admin-data:/data -v shoes-panel_shoes-config:/config -v "$PWD":/backup:ro \
-  alpine tar -xzf /backup/shoes-panel.tar.gz -C /
+docker run --rm -v signalbox_shoes-admin-data:/data -v signalbox_shoes-config:/config -v "$PWD":/backup:ro \
+  alpine tar -xzf /backup/signalbox.tar.gz -C /
 docker compose up -d
 ```
 
@@ -79,7 +79,7 @@ services:
 ## Bare install (systemd)
 
 ```bash
-curl -fsSL https://github.com/AYastrebov/shoes-panel/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/AYastrebov/signalbox/releases/latest/download/install.sh | sudo sh
 ```
 
 Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443`:
@@ -116,6 +116,6 @@ Every release image is signed with cosign:
 
 ```bash
 cosign verify ghcr.io/ayastrebov/shoes-admin:<version> \
-  --certificate-identity https://github.com/AYastrebov/shoes-panel/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/v<version> \
+  --certificate-identity https://github.com/AYastrebov/signalbox/.github/workflows/shoes-admin-image-reusable.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
