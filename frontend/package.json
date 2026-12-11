@@ -32,7 +32,7 @@
     "codemirror-json-schema": "0.8.1",
     "pinia": "4.1.0",
     "qrcode-generator": "2.0.4",
-    "vue": "^3.5.45",
+    "vue": "^3.5.47",
     "vue-i18n": "11.4.20",
     "vue-router": "5.4.0",
     "yaml": "2.9.1"
