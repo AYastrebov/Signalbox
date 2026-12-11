@@ -20,6 +20,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (8, include_str!("../migrations/0008_user_listeners.sql")),
     (9, include_str!("../migrations/0009_usage.sql")),
     (10, include_str!("../migrations/0010_quotas.sql")),
+    (11, include_str!("../migrations/0011_retired_slots.sql")),
 ];
 
 /// The highest schema version this binary knows.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../../schema/shoes-config.panel-0.3.8-3.json'
+import shoes from '../../../../../schema/shoes-config.panel-0.3.8-4.json'
 import en from '../../../i18n/locales/en/forms.json'
 import ru from '../../../i18n/locales/ru/forms.json'
 import { expand, propertiesOf, type Schema } from '../../../lib/schema-walk'
@@ -763,7 +763,7 @@ describe('every kind against the shoes 0.3.7 schema', () => {
     // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192);
     // NTP is on when the key is there, with its required server (ntp.rs:8-16), and so are a
     // Hysteria2 client's Salamander and port hopping (quic_client.rs at v0.3.7), and WireGuard's
-    // AmneziaWG and Phobos (wireguard_obfuscation.rs at panel-0.3.8-3).
+    // AmneziaWG and Phobos (wireguard_obfuscation.rs at panel-0.3.8-4).
     expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp', 'obfs', 'hopping', 'amnezia', 'phobos']))
     expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
   })

@@ -21,7 +21,7 @@ use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{ApplyRequest, Urgency};
 use crate::panel_config::{ApplyResult, CheckResult, store};
 use crate::share::{ShareError, ShareRequest, Shared};
-use crate::user_listeners::{self, placement};
+use crate::user_listeners::{self, Way, placement, way};
 use crate::users;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -59,7 +59,9 @@ pub struct EntryRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub users: Option<usize>,
-    /// The ports for users' copies of it, when it is shared that way.
+    /// The ports for users' copies of it, when it is shared that way. A
+    /// shared listener that has none and isn't WireGuard's gives each user a
+    /// path of its WebSocket.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub user_ports: Option<UserPorts>,
@@ -119,12 +121,13 @@ pub async fn list(hub: Hub<'_>) -> anyhow::Result<EntryList> {
     let mut rows = Vec::new();
     let access = users::access(hub.db).await?;
     for (i, row) in view.managed.into_iter().enumerate() {
+        let users = access.running_on(&row);
         let mut r = EntryRow::new(Source::Panel, i, row.entry);
         r.id = Some(row.id);
         r.enabled = Some(row.enabled);
         r.note = Some(row.note);
         r.user_ports = row.user_ports;
-        r.users = row.users.map(|t| access.running_on(&t, row.user_ports));
+        r.users = users;
         rows.push(r);
     }
     for (i, entry) in yaml_items(&view.custom_yaml).into_iter().enumerate() {
@@ -413,6 +416,7 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
             require_form_kind(&entry)?;
             let at = find(&rows, id)?;
             let row = &mut rows[at];
+            let was = way(row);
             let verb = match enabled {
                 Some(false) if row.enabled => "Disable",
                 Some(true) if !row.enabled => "Enable",
@@ -432,6 +436,11 @@ fn plan(live: Live, edit: Edit) -> Result<Planned, Error> {
                 }));
             }
             row.entry = entry;
+            if way(row) != was {
+                return Err(unprocessable(
+                    "The listener is shared with users, who have a path each. That takes a WebSocket with one target and no other way in: stop sharing it first",
+                ));
+            }
             if let Some(note) = note {
                 row.note = note;
             }
@@ -592,8 +601,8 @@ async fn enabled_row(hub: Hub<'_>, id: u32) -> Result<ManagedEntry, Error> {
     row.ok_or(Error::NotFound)
 }
 
-/// Whether the user `user` is on, and `row` as they have it: their copy, or
-/// with them as its only peer, whom `clients` then knows.
+/// Whether the user `user` is on, and `row` as they have it: their copy, with
+/// their path alone, or with them as its only peer, whom `clients` then knows.
 fn user_entry(
     row: ManagedEntry,
     user: &str,
@@ -601,19 +610,19 @@ fn user_entry(
     clients: &mut crate::clients::Clients,
 ) -> Result<(bool, Value), Error> {
     let mark = row.users.as_deref().ok_or(Error::NotFound)?;
-    if user_listeners::copied(&row).is_some() {
+    if matches!(way(&row), Some(Way::Ports(_) | Way::Paths)) {
         let mut seats = access.seats.into_iter();
         let seat = seats.find(|s| s.user_id == user && s.template == mark && s.allowed);
         let seat = seat.ok_or(Error::NotFound)?;
-        let mut copy = user_listeners::copy(&row, &seat).ok_or(Error::NotFound)?;
+        let mut own = user_listeners::own(&row, &seat).ok_or(Error::NotFound)?;
         // The client app shows it: the listener's name, not the copy's.
         match row.entry.get("name") {
-            Some(name) => copy["name"] = name.clone(),
+            Some(name) => own["name"] = name.clone(),
             None => {
-                copy.as_object_mut().map(|o| o.remove("name"));
+                own.as_object_mut().map(|o| o.remove("name"));
             }
         }
-        return Ok((seat.enabled, copy));
+        return Ok((seat.enabled, own));
     }
     let mut peers = access.peers.into_iter();
     let grant = peers.find(|g| g.user_id == user && g.template == mark && g.allowed);
@@ -636,7 +645,7 @@ pub async fn share(hub: Hub<'_>, target: ShareTarget, req: &ShareRequest) -> Res
     let entry = match target {
         ShareTarget::Row(id) => {
             let row = enabled_row(hub, id).await?;
-            if user_listeners::copied(&row).is_some() {
+            if matches!(way(&row), Some(Way::Ports(_) | Way::Paths)) {
                 return Err(unprocessable(
                     "The listener is shared with users: each has a link of their own",
                 ));

@@ -2,7 +2,7 @@ import { stringify } from 'yaml'
 import { customItems, entryKind } from '../forms/custom-items'
 import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
-import { sharedBy } from '../forms/user-sharing'
+import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
 import { provideMockPeers } from './peers'
 import type {
@@ -315,7 +315,7 @@ function view(): ConfigView {
     rendered_yaml: rendered(liveManaged(), state.customYaml),
     main_yaml: MAIN_YAML,
     drift: state.drift,
-    schema_version: 'panel-0.3.8-3',
+    schema_version: 'panel-0.3.8-4',
   }
 }
 
@@ -344,6 +344,7 @@ function status() {
       'users',
       'user-usage',
       'user-limits',
+      'user-paths',
       'api-tokens',
       'mcp',
     ],
@@ -459,7 +460,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')
   if (route === '/config/drift/overwrite' && method === 'POST') return resolveDrift('overwrite')
   if (route === '/config/schema' && method === 'GET') {
-    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-3.json')).default
+    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-4.json')).default
     return json(200, schema)
   }
   const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share|users))?)?$/.exec(route)
@@ -815,7 +816,7 @@ function shareEntry(init: RequestInit, id: number | null): Response {
     }
     const user = state.users.find((u) => u.id === b.user)
     const access = row.users && user?.access[row.users]
-    if (row.user_ports) {
+    if (seated(row)) {
       if (!user) return unprocessable('The listener is shared with users: each has a link of their own')
       e = copyFor(user, row)
     } else if (user && access) {
@@ -836,15 +837,19 @@ function shareEntry(init: RequestInit, id: number | null): Response {
   const unsupported: Array<{ label: string; protocol: string; reason: string }> = []
   const p = e.protocol as Record<string, any>
   const sniOf = (given: string | null) => (given ?? (ip ? null : host))
-  const tlsLink = (inner: Record<string, any>, label: string, sni: string | null, reality: Record<string, any> | null) => {
+  const isWs = (x: Record<string, any>) => x.type === 'websocket' || x.type === 'ws'
+  const tlsLink = (outer: Record<string, any>, label: string, sni: string | null, reality: Record<string, any> | null) => {
+    const ws = isWs(outer) ? ([outer.targets].flat()[0] as Record<string, any>) : null
+    const inner = ws ? ws.protocol : outer
+    const type = ws ? `type=ws&path=${enc(ws.matching_path ?? '/')}` : 'type=tcp'
     const assumed = [...(sni === null && !reality && !ip ? ['sni'] : []), 'fp']
     const name2 = label ? `${name}${enc(` · ${label}`)}` : name
     const security = reality
       ? `security=reality&sni=${enc(sni ?? '')}&pbk=MOCK-PUBLIC-KEY&sid=${enc(String(reality.short_ids?.[0] ?? ''))}&fp=chrome`
       : `security=tls${sniOf(sni) ? `&sni=${enc(sniOf(sni)!)}` : ''}&fp=chrome${insecure ? '&allowInsecure=1' : ''}`
     const vision = (reality ?? {}).vision === true
-    if (inner.type === 'vless') links.push({ label, protocol: 'vless', uri: `vless://${enc(inner.user_id ?? '')}@${at}?encryption=none&${security}${vision ? '&flow=xtls-rprx-vision' : ''}&type=tcp#${name2}`, assumed })
-    else if (inner.type === 'trojan') links.push({ label, protocol: 'trojan', uri: `trojan://${enc(inner.password ?? '')}@${at}?${security}&type=tcp#${name2}`, assumed })
+    if (inner.type === 'vless') links.push({ label, protocol: 'vless', uri: `vless://${enc(inner.user_id ?? '')}@${at}?encryption=none&${security}${vision ? '&flow=xtls-rprx-vision' : ''}&${type}#${name2}`, assumed })
+    else if (inner.type === 'trojan') links.push({ label, protocol: 'trojan', uri: `trojan://${enc(inner.password ?? '')}@${at}?${security}&${type}#${name2}`, assumed })
     else if (inner.type === 'anytls' && !reality)
       for (const u of inner.users ?? [{ password: inner.password }])
         links.push({ label, protocol: 'anytls', uri: `anytls://${enc(u.password ?? '')}@${at}${sniOf(sni) ? `?sni=${enc(sniOf(sni)!)}` : ''}${insecure ? '&insecure=1' : ''}#${name2}`, assumed: sni === null && !ip ? ['sni'] : [] })
@@ -858,6 +863,10 @@ function shareEntry(init: RequestInit, id: number | null): Response {
       ...Object.entries(p.reality_targets ?? {}).map(([sni, t]) => [sni, t, t] as const),
     ]
     for (const [sni, t, reality] of targets) tlsLink((t as any).protocol ?? {}, targets.length > 1 ? (sni ?? 'default') : '', sni, reality as any)
+  } else if (isWs(p)) {
+    const target = [p.targets].flat()[0] as Record<string, any>
+    if (target.protocol.type === 'vless') links.push({ label: '', protocol: 'vless', uri: `vless://${enc(target.protocol.user_id ?? '')}@${at}?encryption=none&security=none&type=ws&path=${enc(target.matching_path ?? '/')}#${name}`, assumed: [] })
+    else unsupported.push({ label: '', protocol: String(target.protocol.type), reason: 'no_link_format' })
   } else if (p.type === 'hysteria2') links.push({ label: '', protocol: 'hysteria2', uri: `hysteria2://${enc(p.password ?? '')}@${at}?${quicSni}${insecure ? '&insecure=1' : ''}#${name}`, assumed: ip ? [] : ['sni'] })
   else if (p.type === 'tuic') links.push({ label: '', protocol: 'tuic', uri: `tuic://${enc(p.uuid ?? '')}:${enc(p.password ?? '')}@${at}?${quicSni}${insecure ? '&allow_insecure=1' : ''}&alpn=h3&udp_relay_mode=native#${name}`, assumed: ip ? [] : ['sni'] })
   else if (p.type === 'shadowsocks') links.push({ label: '', protocol: 'ss', uri: `ss://${enc(p.cipher ?? '')}:${enc(p.password ?? '')}@${at}#${name}`, assumed: [] })
@@ -946,17 +955,19 @@ function importClients(init: RequestInit): Response {
 // ---- Users (spec 31) -------------------------------------------------------
 
 const sharedRows = () => liveManaged().filter((r) => r.users && sharedBy(r.entry))
-const portsOf = (r: ManagedEntry) => (r.user_ports ? r.user_ports.last - r.user_ports.first + 1 : 0)
-const placed = (u: MockUser, r: ManagedEntry) => (r.user_ports ? (u.slots[r.users!] ?? Infinity) < portsOf(r) : !!u.access[r.users!])
+/** Its users have copies of it or paths, not keys. */
+const seated = (r: ManagedEntry) => !!r.users && sharedBy(r.entry) === 'copies'
+const seatsOf = (r: ManagedEntry) => (r.user_ports ? r.user_ports.last - r.user_ports.first + 1 : 10_000)
+const placed = (u: MockUser, r: ManagedEntry) => (seated(r) ? (u.slots[r.users!] ?? Infinity) < seatsOf(r) : !!u.access[r.users!])
 /** The user may use the shared listener, and there is room for them. */
 const has = (u: MockUser, r: ManagedEntry) => !!r.users && (u.allowed?.includes(r.users) ?? true) && placed(u, r)
 
-/** The user's copy of a shared listener (sidecar/src/user_listeners.rs), with passwords of a sort. */
+/** The user's copy of a shared listener, or the listener with their path (sidecar/src/user_listeners.rs), with passwords of a sort. */
 function copyFor(u: MockUser, r: ManagedEntry): Record<string, any> {
   const own = (v: unknown, key = ''): unknown =>
-    ['password', 'user_id', 'uuid'].includes(key) ? `${u.secret}-${r.users}` : Array.isArray(v) ? v.map((x) => own(x)) : isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, own(x, k)])) : v
+    !r.user_ports && key === 'matching_path' ? `${String(v).replace(/\/+$/, '')}/${u.secret}-${r.users}` : ['password', 'user_id', 'uuid'].includes(key) ? `${u.secret}-${r.users}` : Array.isArray(v) ? v.map((x) => own(x)) : isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, own(x, k)])) : v
   const host = String(r.entry.address).replace(/:\d+$/, '')
-  return { ...r.entry, address: `${host}:${r.user_ports!.first + u.slots[r.users!]}`, protocol: own(r.entry.protocol) }
+  return { ...r.entry, ...(r.user_ports ? { address: `${host}:${r.user_ports.first + u.slots[r.users!]}` } : {}), protocol: own(r.entry.protocol) }
 }
 const newUser = (details: Pick<MockUser, 'name' | 'note' | 'disabled' | 'expires_at' | 'quota' | 'allowed'>): MockUser => ({ ...details, id: hex(randomBytes(8)), created_at: Math.floor(Date.now() / 1000), access: {}, slots: {}, secret: hex(randomBytes(8)) })
 const usersChanged = () => (state.usersApplied = Date.now() + 1500)
@@ -966,11 +977,11 @@ function grantMissing() {
   for (const row of sharedRows())
     for (const u of state.users) {
       const template = row.users!
-      if (row.user_ports) {
+      if (seated(row)) {
         if (placed(u, row)) continue
         let slot = 0
         while (state.users.some((x) => x !== u && x.slots[template] === slot)) slot++
-        if (slot < portsOf(row)) u.slots[template] = slot
+        if (slot < seatsOf(row)) u.slots[template] = slot
         continue
       }
       if (u.access[template]) continue
@@ -1036,7 +1047,7 @@ const userRow = (u: MockUser) => ({
   listeners: sharedRows().flatMap((r): User['listeners'] => {
     if (!has(u, r)) return []
     const named = { id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}) }
-    if (r.user_ports) return [{ ...named, addresses: [], port: r.user_ports.first + u.slots[r.users!], has_config: true }]
+    if (seated(r)) return [{ ...named, addresses: [], ...(r.user_ports ? { port: r.user_ports.first + u.slots[r.users!] } : {}), has_config: true }]
     const a = u.access[r.users!]
     return [{ ...named, public_key: a.peer.public_key, addresses: a.peer.allowed_ips, has_config: !!a.private_key }]
   }),
@@ -1053,7 +1064,7 @@ function usersRoute(id: string | undefined, rotate: boolean, method: string, ini
     grantMissing()
     return json(200, {
       apply: { state: Date.now() < state.usersApplied ? 'pending' : 'done', message: null },
-      listeners: sharedRows().map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), enabled: r.enabled, ...(r.user_ports ? { ports: r.user_ports } : {}), left_out: state.users.filter((u) => (u.allowed?.includes(r.users!) ?? true) && !placed(u, r)).length })),
+      listeners: sharedRows().map((r) => ({ id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}), enabled: r.enabled, ...(r.user_ports ? { ports: r.user_ports } : {}), paths: seated(r) && !r.user_ports, left_out: state.users.filter((u) => (u.allowed?.includes(r.users!) ?? true) && !placed(u, r)).length })),
       users: state.users.map(userRow),
     })
   }
@@ -1153,10 +1164,11 @@ function setSharing(init: RequestInit, id: number): Response {
     }
     if (by === 'copies') {
       const user_ports = b.ports ?? row.user_ports
-      if (!user_ports) return unprocessable('Give the ports for users')
-      const other = rows.find((r) => r !== row && r.user_ports && r.user_ports.first <= user_ports.last && user_ports.first <= r.user_ports.last)
+      if (user_ports && row.users && !row.user_ports) return unprocessable("The listener's users have a path each: stop sharing it to give them a port each")
+      if (!user_ports && !takesPaths(row.entry)) return unprocessable('Give the ports for users')
+      const other = user_ports && rows.find((r) => r !== row && r.user_ports && r.user_ports.first <= user_ports.last && user_ports.first <= r.user_ports.last)
       if (other) return unprocessable(`Some of these ports are for users of ${label(other.entry, `entry ${other.id}`)}`)
-      rows[at] = { ...row, users: row.users ?? hex(randomBytes(8)), user_ports }
+      rows[at] = { ...row, users: row.users ?? hex(randomBytes(8)), ...(user_ports ? { user_ports } : {}) }
       grace()
       return { rows, custom, message: row.users ? `Change the ports for users of ${what}` : `Share ${what} with users` }
     }

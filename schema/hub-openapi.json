@@ -2255,7 +2255,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Shares a listener with users, or stops. Users are peers of a WireGuard\nlistener; of any other each gets a copy, on a port of their own.",
+        "summary": "Shares a listener with users, or stops. Users are peers of a WireGuard\nlistener. Of any other each gets a copy, on a port of their own, or a\nsecret path of its WebSocket, on the port it has.",
         "operationId": "set_shared",
         "parameters": [
           {
@@ -4164,7 +4164,7 @@
           },
           "user_ports": {
             "$ref": "#/components/schemas/UserPorts",
-            "description": "The ports for users' copies of it, when it is shared that way."
+            "description": "The ports for users' copies of it, when it is shared that way. A\nshared listener that has none and isn't WireGuard's gives each user a\npath of its WebSocket."
           },
           "users": {
             "type": "integer",
@@ -5125,6 +5125,7 @@
         "required": [
           "id",
           "enabled",
+          "paths",
           "left_out"
         ],
         "properties": {
@@ -5145,9 +5146,13 @@
           "name": {
             "type": "string"
           },
+          "paths": {
+            "type": "boolean",
+            "description": "Each user has a path of its WebSocket, on its one port."
+          },
           "ports": {
             "$ref": "#/components/schemas/UserPorts",
-            "description": "The ports for users; absent for a WireGuard listener."
+            "description": "The ports for users, when each has one."
           }
         }
       },
@@ -5168,7 +5173,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UserPorts",
-                "description": "The ports for users' copies of any other listener; without it, the ones it has."
+                "description": "The ports for users' copies of any other listener. Without it, the ones it has; a listener that has none, and one WebSocket for its only way in, gives each user a path of that."
               },
               {
                 "type": "null"
@@ -5539,7 +5544,7 @@
       },
       "UserListener": {
         "type": "object",
-        "description": "What a user has on a shared listener: a WireGuard key and addresses, or a\nport.",
+        "description": "What a user has on a shared listener: a WireGuard key and addresses, a\nport, or a path, which is a secret and so isn't here.",
         "required": [
           "id",
           "addresses",

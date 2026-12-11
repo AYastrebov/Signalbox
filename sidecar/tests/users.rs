@@ -753,6 +753,147 @@ async fn a_users_keys_are_only_in_their_config() {
     c.shutdown().await;
 }
 
+/// A listener for a path each, as row 1: the revision.
+async fn websocket(c: &Ctx, t: &str) -> i64 {
+    let target = json!({ "matching_path": "/in",
+        "protocol": { "type": "vless", "user_id": "7bd7b4c0-3c4d-4f0c-9d6e-3d0b5f0c1a2b" } });
+    let entry = json!({ "name": "cdn", "address": "0.0.0.0:8080",
+        "protocol": { "type": "websocket", "targets": [target] } });
+    let body = json!({ "entry": entry }).to_string();
+    edit(c, t, post(ENTRIES, &body), 0).await
+}
+
+/// The paths in the file, as they are there.
+fn paths(c: &Ctx) -> Vec<String> {
+    disk(c)
+        .lines()
+        .filter_map(|l| {
+            l.trim_start_matches([' ', '-'])
+                .strip_prefix("matching_path: ")
+        })
+        .map(|p| p.trim_matches('"').to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn users_with_a_path_each_of_one_listener() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = websocket(&c, &t).await;
+    let rev = edit(&c, &t, sharing(true, &[]), rev).await;
+    // Nobody yet: nothing runs.
+    assert!(names(&c).is_empty());
+    let anna = add(&c, &t, "Anna").await;
+    let boris = add(&c, &t, "Boris").await;
+    assert_eq!(
+        boris["listeners"],
+        json!([{ "id": 1, "name": "cdn", "addresses": [], "has_config": true }])
+    );
+    let v = done(&c, &t).await;
+    assert_eq!(
+        v["listeners"],
+        json!([{ "id": 1, "name": "cdn", "enabled": true, "paths": true, "left_out": 0 }])
+    );
+    let [a, b] = paths(&c).try_into().unwrap();
+    assert!(a.starts_with("/in/") && b.starts_with("/in/") && a != b);
+    let [name] = names(&c).try_into().unwrap();
+    assert!(name.starts_with("cdn."));
+    assert!(disk(&c).contains("0.0.0.0:8080") && !disk(&c).contains("7bd7b4c0"));
+    let (_, v) = send(&c, &t, get(ENTRIES)).await;
+    assert_eq!(v["rows"][0]["users"], 2);
+    assert_eq!(v["rows"][0]["user_ports"], Value::Null);
+    let mut entry = v["rows"][0]["entry"].clone();
+    assert_eq!(entry["name"], "cdn");
+
+    // Their own link, under the listener's name; the listener has none.
+    let (st, v) = link(&c, &t, 1, &anna).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["links"].as_array().unwrap().len(), 1);
+    let uri_of = |v: &Value| v["links"][0]["uri"].as_str().unwrap().to_owned();
+    let first = uri_of(&v);
+    assert!(first.contains(&a.replace('/', "%2F")), "{first}");
+    assert!(first.contains("@vpn.example.com:8080?") && first.ends_with("#cdn"));
+    let body = json!({ "host": "vpn.example.com" }).to_string();
+    let req = post("/abc123/api/v1/entries/1/share", &body);
+    assert_eq!(send(&c, &t, req).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Off, Anna leaves her place empty; deleted, for good.
+    let (_, anna) = change(&c, &t, &anna, json!({ "enabled": false })).await;
+    done(&c, &t).await;
+    assert_eq!(paths(&c), ["unused-0", &b]);
+    let (_, anna) = change(&c, &t, &anna, json!({ "enabled": true })).await;
+    done(&c, &t).await;
+    assert_eq!(paths(&c), [a.as_str(), &b]);
+    let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
+    let (st, v) = send(&c, &t, post(at, "")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["listeners"].as_array().unwrap().len(), 1, "{v}");
+    delete(&c, &t, &boris).await;
+    add(&c, &t, "Clara").await;
+    done(&c, &t).await;
+    let now = paths(&c);
+    assert_eq!(now[..2], ["unused-0", "unused-1"]);
+    assert_eq!(now.len(), 4);
+    assert!(!now.contains(&a));
+    assert_ne!(uri_of(&link(&c, &t, 1, &anna).await.1), first);
+    assert_eq!(names(&c), [name.as_str()]);
+
+    // What its users need of it stays, and so does how it is shared.
+    let mut second = entry["protocol"]["targets"][0].clone();
+    second["matching_path"] = "/second".into();
+    let targets = entry["protocol"]["targets"].as_array_mut().unwrap();
+    targets.push(second);
+    let body = json!({ "entry": entry }).to_string();
+    let ports = share_with(1, 30000, 30009);
+    for (req, why) in [
+        (put("/abc123/api/v1/entries/1", &body), "a path each"),
+        (ports, "stop sharing"),
+    ] {
+        let (st, v) = send(&c, &t, if_match(req, rev)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(v["message"].as_str().unwrap().contains(why), "{v}");
+    }
+
+    // No longer shared, it can be by ports.
+    let rev = edit(&c, &t, sharing(false, &[]), rev).await;
+    assert_eq!(
+        (names(&c), paths(&c)),
+        (vec!["cdn".into()], vec!["/in".into()])
+    );
+    edit(&c, &t, share_with(1, 30000, 30009), rev).await;
+    assert_eq!(paths(&c), ["/in", "/in"]);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_users_path_is_only_in_their_link() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let rev = websocket(&c, &t).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    done(&c, &t).await;
+    let path = paths(&c).remove(0);
+    let token = path.strip_prefix("/in/").unwrap();
+    let live = c.pipeline.status().live_revision.unwrap();
+    for at in [
+        USERS,
+        uri(format!("{USERS}/{}", anna["id"].as_str().unwrap())),
+        ENTRIES,
+        "/abc123/api/v1/config/revisions",
+        uri(format!("/abc123/api/v1/config/revisions/{live}")),
+        "/abc123/api/v1/status",
+    ] {
+        let mine = text(get(at).cookie(&t).send(&c.app).await).await;
+        assert!(!mine.contains(token), "{at}");
+    }
+    // Nor in what shoes says of it.
+    let hub = c.state.hub();
+    let secrets = shoes_admin::service::reads::live_secrets(hub);
+    assert!(secrets.await.unwrap().iter().any(|s| s == token));
+    c.shutdown().await;
+}
+
 /// A Shadowsocks listener as the next row, on top of `rev`: the revision.
 async fn shadowsocks(c: &Ctx, t: &str, name: &str, rev: i64) -> i64 {
     let entry = json!({ "name": name, "address": "0.0.0.0:4433",
@@ -827,7 +968,7 @@ async fn users_of_their_own_copies_of_a_listener() {
     assert_eq!(
         v["listeners"],
         json!([{ "id": 1, "name": "edge", "enabled": true,
-            "ports": { "first": 30000, "last": 30001 }, "left_out": 1 }])
+            "ports": { "first": 30000, "last": 30001 }, "paths": false, "left_out": 1 }])
     );
     let file = disk(&c);
     assert!(file.contains("0.0.0.0:30000") && file.contains("0.0.0.0:30001"));
@@ -1012,11 +1153,23 @@ async fn controller(
     use axum::routing::delete;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = l.local_addr().unwrap();
+    let of_paths = open.clone();
     let end = async move |Path(name): Path<String>| {
         open.lock().unwrap().retain(|(_, n)| *n != name);
         StatusCode::NO_CONTENT
     };
-    let app = axum::Router::new().route("/inbounds/{name}/connections", delete(end));
+    // A path's tunnels are listed under `<name> <scope>`.
+    let end_path = async move |Path((name, scope)): Path<(String, String)>| {
+        let at = format!("{name} {scope}");
+        of_paths.lock().unwrap().retain(|(_, n)| *n != at);
+        StatusCode::NO_CONTENT
+    };
+    let app = axum::Router::new()
+        .route("/inbounds/{name}/connections", delete(end))
+        .route(
+            "/inbounds/{name}/scopes/{scope}/connections",
+            delete(end_path),
+        );
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     at
 }
@@ -1030,7 +1183,7 @@ async fn the_connections_of_who_is_cut_off_are_ended() {
         ..Default::default()
     };
     tokio::spawn(shoes_admin::cutoff::keep_out(
-        c.pipeline.user_listeners(),
+        c.pipeline.doors(),
         c.state.controller(),
         timing,
     ));
@@ -1086,6 +1239,56 @@ async fn the_connections_of_who_is_cut_off_are_ended() {
     // Nor is anyone on the listener once it isn't shared.
     edit(&c, &t, sharing(false, &[]), rev).await;
     left(&["x"]).await;
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_the_path_of_who_is_cut_off_is_ended() {
+    let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let c = common::ctx_with(false, controller(open.clone()).await).await;
+    let timing = shoes_admin::cutoff::Timing {
+        again: Duration::from_millis(200),
+        ..Default::default()
+    };
+    tokio::spawn(shoes_admin::cutoff::keep_out(
+        c.pipeline.doors(),
+        c.state.controller(),
+        timing,
+    ));
+    let t = login(&c).await;
+    let rev = websocket(&c, &t).await;
+    edit(&c, &t, sharing(true, &[]), rev).await;
+    let anna = add(&c, &t, "Anna").await;
+    let boris = add(&c, &t, "Boris").await;
+    done(&c, &t).await;
+    let [name] = names(&c).try_into().unwrap();
+    let at = |n: u16| format!("{name} root/websocket/{n}");
+    let connect = |id: &str, n: u16| open.lock().unwrap().push((id.to_owned(), at(n)));
+    let left = async |want: &[&str]| {
+        let mut ids = Vec::new();
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let open = open.lock().unwrap();
+            ids = open.iter().map(|(i, _)| i.clone()).collect::<Vec<_>>();
+            if ids == want {
+                return;
+            }
+        }
+        panic!("{ids:?} instead of {want:?}");
+    };
+    open.lock().unwrap().push(("x".into(), "cdn".into()));
+    connect("a1", 0);
+    connect("b1", 1);
+    left(&["x", "a1", "b1"]).await;
+    // New credentials are at another place, which nobody ends.
+    let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
+    send(&c, &t, post(at, "")).await;
+    done(&c, &t).await;
+    connect("a2", 2);
+    left(&["x", "b1", "a2"]).await;
+    delete(&c, &t, &boris).await;
+    done(&c, &t).await;
+    left(&["x", "a2"]).await;
     c.shutdown().await;
 }
 

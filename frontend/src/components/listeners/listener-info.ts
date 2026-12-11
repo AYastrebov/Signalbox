@@ -1,5 +1,6 @@
 // What the Listeners page derives from `GET entries` rows: render order, the controller's
 // default names, protocol layers, addresses and ports, names in use and rule groups.
+import { hasPaths } from '../../forms/user-sharing'
 import { isPlain } from '../../forms/amnezia'
 import { entryToYaml } from '../../forms/entry-yaml'
 import { inlineClientNames } from '../../forms/exit-rules'
@@ -24,7 +25,8 @@ export function renderOrder(rows: EntryRow[]): EntryRow[] {
  * The controller's name for every server and TUN row: its `name`, else `inbound-N` or `tun-N`,
  * where N is its 1-based position among every rendered entry (shoes `control/catalog.rs:234-238`).
  * A listener users have copies of doesn't run itself: they do, after the panel's rows, and the
- * panel knows them as `listener-<row id>` when it has no name (utils/user-listeners.ts).
+ * panel knows them as `listener-<row id>` when it has no name (utils/user-listeners.ts). One whose
+ * users have a path each runs in its place, under a name like theirs.
  */
 export function controlNames(rows: EntryRow[]): Map<string, string> {
   const out = new Map<string, string>()
@@ -44,6 +46,12 @@ export function controlNames(rows: EntryRow[]): Map<string, string> {
       copies += r.users ?? 0
       continue
     }
+    if (hasPaths(r)) {
+      // With nobody to let in, it is off.
+      out.set(rowKey(r), r.name ?? `listener-${r.id}`)
+      if (r.users) position++
+      continue
+    }
     position++
     const name = typeof r.entry?.name === 'string' && r.entry.name ? r.entry.name : null
     if (r.kind === 'server') out.set(rowKey(r), name ?? `inbound-${position}`)
@@ -54,7 +62,7 @@ export function controlNames(rows: EntryRow[]): Map<string, string> {
 
 /** How many entries shoes reads before the YAML editor's: an adopted entry's new position is this plus one. */
 export const renderedBeforeCustom = (rows: EntryRow[]) =>
-  rows.reduce((n, r) => n + (r.source === 'main' || (r.source === 'panel' && r.enabled !== false) ? (r.user_ports ? (r.users ?? 0) : 1) : 0), 0)
+  rows.reduce((n, r) => n + (r.source === 'main' || (r.source === 'panel' && r.enabled !== false) ? (r.user_ports ? (r.users ?? 0) : hasPaths(r) && !r.users ? 0 : 1) : 0), 0)
 
 const LAYER_NAMES: Record<string, string> = {
   vless: 'VLESS',

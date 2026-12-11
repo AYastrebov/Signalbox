@@ -58,6 +58,7 @@ async fn status_reports_supervisor_state() {
             "users",
             "user-usage",
             "user-limits",
+            "user-paths",
             "api-tokens",
             "mcp"
         ])

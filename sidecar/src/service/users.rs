@@ -22,7 +22,7 @@ use crate::panel_config::names::own_names;
 use crate::panel_config::pipeline::{Pipeline, Urgency};
 use crate::panel_config::{ApplyOutcome, ApplyResult, UsersApply};
 use crate::secrets::scrub_values;
-use crate::user_listeners::{Placement, copied, is_udp, placement};
+use crate::user_listeners::{Placement, Way, is_udp, placement, takes_paths, way};
 use crate::users::{self, Access, Batch, Disabled, NewFromClient, Quota, Reset, User};
 use crate::wireguard_conf::strings;
 
@@ -38,8 +38,8 @@ const MAX_QUOTA: u64 = 1 << 53;
 const MAX_DAYS: u32 = 3650;
 const DAY: i64 = 24 * 60 * 60;
 
-/// What a user has on a shared listener: a WireGuard key and addresses, or a
-/// port.
+/// What a user has on a shared listener: a WireGuard key and addresses, a
+/// port, or a path, which is a secret and so isn't here.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserListener {
     /// The listener's panel row.
@@ -123,10 +123,12 @@ pub struct SharedListener {
     #[schema(nullable = false)]
     pub name: Option<String>,
     pub enabled: bool,
-    /// The ports for users; absent for a WireGuard listener.
+    /// The ports for users, when each has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub ports: Option<UserPorts>,
+    /// Each user has a path of its WebSocket, on its one port.
+    pub paths: bool,
     /// How many users have no access to it because it has no port, or no
     /// address, left for them.
     pub left_out: usize,
@@ -183,15 +185,20 @@ fn listener_of(r: &ManagedEntry, user: &User, access: &Access) -> Option<UserLis
         port: None,
         has_config: true,
     };
-    if let Some((_, ports)) = copied(r) {
+    let seat = || {
         let mut seats = access.seats.iter();
-        let s = seats.find(|s| s.user_id == user.id && s.template == *template && s.allowed)?;
-        return Some(UserListener {
-            port: Some(ports.port(s.slot)?),
-            ..listener
-        });
+        seats.find(|s| s.user_id == user.id && s.template == *template && s.allowed)
+    };
+    match way(r)? {
+        Way::Peers => {}
+        Way::Ports(ports) => {
+            return Some(UserListener {
+                port: Some(ports.port(seat()?.slot)?),
+                ..listener
+            });
+        }
+        Way::Paths => return seat().map(|_| listener),
     }
-    wireguard(&r.entry)?;
     let mut peers = access.peers.iter();
     let g = peers.find(|g| g.user_id == user.id && g.template == *template && g.allowed)?;
     Some(UserListener {
@@ -229,9 +236,7 @@ fn row(user: User, rows: &[ManagedEntry], access: &Access) -> UserRow {
 }
 
 fn shared_listener(r: &ManagedEntry, users: &[UserRow]) -> Option<SharedListener> {
-    if r.users.is_none() || (copied(r).is_none() && wireguard(&r.entry).is_none()) {
-        return None;
-    }
+    let way = way(r)?;
     let left_out = |u: &&UserRow| {
         u.access.as_ref().is_none_or(|ids| ids.contains(&r.id))
             && u.listeners.iter().all(|l| l.id != r.id)
@@ -241,6 +246,7 @@ fn shared_listener(r: &ManagedEntry, users: &[UserRow]) -> Option<SharedListener
         name: name_of(&r.entry),
         enabled: r.enabled,
         ports: r.user_ports,
+        paths: way == Way::Paths,
         left_out: users.iter().filter(left_out).count(),
     })
 }
@@ -405,7 +411,9 @@ pub async fn update(
 /// New keys and passwords for a user, everywhere: what they had stops working.
 pub async fn rotate(hub: Hub<'_>, actor: &str, id: &str) -> Result<UserRow, Error> {
     let user = users::get(hub.db, id).await?.ok_or(Error::NotFound)?;
-    users::rotate(hub.db, id).await?;
+    let rows = live_rows(hub).await?;
+    users::rotate(hub.db, id, &rows).await?;
+    users::grant_missing(hub.db, &rows).await?;
     audit(hub, actor, "user_rotated", &user.name).await;
     hub.pipeline.sync_users(Urgency::Now);
     get(hub, id).await
@@ -538,7 +546,7 @@ pub struct Sharing {
     /// Its WireGuard clients (their public keys) to make users of.
     pub clients: Vec<String>,
     /// The ports for users, if it isn't a WireGuard listener. Without it, the
-    /// ones it has.
+    /// ones it has, or a path each if it has a WebSocket for that.
     pub ports: Option<UserPorts>,
     /// Have shoes keep the connections of replaced listeners for a day, as
     /// each change of users is a reload.
@@ -560,9 +568,11 @@ fn check_ports(ports: UserPorts, row: &ManagedEntry, others: &[ManagedEntry]) ->
         )));
     }
     let udp = is_udp(&row.entry);
-    let taken = others
-        .iter()
-        .find(|r| copied(r).is_some_and(|(_, p)| p.overlaps(ports)) && is_udp(&r.entry) == udp);
+    let taken = others.iter().find(|r| {
+        r.users.is_some()
+            && r.user_ports.is_some_and(|p| p.overlaps(ports))
+            && is_udp(&r.entry) == udp
+    });
     match taken {
         Some(r) => Err(Error::Unprocessable(format!(
             "Some of these ports are for users of {}",
@@ -610,17 +620,26 @@ pub async fn set_shared(
             return Err(unprocessable("Only a WireGuard listener has clients"));
         }
         let ports = sharing.ports.or(row.user_ports);
-        let ports = ports.ok_or_else(|| unprocessable("Give the ports for users"))?;
-        check_ports(ports, &row, &others)?;
+        match ports {
+            Some(_) if way(&row) == Some(Way::Paths) => {
+                return Err(unprocessable(
+                    "The listener's users have a path each: stop sharing it to give them a port each",
+                ));
+            }
+            Some(ports) => check_ports(ports, &row, &others)?,
+            None if takes_paths(&row.entry) => {}
+            None => return Err(unprocessable("Give the ports for users")),
+        }
         let edit = Edit::Share {
             id,
             entry: row.entry.clone(),
             message: match row.users {
+                Some(_) if ports.is_none() => format!("Change the sharing of {what}"),
                 Some(_) => format!("Change the ports for users of {what}"),
                 None => format!("Share {what} with users"),
             },
             users: Some(row.users.clone().unwrap_or_else(users::new_id)),
-            user_ports: Some(ports),
+            user_ports: ports,
             reload_grace: sharing.reload_grace,
         };
         return entries::edit(hub, actor, expected, edit).await;

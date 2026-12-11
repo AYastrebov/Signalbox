@@ -128,6 +128,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     // Before shoes starts: from here on a SIGTERM/SIGINT waits for `serve`,
     // which then stops shoes, instead of killing the hub and orphaning it.
     let shutdown = http::shutdown_signals()?;
+    shoes_admin::users::reuse_slots(&db).await?;
     let supervisor = Supervisor::start(
         config.shoes_bin.clone(),
         vec![
@@ -176,7 +177,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         instance_id: http::new_instance_id(),
     };
     tokio::spawn(shoes_admin::cutoff::keep_out(
-        state.pipeline.user_listeners(),
+        state.pipeline.doors(),
         state.controller(),
         Default::default(),
     ));

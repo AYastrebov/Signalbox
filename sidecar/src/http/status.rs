@@ -28,6 +28,7 @@ const FEATURES: &[&str] = &[
     "users",
     "user-usage",
     "user-limits",
+    "user-paths",
     "api-tokens",
     "mcp",
 ];

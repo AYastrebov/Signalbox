@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freeUserPorts, isQuic, readPorts, sharedBy } from '../user-sharing'
+import { freeUserPorts, hasPaths, isQuic, readPorts, sharedBy, takesPaths } from '../user-sharing'
 
 const at = (protocol: object, more = {}) => ({ address: '0.0.0.0:443', protocol, ...more })
 const target = (protocol: object) => ({ protocol })
@@ -22,6 +22,30 @@ describe('sharedBy', () => {
     expect(sharedBy({ client_group: 'x' })).toBeNull()
     expect(sharedBy({ path: '/run/s.sock', protocol: { type: 'socks' } })).toBeNull()
     expect(sharedBy(at({ type: 'mixed' }))).toBeNull()
+  })
+})
+
+// The same cases as the hub's (sidecar/src/user_listeners.rs).
+describe('takesPaths', () => {
+  const vless = { type: 'vless', user_id: 'x' }
+  const ws = (...paths: unknown[]) => ({ type: 'websocket', targets: paths.map((matching_path) => ({ matching_path, protocol: vless })) })
+  it('needs one WebSocket with one target as the only way in', () => {
+    for (const path of ['/', '/ws', undefined, null]) expect(takesPaths(at(ws(path))), String(path)).toBe(true)
+    expect(takesPaths(at({ type: 'ws', targets: target(vless) }))).toBe(true)
+    expect(takesPaths(at({ type: 'tls', tls_targets: { a: target(ws('/ws')) } }))).toBe(true)
+    expect(takesPaths(at({ type: 'tls', default_tls_target: target(ws('/ws')) }))).toBe(true)
+    expect(takesPaths(at(ws('/a', '/b')))).toBe(false)
+    expect(takesPaths(at(ws('/ws?ed=1')))).toBe(false)
+    expect(takesPaths(at({ type: 'tls', tls_targets: { a: target(ws('/ws')), b: target(vless) } }))).toBe(false)
+    expect(takesPaths(at({ type: 'tls', tls_targets: { a: target(vless) } }))).toBe(false)
+    expect(takesPaths(at({ type: 'wireguard' }))).toBe(false)
+    expect(takesPaths(null)).toBe(false)
+  })
+  it('is how a shared listener without ports is shared, unless it is WireGuard', () => {
+    expect(hasPaths({ entry: at(ws('/ws')), users: 0 })).toBe(true)
+    expect(hasPaths({ entry: at(ws('/ws')) })).toBe(false)
+    expect(hasPaths({ entry: at(ws('/ws')), users: 1, user_ports: { first: 1, last: 2 } })).toBe(false)
+    expect(hasPaths({ entry: at({ type: 'wireguard' }), users: 1 })).toBe(false)
   })
 })
 
