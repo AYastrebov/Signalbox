@@ -12,6 +12,8 @@ People who self-host the [shoes](https://github.com/cfal/shoes) multi-protocol p
 
 Their job: see at a glance whether the proxy is up and where traffic is going, find a specific connection or listener, switch a selector or test latency, configure shoes, and give people access and take it back.
 
+The public pages (the landing page in `site/`, the README and `docs/`) are written for anyone self-hosting a proxy, not only people who already run shoes: someone choosing a proxy server or a panel for one, for whom Signalbox is a reason to pick shoes.
+
 The people an operator shares proxy access with never sign in to the panel. They are managed there (access, expiry, quotas, usage) and get a link, a config or a QR code from the operator. Subscriptions, the next milestone, will give them a page of their own.
 
 ## Product Purpose
@@ -48,7 +50,8 @@ The product name is "Signalbox": the room a railway operator watches the lit boa
 - A real deployment: the maintainer's test VPS in hub mode, running the shoes the hub pins.
 - A mock controller (`frontend/src/mock/`) that mirrors upstream routes and status codes, for demos, and for the README's screenshots (`docs/images/`).
 - Upstream source and captured controller responses (`.claude/skills/signalbox/references/clash-api.md`).
-- No users, testimonials, benchmarks or adoption numbers exist. Future work must not invent them.
+- Public pages: the landing page (`site/`, English and Russian), the README and the user docs (`docs/`).
+- No users, testimonials, benchmarks or adoption numbers exist. Public copy makes no usage claims (no user counts, testimonials or "trusted by") until real ones exist, and future work must not invent them.
 
 ## Product Principles
 
