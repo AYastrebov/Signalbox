@@ -1,6 +1,6 @@
 # Spec 29 — Share link and QR for a listener
 
-**Status:** built; proven with a real client for VLESS + Reality, other presets untried ([#114](https://github.com/AYastrebov/shoes-panel/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
+**Status:** built; proven with a real client for VLESS + Reality, other presets untried ([#114](https://github.com/AYastrebov/signalbox/issues/114)) · **Priority:** P1 · **Difficulty:** M · **Depends on:** [27](27-protocol-forms.md) (merged), [28](28-shoes-0.3.7.md) (merged) · **Part of:** milestone 5 (Sharing) of [24](24-deep-integration.md), its first slice
 
 Protocol facts are from [research/shoes-protocols.md](research/shoes-protocols.md) (each protocol's "Share link" line) and [24](24-deep-integration.md) §7. The link formats are client conventions, not shoes'; none is checked by `shoes check`.
 

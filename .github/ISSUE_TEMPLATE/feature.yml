@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: The [roadmap](https://github.com/AYastrebov/shoes-panel/blob/master/ROADMAP.md) has what's planned.
+      value: The [roadmap](https://github.com/AYastrebov/signalbox/blob/master/ROADMAP.md) has what's planned.
   - type: textarea
     id: problem
     attributes:

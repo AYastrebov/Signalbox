@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please don't open a public issue. Use [**Report a vulnerability**](https://github.com/AYastrebov/shoes-panel/security/advisories/new) on the repository's Security tab, which only the maintainer sees. Say which version you run, how, and what an attacker needs. Remove keys, passwords and your panel's address from anything you attach.
+Please don't open a public issue. Use [**Report a vulnerability**](https://github.com/AYastrebov/signalbox/security/advisories/new) on the repository's Security tab, which only the maintainer sees. Say which version you run, how, and what an attacker needs. Remove keys, passwords and your panel's address from anything you attach.
 
 This is a one-person project: expect a first answer within a week or so, and credit in the release notes if you'd like it.
 

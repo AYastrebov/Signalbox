@@ -1,7 +1,7 @@
 // Types for the Clash-compatible controller in upstream shoes
 // (https://github.com/cfal/shoes, src/clash_api/ and src/control/).
 // Field names and casing match what shoes serializes — see
-// .claude/skills/shoes-panel/references/clash-api.md for the full reference,
+// .claude/skills/signalbox/references/clash-api.md for the full reference,
 // including where shoes differs from mihomo.
 
 /** Every error body the controller returns. */

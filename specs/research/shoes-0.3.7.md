@@ -356,7 +356,7 @@ NTP changes reload; they do not need a restart.
   - The health subsystem is deleted.
   - A saved choice that left its group falls back to the default or first member; the cache keeps it (`selection.rs:255-288`).
 - **What the panel assumes:**
-  - `frontend/src/types/api.ts:69` `GroupType` already lacks `Fallback`, and `api.ts:60` has `RelayProxy`. `.claude/skills/shoes-panel/references/clash-api.md:118-125` lists Relay and no Fallback, so it is right for 0.3.7.
+  - `frontend/src/types/api.ts:69` `GroupType` already lacks `Fallback`, and `api.ts:60` has `RelayProxy`. `.claude/skills/signalbox/references/clash-api.md:118-125` lists Relay and no Fallback, so it is right for 0.3.7.
   - `frontend/src/utils/rules.ts:15-20` and `utils/connections.ts:34-37` treat the criteria as opaque text after the prefix. `RulesSection`'s hit matching compares exact strings from the same shoes, so nothing breaks.
   - Stale examples: `frontend/src/mock/data.ts:69-101` (rule payloads) and `clash-api.md` lines 134 and 151.
   - Missing field: `sniffProtocol` is not in `ConnectionMetadata` (`api.ts:160-180`).

@@ -14,7 +14,7 @@ All shoes facts were checked against upstream `cfal/shoes` at `79cfce6a` (versio
 
 ## 1. Intent
 
-shoes-panel becomes the way to run shoes: watch it, steer it and configure it, across one or many hosts, using everything upstream shoes offers.
+Signalbox becomes the way to run shoes: watch it, steer it and configure it, across one or many hosts, using everything upstream shoes offers.
 
 A host's config decides which tools the panel shows:
 

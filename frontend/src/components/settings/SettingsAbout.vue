@@ -37,7 +37,7 @@ if (getAppMode() === 'hub') {
     .catch(() => {})
 }
 
-const repoUrl = 'https://github.com/AYastrebov/shoes-panel'
+const repoUrl = 'https://github.com/AYastrebov/signalbox'
 const shoesUrl = 'https://github.com/cfal/shoes'
 
 const buildDate = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : 'dev'

@@ -1,6 +1,6 @@
 # Spec 34 — MCP by code
 
-**Status:** built, released in 0.4.3 (tracking issue [#179](https://github.com/AYastrebov/shoes-panel/issues/179)) · **Priority:** P2 · **Difficulty:** M · **Depends on:** [30](30-panel-api.md) (shipped). Replaces the tool list of 30's "MCP" section; its tokens, switch, transport and rules about secrets, revisions and audit stand.
+**Status:** built, released in 0.4.3 (tracking issue [#179](https://github.com/AYastrebov/signalbox/issues/179)) · **Priority:** P2 · **Difficulty:** M · **Depends on:** [30](30-panel-api.md) (shipped). Replaces the tool list of 30's "MCP" section; its tokens, switch, transport and rules about secrets, revisions and audit stand.
 
 The model is Cloudflare's Code Mode: [the idea](https://blog.cloudflare.com/code-mode/), [the same for an MCP server](https://blog.cloudflare.com/code-mode-mcp/), [the docs](https://developers.cloudflare.com/agents/tools/codemode/). Models write code against a typed API better than they chain tool calls, and what a call returns needn't pass through the model to reach the next one.
 

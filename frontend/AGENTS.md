@@ -204,7 +204,7 @@ The panel ships in English and Russian through vue-i18n 11 (Composition API, `le
 
 ## Adding a controller endpoint
 
-1. Add the interface to `types/api.ts`. Check the shape against upstream shoes' `src/clash_api/` and `src/control/`, and against `.claude/skills/shoes-panel/references/clash-api.md`. Capture a real response when you can.
+1. Add the interface to `types/api.ts`. Check the shape against upstream shoes' `src/clash_api/` and `src/control/`, and against `.claude/skills/signalbox/references/clash-api.md`. Capture a real response when you can.
 2. Add mock data to `mock/data.ts`, driven by `tick()` if it changes over time.
 3. Add the route and its status codes to `mock/server.ts` (`mockFetch` for REST, `MockWebSocket` for streams).
 4. For REST, add a fetch method to `composables/useApi.ts`. For a stream, add a `StreamDef` and an exported hook to `composables/streams.ts`.

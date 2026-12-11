@@ -1,6 +1,6 @@
 # Spec 31 — Users
 
-**Status:** all four stages built, released in 0.4.3 (issue [#155](https://github.com/AYastrebov/shoes-panel/issues/155)) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
+**Status:** all four stages built, released in 0.4.3 (issue [#155](https://github.com/AYastrebov/signalbox/issues/155)) · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 

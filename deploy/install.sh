@@ -37,7 +37,7 @@ SHOES_SHA256_x86_64_unknown_linux_musl="@SHOES_SHA256_x86_64_unknown_linux_musl@
 SHOES_SHA256_aarch64_unknown_linux_musl="@SHOES_SHA256_aarch64_unknown_linux_musl@"
 BAKED_ADMIN_VERSION="@SHOES_ADMIN_VERSION@"
 
-SHOES_ADMIN_REPO="AYastrebov/shoes-panel"
+SHOES_ADMIN_REPO="AYastrebov/signalbox"
 SVC_USER=shoes
 
 die() { echo "install.sh: $*" >&2; exit 1; }
@@ -357,7 +357,7 @@ write_unit() {
   cat >"$UNIT" <<'UNIT_EOF'
 [Unit]
 Description=shoes-admin panel hub and shoes supervisor
-Documentation=https://github.com/AYastrebov/shoes-panel
+Documentation=https://github.com/AYastrebov/signalbox
 After=network-online.target
 Wants=network-online.target
 

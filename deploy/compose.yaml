@@ -1,5 +1,5 @@
 # The panel and shoes. Settings go in .env beside this file (see env.example).
-name: shoes-panel
+name: signalbox
 
 services:
   shoes-admin:

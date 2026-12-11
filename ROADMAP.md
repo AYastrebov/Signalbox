@@ -1,6 +1,6 @@
 # Roadmap
 
-What Signalbox (the `shoes-panel` repository) does today, what comes next, and what it needs from [shoes](https://github.com/cfal/shoes). Each feature has a numbered spec in [`specs/`](specs/) and a tracking issue; what changed in each release is in the [changelog](CHANGELOG.md).
+What Signalbox does today, what comes next, and what it needs from [shoes](https://github.com/cfal/shoes). Each feature has a numbered spec in [`specs/`](specs/) and a tracking issue; what changed in each release is in the [changelog](CHANGELOG.md).
 
 ## Shipped
 
@@ -12,7 +12,7 @@ What Signalbox (the `shoes-panel` repository) does today, what comes next, and w
 | Forms | Every server protocol of shoes but `sudoku_mask`, exits and chains, routing, DNS, certificates and global settings | [27](specs/27-protocol-forms.md), [28](specs/28-shoes-0.3.7.md) |
 | Sharing a listener | A standard link and a QR code per credential | [29](specs/29-share-links.md) |
 | API and MCP | API tokens, an OpenAPI document, and an MCP server for AI agents | [30](specs/30-panel-api.md), [34](specs/34-mcp-code-mode.md) |
-| AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/shoes-panel/issues/149)) | [32](specs/32-amneziawg.md) |
+| AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
 
 ## Next

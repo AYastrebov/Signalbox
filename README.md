@@ -9,9 +9,9 @@
 A self-hosted control panel for [shoes](https://github.com/cfal/shoes): VLESS + Reality, AmneziaWG, Hysteria2, TUIC,<br>
 Trojan, Shadowsocks and more, with users, quotas, QR codes and live traffic.
 
-[![Release](https://img.shields.io/github/v/release/AYastrebov/shoes-panel?color=5a8f00)](https://github.com/AYastrebov/shoes-panel/releases)
-[![Panel](https://github.com/AYastrebov/shoes-panel/actions/workflows/docker-build.yml/badge.svg?branch=master)](https://github.com/AYastrebov/shoes-panel/actions/workflows/docker-build.yml)
-[![Sidecar](https://github.com/AYastrebov/shoes-panel/actions/workflows/sidecar.yml/badge.svg?branch=master)](https://github.com/AYastrebov/shoes-panel/actions/workflows/sidecar.yml)
+[![Release](https://img.shields.io/github/v/release/AYastrebov/signalbox?color=5a8f00)](https://github.com/AYastrebov/signalbox/releases)
+[![Panel](https://github.com/AYastrebov/signalbox/actions/workflows/docker-build.yml/badge.svg?branch=master)](https://github.com/AYastrebov/signalbox/actions/workflows/docker-build.yml)
+[![Sidecar](https://github.com/AYastrebov/signalbox/actions/workflows/sidecar.yml/badge.svg?branch=master)](https://github.com/AYastrebov/signalbox/actions/workflows/sidecar.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-5a8f00)](LICENSE)
 
 [Quick start](#quick-start) · [Features](#features) · [Docs](#documentation) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
@@ -38,8 +38,8 @@ Trojan, Shadowsocks and more, with users, quotas, QR codes and live traffic.
 You need a Linux server, x86_64 or ARM64. With Docker:
 
 ```bash
-mkdir shoes-panel && cd shoes-panel
-curl -fsSLO https://github.com/AYastrebov/shoes-panel/releases/latest/download/compose.yaml
+mkdir signalbox && cd signalbox
+curl -fsSLO https://github.com/AYastrebov/signalbox/releases/latest/download/compose.yaml
 docker compose up -d
 docker compose logs shoes-admin
 ```
@@ -47,7 +47,7 @@ docker compose logs shoes-admin
 Or as a systemd service, without Docker:
 
 ```bash
-curl -fsSL https://github.com/AYastrebov/shoes-panel/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/AYastrebov/signalbox/releases/latest/download/install.sh | sudo sh
 ```
 
 Either way, the first start prints the panel's address and the admin password:
@@ -65,7 +65,7 @@ The certificate is self-signed unless you bring your own, so the browser warns o
 **Just looking?** The demo runs in your browser, with no server behind it. Sign in as `admin` / `admin`:
 
 ```bash
-git clone https://github.com/AYastrebov/shoes-panel && cd shoes-panel/frontend
+git clone https://github.com/AYastrebov/signalbox && cd signalbox/frontend
 npm install && VITE_MOCK_HUB=true npm run dev
 ```
 
@@ -133,7 +133,7 @@ flowchart LR
   shoes --> exits["Internet,<br>or another server"]
 ```
 
-Signalbox is the panel's name; the repository and images are called `shoes-panel`, and the program on your server is `shoes-admin`. It is one Rust binary with the panel inside and an SQLite database beside it. It runs shoes as a child process and is the only thing that writes the part of the config you manage in the panel. The shoes it runs is a [pinned release](deploy/shoes-pins.env) of [a fork](https://github.com/AYastrebov/shoes): upstream plus AmneziaWG and per-user traffic, among [a few other changes](ROADMAP.md#changes-to-shoes).
+The program on your server is called `shoes-admin`. It is one Rust binary with the panel inside and an SQLite database beside it. It runs shoes as a child process and is the only thing that writes the part of the config you manage in the panel. The shoes it runs is a [pinned release](deploy/shoes-pins.env) of [a fork](https://github.com/AYastrebov/shoes): upstream plus AmneziaWG and per-user traffic, among [a few other changes](ROADMAP.md#changes-to-shoes).
 
 Already running shoes, and only want to watch it? The panel also works on its own, against the controller of any recent shoes: see [direct mode](docs/direct-mode.md).
 
@@ -148,7 +148,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 ## Project status
 
-Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary in CI, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. AmneziaWG passes shoes' own checks and hasn't been tried with the phone app yet ([#149](https://github.com/AYastrebov/shoes-panel/issues/149)).
+Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary in CI, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. AmneziaWG passes shoes' own checks and hasn't been tried with the phone app yet ([#149](https://github.com/AYastrebov/signalbox/issues/149)).
 
 Next are subscriptions (one link per user that keeps itself up to date), then one hub for several servers. See the [roadmap](ROADMAP.md).
 

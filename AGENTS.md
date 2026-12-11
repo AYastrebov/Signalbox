@@ -7,12 +7,12 @@ Guidance for coding agents working in this repository. See [agents.md](https://a
 
 ## Project overview
 
-Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository, the images and the code keep `shoes-panel` and `shoes-admin`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. Read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
+Signalbox is a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)). Signalbox is the product name; the repository is `signalbox` (`shoes-panel` until 0.4.3). The hub's binary, image, service and folders are `shoes-admin`, the direct-mode image is `signalbox-panel`, and the browser's storage keys keep `shoes-panel`. The hub runs the release pinned in `deploy/shoes-pins.env`, from the `panel` branch of the owner's fork ([AYastrebov/shoes](https://github.com/AYastrebov/shoes)): upstream master plus AmneziaWG and Phobos (cfal/shoes#275), per-scope traffic totals (`shoesScopeTotals`, cfal/shoes#294), WireGuard listeners that survive reloads, per-client totals (`shoesPeerTotals`), and ending all that a listener, or one scope of it, accepted (`DELETE /inbounds/NAME/connections`, `DELETE /inbounds/NAME/scopes/SCOPE/connections`). Direct mode still works with upstream shoes, so the panel must not need what only the fork has there. Read shoes facts at the pinned tag, never at a branch (the fork's are rebased).
 
 It has two deployments:
 
 - **Hub mode:** `shoes-admin` (`sidecar/`, Rust) runs the pinned shoes as a supervised child process. It serves the built panel under a random HTTPS path with cookie sign-in, and proxies the shoes controller so the controller secret never reaches the browser. It installs with Docker Compose or `deploy/install.sh` (systemd).
-- **Direct mode:** the panel on its own (the `shoes-panel` Docker image, or `npm run dev`) talks straight to one or more shoes controllers (`clash_api_address` entries). The user enters each controller's URL and secret in the browser.
+- **Direct mode:** the panel on its own (the `signalbox-panel` Docker image, or `npm run dev`) talks straight to one or more shoes controllers (`clash_api_address` entries). The user enters each controller's URL and secret in the browser.
 
 Status and plans: [`ROADMAP.md`](ROADMAP.md), which lists what shipped with the spec of each feature, and what's next (sharing, then fleet). The umbrella design is [`specs/24-deep-integration.md`](specs/24-deep-integration.md). Still open from shipped work: the checks with real clients, of the presets ([spec 27](specs/27-protocol-forms.md)) and of AmneziaWG with a phone app ([spec 32](specs/32-amneziawg.md)). The specs of finished direct-mode features (01 to 23) and the old implementation plans are in git history only.
 
@@ -97,7 +97,7 @@ Never commit to `master` directly.
 
 Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package.json` and `sidecar/Cargo.toml` (`tools/check-tag-matches-package.mjs`), and `CHANGELOG.md` must have a `## [X.Y.Z]` section (it becomes the release notes). The version is also the API document's `info.version`, so the bump regenerates `schema/hub-openapi.json` (`cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`). `release.yml` verifies the tag against the owner's GitHub SSH signing keys. It then builds:
 
-- the panel bundle and the cosign-signed `shoes-panel` image;
+- the panel bundle and the cosign-signed `signalbox-panel` image;
 - the musl `shoes-admin` tarballs, a baked `install.sh`, and the Compose files pinned to the release;
 - the cosign-signed `shoes-admin` image.
 
