@@ -148,6 +148,52 @@ async fn what_cant_be_a_client_is_refused() {
 }
 
 #[tokio::test]
+async fn a_listener_has_one_client_of_a_name() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let own = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+    let refused = |(st, v): (StatusCode, Value)| {
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert_eq!(v["message"], "The listener has a client called phone");
+    };
+
+    // A review given up keeps its record, not the name.
+    let body = json!({ "entry": preset(), "name": "phone" });
+    let (st, _) = prepare(&c, &t, body.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, phone) = prepare(&c, &t, body).await;
+    assert_eq!(st, StatusCode::OK, "{phone}");
+
+    // The entry's own peers count, applied or not.
+    for key in [None, Some(own)] {
+        let body = json!({ "entry": phone["entry"], "name": " Phone ", "public_key": key });
+        refused(prepare(&c, &t, body).await);
+    }
+    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    assert_eq!(known.len(), 2, "a refusal keeps no record");
+
+    let body = json!({ "entry": phone["entry"], "name": "laptop" });
+    let (st, laptop) = prepare(&c, &t, body).await;
+    assert_eq!(st, StatusCode::OK);
+    apply(&c, &t, 0, &laptop["entry"], "").await;
+
+    let rename = |key: &Value, name: &str| {
+        let body = json!({ "public_key": key, "name": name }).to_string();
+        put(CLIENTS, &body)
+    };
+    refused(send(&c, &t, rename(&laptop["public_key"], "PHONE")).await);
+    assert_eq!(clients(&c, &t).await[1]["name"], "laptop");
+    // Its own name, in another case.
+    let (st, _) = send(&c, &t, rename(&phone["public_key"], "Phone")).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Another listener may have a client of the same name.
+    let (st, _) = prepare(&c, &t, json!({ "entry": preset(), "name": "Phone" })).await;
+    assert_eq!(st, StatusCode::OK);
+    c.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_client_with_its_own_key_has_no_config() {
     let c = ctx(false).await;
     let t = login(&c).await;

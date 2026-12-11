@@ -169,20 +169,23 @@ const ownKey = shallowRef(false)
 const publicKey = shallowRef('')
 const addError = shallowRef<string | null>(null)
 const adding = shallowRef(false)
-/** The field the refusal is about: the key, unless there is none or the name is missing. */
-const wrong = computed(() => (!addError.value ? null : ownKey.value && name.value.trim() ? 'key' : 'name'))
+/** The field the refusal is about: the key, unless there is none, or the name is missing or another client's. */
+const wrong = shallowRef<'key' | 'name' | null>(null)
 async function add() {
   const item = props.item
   if (!item?.row.entry || adding.value) return
   adding.value = true
   addError.value = null
+  wrong.value = null
+  const given = name.value.trim()
   try {
-    const given = name.value.trim()
     const out = await hub.prepareClient(item.row.entry, given, ownKey.value ? publicKey.value.trim() : undefined)
     // Closed while the hub worked: the operator gave it up.
     if (props.open && props.item === item) emit('add', { entry: out.entry, key: out.public_key, name: given, config: !ownKey.value })
   } catch (e) {
     addError.value = message(e)
+    const taken = clients.value?.some((c) => c.name?.toLowerCase() === given.toLowerCase())
+    wrong.value = ownKey.value && given && !taken ? 'key' : 'name'
   } finally {
     adding.value = false
   }
@@ -199,6 +202,7 @@ function reset() {
   ownKey.value = false
   publicKey.value = ''
   addError.value = null
+  wrong.value = null
 }
 
 watch(

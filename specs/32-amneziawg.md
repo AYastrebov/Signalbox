@@ -97,6 +97,7 @@ With shoes' defaults, 194 of the 450 were refused: 256 is a hard limit. So the p
 ### As built
 
 - **Adding is two steps.** `POST /api/v1/wireguard-clients` takes an entry (saved or not) and a name, makes the keys, keeps the private one, and answers the entry with the new peer and nothing applied. The panel reviews and saves that entry like any change, so a client can be added to a listener that isn't saved yet: the preset's form adds its first one by name. Over MCP, `add_client` does both at once.
+- **A name is one client's on its listener,** compared as users' names are (ASCII letters in either case are the same): adding or renaming to a name another client there has is refused, so a request sent again adds no second client (spec 34). Only peers of the entry count, so a review given up doesn't keep its name. Imports and restored revisions aren't held to it: a moving server may have two alike.
 - **Records outlive a change by a day.** One whose public key is in no kept revision is dropped after 24 hours, checked when a config is applied, so a review left open keeps its client.
 - **Routes:** `GET` lists every listener's clients, `PUT` renames one (no revision; audited as `client_renamed`). Public keys go in bodies, since base64 has slashes. The Share routes take `client`, a public key, for one client's config.
 - **DNS** in a config is `1.1.1.1, 1.0.0.1`, reached through the tunnel. `MTU` is the listener's, or what shoes uses without one. A 3.x key that sets nothing is left out, since an older client refuses a config that names it.
