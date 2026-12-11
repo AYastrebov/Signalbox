@@ -62,7 +62,7 @@ const selfSigned = computed(() => {
   return !!sharing.value?.link && mayBeSelfSigned(row?.entry ?? null, rows)
 })
 function show(user: User, listener: number) {
-  const link = user.listeners.some((l) => l.id === listener && l.port !== undefined)
+  const link = user.listeners.some((l) => l.id === listener && !l.public_key)
   shareUsed.value = true
   sharing.value = { user, listener, link }
   if (link) void entries.load()
@@ -161,7 +161,7 @@ function confirmedSelected() {
     <p v-if="list?.apply.state === 'failed'" class="error-banner" role="alert" data-test="users-apply-failed">{{ t('users.notRunning', { message: list.apply.message ?? '' }) }}</p>
 
     <p v-for="l in leftOut" :key="l.id" class="users-left-out" role="status" data-test="users-left-out">
-      {{ t(l.ports ? 'users.leftOutPorts' : 'users.leftOutAddresses', { n: l.left_out, listener: l.name ?? `#${l.id}` }, l.left_out) }}
+      {{ t(l.ports ? 'users.leftOutPorts' : l.paths ? 'users.leftOutPaths' : 'users.leftOutAddresses', { n: l.left_out, listener: l.name ?? `#${l.id}` }, l.left_out) }}
     </p>
 
     <section v-if="list && !list.listeners.length" class="users-start" data-test="users-start">

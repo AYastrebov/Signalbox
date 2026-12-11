@@ -50,7 +50,7 @@ const shown = computed(() => {
   const there = props.user.listeners.filter((l) => l.has_config)
   return there.map((l) => {
     const names = { listener: l.name ?? `#${l.id}`, name: props.user.name }
-    const what = l.port === undefined ? 'config' : 'link'
+    const what = l.public_key ? 'config' : 'link'
     return {
       id: l.id,
       off: !props.user.enabled || !props.running.has(l.id),

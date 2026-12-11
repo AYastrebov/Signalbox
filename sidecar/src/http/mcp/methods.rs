@@ -495,9 +495,9 @@ struct ClientsOut {
 struct UsersOut {
     /// Whether shoes runs the users as listed: `state` done, pending or failed, and why.
     apply: Value,
-    /// The listeners shared with users: id, name, the ports for users (unless WireGuard's), and how many users it has no port or address left for.
+    /// The listeners shared with users: id, name, the ports for users if each has one, whether each has a path of its WebSocket instead (`paths`), and how many users it has no port or address left for.
     listeners: Vec<Value>,
-    /// id, name, note, enabled, disabled (why: admin, expired or quota), expires_at, access (the ids of the shared listeners they may use; null for every one), quota (bytes, how often it starts again, the bytes used, and when it next starts again; null for no limit), and listeners: what they have on each, a public key and addresses (WireGuard) or a port.
+    /// id, name, note, enabled, disabled (why: admin, expired or quota), expires_at, access (the ids of the shared listeners they may use; null for every one), quota (bytes, how often it starts again, the bytes used, and when it next starts again; null for no limit), and listeners: what they have on each, a public key and addresses (WireGuard), a port, or neither (a path of their own, which is a secret).
     users: Vec<Value>,
 }
 

@@ -18,6 +18,7 @@ use shoes_admin::panel_config::pipeline::{
 use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
 use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
 use shoes_admin::usage::{Meter, Span, read};
+use shoes_admin::user_listeners::Door;
 use shoes_admin::users;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -346,7 +347,12 @@ async fn config_pipeline_with_real_shoes() {
         tokio::time::timeout(Duration::from_secs(within), read).await
     };
     assert!(ends(1).await.is_err(), "shoes ended it by itself");
-    let (running, names) = tokio::sync::watch::channel(HashSet::from([name.to_owned()]));
+    let door = Door {
+        inbound: name.to_owned(),
+        scope: None,
+        key: "0123456789abcdef.89abcdef".into(),
+    };
+    let (running, names) = tokio::sync::watch::channel(HashSet::from([door]));
     tokio::spawn(shoes_admin::cutoff::keep_out(
         names,
         controller_at(controller),
@@ -643,6 +649,119 @@ async fn users_of_every_preset_pass_shoes_check() {
     let entries = on.into_iter().map(|r| r.entry).collect();
     let check = shoes_check(&bin, dir.path(), &main, entries);
     assert!(check.ok, "{}\n{}", check.output, check.rendered);
+}
+
+/// Opens a WebSocket at `path` of a listener on `port`; `None` if there is
+/// none there.
+async fn upgraded(port: u16, path: &str) -> Option<tokio::net::TcpStream> {
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let ask = format!(
+        "GET {path} HTTP/1.1\r\nHost: a.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    );
+    s.write_all(ask.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        answer.push(s.read_u8().await.ok()?);
+    }
+    answer.starts_with(b"HTTP/1.1 101").then_some(s)
+}
+
+/// Users with a path each of one listener: shoes lets in only them, and ends
+/// what one's path accepted without the others' (the fork, from 0.3.8-4).
+#[tokio::test]
+async fn one_path_is_cut_off_with_real_shoes() {
+    let Some(bin) = std::env::var_os("SHOES_BIN") else {
+        eprintln!("SHOES_BIN not set; skipping");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (sup, controller) = start(Path::new(&bin), dir.path(), "[]\n").await;
+    let db = Db::open_in_memory().unwrap();
+    let deps = PipelineDeps {
+        db: db.clone(),
+        supervisor: sup.clone(),
+        shoes_bin: PathBuf::from(bin),
+        config_dir: dir.path().to_path_buf(),
+    };
+    let timing = PipelineTiming::production(Duration::ZERO);
+    let pipeline = Pipeline::start(deps, timing).await.unwrap();
+    let mut people = Vec::new();
+    for name in ["anna", "boris"] {
+        let user = users::User {
+            id: users::new_id(),
+            name: name.into(),
+            note: String::new(),
+            disabled: None,
+            expires_at: None,
+            created_at: 0,
+            access: None,
+            quota: None,
+        };
+        assert!(users::add(&db, user.clone()).await.unwrap());
+        people.push(user);
+    }
+    let port = free_port();
+    let row = ManagedEntry {
+        users: Some(users::new_id()),
+        user_ports: None,
+        id: 1,
+        enabled: true,
+        note: String::new(),
+        entry: serde_json::json!({
+            "name": "a/b c",
+            "address": format!("127.0.0.1:{port}"),
+            "protocol": { "type": "websocket", "targets": {
+                "matching_path": "/in",
+                "protocol": { "type": "vless", "user_id": users::new_id() } } },
+        }),
+    };
+    let request = ApplyRequest {
+        custom_yaml: String::new(),
+        message: "paths".into(),
+        actor: "admin".into(),
+        expected_live: None,
+        urgency: Urgency::Now,
+        restored_from: None,
+        managed: Some(vec![row]),
+    };
+    let r = pipeline.apply(request).await.unwrap();
+    assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
+    tokio::spawn(shoes_admin::cutoff::keep_out(
+        pipeline.doors(),
+        controller_at(controller),
+        Default::default(),
+    ));
+    let mut doors: Vec<_> = pipeline.doors().borrow().iter().cloned().collect();
+    doors.sort_by(|a, b| a.scope.cmp(&b.scope));
+    let [anna, boris] = [0, 1].map(|n| format!("/in/{}", doors[n].key));
+    let mut a = upgraded(port, &anna).await.unwrap();
+    let mut b = upgraded(port, &boris).await.unwrap();
+    for path in ["/in", "/in/", "/", "unused-0"] {
+        assert!(upgraded(port, path).await.is_none(), "{path}");
+    }
+
+    let off = users::User {
+        disabled: Some(users::Disabled::Admin),
+        ..people.remove(0)
+    };
+    users::update(&db, off).await.unwrap();
+    pipeline.sync_users(Urgency::Now);
+    let ends = async |s: &mut tokio::net::TcpStream, secs| {
+        tokio::time::timeout(Duration::from_secs(secs), s.read_u8())
+            .await
+            .is_ok()
+    };
+    assert!(ends(&mut a, 10).await, "the hub didn't end it");
+    assert!(!ends(&mut b, 1).await, "another user's ended");
+    assert!(upgraded(port, &anna).await.is_none());
+    for path in ["unused-0", "/unused-0"] {
+        assert!(upgraded(port, path).await.is_none(), "{path}");
+    }
+    assert!(upgraded(port, &boris).await.is_some());
+    sup.shutdown().await;
 }
 
 /// Exits, groups and routing modes the panel's forms build (`exit-fixtures.spec.ts` writes

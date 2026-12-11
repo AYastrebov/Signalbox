@@ -1,6 +1,6 @@
 # Roadmap
 
-Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-3](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-3) from the owner's fork: upstream shoes plus AmneziaWG, Phobos, WireGuard listeners that survive reloads, traffic totals per scope and WireGuard peer, and ending a listener's connections. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
+Status of **shoes-panel**, a web control panel for the [shoes](https://github.com/cfal/shoes) multi-protocol proxy ([docs](https://shoes-rs.github.io/)), and what's planned next. The hub runs [panel-0.3.8-4](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-4) from the owner's fork: upstream shoes plus AmneziaWG, Phobos, WireGuard listeners that survive reloads, traffic totals per scope and WireGuard peer, and ending the connections of a listener or of one scope in it. The panel alone (direct mode) works with upstream shoes; see [23](specs/23-upstream-shoes.md). Difficulty is a rough effort signal, not an estimate of hours.
 
 Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and shoes repos or introduces a new component.
 
@@ -41,10 +41,10 @@ Legend: **S** small · **M** medium · **L** large · **XL** spans the panel and
 #### M8. AmneziaWG servers · **XL** · [spec](specs/32-amneziawg.md) (built; a phone app is left to try)
 Run an AmneziaWG server from the panel: a preset with generated obfuscation, clients added by name, and a QR code or `.conf` the AmneziaWG app imports. One listener on one UDP port serves every client. Clients change without interrupting each other, and each one's traffic is counted, which M4 builds on. An existing server moves over from its `.conf` file, and its clients keep their configs.
 
-#### M4. Users · **XL** · [spec](specs/31-users.md) (stages 1 to 3 built)
-Users are built: the Users page, expiry, narrowed access, turning AmneziaWG clients into users, a copy of a listener per user for the other protocols, how much each person uses, quotas, and changing several people at once. Next is the shared WebSocket path.
+#### M4. Users · **XL** · [spec](specs/31-users.md) (built)
+Users are built: the Users page, expiry, narrowed access, turning AmneziaWG clients into users, a copy of a listener per user for the other protocols, a path per user on one shared WebSocket listener, how much each person uses, quotas, and changing several people at once. It ships in the next release.
 
-A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, or on a listener of their own for the other protocols. The spike is done ([research](specs/research/users-on-stock-shoes.md)), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`). Then the shared WebSocket path placement.
+A person gets their own access, with an expiry, usage and a quota: as a client of a shared AmneziaWG listener, by a path of their own on a shared WebSocket listener, or on a listener of their own for the other protocols. The spike is in [research](specs/research/users-on-stock-shoes.md), and the shoes the hub runs counts traffic exactly (`shoesScopeTotals`).
 
 #### Docker Compose · **M** · [spec](specs/33-docker-compose.md) (stage 1 built)
 A Compose install that holds up in production: least privilege, no silent limits, a health status, and upgrades and backups that are written down. Caddy, for a real certificate, is optional. Its own track, beside the milestones.
@@ -70,6 +70,7 @@ The hub's shoes is the `panel` branch of the owner's fork, so a feature may need
 | A reload that keeps WireGuard listeners running and changes their peers in place | M8, M4 | in panel-0.3.8-2; not proposed yet |
 | Traffic and last handshake per WireGuard peer (`shoesPeerTotals`) | M8, M4 | in panel-0.3.8-2; not proposed yet |
 | Ending every tunnel of one listener from the controller (`DELETE /inbounds/NAME/connections`, [31](specs/31-users.md#stage-1b)) | M4 | in panel-0.3.8-3; not proposed yet |
+| The same for one scope of it (`DELETE /inbounds/NAME/scopes/SCOPE/connections`, [31](specs/31-users.md#stage-4)) | M4 | in panel-0.3.8-4; not proposed yet |
 
 ## Phase 4 — Polish (P3, to be specced)
 

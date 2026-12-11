@@ -264,6 +264,24 @@ describe('UsersView', () => {
     expect(rowOf(again, 'vera').find('[data-test="user-show"]').exists()).toBe(false)
   })
 
+  it('shows a link with the user’s own path', async () => {
+    const target = { matching_path: '/in', protocol: { type: 'vless', user_id: 'listeners' } }
+    const cdn = { name: 'cdn', address: '0.0.0.0:8080', protocol: { type: 'websocket', targets: [target] } }
+    await share(cdn, { shared: true })
+    const anna = await person('anna')
+    expect(anna.listeners[0]).toMatchObject({ name: 'cdn', has_config: true })
+    expect(anna.listeners[0].port).toBeUndefined()
+    const w = await mountView()
+    const show = rowOf(w, 'anna').get('[data-test="user-show"]')
+    expect(show.text()).toBe('Show link')
+    await show.trigger('click')
+    await settle()
+    const uri = (w.get('[data-test="share-uri"]').element as HTMLInputElement).value
+    expect(uri).toContain('@vpn.example.com:8080')
+    expect(uri).toMatch(/path=%2Fin%2F\w/)
+    expect(uri).not.toContain('listeners')
+  })
+
   it('offers to skip the check of a self-signed certificate in a link', async () => {
     const tls = { name: 'trojan', address: '0.0.0.0:443', protocol: { type: 'tls', default_tls_target: { cert: 'c', key: 'k', protocol: { type: 'trojan', password: 'p' } } } }
     await share(tls, { shared: true, ports: { first: 21000, last: 21009 } })

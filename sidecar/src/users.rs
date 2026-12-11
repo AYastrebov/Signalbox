@@ -1,6 +1,6 @@
 //! Users (spec 31): the people who use the proxy, and what each has on every
-//! listener shared with users (migrations 7, 8 and 10): a peer of a WireGuard
-//! listener, or a copy of any other (`user_listeners.rs`). They aren't in
+//! listener shared with users (migrations 7, 8, 10 and 11): a peer of a WireGuard
+//! listener, and a copy or a path of any other (`user_listeners.rs`). They aren't in
 //! config revisions; the pipeline puts them in the file it writes
 //! ([`with_users`]).
 //!
@@ -19,9 +19,9 @@ use crate::accounts::{now_secs, random_bytes};
 use crate::clients::{cidr, key_of, next_address, peers, span, wireguard};
 use crate::db::Db;
 use crate::generate::wireguard_pair;
-use crate::panel_config::managed::{ManagedEntry, UserPorts};
+use crate::panel_config::managed::ManagedEntry;
 use crate::panel_config::{Problem, ProblemSource};
-use crate::user_listeners::{self, Placement, Seat, placement};
+use crate::user_listeners::{self, MAX_PATHS, Placement, Seat, Way, placement, way};
 use crate::wireguard_conf::strings;
 
 /// How long what a user has on a listener may wait for the listener to be in
@@ -194,20 +194,27 @@ pub struct Access {
 }
 
 impl Access {
-    /// How many users can use the listener `template` now.
-    pub fn running_on(&self, template: &str, ports: Option<UserPorts>) -> usize {
-        match ports {
-            Some(ports) => self
-                .seats
-                .iter()
-                .filter(|s| s.template == template && s.runs() && ports.port(s.slot).is_some())
-                .count(),
-            None => self
-                .peers
-                .iter()
-                .filter(|g| g.template == template && g.runs())
-                .count(),
-        }
+    /// How many users can use `row` now; `None` if it isn't shared.
+    pub fn running_on(&self, row: &ManagedEntry) -> Option<usize> {
+        let template = row.users.as_ref()?;
+        let mut seats = self.seats.iter();
+        let mut on = |has: &dyn Fn(&Seat) -> bool| {
+            let seats = seats.by_ref();
+            seats
+                .filter(|s| s.template == *template && s.runs() && has(s))
+                .count()
+        };
+        Some(match way(row) {
+            Some(Way::Peers) => {
+                let peers = self.peers.iter();
+                peers
+                    .filter(|g| g.template == *template && g.runs())
+                    .count()
+            }
+            Some(Way::Ports(ports)) => on(&|s| ports.port(s.slot).is_some()),
+            Some(Way::Paths) => on(&|_| true),
+            None => 0,
+        })
     }
 }
 
@@ -464,10 +471,13 @@ pub async fn any_over(db: &Db) -> anyhow::Result<bool> {
     .await
 }
 
-/// New keys and credentials for a user on every listener; their addresses and
-/// ports stay.
-pub async fn rotate(db: &Db, id: &str) -> anyhow::Result<()> {
+/// New keys and credentials for a user on every listener of `rows`; their
+/// addresses and ports stay. On a listener with a path each they need another
+/// position: what came in by the old one is to be ended.
+pub async fn rotate(db: &Db, id: &str, rows: &[ManagedEntry]) -> anyhow::Result<()> {
     let id = id.to_owned();
+    let rows = rows.iter().filter(|r| way(r) == Some(Way::Paths));
+    let pathed: Vec<String> = rows.filter_map(|r| r.users.clone()).collect();
     db.call(move |c| {
         let tx = c.transaction()?;
         revoke(&tx, &id)?;
@@ -475,6 +485,12 @@ pub async fn rotate(db: &Db, id: &str) -> anyhow::Result<()> {
             "UPDATE users SET secret = ?2 WHERE id = ?1",
             params![id, new_secret()],
         )?;
+        for template in pathed {
+            tx.execute(
+                "DELETE FROM user_slots WHERE user_id = ?1 AND template = ?2",
+                params![id, template],
+            )?;
+        }
         let held: Vec<(String, String)> = tx
             .prepare("SELECT template, peer FROM user_access WHERE user_id = ?1")?
             .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -575,22 +591,33 @@ fn insert_grant(
 }
 
 /// Gives every user what they lack on each shared listener of `rows` that
-/// they have: a key and an address, or a port. One for whom there is no
-/// address or port left goes without.
+/// they have: a key and an address, a port, or a position among the paths. One
+/// for whom there is none left goes without.
 pub async fn grant_missing(db: &Db, rows: &[ManagedEntry]) -> anyhow::Result<()> {
     let peers: Vec<(String, Map<String, Value>)> = rows
         .iter()
         .filter_map(|r| Some((r.users.clone()?, wireguard(&r.entry)?.clone())))
         .collect();
-    let copied: Vec<(String, UserPorts, Vec<u16>)> = rows
+    let seated: Vec<(String, Seats)> = rows
         .iter()
         .filter_map(|r| {
-            let (mark, ports) = user_listeners::copied(r)?;
-            let free = user_listeners::free_slots(r, ports, rows);
-            Some((mark.to_owned(), ports, free))
+            let seats = match way(r)? {
+                Way::Peers => return None,
+                Way::Ports(ports) => Seats {
+                    count: ports.count(),
+                    free: user_listeners::free_slots(r, ports, rows),
+                    again: true,
+                },
+                Way::Paths => Seats {
+                    count: MAX_PATHS,
+                    free: (0..MAX_PATHS).collect(),
+                    again: false,
+                },
+            };
+            Some((r.users.clone()?, seats))
         })
         .collect();
-    if peers.is_empty() && copied.is_empty() {
+    if peers.is_empty() && seated.is_empty() {
         return Ok(());
     }
     db.call(move |c| {
@@ -598,8 +625,8 @@ pub async fn grant_missing(db: &Db, rows: &[ManagedEntry]) -> anyhow::Result<()>
         for (template, protocol) in &peers {
             grant_peers(&tx, template, protocol)?;
         }
-        for (template, ports, free) in &copied {
-            grant_slots(&tx, template, *ports, free)?;
+        for (template, seats) in &seated {
+            grant_slots(&tx, template, seats)?;
         }
         tx.commit()
     })
@@ -645,22 +672,29 @@ fn grant_peers(
     Ok(())
 }
 
-fn grant_slots(
-    c: &Connection,
-    template: &str,
-    ports: UserPorts,
-    free: &[u16],
-) -> rusqlite::Result<()> {
+/// The slots of a shared listener.
+struct Seats {
+    count: u16,
+    /// Those that nothing else needs.
+    free: Vec<u16>,
+    /// Whether one that was someone's can be another's right away.
+    again: bool,
+}
+
+fn grant_slots(c: &Connection, template: &str, seats: &Seats) -> rusqlite::Result<()> {
     // Past the end of ports made fewer: they get another.
     c.execute(
         "DELETE FROM user_slots WHERE template = ?1 AND slot >= ?2",
-        params![template, ports.count()],
+        params![template, seats.count],
     )?;
     let taken: HashSet<u16> = c
-        .prepare("SELECT slot FROM user_slots WHERE template = ?1")?
-        .query_map([template], |r| r.get(0))?
+        .prepare(
+            "SELECT slot FROM user_slots WHERE template = ?1 \
+             UNION SELECT slot FROM retired_slots WHERE template = ?1 AND NOT ?2",
+        )?
+        .query_map(params![template, seats.again], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut free = free.iter().filter(|n| !taken.contains(n));
+    let mut free = seats.free.iter().filter(|n| !taken.contains(n));
     for user in without(c, template, "user_slots")? {
         let Some(slot) = free.next() else { break };
         c.execute(
@@ -668,6 +702,14 @@ fn grant_slots(
             params![user, template, slot, now_secs()],
         )?;
     }
+    Ok(())
+}
+
+/// Lets the slots of users who are gone be others' again: shoes is about to
+/// start, so it has no connections of theirs.
+pub async fn reuse_slots(db: &Db) -> anyhow::Result<()> {
+    db.call(|c| c.execute("DELETE FROM retired_slots", []))
+        .await?;
     Ok(())
 }
 
@@ -822,16 +864,27 @@ fn on<'a>(row: &ManagedEntry, grants: &'a [Grant]) -> Option<Vec<&'a Grant>> {
 
 /// `rows` as shoes gets them. A shared WireGuard listener has its users' peers
 /// after its own; a user's key among its own peers is the user's, and with no
-/// peer at all, which shoes refuses, it is off. Any other shared listener is
-/// off, and its users' copies follow the rows.
+/// peer at all, which shoes refuses, it is off. One with a path each has its
+/// users' targets, and is off without any. Any other shared listener is off,
+/// and its users' copies follow the rows.
 pub fn with_users(rows: &[ManagedEntry], access: &Access) -> Vec<ManagedEntry> {
     let mut rows = rows.to_vec();
     let mut copies = Vec::new();
     for row in &mut rows {
-        if let Some((mark, ports)) = user_listeners::copied(row) {
-            copies.extend(user_listeners::copies(row, mark, ports, &access.seats));
-            row.enabled = false;
-            continue;
+        match way(row) {
+            Some(Way::Ports(ports)) => {
+                copies.extend(user_listeners::copies(row, ports, &access.seats));
+                row.enabled = false;
+                continue;
+            }
+            Some(Way::Paths) => {
+                match user_listeners::with_paths(row, &access.seats) {
+                    Some(entry) => row.entry = entry,
+                    None => row.enabled = false,
+                }
+                continue;
+            }
+            Some(Way::Peers) | None => {}
         }
         let Some(held) = on(row, &access.peers) else {
             continue;
@@ -904,8 +957,13 @@ pub fn restored(
         };
         let now = live.iter().find(|l| l.id == row.id);
         if let Some(now) = now.filter(|l| placement(&l.entry) == Ok(how)) {
-            row.users = now.users.clone();
-            row.user_ports = now.user_ports;
+            let mut as_now = row.clone();
+            as_now.users = now.users.clone();
+            as_now.user_ports = now.user_ports;
+            // One path-shared now may not have been able to be.
+            if way(&as_now) == way(now) {
+                *row = as_now;
+            }
         }
         if how != Placement::Peer {
             continue;
@@ -926,6 +984,7 @@ pub fn restored(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::panel_config::managed::UserPorts;
 
     fn key(n: u8) -> String {
         STANDARD.encode([n; 32])
@@ -1093,7 +1152,7 @@ mod tests {
             .await
             .unwrap();
         let old = grants(&db).await.unwrap().remove(0);
-        rotate(&db, &id).await.unwrap();
+        rotate(&db, &id, &[]).await.unwrap();
         let new = grants(&db).await.unwrap().remove(0);
         assert_ne!(old.public_key, new.public_key);
         assert_ne!(old.peer["pre_shared_key"], new.peer["pre_shared_key"]);
@@ -1367,7 +1426,7 @@ mod tests {
             ["0.0.0.0:501", "0.0.0.0:500", "0.0.0.0:601"]
         );
         let a = access(&db).await.unwrap();
-        assert_eq!(a.running_on("t2", rows[1].user_ports), 1);
+        assert_eq!(a.running_on(&rows[1]), Some(1));
         assert_eq!(a.seats.iter().filter(|s| s.template == "t2").count(), 2);
         // A WireGuard key as well.
         grant_missing(&db, &[listener(&[2], Some("t"))])
@@ -1389,7 +1448,7 @@ mod tests {
         let old = of(&access(&db).await.unwrap());
         assert_eq!(old, of(&access(&db).await.unwrap()));
         assert_ne!(old["protocol"]["password"], "listeners");
-        rotate(&db, &u.id).await.unwrap();
+        rotate(&db, &u.id, &[]).await.unwrap();
         let new = of(&access(&db).await.unwrap());
         assert_eq!(old["address"], new["address"]);
         for at in ["/name", "/protocol/password"] {
@@ -1414,5 +1473,77 @@ mod tests {
         assert_eq!(one(&shared, &[]), shared);
         let moved = copied(1, 900, 909);
         assert_eq!(one(&moved, std::slice::from_ref(&shared)), shared);
+    }
+
+    fn pathed() -> ManagedEntry {
+        let target = json!({ "protocol": { "type": "vless", "user_id": "listeners" } });
+        let mut row = ManagedEntry {
+            user_ports: None,
+            ..copied(1, 0, 0)
+        };
+        row.entry["protocol"] = json!({ "type": "websocket", "targets": [target] });
+        row
+    }
+
+    /// Each user's position, by name.
+    async fn positions(db: &Db) -> Vec<(String, u16)> {
+        let seats = access(db).await.unwrap().seats;
+        seats.into_iter().map(|s| (s.user_name, s.slot)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_path_is_at_a_position_nobody_had() {
+        let db = Db::open_in_memory().unwrap();
+        let users = ["anna", "boris", "clara"].map(user);
+        for u in &users {
+            add(&db, u.clone()).await.unwrap();
+        }
+        let rows = [pathed()];
+        grant_missing(&db, &rows).await.unwrap();
+        let at = |list: &[(&str, u16)]| -> Vec<(String, u16)> {
+            list.iter().map(|(u, n)| ((*u).to_owned(), *n)).collect()
+        };
+        let want = at(&[("anna", 0), ("boris", 1), ("clara", 2)]);
+        assert_eq!(positions(&db).await, want);
+        let a = access(&db).await.unwrap();
+        assert_eq!(a.running_on(&rows[0]), Some(3));
+        let row = &super::with_users(&rows, &a)[0];
+        assert!(row.enabled && row.users.is_some());
+
+        // Gone, and with new credentials: neither place is anyone's.
+        delete(&db, &users[1].id).await.unwrap();
+        rotate(&db, &users[0].id, &rows).await.unwrap();
+        add(&db, user("dora")).await.unwrap();
+        grant_missing(&db, &rows).await.unwrap();
+        let want = at(&[("anna", 3), ("clara", 2), ("dora", 4)]);
+        assert_eq!(positions(&db).await, want);
+        // Until shoes starts again.
+        reuse_slots(&db).await.unwrap();
+        add(&db, user("emma")).await.unwrap();
+        grant_missing(&db, &rows).await.unwrap();
+        assert_eq!(positions(&db).await[3], ("emma".to_owned(), 0));
+
+        // With nobody to let in, it is off.
+        let nobody = super::with_users(&rows, &Access::default());
+        assert!(!nobody[0].enabled);
+    }
+
+    #[test]
+    fn restoring_keeps_a_path_each_only_where_there_can_be_one() {
+        let now = pathed();
+        let mut old = ManagedEntry {
+            users: None,
+            ..now.clone()
+        };
+        let one = |old: &ManagedEntry| {
+            let live = std::slice::from_ref(&now);
+            restored(vec![old.clone()], live, &HashSet::new()).remove(0)
+        };
+        assert_eq!(one(&old), now);
+        let targets = old.entry["protocol"]["targets"].as_array_mut().unwrap();
+        let mut second = targets[0].clone();
+        second["matching_path"] = "/b".into();
+        targets.push(second);
+        assert_eq!(one(&old), old);
     }
 }

@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
 import { listenerMenuItems, type ListenerMenuAction } from '../config/row-menu'
-import { sharedBy } from '../../forms/user-sharing'
+import { hasPaths, sharedBy } from '../../forms/user-sharing'
 import { isWireguardListener } from '../../forms/wireguard-clients'
 import type { EntryRow } from '../../types/hub'
 
@@ -41,7 +41,7 @@ const disabled = computed(() => panel.value && row.value.enabled === false)
 const clients = computed(() => !!props.clients && isWireguardListener(row.value.entry))
 /** Its users' ports: they have copies of it, and it doesn't run itself. */
 const ports = computed(() => row.value.user_ports)
-const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value && !ports.value)
+const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value && !ports.value && !hasPaths(row.value))
 const users = computed(() => (!props.users || !panel.value ? null : row.value.users !== undefined ? 'shared' : sharedBy(row.value.entry) ? 'unshared' : null))
 const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: share.value, users: users.value }))
 const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)

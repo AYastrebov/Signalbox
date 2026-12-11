@@ -1,21 +1,30 @@
-//! Users of a listener that isn't WireGuard's (spec 31, stage 1b). Each gets a
-//! copy of it, on a port of their own, with credentials of their own in place
-//! of the listener's; while it is shared, the listener itself doesn't run.
+//! Users of a listener that isn't WireGuard's, in one of two ways ([`Way`]).
+//! Either way each has credentials of their own in place of the listener's,
+//! which let nobody in while it is shared.
 //!
-//! A copy is named `<listener>.<user id>.<tag>`. The tag comes from the user's
-//! secret, so new credentials mean a new name, and a connection whose name is
-//! no running copy's belongs to someone cut off (`cutoff.rs`).
+//! **A port each** (spec 31, stage 1b): a copy of the listener for each user.
+//! It is named `<listener>.<user id>.<tag>`. The tag comes from the user's
+//! secret, so new credentials mean a new name.
+//!
+//! **A path each** (stage 4): one listener, whose WebSocket has a target for
+//! each user, at a secret path. It is named `<listener>.<mark>.<tag>`, so what
+//! it accepted before it was shared isn't taken for a user's. shoes knows a
+//! target by its position, so a user keeps theirs, and a position that was
+//! someone's is nobody else's until shoes starts again.
+//!
+//! What users get in by are [`Door`]s; a connection through one that is gone
+//! is of someone who was cut off (`cutoff.rs`).
 //!
 //! Credentials are derived from the user's secret, never stored. Like a share
 //! link, they must not be logged, audited or otherwise returned.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::hmac;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::clients::{Clients, wireguard};
 use crate::panel_config::managed::{ManagedEntry, UserPorts};
@@ -34,7 +43,8 @@ pub struct Seat {
     pub allowed: bool,
     /// The listener's mark ([`ManagedEntry::users`]).
     pub template: String,
-    /// Which of the listener's ports for users is theirs.
+    /// Which of the listener's ports for users is theirs, or which target of
+    /// its WebSocket.
     pub slot: u16,
     pub secret: Vec<u8>,
 }
@@ -57,6 +67,11 @@ impl Seat {
             Shape::Password => URL_SAFE_NO_PAD.encode(&bytes[..24]),
             Shape::Key(len) => STANDARD.encode(&bytes[..len]),
         }
+    }
+
+    /// The end of their path. Like the credentials, a secret.
+    fn path(&self) -> String {
+        URL_SAFE_NO_PAD.encode(&self.derive("path").as_ref()[..16])
     }
 
     /// The end of their copy's name.
@@ -250,10 +265,164 @@ fn has_wireguard(v: &Value) -> bool {
     }
 }
 
-/// A row shared by copies: its mark and its users' ports.
-pub fn copied(row: &ManagedEntry) -> Option<(&str, UserPorts)> {
-    let (mark, ports) = (row.users.as_deref()?, row.user_ports?);
-    (placement(&row.entry) == Ok(Placement::Copy)).then_some((mark, ports))
+/// How the users of a shared row are let in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Each is a peer of it (WireGuard, AmneziaWG).
+    Peers,
+    /// Each has a copy of it, on a port of their own.
+    Ports(UserPorts),
+    /// Each has a path of its WebSocket.
+    Paths,
+}
+
+/// The [`Way`] of `row`, if it is shared.
+pub fn way(row: &ManagedEntry) -> Option<Way> {
+    row.users.as_ref()?;
+    match (placement(&row.entry).ok()?, row.user_ports) {
+        (Placement::Peer, _) => Some(Way::Peers),
+        (Placement::Copy, Some(ports)) => Some(Way::Ports(ports)),
+        (Placement::Copy, None) => takes_paths(&row.entry).then_some(Way::Paths),
+    }
+}
+
+/// The WebSocket at the end of a listener's only way in.
+struct WebSocket {
+    /// Its JSON pointer.
+    at: String,
+    /// What shoes calls it: the scopes of its targets are this and `/<n>`.
+    scope: String,
+    /// The rules around it, which a target's own replace.
+    rules: Option<Value>,
+}
+
+/// The rules in `v` under `key`, or its old name.
+fn rules_of(v: &Value, key: &str) -> Option<Value> {
+    let rules = v.get(key).or_else(|| v.get(key.strip_suffix('s')?))?;
+    let none = rules.is_null() || rules.as_array().is_some_and(Vec::is_empty);
+    (!none).then(|| rules.clone())
+}
+
+fn websocket(entry: &Value) -> Option<WebSocket> {
+    let mut at = "/protocol".to_owned();
+    let mut scope = "root".to_owned();
+    let mut rules = rules_of(entry, "rules");
+    loop {
+        let layer = entry.pointer(&at)?.as_object()?;
+        match canon(layer.get("type")?.as_str()?) {
+            "websocket" => {
+                scope += "/websocket";
+                return Some(WebSocket { at, scope, rules });
+            }
+            "tls" => {}
+            _ => return None,
+        }
+        let mut ways = Vec::new();
+        for (key, scope) in [("tls_targets", "tls"), ("reality_targets", "reality")] {
+            let targets = layer.get(key).and_then(Value::as_object);
+            for (name, target) in targets.into_iter().flatten() {
+                let escaped = name.replace('~', "~0").replace('/', "~1");
+                ways.push((
+                    format!("{key}/{escaped}"),
+                    format!("{scope}/{name}"),
+                    target,
+                ));
+            }
+        }
+        if let Some(target) = layer.get("default_tls_target").filter(|t| t.is_object()) {
+            ways.push(("default_tls_target".into(), "tls/default".into(), target));
+        }
+        let [(step, name, target)] = &ways[..] else {
+            return None;
+        };
+        at += &format!("/{step}/protocol");
+        scope += &format!("/{name}");
+        rules = rules_of(target, "override_rules").or(rules);
+    }
+}
+
+/// The only target of the WebSocket `ws` of `entry`.
+fn only_target<'a>(entry: &'a Value, ws: &WebSocket) -> Option<&'a Map<String, Value>> {
+    match entry.pointer(&ws.at)?.get("targets")? {
+        Value::Array(a) => match &a[..] {
+            [one] => one.as_object(),
+            _ => None,
+        },
+        one => one.as_object(),
+    }
+}
+
+/// The start of users' paths: that of `target`, without a `/` at its end.
+fn path_base(target: &Map<String, Value>) -> Option<&str> {
+    let path = match target.get("matching_path") {
+        None | Some(Value::Null) => "/",
+        Some(path) => path.as_str()?,
+    };
+    (path.starts_with('/') && !path.contains(['?', '#'])).then(|| path.trim_end_matches('/'))
+}
+
+/// Whether a listener with the [`Placement::Copy`] can give each user a path.
+pub fn takes_paths(entry: &Value) -> bool {
+    let base = || path_base(only_target(entry, &websocket(entry)?)?);
+    base().is_some()
+}
+
+/// More positions than this aren't used: shoes counts 16384 scopes, and each
+/// is written to its config.
+pub const MAX_PATHS: u16 = 10_000;
+
+/// The target of `seat`, from the listener's `template`.
+fn target_of(template: &Map<String, Value>, ws: &WebSocket, seat: &Seat) -> Option<Value> {
+    let mut target = template.clone();
+    let path = format!("{}/{}", path_base(template)?, seat.path());
+    target.insert("matching_path".into(), path.into());
+    // shoes counts a target by itself only if it has rules of its own.
+    let own = rules_of(&Value::from(template.clone()), "override_rules");
+    let rules = own.or_else(|| ws.rules.clone()).unwrap_or_else(
+        || json!([{ "masks": ["0.0.0.0/0"], "action": "allow", "client_chain": "direct" }]),
+    );
+    target.remove("override_rule");
+    target.insert("override_rules".into(), rules);
+    let make = |field: &str, shape| seat.credential(field, shape);
+    fill(target.get_mut("protocol")?.as_object_mut()?, &make).ok()?;
+    Some(target.into())
+}
+
+/// The target at a position that is nobody's: requests' paths start with `/`.
+fn nobodys(slot: u16) -> Value {
+    json!({
+        "matching_path": format!("unused-{slot}"),
+        "protocol": { "type": "vless", "user_id": "00000000-0000-4000-8000-000000000000" },
+        "override_rules": [{ "masks": ["0.0.0.0/0"], "action": "block" }],
+    })
+}
+
+fn set_targets(entry: &mut Value, ws: &WebSocket, targets: Vec<Value>) -> Option<()> {
+    let layer = entry.pointer_mut(&ws.at)?.as_object_mut()?;
+    layer.insert("targets".into(), targets.into());
+    Some(())
+}
+
+/// A row shared by paths as it runs: with a target for each user who is let
+/// in. `None` when nobody is.
+pub fn with_paths(row: &ManagedEntry, seats: &[Seat]) -> Option<Value> {
+    let mark = row.users.as_deref()?;
+    let ws = websocket(&row.entry)?;
+    let template = only_target(&row.entry, &ws)?;
+    let seats = seats.iter().filter(|s| s.template == mark && s.runs());
+    let seats: BTreeMap<u16, &Seat> = seats.map(|s| (s.slot, s)).collect();
+    let last = *seats.last_key_value()?.0;
+    let targets = (0..=last)
+        .map(|slot| match seats.get(&slot) {
+            Some(seat) => target_of(template, &ws, seat),
+            None => Some(nobodys(slot)),
+        })
+        .collect::<Option<_>>()?;
+    let mut entry = row.entry.clone();
+    set_targets(&mut entry, &ws, targets)?;
+    let tag: String = mark.chars().take(8).collect();
+    entry["name"] = format!("{}.{mark}.{tag}", base_name(row)).into();
+    Some(entry)
 }
 
 /// The start of the names of `row`'s copies: its own, if it has one.
@@ -262,10 +431,22 @@ pub fn base_name(row: &ManagedEntry) -> String {
     name.map_or_else(|| format!("listener-{}", row.id), str::to_owned)
 }
 
-/// The copy of `row` that `seat` gets, if there is a port for it.
-pub fn copy(row: &ManagedEntry, seat: &Seat) -> Option<Value> {
-    let (mark, ports) = copied(row)?;
-    (seat.template == mark).then(|| copy_at(row, ports, seat))?
+/// `row` as `seat` has it: their copy, or the listener with their path alone.
+pub fn own(row: &ManagedEntry, seat: &Seat) -> Option<Value> {
+    if row.users.as_deref() != Some(&seat.template) {
+        return None;
+    }
+    match way(row)? {
+        Way::Peers => None,
+        Way::Ports(ports) => copy_at(row, ports, seat),
+        Way::Paths => {
+            let ws = websocket(&row.entry)?;
+            let target = target_of(only_target(&row.entry, &ws)?, &ws, seat)?;
+            let mut entry = row.entry.clone();
+            set_targets(&mut entry, &ws, vec![target])?;
+            Some(entry)
+        }
+    }
 }
 
 fn copy_at(row: &ManagedEntry, ports: UserPorts, seat: &Seat) -> Option<Value> {
@@ -280,16 +461,12 @@ fn copy_at(row: &ManagedEntry, ports: UserPorts, seat: &Seat) -> Option<Value> {
     Some(entry)
 }
 
-/// The copies of a [`copied`] row that run, as rows.
-pub fn copies(
-    row: &ManagedEntry,
-    mark: &str,
-    ports: UserPorts,
-    seats: &[Seat],
-) -> Vec<ManagedEntry> {
+/// The copies of a row with `ports` for users that run, as rows.
+pub fn copies(row: &ManagedEntry, ports: UserPorts, seats: &[Seat]) -> Vec<ManagedEntry> {
+    let mark = row.users.as_deref();
     seats
         .iter()
-        .filter(|s| s.template == mark && s.runs() && row.enabled)
+        .filter(|s| mark == Some(&s.template) && s.runs() && row.enabled)
         .filter_map(|seat| {
             Some(ManagedEntry {
                 entry: copy_at(row, ports, seat)?,
@@ -301,7 +478,8 @@ pub fn copies(
         .collect()
 }
 
-/// A copy's name, split: the listener's, and the end that is the user's.
+/// The name of a copy, or of a listener with users' paths, split: the
+/// listener's, and the end, which is `<user id or mark>.<tag>`.
 pub fn split_name(name: &str) -> Option<(&str, &str)> {
     let (rest, tag) = name.rsplit_once('.')?;
     let (base, user) = rest.rsplit_once('.')?;
@@ -313,14 +491,57 @@ pub fn split_name(name: &str) -> Option<(&str, &str)> {
     (is_hex(tag, 8) && is_hex(user, 16)).then(|| (base, &name[base.len() + 1..]))
 }
 
-/// The names of the copies among `rows`.
-pub fn copy_names(rows: &[ManagedEntry]) -> HashSet<String> {
-    rows.iter()
-        .filter(|r| r.enabled)
-        .filter_map(|r| r.entry.get("name")?.as_str())
-        .filter(|name| split_name(name).is_some())
-        .map(str::to_owned)
-        .collect()
+/// What one user's connections come in by. No `Debug`: a path is a secret.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Door {
+    /// The listener's name, as it runs.
+    pub inbound: String,
+    /// What shoes calls their path's target; `None` when the listener is
+    /// theirs alone.
+    pub scope: Option<String>,
+    /// The same for as long as the user has the same credentials, whatever
+    /// becomes of the listener.
+    pub key: String,
+}
+
+/// The doors of `rows`, which are as shoes gets them
+/// ([`crate::users::with_users`]).
+pub fn doors(rows: &[ManagedEntry]) -> HashSet<Door> {
+    let mut out = HashSet::new();
+    for row in rows.iter().filter(|r| r.enabled) {
+        let Some(name) = row.entry.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some((_, end)) = split_name(name) else {
+            continue;
+        };
+        let inbound = name.to_owned();
+        if row.users.is_none() {
+            out.insert(Door {
+                inbound,
+                scope: None,
+                key: end.to_owned(),
+            });
+            continue;
+        }
+        let Some(ws) = websocket(&row.entry) else {
+            continue;
+        };
+        let targets = row.entry.pointer(&format!("{}/targets", ws.at));
+        let targets = targets.and_then(Value::as_array).into_iter().flatten();
+        for (n, target) in targets.enumerate() {
+            let path = target.get("matching_path").and_then(Value::as_str);
+            let Some((_, key)) = path.and_then(|p| p.rsplit_once('/')) else {
+                continue;
+            };
+            out.insert(Door {
+                inbound: inbound.clone(),
+                scope: Some(format!("{}/{n}", ws.scope)),
+                key: key.to_owned(),
+            });
+        }
+    }
+    out
 }
 
 /// Where a listener listens: over UDP or not, and each host with its ports.
@@ -395,7 +616,7 @@ pub fn free_slots(row: &ManagedEntry, ports: UserPorts, rows: &[ManagedEntry]) -
     let udp = is_udp(&row.entry);
     let others: Vec<Binds> = rows
         .iter()
-        .filter(|r| r.id != row.id && r.enabled && copied(r).is_none())
+        .filter(|r| r.id != row.id && r.enabled && !matches!(way(r), Some(Way::Ports(_))))
         .filter_map(|r| binds(&r.entry))
         .collect();
     (0..ports.count())
@@ -415,15 +636,18 @@ pub fn port_clashes(rows: &[ManagedEntry], custom: &[Value]) -> Vec<Problem> {
         copy_of: Option<&'a str>,
         binds: Binds,
     }
-    let rows = rows.iter().filter(|r| r.enabled).map(|r| &r.entry);
+    // Of rows, only copies have a name like theirs and no users.
+    let rows = rows.iter().filter(|r| r.enabled);
+    let rows = rows.map(|r| (&r.entry, r.users.is_none()));
     let all: Vec<Listener<'_>> = rows
-        .chain(custom)
-        .filter_map(|e| {
+        .chain(custom.iter().map(|e| (e, false)))
+        .filter_map(|(e, may_be_copy)| {
             let name = e.get("name").and_then(Value::as_str);
             let address = e.get("address").and_then(Value::as_str);
+            let base = name.and_then(split_name).map(|(base, _)| base);
             Some(Listener {
-                name: name.or(address).unwrap_or("another listener"),
-                copy_of: name.and_then(split_name).map(|(base, _)| base),
+                name: base.or(name).or(address).unwrap_or("another listener"),
+                copy_of: base.filter(|_| may_be_copy),
                 binds: binds(e)?,
             })
         })
@@ -534,11 +758,11 @@ mod tests {
             let r = row(preset(name));
             assert_eq!(placement(&r.entry), Ok(Placement::Copy), "{name}");
             let template = links(&r.entry);
-            let one = copy(&r, &seat(1)).unwrap();
-            let two = copy(&r, &seat(2)).unwrap();
+            let one = own(&r, &seat(1)).unwrap();
+            let two = own(&r, &seat(2)).unwrap();
             assert_eq!(one["address"], "0.0.0.0:30001", "{name}");
             assert_eq!(
-                copy(&r, &seat(1)),
+                own(&r, &seat(1)),
                 Some(one.clone()),
                 "{name}: the same again"
             );
@@ -574,7 +798,7 @@ mod tests {
         ] {
             let mut entry = preset("ss2022");
             entry["protocol"]["cipher"] = cipher.into();
-            let copy = copy(&row(entry), &s).unwrap();
+            let copy = own(&row(entry), &s).unwrap();
             let key = STANDARD.decode(copy["protocol"]["password"].as_str().unwrap());
             assert_eq!(key.unwrap().len(), len, "{cipher}");
         }
@@ -608,7 +832,7 @@ mod tests {
             },
             "rules": rules,
         });
-        let copy = copy(&row(entry.clone()), &seat(3)).unwrap();
+        let copy = own(&row(entry.clone()), &seat(3)).unwrap();
         let t = &copy["protocol"]["tls_targets"];
         let own = t["a.example"]["protocol"]["user_id"].clone();
         assert_ne!(own, "x");
@@ -699,13 +923,18 @@ mod tests {
         };
         let seats = [seat(1), off, narrowed, past, elsewhere];
         let ports = r.user_ports.unwrap();
-        let on = copies(&r, "t", ports, &seats);
+        let on = copies(&r, ports, &seats);
         assert_eq!(on.len(), 1);
         let name = on[0].entry["name"].as_str().unwrap();
         assert!(name.ends_with(&seat(1).suffix()));
-        assert_eq!(copy_names(&on), HashSet::from([name.to_owned()]));
+        let door = Door {
+            inbound: name.into(),
+            scope: None,
+            key: seat(1).suffix(),
+        };
+        assert!(doors(&on) == HashSet::from([door]));
         r.enabled = false;
-        assert!(copies(&r, "t", ports, &seats).is_empty());
+        assert!(copies(&r, ports, &seats).is_empty());
     }
 
     #[test]
@@ -737,7 +966,7 @@ mod tests {
         let udp = row(preset("hysteria2"));
         assert_eq!(free_slots(&udp, ports, &rows).len(), 10);
 
-        let full = [copies(&r, "t", ports, &[seat(1), seat(2)]), vec![other]].concat();
+        let full = [copies(&r, ports, &[seat(1), seat(2)]), vec![other]].concat();
         let p = port_clashes(&full, &[]);
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(p[0].message.contains("a user of shadowsocks"), "{p:?}");
@@ -748,5 +977,166 @@ mod tests {
         let mut quic = yaml("0.0.0.0:30002");
         quic[0]["transport"] = "quic".into();
         assert!(port_clashes(&full[..2], &quic).is_empty());
+    }
+
+    /// A listener with a path each behind one SNI, with rules of its own.
+    fn pathed(protocol: Value) -> ManagedEntry {
+        let target =
+            json!({ "matching_path": "/in/", "protocol": protocol, "max_early_data": 2048 });
+        let ws = json!({ "type": "ws", "targets": target });
+        ManagedEntry {
+            users: Some("0123456789abcdef".into()),
+            user_ports: None,
+            ..row(json!({
+                "name": "cdn",
+                "address": "0.0.0.0:443",
+                "protocol": { "type": "tls", "tls_targets": {
+                    "a/b.example": { "cert": "c", "key": "k", "protocol": ws } } },
+                "rules": "guarded",
+            }))
+        }
+    }
+
+    fn on_path(n: u8) -> Seat {
+        Seat {
+            template: "0123456789abcdef".into(),
+            ..seat(n)
+        }
+    }
+
+    const TARGETS: &str = "/protocol/tls_targets/a~1b.example/protocol/targets";
+
+    #[test]
+    fn each_user_has_a_path_at_their_position() {
+        let r = pathed(json!({ "type": "trojan", "password": "the-listeners" }));
+        assert_eq!(way(&r), Some(Way::Paths));
+        let off = Seat {
+            enabled: false,
+            ..on_path(4)
+        };
+        let seats = [on_path(3), on_path(1), off, seat(2)];
+        let entry = with_paths(&r, &seats).unwrap();
+        assert_eq!(entry["name"], "cdn.0123456789abcdef.01234567");
+        assert_eq!(entry["address"], "0.0.0.0:443");
+        let targets = entry.pointer(TARGETS).unwrap().as_array().unwrap();
+        // Nobody is at 0 and 2: none of the paths there can be asked for.
+        assert_eq!(targets.len(), 4);
+        for n in [0, 2] {
+            assert_eq!(targets[n]["matching_path"], format!("unused-{n}"));
+            assert_eq!(targets[n]["override_rules"][0]["action"], "block");
+        }
+        for (n, s) in [(1, on_path(1)), (3, on_path(3))] {
+            assert_eq!(targets[n]["matching_path"], format!("/in/{}", s.path()));
+            assert_eq!(targets[n]["override_rules"], "guarded");
+            assert_eq!(targets[n]["max_early_data"], 2048);
+        }
+        assert!(!entry.to_string().contains("the-listeners"));
+
+        // Their links are theirs alone, under the listener's name.
+        let [one, three] = [1, 3].map(|n| links(&own(&r, &on_path(n)).unwrap()));
+        assert_eq!(one.len(), 1);
+        assert!(
+            one[0].contains(&format!("in%2F{}", on_path(1).path())),
+            "{one:?}"
+        );
+        assert!(
+            one[0].ends_with("#cdn") && one[0].contains(":443"),
+            "{one:?}"
+        );
+        assert!(!three[0].contains(&on_path(1).path()));
+        assert!(own(&r, &seat(1)).is_none(), "another listener's");
+
+        // As shoes calls them.
+        let mut runs = r.clone();
+        runs.entry = entry;
+        let doors = doors(&[runs]);
+        assert_eq!(doors.len(), 2);
+        assert!(doors.contains(&Door {
+            inbound: "cdn.0123456789abcdef.01234567".into(),
+            scope: Some("root/tls/a/b.example/websocket/3".into()),
+            key: on_path(3).path(),
+        }));
+        assert!(with_paths(&r, &[seat(2)]).is_none());
+    }
+
+    #[test]
+    fn a_path_takes_the_rules_that_were_the_listeners() {
+        let rules = |change: &dyn Fn(&mut Value)| {
+            let mut r = pathed(json!({ "type": "trojan", "password": "p" }));
+            change(&mut r.entry);
+            let entry = with_paths(&r, &[on_path(0)]).unwrap();
+            let target = entry.pointer(TARGETS).unwrap()[0].clone();
+            assert!(target.get("override_rule").is_none());
+            target["override_rules"].clone()
+        };
+        let tls = "/protocol/tls_targets/a~1b.example";
+        let ws = "/protocol/tls_targets/a~1b.example/protocol/targets";
+        assert_eq!(
+            rules(&|e| e.pointer_mut(tls).unwrap()["override_rules"] = "tls".into()),
+            "tls"
+        );
+        assert_eq!(
+            rules(&|e| e.pointer_mut(ws).unwrap()["override_rule"] = "ws".into()),
+            "ws"
+        );
+        let empty = |e: &mut Value| e.pointer_mut(ws).unwrap()["override_rules"] = json!([]);
+        assert_eq!(rules(&empty), "guarded");
+        let none = rules(&|e| {
+            e.as_object_mut().unwrap().remove("rules");
+        });
+        assert_eq!(none[0]["client_chain"], "direct");
+    }
+
+    #[test]
+    fn a_path_each_takes_one_websocket_and_no_other_way_in() {
+        let trojan = json!({ "type": "trojan", "password": "p" });
+        let target = |path: &str| json!({ "matching_path": path, "protocol": trojan });
+        let plain = |targets: Value| json!({ "address": "0.0.0.0:1", "protocol": { "type": "websocket", "targets": targets } });
+        for path in ["/", "/ws"] {
+            assert!(takes_paths(&plain(target(path))));
+            assert!(takes_paths(&plain(json!([target(path)]))));
+        }
+        assert!(takes_paths(&plain(json!({ "protocol": trojan }))));
+        assert!(!takes_paths(&plain(target("/ws?ed=1"))));
+        assert!(!takes_paths(&plain(json!([target("/a"), target("/b")]))));
+        assert!(!takes_paths(&preset("trojan-tls")));
+        let mut two = pathed(trojan.clone());
+        let tls = two.entry["protocol"]["tls_targets"]["a/b.example"].clone();
+        two.entry["protocol"]["default_tls_target"] = tls.clone();
+        assert!(!takes_paths(&two.entry));
+        assert_eq!(way(&two), None);
+        let protocol = &mut two.entry["protocol"];
+        protocol.as_object_mut().unwrap().remove("tls_targets");
+        let runs = ManagedEntry {
+            entry: with_paths(&two, &[on_path(0)]).unwrap(),
+            ..two
+        };
+        let scope = doors(&[runs]).into_iter().next().unwrap().scope;
+        assert_eq!(scope.unwrap(), "root/tls/default/websocket/0");
+    }
+
+    /// Its port is its own, and is called by its name.
+    #[test]
+    fn a_listener_with_paths_is_no_users_copy() {
+        let mut r = pathed(json!({ "type": "trojan", "password": "p" }));
+        r.entry = with_paths(&r, &[on_path(0)]).unwrap();
+        let other = [json!({ "address": "0.0.0.0:443", "protocol": { "type": "socks" } })];
+        assert!(port_clashes(&[r.clone()], &other).is_empty());
+        let mut copied = row(preset("trojan-tls"));
+        copied.id = 2;
+        copied.user_ports = Some(UserPorts {
+            first: 443,
+            last: 444,
+        });
+        assert_eq!(
+            free_slots(&copied, copied.user_ports.unwrap(), &[r.clone()]),
+            [1]
+        );
+        let copies = copies(&copied, copied.user_ports.unwrap(), &[seat(0)]);
+        let clash = port_clashes(&[copies, vec![r]].concat(), &[]);
+        assert!(
+            clash[0].message.starts_with("cdn and a user of"),
+            "{clash:?}"
+        );
     }
 }

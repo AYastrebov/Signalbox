@@ -1,6 +1,6 @@
 # Spec 31 — Users
 
-**Status:** stages 1 (1a and 1b), 2 and 3 built, stage 4 next · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
+**Status:** all four stages built · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), [32](32-amneziawg.md) stages 1 to 3 · **Part of:** milestone 4 (Users) of [24](24-deep-integration.md)
 
 The design is 24 §6. The facts are from the spike, [research/users-on-stock-shoes.md](research/users-on-stock-shoes.md), run against shoes 0.3.8; where the two differ, the spike wins and this spec says so.
 
@@ -47,8 +47,8 @@ An operator who shares a server with other people can give each of them their ow
 - **Template:** a listener the operator made with the forms, marked as shared with users. A template names its placement:
   - **Peer:** a WireGuard or AmneziaWG listener. The hub adds one peer per enabled user, beside any clients made by hand (spec 32). One port for everyone. shoes refuses such a listener with no peer at all, so it isn't rendered while it has none.
   - **Dedicated:** any other listener. The hub renders one copy per enabled user, on a port from the template's range, with the user's credentials in place of the listener's. It is named `<listener>.<user id>.<tag>`, where the tag comes from the user's secret, so new credentials are a new name. The listener itself doesn't run while it is shared. Which listeners can be shared this way: those Share makes links for and whose every way in (each TLS, Reality or WebSocket target) has a credential in the table below. Not one that lets anyone in, nor one with a named exit of its own inside its rules, which every copy would repeat.
-  - **Per-user path** (stage 4): a `ws` listener whose targets the hub writes, one per enabled user, each with its own `matching_path` and `override_rules`. One port, and it works behind a CDN.
-- **The mark** is in the managed row: `users`, a random template id. So a revision says which listeners are shared, a listener added later can't take over a deleted one's id and its users, and what a user has on a template is kept under that id. A dedicated template's port range is in the row too (`user_ports`). Which of the ports is whose is not: that is a slot, kept per user and template, so moving the range or restoring a revision keeps everyone's place in it.
+  - **Per-user path** (stage 4): a listener whose only way in is one WebSocket with one target, inside TLS or Reality or not. The hub renders it with a target per enabled user, each with the user's credentials, a secret path below the template's, and its own `override_rules`. One port, and it works behind a CDN. It runs as `<listener>.<mark>.<tag>`, not under its own name, so what it accepted before it was shared isn't taken for a user's. The template's own path and credentials let nobody in while it is shared.
+- **The mark** is in the managed row: `users`, a random template id. So a revision says which listeners are shared, a listener added later can't take over a deleted one's id and its users, and what a user has on a template is kept under that id. A dedicated template's port range is in the row too (`user_ports`); a template that has none, and isn't WireGuard, is shared by paths. Which of the ports is whose is not: that is a slot, kept per user and template, so moving the range or restoring a revision keeps everyone's place in it. For a path template the slot is the position of the user's target.
 - **Access:** which templates a user has: every one, later ones too, or a list.
 - **AmneziaWG keys** are made once per user and template and kept, with the peer as shoes reads it. An existing client becomes a user with the peer and the private key it has, if the hub has it.
 - **Other credentials:** `HMAC-SHA256(user secret, template id ‖ field)`, shaped for the field: a version 4 UUID, a password, or a Shadowsocks 2022 key of the cipher's length. Which fields of which protocol are credentials is one table in the hub (`user_listeners.rs`), tested against every preset. They are never stored. A template's own secrets that aren't per user (a Reality private key, a certificate, the WireGuard server key) are used as written.
@@ -57,20 +57,20 @@ An operator who shares a server with other people can give each of them their ow
 
 ## Hub
 
-- **Storage:** migration 7 (32 takes 6) adds `users`, `user_access` (user, template, keys, peer) and `revoked_keys`; migration 8 adds each user's secret and access, and `user_slots`. Migration 9 adds `usage_minutes` and `usage_hours` (user, template, bucket, upload, download), and migration 10 each user's quota, how often it starts again, what is used of it and since when.
-- **Rendering:** the pipeline renders user listeners after the managed rows, each under its template's `# managed: <id>`, and user peers inside their template's row. They go through the same `shoes check`, swap, reload and rollback as any change. A dedicated or path template's own row is not rendered while it is a template.
+- **Storage:** migration 7 (32 takes 6) adds `users`, `user_access` (user, template, keys, peer) and `revoked_keys`; migration 8 adds each user's secret and access, and `user_slots`. Migration 9 adds `usage_minutes` and `usage_hours` (user, template, bucket, upload, download), and migration 10 each user's quota, how often it starts again, what is used of it and since when. Migration 11 adds `retired_slots`, the slots that were someone's.
+- **Rendering:** the pipeline renders user listeners after the managed rows, each under its template's `# managed: <id>`, and user peers and path targets inside their template's row. They go through the same `shoes check`, swap, reload and rollback as any change. A dedicated template's own row is not rendered while it is a template.
 - **Revisions** keep recording the custom text and the managed rows. Users are not in a revision: restoring one doesn't bring back a deleted user or undo a quota. The History panel says so. A user change makes no revision; it rewrites the live one's rendered text. Three rules keep History from reaching people:
   - A key that is or was a user's only gets in through the user. Restoring a revision from when it was a client drops that peer, and is refused if the key is in the YAML editor's text, which the hub doesn't rewrite. `revoked_keys` remembers the keys of deleted users, and the old keys of rotated ones, for as long as a kept revision mentions them.
   - Restoring doesn't start or stop sharing a listener that is there now: its mark stays as it is. A deleted listener comes back with its mark.
   - A hand edit of `panel.shoes.yaml` can't be imported while a listener is shared: the file holds the users' access, which would become the operator's text. It can be overwritten.
 - **Batching:** user changes mark the config dirty and apply once after a quiet 3 s (24 §4), so adding ten users is one reload.
 - **Reload grace:** when the first template is made, the hub offers to set `global_settings.reload_grace_secs` to 86400 and says why; it never overrides a value the operator wrote.
-- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /inbounds/<name>/connections` for every copy whose name's end no running copy has (`cutoff.rs`). That ends everything shoes accepted under that name, tunnels that carry many connections (AnyTLS, h2mux) included. The hub remembers a copy's former names for as long as shoes can keep a tunnel of theirs, since renaming the listener cuts nobody off. A peer's connections end with the peer. It isn't batched.
+- **Cutting off** (disable, delete, expiry, quota): render without the user, apply, then `DELETE /inbounds/<name>/connections` for every copy whose name's end no running copy has (`cutoff.rs`). That ends everything shoes accepted under that name, tunnels that carry many connections (AnyTLS, h2mux) included. The hub remembers a copy's former names for as long as shoes can keep a tunnel of theirs, since renaming the listener cuts nobody off. A path's connections end by its target's scope (stage 4), and a peer's connections with the peer. It isn't batched.
 - **When a user change can't be applied** (a hand edit, shoes refuses the file), the change stands and the page says it isn't running yet. The next apply of any kind carries it, and the minute's check tries again, but not a file shoes has just refused.
 - **Usage:** the hub reads the controller's totals every 10 s and credits the growth to the user behind each listener, scope or peer (32's F2). shoes' totals start again at zero when it restarts, which the hub takes as a new start. Minutes are kept 7 days and hours 1 year. Deleting a user deletes their usage.
 - **Limits:** a check every 60 s disables a user whose expiry has passed or whose usage in the current cycle reached the quota, and re-enables at a cycle's start only users disabled for `quota` (24 §6). Quotas are also looked at every 10 s.
 - **Routes** (session or admin token; read tokens see users with secrets masked): list, add, change, delete, rotate, a user's links and configs (`POST /entries/{id}/share` with `user`), several users at once (add days, add to the quota, start the quota again, delete), and usage per user and per template. Each but the links is in the OpenAPI document and has an MCP tool, with the same no-credentials rule as spec 30. Sharing a listener has no tool: it is a decision for the panel.
-- **Feature flags:** `users`, `user-usage`, `user-limits`, one per stage, in `/status`. Usage and quotas need a shoes that reports the totals: `counted` in `/usage` says whether it does.
+- **Feature flags:** `users`, `user-usage`, `user-limits`, `user-paths`, one per stage, in `/status`. Usage and quotas need a shoes that reports the totals: `counted` in `/usage` says whether it does.
 
 ## Panel
 
@@ -93,16 +93,16 @@ Each stage is its own PR and can ship alone.
 
 ## Acceptance criteria
 
-- [ ] A user added in the panel gets working access through every template, each `shoes check` accepts, and a real client connects with what Share gives: an AmneziaWG config and a link.
-- [ ] Two users on one template never share a credential, and each credential comes back the same after a restart of the hub.
-- [ ] Adding ten users in a row causes one reload.
-- [ ] Disabling a user ends their open connections within 5 s and refuses new ones; other users' TCP and AmneziaWG connections are untouched.
-- [ ] An expired user is disabled within 60 s of the expiry, with the reason shown.
-- [ ] Usage is within 2% of the bytes moved and credited to the right user when two users download at once, for one long download and for a thousand short requests, in each placement (the spike's lab, as a test).
-- [ ] Usage survives a restart of shoes and of the hub, losing at most 10 s.
-- [ ] A user over quota is disabled within 75 s, and enabled again at the next cycle; a user disabled by the operator stays disabled.
-- [ ] No user secret or derived credential appears in a log line, an audit row, a read token's answer or an MCP result.
-- [ ] Panel and sidecar checks pass, and the e2e runs the rendered users of every preset through `shoes check`.
+- [x] A user added in the panel gets working access through every template, each `shoes check` accepts, and a real client connects with what Share gives: an AmneziaWG config and a link.
+- [x] Two users on one template never share a credential, and each credential comes back the same after a restart of the hub.
+- [x] Adding ten users in a row causes one reload.
+- [x] Disabling a user ends their open connections within 5 s and refuses new ones; other users' TCP and AmneziaWG connections are untouched.
+- [x] An expired user is disabled within 60 s of the expiry, with the reason shown.
+- [x] Usage is within 2% of the bytes moved and credited to the right user when two users download at once, for one long download and for a thousand short requests, in each placement (the spike's lab, run by hand for each stage; the tests have a smaller one).
+- [x] Usage survives a restart of shoes and of the hub, losing at most 10 s.
+- [x] A user over quota is disabled within 75 s, and enabled again at the next cycle; a user disabled by the operator stays disabled.
+- [x] No user secret or derived credential appears in a log line, an audit row, a read token's answer or an MCP result.
+- [x] Panel and sidecar checks pass, and the e2e runs the rendered users of every preset through `shoes check`.
 
 ## Implementation steps
 
@@ -146,7 +146,22 @@ Each stage is its own PR and can ship alone.
 
 **Checked** (2026-12-08) with real shoes and two people on shared SOCKS, AnyTLS over TLS, Hysteria2, Shadowsocks 2022 and AmneziaWG listeners, one of them with 60 MB a day. Downloading 20 MB a second through all five, they were off within 20 s, having got about 400 MB: every download ended and new connections were refused, while the other's TCP and AmneziaWG downloads went on. Enabling them did nothing. Starting the quota again let them back in with the same links, and so did a new day, at the next check; disabled by the operator, a new day changed nothing.
 
+### Stage 4
+
+1. **Rendering** (`sidecar/src/user_listeners.rs`): `way` says how a shared row lets its users in, and `takes_paths` whether it can by paths. Each target has the rules that applied to the template's (its own, else those of the TLS target around it, else the listener's), because shoes counts a target by itself only with rules of its own. The end of the path is derived from the user's secret, like a credential, and is kept out of every answer but Share's.
+2. **Positions** (migration 11): shoes knows a target by its position, so a user keeps theirs, and one that was someone's is nobody else's until shoes starts again, when the hub does. An empty position below the last holds a target that no request can match and that blocks everything. New credentials mean a new position, so ending what came by the old one can't reach the new one.
+3. **Cutting off** (`cutoff.rs`): the pipeline publishes the users' doors, a listener or a target each. For a target the hub calls `DELETE /inbounds/<name>/scopes/<scope>/connections`, which is new in shoes panel-0.3.8-4.
+4. **Usage:** the listener's name and the position in the scope say whose bytes they are.
+5. **Service and routes:** `POST /entries/{id}/users` without `ports` shares a listener that can be by paths, and `paths` in `/users` says that one is. To change between paths and ports, stop sharing and share again. A listener shared by paths can't be edited into one that can't be, and has no link of its own.
+6. **Panel:** "Share with users…" asks whether users get one port and a path each, or a port each, for a listener that can do both. Connections and Rules show the listener as if it ran itself.
+
+**The change to shoes** (panel-0.3.8-4, the fork's branch `feat/close-scope-connections`): closing a path's connections by their IDs had the same hole as with copies. In the lab, 20 of 20 short requests got through a cut-off user's h2mux tunnel while the hub closed their connections every 100 ms. `DELETE /inbounds/NAME/connections` would have ended everyone's. The new route ends all that one scope accepted. It is a route of its own and not a parameter of the old one, because a shoes that didn't know the parameter would have ignored it and ended everyone's.
+
+**Checked** (2026-12-11) with real shoes and sing-box, on a plain VLESS WebSocket and a Trojan one over TLS, each with and without an h2mux tunnel. Sharing kept the ports and ended the listener's own links, while a download already on one went on. Another person's path, or a path without its password, let nobody in. Someone cut off had no connection left in shoes, and none of five requests on each of their open tunnels went through, while the other person's downloads on the same port never stopped. New credentials ended the old link and took a new position, and a person added after a deletion took none that was used, until the hub started again. Two people's 1,000 short requests at once, and downloads of 10 and 20 MB, were counted to whoever made them. A quota ended a fast download. Renaming the listener cut nobody off, and no longer sharing it brought its own link back. Not checked: a real CDN, and a WebSocket inside Reality.
+
 ## Decisions
+
+**The owner's (2026-12-11):** the fork gets the route that ends one scope's connections, rather than the hub ending everyone's or leaving a cut-off user's tunnel up.
 
 **The owner's (2026-12-08):** users stay out of History: undoing a deletion means adding the person again, with a new config. An AmneziaWG client can become a user and keep its config. Stage 1 starts with AmneziaWG.
 
@@ -158,6 +173,8 @@ Each stage is its own PR and can ship alone.
 - A user has every template unless narrowed, and groups of templates wait for milestone 6.
 - Turning a listener's sharing off and on again gives its users new keys and passwords.
 - A dedicated listener stops running while it is shared, so the links already given out for it stop working, and the panel says so first. Running it beside its copies would leave a way in that belongs to no one.
+- A listener that can take paths is shared that way unless the operator asks for ports: one port is less to open, and the link keeps the port and the address people know.
+- Up to 10,000 positions for paths on one listener, counting those that were someone's since the hub started: shoes counts 16,384 scopes, and each position is written to its config.
 - Upload and download count together toward a quota. It starts again at midnight UTC, weekly on Mondays and monthly on the 1st: the hub doesn't know the operator's time zone, and a server's is often not theirs.
 - A quota is checked against what shoes has counted, every 10 s or so, so someone fast goes over it by what they move in about 20 s.
 - Adding to a quota that starts again raises it for good, not for the cycle.

@@ -51,7 +51,8 @@
       "useDraft": "Use my draft",
       "dropDraft": "Discard it",
       "draftChoose": "Choose what to do with the draft before editing.",
-      "shared": "This listener is shared with users. Each has a copy of it with a port and a password of their own, so the port and password here aren't used."
+      "shared": "This listener is shared with users. Each has a copy of it with a port and a password of their own, so the port and password here aren't used.",
+      "sharedPaths": "This listener is shared with users. Each has a password and a path of their own, which starts with the path here. The password here isn't used."
     },
     "review": {
       "add": "Add {name}",
@@ -228,7 +229,18 @@
       "quic": "It runs over QUIC, so adding, removing or turning off any user briefly disconnects everyone on it.",
       "portsMove": "Users whose port changes need a new link.",
       "portsSave": "Change ports",
-      "stopCopies": "If you stop sharing, users lose access through this listener, and it runs on its own port again. Sharing it again gives them new links."
+      "stopCopies": "If you stop sharing, users lose access through this listener, and it runs on its own port again. Sharing it again gives them new links.",
+      "aboutLinks": "Everyone on the Users page gets a link of their own to this listener. You can turn one person off, or set the day their access ends, without affecting the others.",
+      "way": "How users connect",
+      "ways": {
+        "path": "One port, a path each",
+        "pathHelp": "The listener keeps its port. Each user gets a secret path and a password of their own. This also works behind a CDN.",
+        "port": "A port each",
+        "portHelp": "Each user gets a copy of the listener, with a port and a password of their own."
+      },
+      "ownPathStops": "The listener's own path and password stop working while it's shared, and so do the links you've given out for it. Give those people links from the Users page instead.",
+      "hasPaths": "Each has a path of their own on the listener's one port. To give them a port each, stop sharing it and share it again.",
+      "stopPaths": "If you stop sharing, users lose access through this listener, and its own path and password work again. Sharing it again gives them new links."
     }
   }
 }

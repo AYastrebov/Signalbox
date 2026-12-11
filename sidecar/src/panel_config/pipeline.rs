@@ -32,7 +32,7 @@ use super::{
 };
 use crate::db::Db;
 use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
-use crate::user_listeners;
+use crate::user_listeners::{self, Door};
 use crate::users::{self, Access};
 use crate::{accounts, clients};
 
@@ -252,8 +252,8 @@ struct Inner {
     /// The live revision and its outcome, for `status()`.
     live: Mutex<Option<(i64, Outcome)>>,
     users: Mutex<UsersSync>,
-    /// See [`Pipeline::user_listeners`].
-    user_listeners: watch::Sender<HashSet<String>>,
+    /// See [`Pipeline::doors`].
+    doors: watch::Sender<HashSet<Door>>,
     check_permit: Semaphore,
 }
 
@@ -274,7 +274,7 @@ impl Pipeline {
             live: Mutex::new(None),
             outstanding: Mutex::new(None),
             users: Mutex::default(),
-            user_listeners: watch::Sender::default(),
+            doors: watch::Sender::default(),
             check_permit: Semaphore::new(1),
         });
         inner.reconcile().await?;
@@ -365,10 +365,10 @@ impl Pipeline {
         let _ = self.submit(work).await;
     }
 
-    /// The names of the listeners shoes runs for single users
-    /// ([`user_listeners::copy_names`]).
-    pub fn user_listeners(&self) -> watch::Receiver<HashSet<String>> {
-        self.inner.user_listeners.subscribe()
+    /// What users' connections come in by, as shoes runs
+    /// ([`user_listeners::doors`]).
+    pub fn doors(&self) -> watch::Receiver<HashSet<Door>> {
+        self.inner.doors.subscribe()
     }
 
     pub fn users_apply(&self) -> UsersApply {
@@ -495,7 +495,7 @@ fn imported(disk: &str, actor: &str, message: &str) -> NewRevision {
 
 /// See [`user_listeners::port_clashes`].
 fn port_clashes(full: &[ManagedEntry], custom: &str, main: &str) -> Vec<Problem> {
-    if user_listeners::copy_names(full).is_empty() {
+    if user_listeners::doors(full).is_empty() {
         return Vec::new();
     }
     let mut others = yaml_items(custom);
@@ -698,8 +698,8 @@ impl Inner {
 
     /// shoes runs `rows`.
     fn runs(&self, rows: &[ManagedEntry]) {
-        let now = user_listeners::copy_names(rows);
-        self.user_listeners.send_if_modified(|was| {
+        let now = user_listeners::doors(rows);
+        self.doors.send_if_modified(|was| {
             let changed = *was != now;
             *was = now;
             changed

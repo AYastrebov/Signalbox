@@ -3,7 +3,9 @@ import type { Rule } from '../../types/api'
 import { copiedListener, rulesOnce, underListeners } from '../user-listeners'
 import { conn } from './fixtures'
 
-const ANNA = 'hy.0123456789abcdef.01234567'
+const ANNA = 'hy.0123456789abcdef.12345678'
+/** A listener with a path each: its tag is the start of its mark. */
+const PATHS = 'cdn.0123456789abcdef.01234567'
 const BORIS = 'hy.fedcba9876543210.89abcdef'
 
 it('reads the listener out of a copy’s name', () => {
@@ -37,4 +39,19 @@ describe('rulesOnce', () => {
       [5, 'b', 'b (server): x'],
     ])
   })
+  it('keeps one user’s rules of a listener with a path each, as if it ran itself', () => {
+    const at = (index: number, scope: string, what: string): Rule => ({ index, type: 'Shoes', payload: `${PATHS} (${scope}): ${what}`, proxy: 'DIRECT', size: -1, shoes: { inbound: PATHS, scope } })
+    const rules = [at(0, 'root', 'x'), at(1, 'root/tls/a/websocket/0', 'block'), at(2, 'root/tls/a/websocket/10', 'y'), at(3, 'root/tls/a/websocket/10', 'z'), at(4, 'root/tls/a/websocket/9', 'y')]
+    expect(rulesOnce(rules).map((r) => [r.index, r.shoes, r.payload])).toEqual([
+      [2, { inbound: 'cdn', scope: 'root/tls/a/websocket/0' }, 'cdn (root/tls/a/websocket/0): y'],
+      [3, { inbound: 'cdn', scope: 'root/tls/a/websocket/0' }, 'cdn (root/tls/a/websocket/0): z'],
+    ])
+  })
+})
+
+it('counts the connections of every path toward the same rule', () => {
+  const on = (inboundName: string) => conn({ id: '1', rulePayload: `${inboundName} (root/websocket/7): x`, metadata: { inboundName } })
+  expect(underListeners([on(PATHS)])[0].rulePayload).toBe('cdn (root/websocket/0): x')
+  // The targets of a copy are the listener's own.
+  expect(underListeners([on(ANNA)])[0].rulePayload).toBe('hy (root/websocket/7): x')
 })

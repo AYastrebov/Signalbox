@@ -24,7 +24,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 /// The JSON Schema for the editor, written against the pinned shoes release.
-pub(super) const SCHEMA: &str = include_str!("../../../schema/shoes-config.panel-0.3.8-3.json");
+pub(super) const SCHEMA: &str = include_str!("../../../schema/shoes-config.panel-0.3.8-4.json");
 
 const DEFAULT_LIMIT: u32 = 50;
 
