@@ -220,7 +220,7 @@ struct SharingBody {
     /// A WireGuard listener's clients (their public keys) to make users of, with the keys they have.
     #[serde(default)]
     clients: Vec<String>,
-    /// The ports for users' copies of any other listener; without it, the ones it has.
+    /// The ports for users' copies of any other listener. Without it, the ones it has; a listener that has none, and one WebSocket for its only way in, gives each user a path of that.
     ports: Option<UserPorts>,
     /// Also set `reload_grace_secs` to a day, if it isn't set.
     #[serde(default)]
@@ -228,7 +228,8 @@ struct SharingBody {
 }
 
 /// Shares a listener with users, or stops. Users are peers of a WireGuard
-/// listener; of any other each gets a copy, on a port of their own.
+/// listener. Of any other each gets a copy, on a port of their own, or a
+/// secret path of its WebSocket, on the port it has.
 #[utoipa::path(
     post,
     path = "/entries/{id}/users",

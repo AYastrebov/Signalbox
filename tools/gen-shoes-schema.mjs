@@ -1,10 +1,10 @@
-// Generates schema/shoes-config.panel-0.3.8-3.json, the JSON Schema the panel's YAML
+// Generates schema/shoes-config.panel-0.3.8-4.json, the JSON Schema the panel's YAML
 // editor uses for hints. The generator is the source of truth: edit it, never
 // the JSON, and regenerate with
 //
 //   node tools/gen-shoes-schema.mjs [output-path]
 //
-// The default output is schema/shoes-config.panel-0.3.8-3.json in this repo. The
+// The default output is schema/shoes-config.panel-0.3.8-4.json in this repo. The
 // schema follows the serde types in shoes' src/config/ at the tag below;
 // schema/README.md has the procedure for a new shoes version.
 import { writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // SHOES_VERSION in deploy/shoes-pins.env.
-const SHOES_VERSION = 'panel-0.3.8-3'
+const SHOES_VERSION = 'panel-0.3.8-4'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const defaultOut = resolve(repoRoot, `schema/shoes-config.${SHOES_VERSION}.json`)
 

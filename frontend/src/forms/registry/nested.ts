@@ -98,7 +98,7 @@ export const NAIVE_USER_FIELDS: FieldSpec[] = [
 
 /**
  * `amnezia` on a WireGuard listener or exit (AmneziaSettings, config/types/wireguard_obfuscation.rs
- * at panel-0.3.8-3). AmneziaFields.vue renders them in the groups of AMNEZIA_GROUPS. Labels carry
+ * at panel-0.3.8-4). AmneziaFields.vue renders them in the groups of AMNEZIA_GROUPS. Labels carry
  * the `.conf` name of each value, for an operator matching an existing server.
  */
 const amnezia = (key: string, o: { widget?: 'range' | 'secret'; help?: boolean } = {}) => main(key, { ...o, label: `amnezia.${key.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}` })

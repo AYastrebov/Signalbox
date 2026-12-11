@@ -32,6 +32,19 @@ describe('a listener whose users have copies of it', () => {
   })
 })
 
+describe('a listener whose users have a path each', () => {
+  it('runs in its place once there is someone', () => {
+    const ws = { address: '0.0.0.0:443', protocol: { type: 'websocket', targets: [{ protocol: { type: 'vless' } }] } }
+    const panel = (id: number, more = {}) => ({ source: 'panel', index: id - 1, kind: 'server', id, enabled: true, entry: ws, ...more }) as EntryRow
+    const positions = (users: number) => {
+      const rows = [panel(1, { users }), panel(2), row(0, 'server', ws)]
+      return [[...controlNames(rows).values()], renderedBeforeCustom(rows)]
+    }
+    expect(positions(2)).toEqual([['listener-1', 'inbound-2', 'inbound-3'], 2])
+    expect(positions(0)).toEqual([['listener-1', 'inbound-1', 'inbound-2'], 1])
+  })
+})
+
 describe('canSetReloadGrace', () => {
   const settings = (source: string, entry: Record<string, unknown>, enabled = true) => ({ source, index: 0, kind: 'global_settings', enabled, entry }) as EntryRow
 

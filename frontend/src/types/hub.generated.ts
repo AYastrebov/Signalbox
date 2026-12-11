@@ -143,7 +143,11 @@ export interface EntryRow {
   note?: string
   source: EntrySource
   type?: string
-  /** The ports for users' copies of it, when it is shared that way. */
+  /**
+   * The ports for users' copies of it, when it is shared that way. A
+   * shared listener that has none and isn't WireGuard's gives each user a
+   * path of its WebSocket.
+   */
   user_ports?: UserPorts
   /**
    * How many users have access to it now; absent unless it is shared with
@@ -458,7 +462,9 @@ export interface SharedListener {
    */
   left_out: number
   name?: string
-  /** The ports for users; absent for a WireGuard listener. */
+  /** Each user has a path of its WebSocket, on its one port. */
+  paths: boolean
+  /** The ports for users, when each has one. */
   ports?: UserPorts
 }
 
@@ -583,8 +589,8 @@ export interface UserList {
 }
 
 /**
- * What a user has on a shared listener: a WireGuard key and addresses, or a
- * port.
+ * What a user has on a shared listener: a WireGuard key and addresses, a
+ * port, or a path, which is a secret and so isn't here.
  */
 export interface UserListener {
   /** Their addresses inside the WireGuard tunnel. */

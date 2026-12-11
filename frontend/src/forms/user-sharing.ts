@@ -1,6 +1,8 @@
 // How a listener is shared with users (specs/31-users.md): a WireGuard one has them as clients; of
-// any other, each has a copy, on a port of their own with a password of their own. The hub decides
-// (sidecar/src/user_listeners.rs); this is what the panel needs to ask the right thing.
+// any other, each has a copy, on a port of their own with a password of their own, or a path of its
+// WebSocket, on its one port. The hub decides (sidecar/src/user_listeners.rs); this is what the
+// panel needs to ask the right thing.
+import type { EntryRow } from '../types/hub'
 import { isWireguardListener } from './wireguard-clients'
 
 type Obj = Record<string, unknown>
@@ -29,6 +31,26 @@ export function sharedBy(entry: Obj | null): SharedBy | null {
   if (isWireguardListener(entry)) return 'clients'
   return entry && typeof entry.address === 'string' && shareable(entry.protocol) ? 'copies' : null
 }
+
+/** Each user can have a path of it: its only way in is one WebSocket with one target. */
+export function takesPaths(entry: Obj | null): boolean {
+  if (sharedBy(entry) !== 'copies') return false
+  let layer = entry!.protocol as Obj
+  while (layer.type === 'tls') {
+    const ways = [layer.tls_targets, layer.reality_targets].flatMap((t) => (isObj(t) ? Object.values(t) : []))
+    if (isObj(layer.default_tls_target)) ways.push(layer.default_tls_target)
+    if (ways.length !== 1) return false
+    layer = (ways[0] as Obj).protocol as Obj
+  }
+  if (layer.type !== 'websocket' && layer.type !== 'ws') return false
+  const targets = [layer.targets].flat() as Obj[]
+  const path = targets[0].matching_path ?? '/'
+  return targets.length === 1 && typeof path === 'string' && /^\/[^?#]*$/.test(path)
+}
+
+/** The users of a shared listener have a path of it each. */
+export const hasPaths = (row: Pick<EntryRow, 'entry' | 'users' | 'user_ports'>) =>
+  row.users !== undefined && !row.user_ports && sharedBy(row.entry) === 'copies'
 
 /** A listener whose connections a reload of shoes ends at once (the hub's `impact.rs`). */
 export function isQuic(entry: Obj | null): boolean {

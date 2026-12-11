@@ -9,6 +9,7 @@ use super::entries::EntryList;
 use crate::panel_config::managed::yaml_items;
 use crate::panel_config::{ConfigView, Revision, RevisionSummary, store};
 use crate::secrets::{mask_entry, mask_yaml, scrub_values, secret_values};
+use crate::user_listeners;
 use crate::users;
 
 /// Every secret value shoes runs with now, in any source.
@@ -24,9 +25,12 @@ pub async fn live_secrets(hub: Hub<'_>) -> anyhow::Result<Vec<String>> {
     }
     let live = store::live_revision(hub.db).await?;
     let rows = live.map(|r| r.managed).unwrap_or_default();
-    for row in users::with_users(&rows, &access) {
+    let rows = users::with_users(&rows, &access);
+    for row in &rows {
         secret_values(&row.entry, &mut out);
     }
+    let doors = user_listeners::doors(&rows).into_iter();
+    out.extend(doors.filter(|d| d.scope.is_some()).map(|d| d.key));
     Ok(out)
 }
 

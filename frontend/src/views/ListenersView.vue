@@ -18,6 +18,7 @@ import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { certificateSources, pemHolds, pemNames } from '../components/certificates/certificate-info'
+import { hasPaths } from '../forms/user-sharing'
 import ListenerUsersDialog from '../components/listeners/ListenerUsersDialog.vue'
 import ListenerList from '../components/listeners/ListenerList.vue'
 import type { NewClient } from '../components/listeners/ClientsDialog.vue'
@@ -365,7 +366,7 @@ const showList = computed(() => desk.value || !editing.value)
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" data-test="drop-draft" @click="dropConflictDraft">{{ t('listeners.form.dropDraft') }}</button>
         </div>
         <p v-if="editing.certificate" class="form-banner" data-test="form-certificate">{{ t('listeners.form.certificate') }}</p>
-        <p v-if="editedRow?.user_ports" class="form-banner" data-test="form-shared">{{ t('listeners.form.shared') }}</p>
+        <p v-if="editedRow && (editedRow.user_ports || hasPaths(editedRow))" class="form-banner" data-test="form-shared">{{ editedRow.user_ports ? t('listeners.form.shared') : t('listeners.form.sharedPaths') }}</p>
         <p v-if="editing.noteKey" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
         <div v-if="editing.notes?.length" class="form-banner form-notes" data-test="form-import-notes">
           <p v-for="n in editing.notes" :key="n.key">{{ t(n.key, n.params ?? {}) }}</p>
@@ -437,6 +438,7 @@ const showList = computed(() => desk.value || !editing.value)
       :open="!!usersItem"
       :item="usersItem"
       :offer-grace="canSetReloadGrace(rows)"
+      :offer-paths="session.features.includes('user-paths')"
       :used-ports="rangesInUse(rows, usersItem?.key)"
       :apply="applySharing"
       @close="usersOf = null"

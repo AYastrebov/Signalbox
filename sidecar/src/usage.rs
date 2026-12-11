@@ -3,7 +3,7 @@
 //! shoes counts the bytes of each listener's scopes and of each WireGuard
 //! peer, from when it started. The hub reads those totals every 10 s and
 //! credits what they grew by to the user behind each: a copy's name says whose
-//! it is, and a peer's key does. A shoes that isn't the fork has no such
+//! it is, as do the position of a path's target and a peer's key. A shoes that isn't the fork has no such
 //! totals, so nothing is counted ([`Uncounted`]).
 
 use std::collections::{HashMap, HashSet};
@@ -250,6 +250,8 @@ struct Owners {
     listeners: HashMap<String, String>,
     /// The marks of shared listeners without one, which shoes calls `inbound-1`.
     unnamed: HashSet<String>,
+    /// The user of each path, by the mark of the listener and its position.
+    paths: HashMap<(String, u16), String>,
     /// The user of each WireGuard key, by the mark of the listener.
     keys: HashMap<String, HashMap<String, String>>,
 }
@@ -267,14 +269,23 @@ impl Owners {
             let of = self.keys.entry(g.public_key.clone()).or_default();
             of.insert(g.template.clone(), g.user_id.clone());
         }
+        for s in &access.seats {
+            let path = (s.template.clone(), s.slot);
+            self.paths.insert(path, s.user_id.clone());
+        }
     }
 
     /// The user behind `count`, and the listener's mark.
     fn of(&self, count: &Count) -> Option<(String, String)> {
         match count {
-            Count::Copy { inbound, .. } => {
+            Count::Copy { inbound, scope } => {
                 let (base, end) = split_name(inbound)?;
+                // A user's id, or the mark of a listener with a path each.
                 let (user, _) = end.split_once('.')?;
+                let path = path_of(scope).map(|n| (user.to_owned(), n));
+                if let Some(theirs) = path.and_then(|p| self.paths.get(&p)) {
+                    return Some((theirs.clone(), user.to_owned()));
+                }
                 let mark = self.listeners.get(base).cloned();
                 Some((user.to_owned(), mark.unwrap_or_default()))
             }
@@ -292,6 +303,12 @@ impl Owners {
             }
         }
     }
+}
+
+/// The position of the WebSocket target that `scope` is in.
+fn path_of(scope: &str) -> Option<u16> {
+    let (_, rest) = scope.split_once("/websocket/")?;
+    rest.split('/').next()?.parse().ok()
 }
 
 /// What `now` has that `before` hadn't, by whom it is of.
@@ -502,5 +519,24 @@ mod tests {
         assert_eq!(grown.len(), 1);
         assert_eq!(grown[0].user, "0123456789abcdef");
         assert_eq!(grown[0].bytes.download, 4);
+    }
+
+    #[test]
+    fn a_path_is_known_by_its_position() {
+        let (mark, id) = ("0123456789abcdef", "fedcba9876543210");
+        let mut owners = Owners::default();
+        owners.listeners.insert("l".into(), mark.into());
+        owners.paths.insert((mark.into(), 7), id.into());
+        let of = |end: &str, scope: &str| {
+            let (inbound, scope) = (format!("l.{end}.89abcdef"), scope.into());
+            owners.of(&Count::Copy { inbound, scope }).unwrap()
+        };
+        let theirs = (id.to_owned(), mark.to_owned());
+        assert_eq!(of(mark, "root/websocket/7"), theirs);
+        assert_eq!(of(mark, "root/tls/a/b/websocket/7/tls/default"), theirs);
+        // Nobody's: no user has the mark for an id.
+        assert_eq!(of(mark, "root/websocket/8").0, mark);
+        // A copy with a WebSocket in it.
+        assert_eq!(of(id, "root/websocket/7"), theirs);
     }
 }

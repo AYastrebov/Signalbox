@@ -1325,6 +1325,69 @@ describe('A listener whose users have copies of it (spec 31)', () => {
     expect(rowNamed(w, 'a').text()).toContain('0.0.0.0:20001')
   })
 
+  describe('with a WebSocket', () => {
+    const PATHS = [...WITH_USERS, 'user-paths']
+    const cdn = { name: 'cdn', address: '0.0.0.0:8080', protocol: { type: 'websocket', targets: [{ matching_path: '/in', protocol: { type: 'vless', user_id: 'x' } }] } }
+    const share = async (w: W) => {
+      await dialog(w).get('form').trigger('submit')
+      await chunks()
+    }
+    beforeEach(async () => {
+      await hubWrite('/entries', 'POST', { entry: cdn })
+      await mockHubFetch('/users', { method: 'POST', body: JSON.stringify({ name: 'anna' }) })
+    })
+
+    it('gives each user a path, unless told to give them a port', async () => {
+      const w = await mountView(PATHS)
+      await openUsers(w, 'cdn')
+      expect((dialog(w).get('[data-test="lu-way-path"]').element as HTMLInputElement).checked).toBe(true)
+      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('own path and password')
+      expect(dialog(w).find('[data-test="lu-first"]').exists()).toBe(false)
+      await dialog(w).get('[data-test="lu-way-port"]').setValue()
+      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('listener itself stops')
+      expect(dialog(w).find('[data-test="lu-first"]').exists()).toBe(true)
+      await dialog(w).get('[data-test="lu-way-path"]').setValue()
+      await share(w)
+      const now = (await entriesNow())[0]
+      expect([now.users, now.user_ports]).toEqual([1, undefined])
+
+      const row = rowNamed(w, 'cdn')
+      expect(row.text()).toContain('0.0.0.0:8080')
+      expect(row.get('[data-test="listener-users"]').text()).toBe('1 user')
+      expect(await rowMenu(row)).not.toContain('share')
+      await row.get('[data-test="action-edit"]').trigger('click')
+      await settle()
+      expect(w.get('[data-test="form-shared"]').text()).toContain('starts with the path here')
+
+      await openUsers(w, 'cdn')
+      expect(dialog(w).get('[data-test="lu-paths"]').text()).toContain('a path of their own')
+      expect(dialog(w).find('[data-test="lu-ports"]').exists()).toBe(false)
+      for (let i = 0; i < 2; i++) {
+        await dialog(w).get('[data-test="lu-stop"]').trigger('click')
+        await chunks()
+      }
+      expect((await entriesNow())[0].users).toBeUndefined()
+    })
+
+    it('gives them ports if asked, or where the hub knows no paths', async () => {
+      const w = await mountView(PATHS)
+      await openUsers(w, 'cdn')
+      await dialog(w).get('[data-test="lu-way-port"]').setValue()
+      await share(w)
+      expect((await entriesNow())[0]).toMatchObject({ users: 1, user_ports: { first: 20000 } })
+      await openUsers(w, 'cdn')
+      expect(dialog(w).find('[data-test="lu-paths"]').exists()).toBe(false)
+      expect(dialog(w).find('[data-test="lu-ports"]').exists()).toBe(true)
+      w.unmount()
+
+      await hubWrite('/entries/1/users', 'POST', { shared: false })
+      const old = await mountView(WITH_USERS)
+      await openUsers(old, 'cdn')
+      expect(dialog(old).find('[data-test="lu-way-path"]').exists()).toBe(false)
+      expect(dialog(old).find('[data-test="lu-first"]').exists()).toBe(true)
+    })
+  })
+
   it('says what QUIC means for its users', async () => {
     await hubWrite('/entries', 'POST', { entry: { name: 'hy', address: '0.0.0.0:443', protocol: { type: 'hysteria2', password: 'p' } } })
     const w = await mountView(WITH_USERS)
