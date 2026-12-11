@@ -124,7 +124,7 @@ src/
 │                            focus-return (focus back to a control that disabled itself while its dialog was open),
 │                            app-update (the update banner's state: chunk errors, the /status version baseline)
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket)
-├── router/                  16 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /users, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct)
+├── router/                  16 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /users, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct); any other address redirects to /
 ├── stores/                  Pinia: auth, server, session, settings
 ├── types/api.ts             Controller types, field names exactly as shoes serializes them
 ├── types/hub.ts             The hub's API types under the panel's names, each from hub.generated.ts (tools/gen-hub-types.mjs output from the hub's OpenAPI document; never edit it)

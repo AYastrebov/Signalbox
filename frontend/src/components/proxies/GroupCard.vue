@@ -91,7 +91,7 @@ const udpDiffers = computed(() => urlTest.value && props.group.udpNow && props.g
 
     <p v-if="selector" class="note">
       <i18n-t keypath="proxies.group.selectorNote" scope="global">
-        <template #link><a href="https://shoes-rs.github.io/routing/clash-controller/" target="_blank" rel="noopener">{{ CACHE_KEY }}</a></template>
+        <template #link><a class="touch-target" href="https://shoes-rs.github.io/routing/clash-controller/" target="_blank" rel="noopener">{{ CACHE_KEY }}</a></template>
       </i18n-t>
     </p>
     <p v-else-if="urlTest" class="note">

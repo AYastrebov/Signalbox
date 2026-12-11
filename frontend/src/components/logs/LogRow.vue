@@ -21,7 +21,7 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
     <span class="message" :title="wrap ? undefined : entry.message"
       ><span v-if="clientClose" class="tag">{{ t('logs.row.clientClose') }}</span
       ><template v-for="(s, i) in segments" :key="i"
-        ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr" :title="t('logs.row.addrTitle', { q: s.q })">{{ s.text }}</RouterLink
+        ><RouterLink v-if="s.q" :to="{ name: 'connections', query: { q: s.q } }" class="addr touch-target" :title="t('logs.row.addrTitle', { q: s.q })">{{ s.text }}</RouterLink
         ><template v-else>{{ s.text }}</template></template
       ></span>
   </div>

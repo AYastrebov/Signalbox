@@ -28,4 +28,13 @@ describe('direct mode feature gate', () => {
     await router.push('/listeners')
     expect(router.currentRoute.value.name).not.toBe('listeners')
   })
+
+  it('an address the panel has no page for redirects home, not to an empty page', async () => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    const router = (await import('../index')).default
+    await router.push('/traffic')
+    expect(router.currentRoute.value.matched).not.toHaveLength(0)
+    expect(router.currentRoute.value.path).not.toBe('/traffic')
+  })
 })
