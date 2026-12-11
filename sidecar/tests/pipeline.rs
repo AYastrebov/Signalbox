@@ -568,8 +568,9 @@ async fn batch_cap_counts_from_arrival() {
         })
     };
     // A steady stream until 5 s in. With the cap from arrival (0.1 s + 2 s)
-    // the first is answered right after the busy run; counted from pickup
-    // (about 2 s + 2 s) it would wait until about 4 s.
+    // the first runs right after the busy run, and is answered once the late
+    // answer has had its 1 s, at about 3.1 s; counted from pickup (about
+    // 2 s + 2 s) it would be at about 5 s.
     let mut rest = Vec::new();
     for i in 1..48u16 {
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -582,7 +583,7 @@ async fn batch_cap_counts_from_arrival() {
     }
     let took = first.await.unwrap();
     assert!(
-        took < Duration::from_millis(3300),
+        took < Duration::from_millis(4700),
         "answered after {took:?}"
     );
     let _ = busy.await.unwrap();
