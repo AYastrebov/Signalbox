@@ -304,8 +304,12 @@ const newConfigs = computed(() => {
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 
+/** A preset's form shows every field, not its short form (spec 35): the operator's choice for this entry. */
+const fullForm = shallowRef(false)
+
 function openNew(entry: Obj, from: AddedFrom) {
   addOpen.value = false
+  fullForm.value = false
   openEntry(entry, from, addButton.value)
 }
 
@@ -367,7 +371,8 @@ const showList = computed(() => desk.value || !editing.value)
         </div>
         <p v-if="editing.certificate" class="form-banner" data-test="form-certificate">{{ t('listeners.form.certificate') }}</p>
         <p v-if="editedRow && (editedRow.user_ports || hasPaths(editedRow))" class="form-banner" data-test="form-shared">{{ editedRow.user_ports ? t('listeners.form.shared') : t('listeners.form.sharedPaths') }}</p>
-        <p v-if="editing.noteKey" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
+        <!-- The short form says the Reality note under its own field. -->
+        <p v-if="editing.noteKey && (fullForm || !editing.quick?.includes('reality-site'))" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
         <div v-if="editing.notes?.length" class="form-banner form-notes" data-test="form-import-notes">
           <p v-for="n in editing.notes" :key="n.key">{{ t(n.key, n.params ?? {}) }}</p>
         </div>
@@ -382,6 +387,8 @@ const showList = computed(() => desk.value || !editing.value)
           :key="formKey"
           ref="form"
           v-model="formValue"
+          v-model:full="fullForm"
+          :quick="editing.quick"
           :schema="schema"
           side="server"
           :existing-names="existingNames"

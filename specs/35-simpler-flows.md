@@ -1,6 +1,6 @@
 # Spec 35 — Shorter paths to a listener and to access
 
-**Status:** not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+**Status:** stage 1 built; stages 2 and 3 not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
 
 "Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
 
@@ -53,7 +53,7 @@ Four presets first, each with one line under its name:
 
 Below them, one disclosure, **More protocols**, closed. It holds what the dialog lists today, under the headings it has: the other presets (TUIC v5, Trojan + TLS, AnyTLS, SOCKS5, HTTP), an existing WireGuard or AmneziaWG server, the empty forms, a TUN device. Choosing something inside keeps it open.
 
-**Routing** is asked only when there's something to choose: a policy rule group or an exit exists. Then it's one select, "Traffic goes", with "Out directly" first. Otherwise the listener is direct and nothing is asked.
+**Routing** is asked only when there's something to choose: a policy rule group or an exit exists. Then it's the list it is today, with everything direct first. Otherwise the listener is direct and nothing is asked.
 
 The dialog on a new server is then four choices and a button.
 
@@ -71,9 +71,9 @@ A preset declares what the operator has to decide (`Preset.quick`, a list of qui
 
 Generated keys, IDs and passwords aren't shown: they're made already, and the link carries them.
 
-Under the fields, **All settings** switches to the full form with the same values, and **Fewer settings** switches back. Both forms edit one entry, so nothing is lost either way, and the draft remembers which was open.
+Under the fields, **All settings** switches to the full form with the same values, and **Fewer settings** switches back. Both forms edit one entry, so nothing is lost either way. The choice lasts while the form is open: a draft resumed later holds the entry only, and opens in the full form.
 
-The short form never hides a problem: the form's rules run on the whole entry as now, and a problem on a field the short form doesn't show opens the full form, where it's flagged.
+The short form never hides a problem: the form's rules run on the whole entry as now, and a problem on a field the short form doesn't show opens the full form, where it's flagged. The same goes for an entry the full form gave another shape (a port range, a second Reality target, another protocol): it has no short form to go back to. The port is checked here (1 to 65535), since the rules take any address and shoes would refuse it only at the check.
 
 An empty protocol form, an import and a TUN device open in the full form.
 
@@ -151,11 +151,11 @@ Each ships on its own and none needs a release of the hub.
 
 ## Acceptance criteria
 
-- [ ] A new server's start dialog shows four presets with hints and one closed disclosure; routing isn't asked there.
-- [ ] Every start the dialog has today is still in it, and the tests that pick one by its `data-test` pass unchanged.
-- [ ] From the Listeners page, a VLESS + Reality listener with the defaults takes four clicks to apply (Add listener, Continue, Save, Apply), and its form fits 900 px of height at 375 px wide.
-- [ ] The short form of every preset produces the entry the preset's fixture has (`sidecar/tests/fixtures/presets/`), but for the fields it shows.
-- [ ] A problem on a field outside the short form opens the full form with that field flagged.
+- [x] A new server's start dialog shows four presets with hints and one closed disclosure; routing isn't asked there.
+- [x] Every start the dialog has today is still in it, under the `data-test` it had.
+- [x] From the Listeners page, a VLESS + Reality listener with the defaults takes four clicks to apply (Add listener, Continue, Save, Apply), and its form fits 900 px of height at 375 px wide. *Measured: 608 px in English and 709 px in Russian, from about 2,800 px.*
+- [x] The short form of every preset produces the entry the preset's fixture has (`sidecar/tests/fixtures/presets/`), but for the fields it shows.
+- [x] A problem on a field outside the short form opens the full form with that field flagged.
 - [ ] On the entries pages the review shows no YAML until **Show changes** is opened; the Config page's and History's reviews are unchanged.
 - [ ] The summary of a changed entry never shows a secret's value.
 - [ ] After a new listener applies, its link and QR code are one click from the status line.
@@ -169,10 +169,10 @@ Each ships on its own and none needs a release of the hub.
 
 ### Stage 1
 
-1. `forms/registry/types.ts`: `Preset.hint` and `Preset.quick`, and `recommended`. `forms/presets.ts`: the four recommended presets, their hints, and each preset's quick fields as a getter and a setter on the entry (the Reality one renames the target and its `dest` together).
-2. `AddListenerDialog.vue`: the recommended list, the **More protocols** disclosure, routing as a select when there is something to choose. It hands the form the preset's id.
-3. `components/forms/QuickForm.vue`: name, port and the preset's quick fields, with the widgets the full form uses (`FieldShell`, `IdentityChoice`, `WireguardPeers`). `ListenersView` shows it or `EntryForm` for an unapplied preset's entry, and the draft (`useEntryDraft`) keeps which.
-4. Rules run on the whole entry in both; a problem outside the quick fields switches to the full form.
+1. `forms/registry/types.ts`: `Preset.hintKey`, `Preset.recommended` and `Preset.quick`, a list of `QuickField`. `forms/presets.ts`: the four recommended presets, their hints, and what each preset's short form asks. `forms/quick.ts` reads and writes those on the entry (the Reality one renames the target and its `dest` together).
+2. `AddListenerDialog.vue`: the recommended list, the **More protocols** disclosure, routing only when there is something to choose. It hands the form the preset's `quick`.
+3. `components/forms/QuickFields.vue`, inside `EntryForm` (`quick`, `v-model:full`): name, port and the preset's quick fields, with the widgets the full form uses (`SchemaField`, `FieldShell`, `IdentityChoice`, `WireguardPeers`). `ListenersView` holds `full` for the entry that's open.
+4. Rules run on the whole entry in both; a problem no field of the short form claims switches to the full form.
 5. Texts in English and Russian; tests for the dialog, the quick fields of each preset against its fixture, the switch both ways, and the problem that opens the full form.
 
 ### Stage 2

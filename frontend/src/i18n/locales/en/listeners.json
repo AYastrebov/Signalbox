@@ -71,6 +71,7 @@
       "title": "Add a listener",
       "start": "Start from",
       "presets": "Presets",
+      "more": "More protocols",
       "protocols": "An empty form",
       "routing": "Routing",
       "direct": "Everything direct",
@@ -105,6 +106,12 @@
       "http": "HTTP",
       "realityNote": "This preset borrows www.google.com as its Reality target. Choose a dest site of your own: the server name and dest change together.",
       "amneziawg": "AmneziaWG",
+      "hint": {
+        "vlessRealityVision": "Looks like ordinary HTTPS to another site. Needs no domain and no certificate.",
+        "amneziawg": "A VPN for phones and routers, with a QR code per device. Needs no domain.",
+        "hysteria2": "Fast on poor connections, over UDP. Needs a certificate.",
+        "ss2022": "Simple and light. Needs no certificate."
+      },
       "amneziawgNote": "Name your first client below and add it: shoes needs at least one. After you save, its config and QR code are under Clients in the list. Let this listener's UDP port through the host's firewall."
     },
     "share": {
