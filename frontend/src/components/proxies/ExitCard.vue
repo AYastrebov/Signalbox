@@ -12,12 +12,19 @@ import DelayBadge from './DelayBadge.vue'
 import DelaySparkline from './DelaySparkline.vue'
 import ProtocolBadge from './ProtocolBadge.vue'
 
-const props = defineProps<{
-  proxy: Proxy
-  load: Load | undefined
-  testing: boolean
-  result?: ManualResult
-}>()
+const props = withDefaults(
+  defineProps<{
+    proxy: Proxy
+    load: Load | undefined
+    testing: boolean
+    result?: ManualResult
+    /** Shown in place of the proxy's name (the card keeps the name as its id). */
+    label?: string | null
+    /** Off when the load covers more than this name, so Connections couldn't filter it. */
+    linked?: boolean
+  }>(),
+  { result: undefined, label: null, linked: true },
+)
 const emit = defineEmits<{ test: [] }>()
 const { t } = useI18n()
 const settings = useSettingsStore()
@@ -33,13 +40,14 @@ const testable = computed(() => props.proxy.type !== 'Reject')
 <template>
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
-      <span v-if="relay" class="name"><span class="name-text" :title="proxy.name">{{ proxy.name }}</span></span>
+      <span v-if="relay || !linked" class="name"><span class="name-text" :title="proxy.name">{{ label ?? proxy.name }}</span></span>
       <RouterLink v-else :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: proxy.name })">
-        <span class="name-text">{{ proxy.name }}</span>
+        <span class="name-text">{{ label ?? proxy.name }}</span>
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />
       <span v-if="proxy.udp" class="udp">UDP</span>
     </div>
+    <slot />
     <p v-if="hops.length" class="hops" :title="hops.join(' → ')" data-test="relay-hops">
       <span class="visually-hidden">{{ `${t('proxies.chain.hops')} ` }}</span>
       <template v-for="(h, i) in hops" :key="h + i"><span v-if="i" aria-hidden="true"> → </span>{{ h }}</template>

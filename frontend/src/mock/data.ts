@@ -47,6 +47,9 @@ const leaves: LeafProxy[] = [
   leaf('jp-tuic', 'tuic'),
   leaf('eu-hy2', 'hysteria2'),
   leaf('home-wg', 'wireguard'),
+  // A listener with no rules leaves through shoes' default rule, whose unnamed direct client the
+  // controller calls `client-<entry>-<n>` rather than DIRECT.
+  leaf('client-11-1', 'Direct'),
 ]
 
 const reject: RejectProxy = { name: 'REJECT', type: 'Reject', udp: false, alive: true, history: [] }
@@ -107,6 +110,8 @@ export const mockRules: Rule[] = [
   rule(8, 'local-socks', ANY, 'DIRECT'),
   // A listener with no traffic: the route flow draws it hollow.
   rule(9, 'ss-legacy', ANY, 'proxy'),
+  // No rules of its own: shoes' default rule, through its unnamed direct client.
+  rule(10, 'plain-ss', ANY, 'client-11-1'),
 ]
 
 // Where a connection to a given host ends up. `target` is the rule's proxy;
