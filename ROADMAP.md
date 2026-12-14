@@ -17,6 +17,10 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 ## Next
 
+### Shorter paths to a listener and to access · [35](specs/35-simpler-flows.md)
+
+The two jobs every operator does first, made short: a start dialog with four recommended presets, a preset form that asks only what the operator has to decide, a review that says what changes in words, and the link or QR code right after. Then access: sharing a listener from the Users page, and one button per person for their links.
+
 ### Sharing · spec to write
 
 One link per user that keeps itself up to date: a subscription the client app refreshes, and a page with the person's links, configs and QR codes, for AmneziaWG too.
