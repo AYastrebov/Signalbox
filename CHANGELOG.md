@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Config** has three tabs. **Running config** shows what shoes runs: `panel.shoes.yaml`, with its passwords and keys hidden until **Show secrets**, and `main.yaml`, beside a list of what the file holds by the page that manages it. **Custom YAML** is the editor, which now says where everything else is when it's empty. **History** is the third. The page opens on the editor only when there's custom YAML or a draft.
+
+### Fixed
+- History's **Changes** (formerly **View**) and **Compare with live** showed only the custom YAML, so a change made on the Listeners or another page looked empty. They now diff the whole `panel.shoes.yaml`, secrets hidden, and Changes compares with the revision before.
+
 ## [0.4.3] — 2026-12-14
 
 ### Added

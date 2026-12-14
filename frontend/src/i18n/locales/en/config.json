@@ -1,7 +1,27 @@
 {
   "config": {
     "title": "Config",
-    "subtitle": "Your own entries, written after the ones the panel manages. Each change is checked as you type.",
+    "subtitle": "What shoes runs, the YAML you add by hand, and every change so far.",
+    "views": {
+      "label": "Config views",
+      "running": "Running config",
+      "custom": "Custom YAML",
+      "history": "History",
+      "problems": "{n} problem | {n} problems"
+    },
+    "running": {
+      "fileLabel": "File",
+      "panelNote": "Written by the panel from its pages, with your custom YAML at the end. shoes loads it after main.yaml. Read-only.",
+      "label": "panel.shoes.yaml, read-only",
+      "loading": "Loading…",
+      "loadError": "Couldn't load the part that hides secrets, so the file isn't shown. Reload the page to try again.",
+      "empty": "The file is empty: nothing runs yet besides the controller. Add a listener to start.",
+      "contents": "In this file",
+      "contentsEmpty": "Nothing yet.",
+      "off": "off, not written",
+      "shared": "shared with users",
+      "customNone": "None"
+    },
     "loading": "Loading the configuration…",
     "loadError": "Couldn't load the configuration: {message}",
     "phoneReadOnly": "Use a larger screen to edit. On a phone the config is read-only.",
@@ -13,18 +33,17 @@
       "global": "Manage in Global"
     },
     "editor": {
-      "title": "Custom entries",
-      "label": "Custom entries, YAML",
+      "title": "Custom YAML",
+      "label": "Custom YAML",
       "loading": "Loading the editor…",
       "loadError": "Couldn't load the editor. Reload the page to try again.",
-      "nameDetail": "name"
+      "nameDetail": "name",
+      "intro": "Written at the end of panel.shoes.yaml, after the panel's own entries. Each change is checked as you type.",
+      "empty": "No custom YAML. Everything shoes runs comes from the panel's pages, and Running config shows it. Write entries here only for what their forms don't cover."
     },
     "tabs": {
-      "label": "Config details",
       "problems": "Problems",
-      "problemsCount": "Problems ({n})",
-      "main": "main.yaml",
-      "history": "History"
+      "problemsCount": "Problems ({n})"
     },
     "problems": {
       "checking": "Checking…",
@@ -39,7 +58,7 @@
       }
     },
     "main": {
-      "note": "What the panel writes before your entries. Read-only; the controller secret is hidden.",
+      "note": "The controller's address and secret, written at install. shoes loads it first. Read-only; the secret is hidden.",
       "label": "main.yaml, read-only",
       "redacted": "Secret hidden"
     },
@@ -178,10 +197,9 @@
       "by": "{actor}, {when} ago",
       "byAbsolute": "{actor}, {when}",
       "restoredFrom": "Restored from revision {id}",
-      "view": "View",
-      "diff": "Diff against live",
+      "changes": "Changes",
+      "diff": "Compare with live",
       "restore": "Restore",
-      "viewing": "Revision {id}, read-only",
       "actionsLabel": "Revision {id} actions",
       "restoreBlocked": "Resolve the changed file first.",
       "outcome": {
@@ -200,7 +218,8 @@
         "removed": "Removed: {list}"
       },
       "entriesUnavailable": "Can't compare with the previous revision, so the panel entries it changed aren't listed.",
-      "users": "Users aren't in History: restoring a revision doesn't bring back or remove anyone."
+      "users": "Users aren't in History: restoring a revision doesn't bring back or remove anyone.",
+      "changesTitle": "Revision {id}: what changed"
     },
     "applyStatus": {
       "dismiss": "Dismiss"

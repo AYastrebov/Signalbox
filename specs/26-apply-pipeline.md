@@ -156,7 +156,7 @@ The route is `/config`, labelled "Config" in the nav (en and ru). It appears in 
 - **Editor:** CodeMirror 6, lazy-loaded so the chunk loads only on `/config` (the main bundle grows by less than 5 KB gzip).
   - YAML mode, line numbers and folding, with the theme taken from CSS tokens.
   - Schema completion and hover, plus name completion.
-- **Beside the editor:** tabs for **Problems** (from `check`, with the line in the gutter; clicking jumps to it), **main.yaml** (read-only, secret redacted) and **History**.
+- **Three tabs** (changed after 0.4.3: the editor alone hid what runs, and History's diffs showed only custom text, empty for anyone using the forms): **Running config** (`RunningConfig.vue`: `panel.shoes.yaml` from the config view's `rendered_yaml`, secrets masked by `forms/secrets.ts` until Show secrets, and `main.yaml`, secret redacted, read-only; an "In this file" list of the managed rows by the page that manages them, and the custom items), **Custom YAML** (the editor with **Problems** beside it, from `check`, with the line in the gutter; clicking jumps to it; an empty editor says where everything else is) and **History**. The page opens on Custom YAML when there is custom text or a draft, else on Running config.
 - **Status strip:** shows the live revision ("Revision 14 · applied 3 min ago by admin"), the drift banner with its two actions, and a draft badge.
 - **Review & apply:** a dialog with a diff of the rendered file against the live one, the impact sentence, an optional message, and Apply. While shoes confirms, the dialog shows "Checking…", "Reloading shoes…", then the outcome:
   - `applied`: a toast.
@@ -164,7 +164,7 @@ The route is `/config`, labelled "Config" in the nav (en and ru). It appears in 
   - `rejected` or `failed_restored`: shoes' message verbatim, plus "The previous config is running again."
   - `unconfirmed`: "shoes didn't confirm within 30 s. It may be running the new config. Check Logs." with a link to Logs.
 - **412:** "Someone applied revision N while you were editing." The choices are "Load it" (keeping the user's text as a draft) or "Copy my text".
-- **History:** each revision shows its outcome as text plus a shape, never color alone. Each offers view, "diff against live" and Restore (through the same review dialog).
+- **History:** each revision shows its outcome as text plus a shape, never color alone. Each offers **Changes** (the rendered file against the revision before, with the panel entries it added, changed or removed), **Compare with live** and Restore (through the same review dialog). All three diff `panel.shoes.yaml` without users (every revision, the live one included, comes from `GET config/revisions/{id}`, which leaves users out), with its secrets hidden until Show secrets.
 - **Drafts:** unsaved text stays in `localStorage`, keyed per hub and live revision, and comes back with a banner. Discarding needs a confirmation.
 - **Phones (< 600 px):** read-only, with a "Use a larger screen to edit" note. 768 px is fully usable.
 - **All strings** go through vue-i18n (en and ru), and the lint must pass.
