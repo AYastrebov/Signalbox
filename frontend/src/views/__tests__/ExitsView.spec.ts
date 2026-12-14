@@ -21,6 +21,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import ExitsView from '../ExitsView.vue'
 import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
+import { showChanges } from '../../components/config/__tests__/show-changes'
 
 enableAutoUnmount(afterEach)
 
@@ -218,6 +219,7 @@ describe('ExitsView', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Save exit old')
     // The review diff shows the respelling.
+    await showChanges(w)
     const [base, next] = w.get('.review-dialog .diff-stub').text().split('=>')
     expect(base).toContain('client_proxies')
     expect(next).toContain('client_chains')

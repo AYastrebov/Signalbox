@@ -23,6 +23,7 @@ import { useSessionStore } from '../../stores/session'
 import { useEntryDraft } from '../../composables/useEntryDraft'
 import ListenersView from '../ListenersView.vue'
 import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
+import { showChanges } from '../../components/config/__tests__/show-changes'
 
 enableAutoUnmount(afterEach)
 
@@ -352,6 +353,7 @@ describe('ListenersView', () => {
     // Unnamed: its default name follows its position.
     expect(dialog.get('[data-test="adopt-unnamed"]').text()).toContain('inbound-2')
     // The custom diff: the comment and the item leave the custom text.
+    await showChanges(dialog)
     const diff = dialog.get('.diff-stub').text()
     const [before, after] = diff.split('=>')
     expect(before).toContain('# Custom entries')
@@ -700,7 +702,8 @@ describe('ListenersView: apply results', () => {
     await $(w, 'form-save').trigger('click')
     await settle()
     await confirmReview(w)
-    expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+    // A new listener says what runs (spec 35); any other change says the revision.
+    expect(status(w)).toBe('socks5 is running on 0.0.0.0:20000.')
     expect(w.get('[data-test="apply-status-text"]').attributes('role')).toBe('status')
     // Focus went where the review sends it, not to the status.
     expect(document.activeElement).toBe($(w, 'add-listener').element)
@@ -724,6 +727,90 @@ describe('ListenersView: apply results', () => {
     expect(status(w)).toBe('')
     await confirmReview(w)
     expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+  })
+
+  it('says a new listener in words in the review, and the settings an edit changes', async () => {
+    const w = await mountView()
+    await addFromPreset(w, 'vless-reality-vision')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.get('.review-dialog [data-test="summary"]').text()).toBe('VLESS · Reality · Vision, listening on 0.0.0.0:20000.')
+    // The YAML waits behind Show changes.
+    expect(w.find('.review-dialog .diff-stub').exists()).toBe(false)
+    await confirmReview(w)
+
+    await rowNamed(w, 'vless-reality').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-field="name"] input').setValue('edge')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Save edge')
+    expect(w.get('.review-dialog [data-test="summary"]').text()).toBe('Changes: Name.')
+    await confirmReview(w)
+    // An edit says the revision, and offers nothing next.
+    expect(status(w)).toBe(`Applied revision ${await liveId()}. shoes confirmed it.`)
+    expect($(w, 'next-share').exists()).toBe(false)
+  })
+
+  it("offers a new listener's link and QR code from the status line, and sharing it with users", async () => {
+    const w = await mountView(['forms-listeners', 'forms-adopt', 'share-links', 'users'])
+    await addFromPreset(w, 'socks5')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(status(w)).toBe('socks5 is running on 0.0.0.0:20000.')
+    expect($(w, 'next-share').text()).toBe('Show link and QR code…')
+    expect($(w, 'next-users').text()).toBe('Share with users…')
+    expect($(w, 'next-clients').exists()).toBe(false)
+
+    await $(w, 'next-share').trigger('click')
+    await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+    expect(w.get('.share-dialog #share-title').text()).toBe('Link and QR code for socks5')
+    await w.get('.share-dialog [data-test="share-close"]').trigger('click')
+    await settle()
+
+    await $(w, 'next-users').trigger('click')
+    await settle()
+    expect(w.get('.lu-dialog').text()).toContain('Share socks5 with users')
+    await w.get('.lu-dialog [data-test="lu-share"]').trigger('click')
+    await settle()
+
+    // Dismissed, the offer goes with it.
+    await $(w, 'apply-status-dismiss').trigger('click')
+    await settle()
+    expect($(w, 'next-share').exists()).toBe(false)
+  })
+
+  it('offers only what the hub can do, and nothing after a failed apply', async () => {
+    const w = await mountView()
+    await addFromPreset(w, 'socks5')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    // No share links and no users on this hub: the line says what runs, with no buttons.
+    expect(status(w)).toBe('socks5 is running on 0.0.0.0:20000.')
+    expect(w.find('[data-test="apply-status"] .status-actions').exists()).toBe(false)
+  })
+
+  it("offers an AmneziaWG listener's configs and QR codes", async () => {
+    const w = await mountView(['forms-listeners', 'forms-adopt', 'share-links', 'wireguard-clients'])
+    await addFromPreset(w, 'amneziawg')
+    await $(w, 'client-name').setValue('phone')
+    await $(w, 'add-client').trigger('click')
+    await settle()
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    await confirmReview(w)
+    expect(status(w)).toMatch(/^amneziawg is running on 0\.0\.0\.0:\d+\.$/)
+    expect($(w, 'next-clients').text()).toBe('Configs and QR codes')
+    expect($(w, 'next-share').exists()).toBe(false)
+    await $(w, 'next-clients').trigger('click')
+    await settle()
+    await vi.dynamicImportSettled()
+    await settle()
+    expect(w.find('.clients-dialog').exists()).toBe(true)
   })
 })
 

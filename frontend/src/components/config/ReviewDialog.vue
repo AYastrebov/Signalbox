@@ -5,6 +5,7 @@ import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { ReviewPhase } from '../../composables/useReviewDialog'
 import { FAILED_OUTCOMES, outcomeKey as keyOf, outcomeText as applyOutcomeText, shoesMessage } from '../../lib/apply-outcome'
 import { copyText } from '../../lib/clipboard'
+import { settingNames, type ChangeSummary } from '../../forms/change-summary'
 import type { Impact } from '../../types/hub'
 
 const props = withDefaults(
@@ -38,8 +39,13 @@ const props = withDefaults(
      * sentence, which the operator ticks before Apply enables. The notes stay beside a refusal.
      */
     acknowledge?: string | null
+    /**
+     * An entries page's change in words (spec 35): shown first, with the diff and the message
+     * behind "Show changes". The Config page and History pass none: there the diff is the change.
+     */
+    summary?: ChangeSummary | null
   }>(),
-  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null },
+  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null, summary: null },
 )
 
 const emit = defineEmits<{
@@ -48,7 +54,28 @@ const emit = defineEmits<{
   'load-live': []
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+
+/**
+ * An entries page's apply leads with what changes and what applying does; the diff of
+ * panel.shoes.yaml and the message wait behind "Show changes" (spec 35, "Summary first").
+ */
+const folded = computed(() => props.file === 'panel' && props.mode === 'apply')
+const changesOpen = shallowRef(false)
+const SUMMARY_MAX = 5
+const camel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+/** A setting's name as its form labels it; null for a key no form has (a map's key, such as a server name). */
+const fieldLabel = (key: string) => (te(`forms.field.${camel(key)}`) ? t(`forms.field.${camel(key)}`) : null)
+const summaryText = computed(() => {
+  const s = props.summary
+  if (!s) return ''
+  if (s.added) return t('config.review.summary.added', s.added)
+  const names = settingNames(s.changed ?? [], fieldLabel)
+  if (!names.length) return ''
+  const list = names.slice(0, SUMMARY_MAX).join(', ')
+  const more = names.length - SUMMARY_MAX
+  return more > 0 ? t('config.review.summary.changedMore', { list, n: more }, more) : t('config.review.summary.changed', { list })
+})
 
 // CodeMirror comes with the diff, not with the page.
 const diffFailed = shallowRef(false)
@@ -148,6 +175,7 @@ watch(
       copyState.value = 'idle'
       diffReady.value = false
       revealed.value = false
+      changesOpen.value = false
       if (!el.open) {
         if (typeof el.showModal === 'function') el.showModal()
         else el.setAttribute('open', '')
@@ -246,8 +274,18 @@ function confirm() {
 
       <template v-else>
         <p v-if="mode === 'restore'" class="review-note">{{ t('config.review.restoreNote', { id: revisionId ?? '' }) }}</p>
+        <p v-if="summaryText" class="review-summary" data-test="summary">{{ summaryText }}</p>
+        <div v-if="folded && impactText" class="review-impact" data-test="impact">
+          <p>{{ impactText }}</p>
+          <p v-if="droppedText">{{ droppedText }}</p>
+          <p v-if="downloadsText" data-test="impact-downloads">{{ downloadsText }}</p>
+        </div>
         <slot name="notes" />
 
+        <!-- Folded, the diff and its editor load when asked for. -->
+        <component :is="folded ? 'details' : 'div'" :class="folded ? 'review-fold' : 'review-plain'" :open="folded ? changesOpen : undefined" data-test="changes" @toggle="changesOpen = ($event.target as HTMLDetailsElement).open">
+        <summary v-if="folded" class="review-fold-summary" data-test="show-changes">{{ t('config.review.showChanges') }}</summary>
+        <div :class="folded ? 'review-fold-body' : 'review-plain'">
         <section v-if="mode !== 'reload'" class="review-diff" :aria-label="diffTitle">
           <div class="review-diff-head">
             <h3 class="review-sub" data-test="diff-title">{{ diffTitle }}</h3>
@@ -266,7 +304,7 @@ function confirm() {
           <p v-else-if="diffFailed" class="review-note review-note--error" role="alert">{{ t('config.review.diffError') }}</p>
           <template v-else>
             <DiffView
-              v-if="shown"
+              v-if="shown && (!folded || changesOpen)"
               :base="shown.base"
               :next="shown.next"
               :label="diffTitle"
@@ -275,11 +313,11 @@ function confirm() {
               :fold-all="t('config.review.foldLines')"
               @ready="diffReady = true"
             />
-            <p v-if="!diffReady" class="review-note" role="status">{{ t('config.review.diffLoading') }}</p>
+            <p v-if="!diffReady && (!folded || changesOpen)" class="review-note" role="status">{{ t('config.review.diffLoading') }}</p>
           </template>
         </section>
 
-        <div v-if="mode !== 'diff' && impactText" class="review-impact" data-test="impact">
+        <div v-if="!folded && mode !== 'diff' && impactText" class="review-impact" data-test="impact">
           <p>{{ impactText }}</p>
           <p v-if="droppedText">{{ droppedText }}</p>
           <p v-if="downloadsText" data-test="impact-downloads">{{ downloadsText }}</p>
@@ -290,6 +328,8 @@ function confirm() {
           <input v-model="message" type="text" maxlength="200" autocomplete="off" :disabled="busy" data-test="message" />
           <small>{{ t('config.review.messageHint') }}</small>
         </label>
+        </div>
+        </component>
 
         <p v-if="error" class="review-note review-note--error" role="alert" data-test="request-error">
           {{ errorKind === 'interrupted' ? t('config.review.checkInterrupted') : t('config.review.requestError', { message: error }) }}
@@ -392,6 +432,74 @@ function confirm() {
 
 .review-note--error {
   color: var(--danger);
+}
+
+.review-summary {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Not folded, the wrappers aren't there for the layout: the diff, the impact and the message stay the dialog's own rows. */
+.review-plain {
+  display: contents;
+}
+
+.review-fold {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.review-fold-summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+/* The marker a flex summary loses: a chevron that turns down when open (as More options has). */
+.review-fold-summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s;
+}
+
+.review-fold[open] > .review-fold-summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-fold-summary::before {
+    transition: none;
+  }
+}
+
+.review-fold-summary:hover {
+  color: var(--text-primary);
+}
+
+.review-fold-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.review-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 0 4px;
 }
 
 .review-impact {

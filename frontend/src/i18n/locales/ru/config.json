@@ -87,6 +87,12 @@
       "diffPanel": "Изменения в panel.shoes.yaml",
       "diffPanelNone": "В panel.shoes.yaml ничего не меняется.",
       "showSecrets": "Показать секреты",
+      "showChanges": "Показать изменения",
+      "summary": {
+        "added": "{what}, адрес {where}.",
+        "changed": "Меняется: {list}.",
+        "changedMore": "Меняется: {list} и ещё {n} настройка. | Меняется: {list} и ещё {n} настройки. | Меняется: {list} и ещё {n} настроек."
+      },
       "secretToken": "[скрыто {n}]",
       "unchangedLines": "Строк без изменений: {n}",
       "showAllLines": "Показать все строки",

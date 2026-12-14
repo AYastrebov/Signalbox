@@ -38,6 +38,10 @@
       "resume": "Продолжить",
       "discard": "Удалить"
     },
+    "added": {
+      "running": "{name} работает на {address}.",
+      "clients": "Конфиги и QR-коды"
+    },
     "form": {
       "new": "Новый вход",
       "edit": "Изменить {name}",

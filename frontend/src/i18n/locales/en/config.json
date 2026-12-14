@@ -87,6 +87,12 @@
       "diffPanel": "Changes to panel.shoes.yaml",
       "diffPanelNone": "No changes to panel.shoes.yaml.",
       "showSecrets": "Show secrets",
+      "showChanges": "Show changes",
+      "summary": {
+        "added": "{what}, listening on {where}.",
+        "changed": "Changes: {list}.",
+        "changedMore": "Changes: {list} and {n} more setting. | Changes: {list} and {n} more settings."
+      },
       "secretToken": "[hidden {n}]",
       "unchangedLines": "{n} unchanged lines",
       "showAllLines": "Show all lines",
