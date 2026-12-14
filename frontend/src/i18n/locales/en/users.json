@@ -9,8 +9,7 @@
     "notRunning": "The latest change isn't running yet: {message}",
     "pending": "Applying the change…",
     "empty": "No users yet.",
-    "start": "No listener is shared with users yet, so nobody here can connect. On the Listeners page, open the More menu of a listener and choose Share with users.",
-    "startLink": "Go to Listeners",
+    "startLink": "Add a listener",
     "disabled": "Disabled",
     "expired": "Expired",
     "overQuota": "Over quota",
@@ -26,14 +25,8 @@
       "restart": "Start the quota again",
       "rotate": "New keys and passwords…",
       "delete": "Delete…",
-      "config": "Show config",
-      "configNamed": "Show config of {name}",
-      "configOn": "Config for {listener}",
-      "configOnNamed": "Config of {name} for {listener}",
-      "link": "Show link",
-      "linkNamed": "Show link of {name}",
-      "linkOn": "Link for {listener}",
-      "linkOnNamed": "Link of {name} for {listener}"
+      "access": "Send access",
+      "accessNamed": "Send access to {name}"
     },
     "dialog": {
       "add": "Add a user",
@@ -126,6 +119,16 @@
       "listeners": "By listener",
       "unshared": "No longer shared",
       "close": "Close"
+    },
+    "shared": {
+      "title": "Shared listeners",
+      "none": "No listener is shared with users yet, so nobody here can connect.",
+      "start": "No listener is shared with users yet, so nobody here can connect. Choose one to share:",
+      "noListeners": "Nobody here can connect yet: there is no listener to share. Add one first.",
+      "share": "Share a listener…",
+      "shareNamed": "Share {name} with users",
+      "candidates": "Choose one to share:",
+      "manage": "Sharing of {name}"
     }
   }
 }

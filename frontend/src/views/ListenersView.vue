@@ -25,7 +25,6 @@ import type { NewClient } from '../components/listeners/ClientsDialog.vue'
 import type { ListenerAction, ListenerItem } from '../components/listeners/ListenerRow.vue'
 import { useLabel,
   addressText,
-  canSetReloadGrace,
   controlNames,
   entriesByName,
   globalDefaultDns,
@@ -41,13 +40,13 @@ import { useLabel,
 } from '../components/listeners/listener-info'
 import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
+import { useListenerSharing } from '../composables/useListenerSharing'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
 import { clientsNeedingConfigs, isWireguardListener, withoutClient } from '../forms/wireguard-clients'
-import { refusalText } from '../lib/apply-outcome'
 import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
-import type { EntryRow, Sharing } from '../types/hub'
+import type { EntryRow } from '../types/hub'
 
 type Obj = Record<string, unknown>
 
@@ -119,7 +118,7 @@ function onRowAction(action: ListenerAction, item: ListenerItem) {
   // A menu has closed and focused its button by now: focus goes back there.
   if (action === 'share') openShare(item, null, focused())
   else if (action === 'clients') openClients(item)
-  else if (action === 'users') usersOf.value = item.key
+  else if (action === 'users') userSharing.of.value = item.key
   else return rowAction(action, item)
 }
 const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -199,26 +198,18 @@ function disableListener() {
 
 // ── Sharing a listener with users (spec 31) ──
 const hasUsers = computed(() => session.features.includes('users'))
-const usersOf = shallowRef<string | null>(null)
-const usersItem = computed(() => items.value.find((i) => i.key === usersOf.value) ?? null)
-
-/** Applies a listener's sharing. Says what went wrong, or null. */
-async function applySharing(item: ListenerItem, sharing: Sharing): Promise<string | null> {
-  const id = item.row.id
-  if (id === undefined) return null
-  let refused: string | null
-  try {
-    const res = await entries.setSharing(id, sharing)
-    refused = refusalText(res)
-    if (refused === null && res.result) status.value = res
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e)
-  }
-  await reloadAll()
-  // An open form holds the listener as it was, and saving it would undo this.
-  if (refused === null && editing.value?.id === id) closeForm()
-  return refused
-}
+const userSharing = useListenerSharing({
+  entries,
+  rows: () => rows.value,
+  reload: reloadAll,
+  applied(id, res) {
+    if (res.result) status.value = res
+    // An open form holds the listener as it was, and saving it would undo this.
+    if (editing.value?.id === id) closeForm()
+  },
+})
+const applySharing = userSharing.apply
+const usersItem = computed(() => items.value.find((i) => i.key === userSharing.of.value) ?? null)
 async function makeUser(key: string): Promise<string | null> {
   const item = clientsOf.value
   if (!item) return null
@@ -470,11 +461,9 @@ const showList = computed(() => desk.value || !editing.value)
     <ListenerUsersDialog
       :open="!!usersItem"
       :item="usersItem"
-      :offer-grace="canSetReloadGrace(rows)"
-      :offer-paths="session.features.includes('user-paths')"
-      :used-ports="rangesInUse(rows, usersItem?.key)"
+      v-bind="userSharing.offers.value"
       :apply="applySharing"
-      @close="usersOf = null"
+      @close="userSharing.of.value = null"
     />
 
     <ShareDialog
@@ -484,6 +473,7 @@ const showList = computed(() => desk.value || !editing.value)
       :client="shareClient"
       :name="sharing?.label ?? ''"
       :self-signed="mayBeSelfSigned(sharing?.row.entry ?? null, rows)"
+      :own-note="hasUsers && !shareClient && sharing?.row.source === 'panel' && !!sharedBy(sharing.row.entry)"
       @close="closeShare"
     />
 

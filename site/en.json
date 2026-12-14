@@ -36,7 +36,7 @@
   "users.ws": "One port, and a secret path per person",
   "users.restName": "Everything else",
   "users.rest": "A port and a password per person",
-  "users.alt": "The Users page: five people with their traffic, quotas, last days and buttons for their links",
+  "users.alt": "The Users page: five people with their traffic, quotas, last days and a button to send each their access",
   "lock.title": "No change goes live until shoes accepts it",
   "lock.body": "A signal box won’t clear a signal until the route beyond it is safe. Here, shoes itself does the checking.",
   "lock.review": "Review",

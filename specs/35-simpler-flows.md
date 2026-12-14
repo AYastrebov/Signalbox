@@ -1,6 +1,6 @@
 # Spec 35 — Shorter paths to a listener and to access
 
-**Status:** stages 1 and 2 built; stage 3 not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+**Status:** built, in three stages (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
 
 "Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
 
@@ -111,35 +111,42 @@ Other changes keep "Applied revision N. shoes confirmed it.", and so does a new 
 
 ### Sharing from the Users page
 
-The Users page gets a line above the list, **Shared listeners**: each shared listener by name, opening the dialog that manages its sharing, and **Share a listener…**, which lists the listeners that can be shared and opens the same dialog the Listeners page does. With nothing shared, that list is the page's empty state, in place of the directions to another page.
+The Users page has a line above the list, **Shared listeners**: each shared listener by name, opening the dialog that manages its sharing, and **Share a listener…**, which lists the listeners that can be shared (name and protocol) and opens the same dialog the Listeners page does. With nothing shared, that list is the page's start, in place of the directions to another page; with no listener to share, it says so and links to Listeners.
 
-The sharing logic moves out of `ListenersView` into a composable both pages use. Without `forms-listeners` the line shows the names only.
+The sharing logic is `composables/useListenerSharing.ts`, which both pages use. Without `forms-listeners` the line shows the names only, and the page doesn't read the entries.
+
+Focus: after sharing, the button that opened the dialog is gone, so focus goes to **Share a listener…**, or to the line's heading when nothing is left to share. Cancelled, the list stays open and focus returns to the listener asked about.
 
 ### The sharing dialog
 
-One sentence, one warning when it applies, one button:
+One sentence, one warning when it applies, the ports to open, one button:
 
-- "Everyone on the Users page gets a link of their own to **hy2**. You can turn one person off, or end their access on a day, without affecting the others."
-- When the listener's own credential stops working while shared: "The links you've given out for it stop working."
+- "Everyone on the Users page gets their own link to this listener. You can turn one person off, or end their access on a day, without affecting the others." (a config, for WireGuard and AmneziaWG)
+- When the listener's own credential stops working while shared: "The links you've already given out for it stop working."
+- When each user gets a port: "Each person gets a port from 20000–20099. Open them for TCP in the server's firewall." This one stays in view, since a closed firewall is why a first link fails.
 - **Share**.
 
-Everything else moves under **More options**, closed, with the defaults there are today: how users connect (a path each where the listener can, otherwise a port each), the port range, making its clients users, keeping connections for a day. A port range that's invalid or taken opens it.
+Everything else is under **More options**, closed, with the defaults there were: how users connect (a path each where the listener can, otherwise a port each), the port range, the note about QUIC, making its clients users, keeping connections for a day. A range that can't be sent opens it, and so does a refusal from the hub when users get ports.
 
-Target: 60 words or fewer before More options, in English.
+Target: 60 words or fewer before More options, in English. *Measured: 53 for a listener whose users get ports, the longest case (42 in Russian).*
 
 ### One button per user
 
-A user's row has one tinted button, **Send access**, however many listeners are shared. It opens a dialog for that person:
+A user's row has one tinted button, **Send access**, however many listeners are shared. It opens the dialog that shows one listener's QR code and link or config, with the person's listeners as a row of buttons above the server address when there are several:
 
-- each listener they can use, by name and kind, with its QR code and its link or config, as `ShareDialog` shows one today;
-- with one listener, it's open at once; with several, the first is open and the others are closed rows;
-- a listener that isn't running, or a user who is disabled, says so in place of the code.
+- it opens on the first of their listeners that runs; the others are one click away, and the address typed is kept between them;
+- a listener that isn't running is listed as "(not running)" and can't be chosen;
+- with one listener there is nothing to switch, and the dialog is as it was.
+
+The button is unavailable for a disabled user and when none of their listeners runs, as the per-listener buttons were.
 
 After **Add user**, this dialog opens for the new person, whatever the number of listeners.
 
+This is the dialog `ShareDialog` already was, with `choices`, not a new `AccessDialog`: one address field serves every listener, where a dialog of several codes would ask for it in each.
+
 ### The single link says what it is
 
-**Show link and QR code…** on a listener's row stays, for a server only its owner uses. With users on, its dialog adds one line: "This is the listener's own password: everyone who has it connects as the same client. To give people access you can take back, share the listener with users."
+**Show link and QR code…** on a listener's row stays, for a server only its owner uses. With users on, and for a listener that can be shared, its dialog adds one line: "This is the listener's own password: everyone who has it connects as the same client. To give people access you can take back, share the listener with users."
 
 ## Stages
 
@@ -161,11 +168,11 @@ Each ships on its own and none needs a release of the hub.
 - [x] On the entries pages the review shows no YAML until **Show changes** is opened; the Config page's and History's reviews are unchanged. *Measured at 375 px: the review of a new VLESS + Reality listener is 358 px tall and 27 words (336 px in Russian), with no scrolling.*
 - [x] The summary of a changed entry never shows a secret's value.
 - [x] After a new listener applies, its link and QR code are one click from the status line.
-- [ ] A listener can be shared with users without leaving the Users page.
-- [ ] The sharing dialog is 60 words or fewer before More options, and shares with one click when the defaults are right.
-- [ ] A user's row has one access button with one, two or five shared listeners.
-- [ ] Everything works at 375 px in English and Russian, with 44 px targets, by keyboard, and with a screen reader's names for the new disclosures and dialogs.
-- [ ] `docs/guide.md`, the README's screenshots and the frontend skill's references describe the new flows.
+- [x] A listener can be shared with users without leaving the Users page.
+- [x] The sharing dialog is 60 words or fewer before More options, and shares with one click when the defaults are right. *Measured: 53 words.*
+- [x] A user's row has one access button with one, two or five shared listeners.
+- [ ] Everything works at 375 px in English and Russian, with 44 px targets, by keyboard, and with a screen reader's names for the new disclosures and dialogs. *Checked in a browser at 375 px in both languages (360 px for the status line): targets, no sideways scroll, where focus goes. Not yet: a pass with a screen reader.*
+- [x] `docs/guide.md`, the README's screenshots and the frontend skill's references describe the new flows.
 
 ## Implementation steps
 
@@ -187,9 +194,9 @@ Each ships on its own and none needs a release of the hub.
 ### Stage 3
 
 1. `composables/useListenerSharing.ts` from `ListenersView`'s `applySharing` and what it needs; both pages use it.
-2. `UsersView.vue`: the **Shared listeners** line and the empty state. `ListenerUsersDialog.vue`: the short text and **More options**.
-3. `components/users/AccessDialog.vue` on `ShareDialog`'s body; `UserRow.vue`: one button; it opens after **Add user**.
-4. `ShareDialog.vue`: the line about the listener's own password.
+2. `UsersView.vue`: the **Shared listeners** line and the start. `ListenerUsersDialog.vue`: the short text and **More options**.
+3. `ShareDialog.vue`: `choices` and `choose`, a user's listeners to switch between; `UserRow.vue`: one button; it opens after **Add user**.
+4. `ShareDialog.vue`: the line about the listener's own password (`ownNote`).
 5. `docs/guide.md`, the screenshots, the skill's references; tests for each.
 
 ## Decisions to make

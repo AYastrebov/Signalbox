@@ -75,7 +75,7 @@ npm install && VITE_MOCK_HUB=true npm run dev
 
 Share a listener, and everyone on the Users page gets access of their own: a client on a WireGuard or AmneziaWG listener, a secret path on a WebSocket one, a port and a password on the rest. You can set the last day of someone's access and a quota per day, week or month, and see how much each person uses.
 
-![The Users page: five people, each with a traffic chart, a quota bar and buttons for their links](docs/images/users.png)
+![The Users page: the shared listeners, and five people, each with a traffic chart, a quota bar and a button for their access](docs/images/users.png)
 
 ### A QR code for every client
 

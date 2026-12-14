@@ -2,18 +2,21 @@
 // Shares a listener with users, or stops (specs/31-users.md). A WireGuard listener's clients can
 // become users and keep the configs they have; of any other, each user has a copy on one of the
 // ports given here, or a path of its WebSocket. Applied at once: there is no text to review, only a mark on the listener.
-import { computed, shallowRef } from 'vue'
+// To share, it says what happens and what stops, and keeps the choices with defaults under More
+// options (specs/35-simpler-flows.md): a port range the hub can't take opens them.
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModal } from '../../composables/useModal'
 import { freeUserPorts, hasPaths, isQuic, readPorts, sharedBy, takesPaths } from '../../forms/user-sharing'
 import { peerKeys } from '../../forms/wireguard-clients'
+import type { SharingItem } from '../../composables/useListenerSharing'
 import type { Sharing } from '../../types/hub'
-import type { ListenerItem } from './ListenerRow.vue'
+import MoreOptions from '../forms/MoreOptions.vue'
 import UserPortsFields from './UserPortsFields.vue'
 
 const props = defineProps<{
   open: boolean
-  item: ListenerItem | null
+  item: SharingItem | null
   /** Sharing can set the reload grace: nobody did. */
   offerGrace: boolean
   /** The hub can give each user a path (`user-paths`). */
@@ -21,7 +24,9 @@ const props = defineProps<{
   /** The ports every other listener holds. */
   usedPorts: Array<[number, number]>
   /** Says what went wrong, or null. */
-  apply: (item: ListenerItem, sharing: Sharing) => Promise<string | null>
+  apply: (item: SharingItem, sharing: Sharing) => Promise<string | null>
+  /** Opened on the Users page: no link to it. */
+  here?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -33,6 +38,7 @@ const grace = shallowRef(true)
 const first = shallowRef<string | number>('')
 const last = shallowRef<string | number>('')
 const stopping = shallowRef(false)
+const more = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef<string | null>(null)
 
@@ -67,6 +73,7 @@ useModal(
       first.value = range.first
       last.value = range.last
       stopping.value = false
+      more.value = false
       error.value = null
     },
     opened: () => heading.value?.focus(),
@@ -82,8 +89,21 @@ async function run(sharing: Sharing) {
   busy.value = false
   if (props.item?.key !== item.key) return
   if (refused === null) emit('close')
-  else error.value = refused
+  else {
+    error.value = refused
+    // What the hub refuses is most often the ports, which are under More options.
+    if (users.value === undefined && copies.value) more.value = true
+  }
 }
+/** A range that can't be sent is never hidden. */
+watch(
+  () => props.open && users.value === undefined && copies.value && !ports.value,
+  (bad) => {
+    if (bad) more.value = true
+  },
+)
+/** Whether there is anything to choose. */
+const hasMore = computed(() => canPath.value || copies.value || clients.value.length > 0 || props.offerGrace)
 const share = () => {
   const reload_grace = props.offerGrace && grace.value
   if (paths.value) return run({ shared: true, reload_grace })
@@ -103,36 +123,41 @@ const stop = () => run({ shared: false })
       <h2 id="listener-users-title" ref="heading" class="lu-title" tabindex="-1">{{ users === undefined ? t('listeners.users.shareTitle', { name }) : t('listeners.users.title', { name }) }}</h2>
 
       <form v-if="users === undefined" class="lu-part" @submit.prevent="share">
-        <p class="lu-text">{{ canPath ? t('listeners.users.aboutLinks') : copies ? t('listeners.users.aboutCopies') : t('listeners.users.about') }}</p>
-        <fieldset v-if="canPath" class="lu-ways">
-          <legend class="lu-legend">{{ t('listeners.users.way') }}</legend>
-          <label v-for="w in (['path', 'port'] as const)" :key="w" class="lu-check">
-            <input v-model="way" type="radio" name="lu-way" :value="w" :data-test="`lu-way-${w}`" />
-            <span>
-              {{ t(`listeners.users.ways.${w}`) }}
-              <small class="lu-help">{{ t(`listeners.users.ways.${w}Help`) }}</small>
-            </span>
-          </label>
-        </fieldset>
-        <p v-if="links" class="lu-warn" data-test="lu-own">{{ paths ? t('listeners.users.ownPathStops') : t('listeners.users.ownStops') }}</p>
-        <template v-if="copies">
-          <UserPortsFields v-model:first="first" v-model:last="last" :udp="quic" />
-          <p v-if="quic" class="lu-text" data-test="lu-quic">{{ t('listeners.users.quic') }}</p>
-        </template>
-        <label v-if="clients.length" class="lu-check">
-          <input v-model="convert" type="checkbox" data-test="lu-convert" />
-          <span>
-            {{ t('listeners.users.convert', { n: clients.length }, clients.length) }}
-            <small class="lu-help">{{ t('listeners.users.convertHelp') }}</small>
-          </span>
-        </label>
-        <label v-if="offerGrace" class="lu-check">
-          <input v-model="grace" type="checkbox" data-test="lu-grace" />
-          <span>
-            {{ t('listeners.users.grace') }}
-            <small class="lu-help">{{ t('listeners.users.graceHelp') }}</small>
-          </span>
-        </label>
+        <p class="lu-text" data-test="lu-about">{{ links ? t('listeners.users.aboutLinks') : t('listeners.users.about') }}</p>
+        <p v-if="links" class="lu-warn" data-test="lu-own">{{ t('listeners.users.ownStops') }}</p>
+        <p v-if="copies && ports" class="lu-text" data-test="lu-ports-line">{{ t('listeners.users.portsLine', { first: ports.first, last: ports.last, protocol: quic ? 'UDP' : 'TCP' }) }}</p>
+        <MoreOptions v-if="hasMore" v-model:open="more" :label="t('listeners.users.more')" data-test="lu-more">
+          <div class="lu-part">
+            <fieldset v-if="canPath" class="lu-ways">
+              <legend class="lu-legend">{{ t('listeners.users.way') }}</legend>
+              <label v-for="w in (['path', 'port'] as const)" :key="w" class="lu-check">
+                <input v-model="way" type="radio" name="lu-way" :value="w" :data-test="`lu-way-${w}`" />
+                <span>
+                  {{ t(`listeners.users.ways.${w}`) }}
+                  <small class="lu-help">{{ t(`listeners.users.ways.${w}Help`) }}</small>
+                </span>
+              </label>
+            </fieldset>
+            <template v-if="copies">
+              <UserPortsFields v-model:first="first" v-model:last="last" :udp="quic" />
+              <p v-if="quic" class="lu-text" data-test="lu-quic">{{ t('listeners.users.quic') }}</p>
+            </template>
+            <label v-if="clients.length" class="lu-check">
+              <input v-model="convert" type="checkbox" data-test="lu-convert" />
+              <span>
+                {{ t('listeners.users.convert', { n: clients.length }, clients.length) }}
+                <small class="lu-help">{{ t('listeners.users.convertHelp') }}</small>
+              </span>
+            </label>
+            <label v-if="offerGrace" class="lu-check">
+              <input v-model="grace" type="checkbox" data-test="lu-grace" />
+              <span>
+                {{ t('listeners.users.grace') }}
+                <small class="lu-help">{{ t('listeners.users.graceHelp') }}</small>
+              </span>
+            </label>
+          </div>
+        </MoreOptions>
         <p v-if="error" class="lu-error" role="alert" data-test="lu-error">{{ error }}</p>
         <div class="lu-actions">
           <button type="button" class="ui-btn" @click="emit('close')">{{ t('listeners.users.cancel') }}</button>
@@ -143,7 +168,7 @@ const stop = () => run({ shared: false })
       <div v-else class="lu-part">
         <p class="lu-text">{{ users ? t('listeners.users.has', { n: users }, users) : t('listeners.users.hasNone') }}</p>
         <p v-if="paths" class="lu-text" data-test="lu-paths">{{ t('listeners.users.hasPaths') }}</p>
-        <p><RouterLink class="ui-btn ui-btn--tinted" :to="{ name: 'users' }">{{ t('listeners.users.open') }}</RouterLink></p>
+        <p v-if="!here"><RouterLink class="ui-btn ui-btn--tinted" :to="{ name: 'users' }">{{ t('listeners.users.open') }}</RouterLink></p>
         <div v-if="clients.length" class="lu-more">
           <p class="lu-text">{{ t('listeners.users.ownClients', { n: clients.length }, clients.length) }}</p>
           <button type="button" class="ui-btn ui-btn--small" :aria-disabled="busy" data-test="lu-convert-all" @click="convertAll">{{ t('listeners.users.convertAll', clients.length) }}</button>

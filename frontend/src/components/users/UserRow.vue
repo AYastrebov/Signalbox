@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// One user in the list: their state, the last day of access, the quota, the note, their config or link for each
-// shared listener, and what can be done with them.
+// One user in the list: their state, the last day of access, the quota, the note, one button for
+// their configs and links (specs/35-simpler-flows.md: one, however many listeners are shared),
+// and what can be done with them.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
@@ -27,7 +28,7 @@ const props = defineProps<{
   selecting: boolean
 }>()
 const selected = defineModel<boolean>('selected', { required: true })
-const emit = defineEmits<{ action: [UserAction]; show: [listener: number]; usage: [] }>()
+const emit = defineEmits<{ action: [UserAction]; show: []; usage: [] }>()
 const { t, locale } = useI18n()
 const settings = useSettingsStore()
 
@@ -45,19 +46,10 @@ const ends = computed(() => {
   return props.user.disabled === 'expired' ? t('users.ended', { day }) : t('users.until', { day })
 })
 const state = computed(() => t({ expired: 'users.expired', quota: 'users.overQuota', admin: 'users.disabled' }[props.user.disabled ?? 'admin']))
-/** Their configs (WireGuard) and links: none to show without a private key. */
-const shown = computed(() => {
+/** Their configs (WireGuard) and links: none to show without a private key, none that works while they or every listener is off. */
+const access = computed(() => {
   const there = props.user.listeners.filter((l) => l.has_config)
-  return there.map((l) => {
-    const names = { listener: l.name ?? `#${l.id}`, name: props.user.name }
-    const what = l.public_key ? 'config' : 'link'
-    return {
-      id: l.id,
-      off: !props.user.enabled || !props.running.has(l.id),
-      label: t(`users.actions.${what}${there.length > 1 ? 'On' : ''}`, names),
-      named: t(`users.actions.${what}${there.length > 1 ? 'On' : ''}Named`, names),
-    }
-  })
+  return there.length ? { off: !props.user.enabled || !there.some((l) => props.running.has(l.id)) } : null
 })
 /** Where they may connect, when that isn't everywhere. */
 const narrowed = computed(() => {
@@ -103,16 +95,15 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
     <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
     <div v-if="!selecting" class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
       <button
-        v-for="c in shown"
-        :key="c.id"
+        v-if="access"
         type="button"
         class="ui-btn ui-btn--small ui-btn--tinted"
-        :disabled="busy || c.off"
-        :aria-label="c.named"
+        :disabled="busy || access.off"
+        :aria-label="t('users.actions.accessNamed', { name: user.name })"
         data-test="user-show"
-        @click="emit('show', c.id)"
+        @click="emit('show')"
       >
-        {{ c.label }}
+        {{ t('users.actions.access') }}
       </button>
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('users.actions.editNamed', { name: user.name })" data-test="user-edit" @click="emit('action', 'edit')">
         {{ t('users.actions.edit') }}

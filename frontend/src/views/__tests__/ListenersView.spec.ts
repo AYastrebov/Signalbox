@@ -768,6 +768,8 @@ describe('ListenersView: apply results', () => {
     await vi.dynamicImportSettled()
     await settle()
     expect(w.get('.share-dialog #share-title').text()).toBe('Link and QR code for socks5')
+    // With users on, the single link says what it is (spec 35).
+    expect(w.get('.share-dialog [data-test="share-own"]').text()).toContain("This is the listener's own password")
     await w.get('.share-dialog [data-test="share-close"]').trigger('click')
     await settle()
 
@@ -862,6 +864,8 @@ describe('ListenersView: share', () => {
     const w = await mountView(FEATURES)
     await openShare(w, 'a')
     expect(dialog(w).get('#share-title').text()).toBe('Link and QR code for a')
+    // No users on this hub: nothing to say about them.
+    expect(w.find('[data-test="share-own"]').exists()).toBe(false)
     // jsdom's page is on localhost: no address to start from, and no request yet.
     expect((dialog(w).get('[data-test="share-host"]').element as HTMLInputElement).value).toBe('')
     expect(dialog(w).find('[data-test="share-need-host"]').exists()).toBe(true)
@@ -1398,8 +1402,15 @@ describe('A listener whose users have copies of it (spec 31)', () => {
     frame.value = { connections: [{ metadata: { inboundName: 'a' } }, { metadata: { inboundName: 'b' } }] }
     const w = await mountView(WITH_USERS)
     await openUsers(w, 'a')
-    expect(dialog(w).text()).toContain('a copy of this listener')
-    expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('stops running')
+    // Short (spec 35): what users get, what stops, the ports to open, and the choices folded away.
+    expect(dialog(w).get('[data-test="lu-about"]').text()).toContain('their own link to this listener')
+    expect(dialog(w).get('[data-test="lu-own"]').text()).toBe("The links you've already given out for it stop working.")
+    expect(dialog(w).get('[data-test="lu-ports-line"]').text()).toBe("Each person gets a port from 20000–20099. Open them for TCP in the server's firewall.")
+    const more = () => (dialog(w).get('[data-test="lu-more"]').element as HTMLDetailsElement).open
+    expect(more()).toBe(false)
+    const before = dialog(w).get('form').element.cloneNode(true) as HTMLElement
+    before.querySelector('[data-test="lu-more"] .more-body')?.remove()
+    expect(before.textContent!.trim().split(/\s+/).length).toBeLessThanOrEqual(60)
     expect(dialog(w).find('[data-test="lu-quic"]').exists()).toBe(false)
     expect(dialog(w).find('[data-test="lu-convert"]').exists()).toBe(false)
     // Its own port is among the first hundred, but won't be in use.
@@ -1411,6 +1422,9 @@ describe('A listener whose users have copies of it (spec 31)', () => {
       await chunks()
     }
     await dialog(w).get('[data-test="lu-last"]').setValue('1')
+    // A range that can't be sent opens them, and the line that named the ports goes.
+    expect(more()).toBe(true)
+    expect(dialog(w).find('[data-test="lu-ports-line"]').exists()).toBe(false)
     expect(dialog(w).get('[data-test="lu-ports-help"]').text()).toContain('the lower one first')
     expect(dialog(w).get('[data-test="lu-share"]').attributes('aria-disabled')).toBe('true')
     await share()
@@ -1470,10 +1484,12 @@ describe('A listener whose users have copies of it (spec 31)', () => {
       const w = await mountView(PATHS)
       await openUsers(w, 'cdn')
       expect((dialog(w).get('[data-test="lu-way-path"]').element as HTMLInputElement).checked).toBe(true)
-      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('own path and password')
+      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('stop working')
       expect(dialog(w).find('[data-test="lu-first"]').exists()).toBe(false)
+      expect(dialog(w).find('[data-test="lu-ports-line"]').exists()).toBe(false)
       await dialog(w).get('[data-test="lu-way-port"]').setValue()
-      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('listener itself stops')
+      expect(dialog(w).get('[data-test="lu-own"]').text()).toContain('stop working')
+      expect(dialog(w).get('[data-test="lu-ports-line"]').text()).toContain('Each person gets a port')
       expect(dialog(w).find('[data-test="lu-first"]').exists()).toBe(true)
       await dialog(w).get('[data-test="lu-way-path"]').setValue()
       await share(w)
