@@ -14,12 +14,9 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | API and MCP | API tokens, an OpenAPI document, and an MCP server for AI agents | [30](specs/30-panel-api.md), [34](specs/34-mcp-code-mode.md) |
 | AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
+| Shorter flows | A start dialog with four recommended presets and a short form for each, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
 
 ## Next
-
-### Shorter paths to a listener and to access · [35](specs/35-simpler-flows.md)
-
-The two jobs every operator does first, made short: a start dialog with four recommended presets, a preset form that asks only what the operator has to decide, a review that says what changes in words, and the link or QR code right after. Then access: sharing a listener from the Users page, and one button per person for their links.
 
 ### Sharing · spec to write
 
