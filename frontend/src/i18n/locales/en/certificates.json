@@ -1,7 +1,7 @@
 {
   "certificates": {
     "title": "Certificates",
-    "subtitle": "Certificate sources give TLS and QUIC listeners their certificates: files on disk or ACME. PEMs are named certificates and keys. From the panel, the YAML editor and main.yaml.",
+    "subtitle": "Certificates for TLS and QUIC listeners: files on disk, or issued over ACME.",
     "noun": {
       "source": "certificate source",
       "pem": "PEM"

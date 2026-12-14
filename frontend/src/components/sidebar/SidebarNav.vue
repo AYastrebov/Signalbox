@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BrandMark from '../common/BrandMark.vue'
+import NavIcon from './NavIcon.vue'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
@@ -30,6 +31,8 @@ const badgeTitle = computed(() =>
   health.value === 'error' && streamError.value ? streamError.value : undefined,
 )
 
+type Group = 'activity' | 'advanced'
+
 interface NavItem {
   to: { name: string }
   label: string
@@ -37,55 +40,100 @@ interface NavItem {
   match: readonly string[]
   /** Hub feature that must be on offer for the item to show. */
   feature?: string
-  /** The nav group it belongs to: a headed run on the desk, one folded item on phones. */
-  group?: 'configure'
+  /** The headed run it belongs to in the hub's sidebar. Direct mode has one flat list. */
+  group?: Group
   /** On phones it moves into the More menu, with the footer's controls. */
   more?: true
 }
 
+// By job: what the operator does most comes first (see what runs, add a listener, give people
+// access), then the live views, then the pages that shape shoes' config in detail.
 const allNavItems: readonly NavItem[] = [
   { to: { name: 'dashboard' }, label: 'nav.dashboard', icon: 'grid', match: ['dashboard'] },
-  { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'] },
-  { to: { name: 'proxies' }, label: 'nav.proxies', icon: 'proxies', match: ['proxies'] },
-  { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'] },
-  { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'] },
-  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
-  { to: { name: 'users' }, label: 'nav.users', icon: 'users', match: ['users'], feature: 'users', group: 'configure' },
-  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
-  { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
-  { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'configure' },
-  { to: { name: 'global' }, label: 'nav.global', icon: 'global', match: ['global'], feature: 'forms-global', group: 'configure' },
-  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
+  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners' },
+  { to: { name: 'users' }, label: 'nav.users', icon: 'users', match: ['users'], feature: 'users' },
+  { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'], group: 'activity' },
+  { to: { name: 'proxies' }, label: 'nav.proxies', icon: 'proxies', match: ['proxies'], group: 'activity' },
+  { to: { name: 'rules' }, label: 'nav.rules', icon: 'rules', match: ['rules'], group: 'activity' },
+  { to: { name: 'logs' }, label: 'nav.logs', icon: 'logs', match: ['logs'], group: 'activity' },
+  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'advanced' },
+  { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'advanced' },
+  { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'advanced' },
+  { to: { name: 'global' }, label: 'nav.global', icon: 'global', match: ['global'], feature: 'forms-global', group: 'advanced' },
+  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'advanced' },
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
 
 const navItems = computed(() =>
-  allNavItems.filter((item) => !item.feature || (hub && session.features.includes(item.feature))),
+  allNavItems
+    .filter((item) => !item.feature || (hub && session.features.includes(item.feature)))
+    .map((item, i) => ({ item: hub ? item : { ...item, group: undefined }, i })),
 )
-
-// The top bar (≤ 768 px) has room for about seven 44 px items beside the mark, so there a
-// group folds into one item that opens its pages, and Settings, the theme and sign-out
-// (or lock) share a More menu.
-const phone = useMediaQuery('(max-width: 768px)')
-
-/** Runs of items: a group's items sit in one labelled `role="group"` box. */
-const sections = computed(() => {
-  const out: { key: string; group?: string; items: { item: NavItem; i: number }[] }[] = []
-  navItems.value.forEach((item, i) => {
-    if (phone.value && item.more) return
-    const last = out[out.length - 1]
-    if (last && last.group === item.group) last.items.push({ item, i })
-    else out.push({ key: item.group ?? `items-${i}`, group: item.group, items: [{ item, i }] })
-  })
-  return out
-})
+type Entry = (typeof navItems.value)[number]
 
 const activeIndex = computed(() => {
   const name = route.name?.toString() ?? ''
-  return navItems.value.findIndex((item) => item.match.includes(name))
+  return navItems.value.findIndex(({ item }) => item.match.includes(name))
 })
-const activeItem = computed(() => navItems.value[activeIndex.value])
-const moreItems = computed(() => navItems.value.map((item, i) => ({ item, i })).filter(({ item }) => item.more))
+const activeItem = computed(() => navItems.value[activeIndex.value]?.item)
+const inGroup = (group: Group) => navItems.value.filter(({ item }) => item.group === group)
+
+// The top bar (≤ 768 px). With Listeners or Users beside the dashboard, the live views fold
+// into one Activity item, so the bar holds five items and has room for their names. Without
+// them (direct mode, an older hub) the views stay in the bar as icons. The Advanced pages,
+// Settings, the theme and sign-out (or lock) share the More menu.
+const phone = useMediaQuery('(max-width: 768px)')
+const folded = computed(
+  () => phone.value && inGroup('activity').length > 0 && navItems.value.filter(({ item }) => !item.group && !item.more).length > 1,
+)
+
+interface Section {
+  key: string
+  group?: Group
+  /** `menu`: one bar item that opens its pages. `toggle`: a heading that shows and hides them. */
+  kind: 'plain' | 'heading' | 'menu' | 'toggle'
+  items: Entry[]
+}
+
+const sections = computed(() => {
+  const out: Section[] = []
+  for (const entry of navItems.value) {
+    const { group, more } = entry.item
+    if (phone.value && (more || group === 'advanced')) continue
+    const kind = !group || (phone.value && !folded.value) ? 'plain' : phone.value ? 'menu' : group === 'advanced' ? 'toggle' : 'heading'
+    const last = out[out.length - 1]
+    if (last && last.kind === kind && last.group === group) last.items.push(entry)
+    else out.push({ key: group ?? `items-${entry.i}`, group, kind, items: [entry] })
+  }
+  return out
+})
+
+/** In the phone's More menu: Settings, then the Advanced pages under their heading. */
+const moreItems = computed(() => navItems.value.filter(({ item }) => item.more))
+const moreAdvanced = computed(() => (phone.value ? inGroup('advanced') : []))
+const moreActive = computed(() => !!activeItem.value?.more || activeItem.value?.group === 'advanced')
+
+// ── The sidebar's Advanced group: closed until asked for, or until a page inside it is open ──
+const ADVANCED_KEY = 'shoes-panel:nav-advanced'
+function stored(): boolean {
+  try {
+    return localStorage.getItem(ADVANCED_KEY) === 'open'
+  } catch {
+    return false
+  }
+}
+const advancedOpen = shallowRef(stored() || activeItem.value?.group === 'advanced')
+watch(activeItem, (item) => {
+  if (item?.group === 'advanced') advancedOpen.value = true
+})
+function toggleAdvanced() {
+  advancedOpen.value = !advancedOpen.value
+  try {
+    localStorage.setItem(ADVANCED_KEY, advancedOpen.value ? 'open' : 'closed')
+  } catch {
+    // Private mode: it stays for this visit.
+  }
+}
 
 // ── Phone menus: one open at a time; Escape, a tap outside, leaving it or navigating closes it ──
 const openMenu = shallowRef<string | null>(null)
@@ -153,7 +201,7 @@ const themeLabel = computed(() => {
 </script>
 
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" :class="{ labelled: folded }">
     <div class="sidebar-header">
       <div class="logo-mark">
         <BrandMark />
@@ -165,116 +213,106 @@ const themeLabel = computed(() => {
     </div>
 
     <nav class="sidebar-nav">
-      <div
-        v-for="s in sections"
-        :key="s.key"
-        :class="s.group ? (phone ? 'nav-menu' : 'nav-group-box') : 'nav-section'"
-        @keydown.esc="s.group && openMenu === s.group && closeMenu(true)"
-        @focusout="s.group && phone && onMenuFocusOut($event)"
-      >
-        <button
-          v-if="s.group && phone"
-          :id="menuButtonId(s.group)"
-          type="button"
-          class="nav-item nav-menu-button"
-          :class="{ active: activeItem?.group === s.group }"
-          :aria-expanded="openMenu === s.group"
-          :aria-controls="menuId(s.group)"
-          :aria-label="menuLabel(t(`nav.${s.group}`), activeItem?.group === s.group)"
-          :data-test="`nav-menu-${s.group}`"
-          @click="toggleMenu(s.group)"
-        >
-          <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M2 4.5h3.2M8.8 4.5H16M2 9h8.2M13.8 9H16M2 13.5h2.2M7.8 13.5H16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <circle cx="7" cy="4.5" r="1.8" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="12" cy="9" r="1.8" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="6" cy="13.5" r="1.8" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
-        </button>
-        <div
-          v-show="!s.group || !phone || openMenu === s.group"
-          :id="s.group && phone ? menuId(s.group) : undefined"
-          :class="s.group ? (phone ? 'nav-menu-panel' : 'nav-group-items') : 'nav-section'"
-          :role="s.group ? 'group' : undefined"
-          :aria-labelledby="s.group ? `nav-group-${s.group}` : undefined"
-        >
-        <p v-if="s.group" :id="`nav-group-${s.group}`" class="nav-group">{{ t(`nav.${s.group}`) }}</p>
-        <RouterLink
-          v-for="{ item, i } in s.items"
-          :key="item.label"
-          :to="item.to"
-          class="nav-item"
-          :class="{ active: activeIndex === i }"
-          :aria-label="t(item.label)"
-        >
-          <svg aria-hidden="true" v-if="item.icon === 'grid'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <rect x="1" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-            <rect x="10.5" y="1" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-            <rect x="1" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-            <rect x="10.5" y="10.5" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'connections'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M2 5h9.5M2 5l2.5-2.5M2 5l2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M16 13H6.5M16 13l-2.5-2.5M16 13l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M11.5 5c1.5 0 2 1 2 2v1M6.5 13c-1.5 0-2-1-2-2v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'proxies'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="3.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="14.5" cy="3.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="14.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="14.5" cy="14.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M5.5 9h7M5.2 8l7.4-3.6M5.2 10l7.4 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'rules'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M2 4h3M2 9h3M2 14h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M8 4h8M8 9h6M8 14h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'logs'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <rect x="1.5" y="2" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M4.5 6.5l2 1.75-2 1.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M8.5 10.5h5M4.5 13h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'listeners'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="4" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M6.5 9H16M12.5 5.5L16 9l-3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'users'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="7" cy="6" r="2.75" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M2 15c0-2.75 2.25-4.5 5-4.5s5 1.75 5 4.5M12 3.5a2.75 2.75 0 010 5M13.5 11c1.6.7 2.5 2.1 2.5 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'exits'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M2 9h8.5M7 5.5L10.5 9 7 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="14" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'routing'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="3.5" cy="9" r="1.75" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M5.25 9H8c1.5 0 2-4.5 4-4.5h3M8 9c1.5 0 2 4.5 4 4.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'certificates'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <rect x="2" y="3" width="14" height="9.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M5 6.5h5M5 9h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <circle cx="12.5" cy="11.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M11.5 13.3V16l1-0.7 1 0.7v-2.7" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'global'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M3 4.5h1.4M7.6 4.5H15M3 9h6.9M13.1 9H15M3 13.5h3.4M9.6 13.5H15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <circle cx="6" cy="4.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="11.5" cy="9" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="8" cy="13.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'config'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <path d="M5.5 5L2 9l3.5 4M12.5 5L16 9l-3.5 4M10.5 3.5l-3 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <svg aria-hidden="true" v-else-if="item.icon === 'settings'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <span class="nav-label">{{ t(item.label) }}</span>
-          <span v-if="activeIndex === i" class="nav-indicator" />
-        </RouterLink>
+      <template v-for="s in sections" :key="s.key">
+        <div v-if="s.kind === 'plain'" class="nav-section">
+          <RouterLink
+            v-for="{ item, i } in s.items"
+            :key="item.label"
+            :to="item.to"
+            class="nav-item"
+            :class="{ active: activeIndex === i }"
+            :aria-label="t(item.label)"
+          >
+            <NavIcon :name="item.icon" />
+            <span class="nav-label">{{ t(item.label) }}</span>
+            <span v-if="activeIndex === i" class="nav-indicator" />
+          </RouterLink>
         </div>
-      </div>
+
+        <!-- A group in the sidebar: its heading (a switch, for Advanced) and its pages. -->
+        <div v-else-if="s.kind !== 'menu'" class="nav-group-box">
+          <button
+            v-if="s.kind === 'toggle'"
+            :id="`nav-group-${s.group}`"
+            type="button"
+            class="nav-group nav-group-toggle"
+            :class="{ holds: !advancedOpen && activeItem?.group === s.group }"
+            :aria-expanded="advancedOpen"
+            :aria-controls="`nav-group-${s.group}-items`"
+            :data-test="`nav-group-${s.group}`"
+            @click="toggleAdvanced"
+          >
+            {{ t(`nav.${s.group}`) }}
+            <svg aria-hidden="true" class="nav-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <p v-else :id="`nav-group-${s.group}`" class="nav-group">{{ t(`nav.${s.group}`) }}</p>
+          <div
+            v-show="s.kind !== 'toggle' || advancedOpen"
+            :id="`nav-group-${s.group}-items`"
+            class="nav-group-items"
+            role="group"
+            :aria-labelledby="`nav-group-${s.group}`"
+          >
+            <RouterLink
+              v-for="{ item, i } in s.items"
+              :key="item.label"
+              :to="item.to"
+              class="nav-item"
+              :class="{ active: activeIndex === i }"
+              :aria-label="t(item.label)"
+            >
+              <NavIcon :name="item.icon" />
+              <span class="nav-label">{{ t(item.label) }}</span>
+              <span v-if="activeIndex === i" class="nav-indicator" />
+            </RouterLink>
+          </div>
+        </div>
+
+        <!-- The same group in the phone's bar: one item that opens its pages. -->
+        <div
+          v-else
+          class="nav-menu"
+          @keydown.esc="openMenu === s.group && closeMenu(true)"
+          @focusout="onMenuFocusOut($event)"
+        >
+          <button
+            :id="menuButtonId(s.key)"
+            type="button"
+            class="nav-item nav-menu-button"
+            :class="{ active: activeItem?.group === s.group }"
+            :aria-expanded="openMenu === s.group"
+            :aria-controls="menuId(s.key)"
+            :aria-label="menuLabel(t(`nav.${s.group}`), activeItem?.group === s.group)"
+            :data-test="`nav-menu-${s.group}`"
+            @click="toggleMenu(s.key)"
+          >
+            <NavIcon name="activity" />
+            <span class="nav-label">{{ t(`nav.${s.group}`) }}</span>
+          </button>
+          <div
+            v-show="openMenu === s.group"
+            :id="menuId(s.key)"
+            class="nav-menu-panel"
+            role="group"
+            :aria-labelledby="`nav-group-${s.group}`"
+          >
+            <p :id="`nav-group-${s.group}`" class="nav-group">{{ t(`nav.${s.group}`) }}</p>
+            <RouterLink
+              v-for="{ item, i } in s.items"
+              :key="item.label"
+              :to="item.to"
+              class="nav-item"
+              :class="{ active: activeIndex === i }"
+              :aria-label="t(item.label)"
+            >
+              <NavIcon :name="item.icon" />
+              <span class="nav-label">{{ t(item.label) }}</span>
+            </RouterLink>
+          </div>
+        </div>
+      </template>
     </nav>
 
     <div
@@ -288,18 +326,15 @@ const themeLabel = computed(() => {
         :id="menuButtonId('more')"
         type="button"
         class="nav-item nav-menu-button"
-        :class="{ active: !!activeItem?.more }"
+        :class="{ active: moreActive }"
         :aria-expanded="openMenu === 'more'"
         :aria-controls="menuId('more')"
-        :aria-label="menuLabel(t('nav.more'), !!activeItem?.more)"
+        :aria-label="menuLabel(t('nav.more'), moreActive)"
         data-test="nav-menu-more"
         @click="toggleMenu('more')"
       >
-        <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="3.5" cy="9" r="1.5" fill="currentColor"/>
-          <circle cx="9" cy="9" r="1.5" fill="currentColor"/>
-          <circle cx="14.5" cy="9" r="1.5" fill="currentColor"/>
-        </svg>
+        <NavIcon name="more" />
+        <span class="nav-label">{{ t('nav.more') }}</span>
       </button>
       <div
         v-show="!phone || openMenu === 'more'"
@@ -315,13 +350,22 @@ const themeLabel = computed(() => {
         class="nav-item"
         :class="{ active: activeIndex === i }"
       >
-        <svg aria-hidden="true" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/>
-          <path d="M14.5 9.5a5.5 5.5 0 00-11 0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M9 2v2M9 14v2M2 9h2M14 9h2M4.05 4.05l1.41 1.41M12.54 12.54l1.41 1.41M4.05 13.95l1.41-1.41M12.54 5.46l1.41-1.41" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-        </svg>
+        <NavIcon :name="item.icon" />
         <span class="nav-label">{{ t(item.label) }}</span>
       </RouterLink>
+      <div v-if="moreAdvanced.length" class="nav-more-group" role="group" aria-labelledby="nav-group-advanced">
+        <p id="nav-group-advanced" class="nav-group">{{ t('nav.advanced') }}</p>
+        <RouterLink
+          v-for="{ item, i } in moreAdvanced"
+          :key="item.label"
+          :to="item.to"
+          class="nav-item"
+          :class="{ active: activeIndex === i }"
+        >
+          <NavIcon :name="item.icon" />
+          <span class="nav-label">{{ t(item.label) }}</span>
+        </RouterLink>
+      </div>
       <button v-if="showLock" class="lock-btn" @click="hub ? signOut() : lockPanel()" :title="hub ? t('nav.signOut') : t('nav.lockPanel')">
         <svg aria-hidden="true" class="lock-icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
           <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.3"/>
@@ -461,10 +505,6 @@ const themeLabel = computed(() => {
   background: var(--accent-glow);
 }
 
-.nav-icon {
-  flex-shrink: 0;
-}
-
 /* Plain runs add no box; a group is a column (a row in the phone's top bar) with its heading. */
 .nav-section {
   display: contents;
@@ -490,6 +530,52 @@ const themeLabel = computed(() => {
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+
+/* Advanced's heading is the switch that shows its pages: the same label, as wide as an item. */
+.nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  min-height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-family: var(--font-display);
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.nav-group-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+/* Closed over the page that is open: the heading says where you are. */
+.nav-group-toggle.holds {
+  color: var(--accent);
+}
+
+.nav-chevron {
+  flex-shrink: 0;
+  transition: transform 0.2s;
+}
+
+.nav-group-toggle[aria-expanded='true'] .nav-chevron {
+  transform: rotate(180deg);
+}
+
+.nav-more-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* What follows a group (Settings) stands clear of it, so it doesn't read as its last page. */
+.nav-group-box + .nav-section > .nav-item {
+  margin-top: 12px;
 }
 
 .nav-indicator {
@@ -717,13 +803,23 @@ const themeLabel = computed(() => {
   }
 }
 
-/* As a top bar, the items don't fit with labels at any width up to 768 px
-   (and Russian labels run longer still), so the bar shows icons; each keeps
-   its aria-label, and the page title names the view. The menus' panels
-   show their labels. */
+/* As a top bar. Five items (the hub: three pages, Activity, More) carry their names under
+   the icons. Six views don't fit with names at any width up to 768 px (and Russian runs
+   longer still), so that bar shows icons; each keeps its aria-label, and the page title
+   names the view. The menus' panels show their labels. */
 @media (max-width: 768px) {
-  .sidebar-nav > .nav-section .nav-label {
+  .sidebar:not(.labelled) .sidebar-nav > .nav-section .nav-label,
+  .sidebar:not(.labelled) .nav-menu-button .nav-label {
     display: none;
+  }
+
+  .labelled .sidebar-nav > .nav-section .nav-item,
+  .labelled .nav-menu-button {
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    font-size: 0.7rem;
+    line-height: 1.2;
   }
 
   /* The wordmark stays; the role line would take the nav's room. */
@@ -747,9 +843,9 @@ const themeLabel = computed(() => {
     display: none;
   }
 
-  /* The mark and seven 44 px items (five views, the Configure menu, More)
-     fit a 360 px bar only without gaps; anything narrower scrolls the
-     items (from the first one). */
+  /* The mark and the items fit a 360 px bar only without gaps: six 44 px
+     icons in direct mode, five named items in the hub. Anything narrower
+     scrolls the items (from the first one). */
   .sidebar-header {
     padding: 10px 2px 10px 8px;
   }
@@ -759,14 +855,27 @@ const themeLabel = computed(() => {
     padding: 8px 0;
   }
 
+  /* Russian's five names fit a 360 px bar only this close together. */
+  .labelled .sidebar-nav > .nav-section .nav-item,
+  .labelled .nav-menu-button {
+    padding: 6px 5px;
+  }
+
   .sidebar-footer {
     padding: 8px max(6px, env(safe-area-inset-right, 0px)) 8px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-chevron {
+    transition: none;
   }
 }
 
 /* The buttons' accent ring, not the browser's default. Drawn inside the item: the phone bar's
    items sit edge to edge, and a ring outside would be clipped or touch the next one. */
 .nav-item:focus-visible,
+.nav-group-toggle:focus-visible,
 .lock-btn:focus-visible,
 .theme-toggle:focus-visible {
   outline: 2px solid var(--accent);

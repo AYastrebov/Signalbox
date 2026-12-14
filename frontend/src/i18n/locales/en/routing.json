@@ -1,7 +1,7 @@
 {
   "routing": {
     "title": "Routing",
-    "subtitle": "Rule groups decide where a listener's traffic goes, and rule-set groups hold the lists their rules match; DNS groups resolve names. From the panel, the YAML editor and main.yaml.",
+    "subtitle": "Rules that pick the exit for a listener's traffic, and the DNS that resolves names.",
     "noun": {
       "ruleGroup": "rule group",
       "sourceGroup": "rule-set group",

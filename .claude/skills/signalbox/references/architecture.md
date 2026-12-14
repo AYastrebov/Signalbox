@@ -165,7 +165,8 @@ frontend/src/
 │   └── sidebar/
 │       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button,
 │                                    stream health badge (useStreamHealth); on phones
-│                                    (≤ 768 px) Configure and More menus in the top bar
+│                                    (≤ 768 px) Activity and More menus in the top bar;
+│       └── NavIcon.vue              the nav's 18 px line icons, by name
 │
 └── views/
     ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
@@ -450,13 +451,12 @@ real mode) users with no servers back to `/welcome`.
 ```typescript
 const allNavItems: readonly NavItem[] = [
   { to: { name: 'dashboard' }, label: 'nav.dashboard', icon: 'grid', match: ['dashboard'] },
-  // … connections, proxies, rules, logs
-  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners', group: 'configure' },
-  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'configure' },
-  { to: { name: 'routing' }, label: 'nav.routing', icon: 'routing', match: ['routing'], feature: 'forms-routing', group: 'configure' },
-  { to: { name: 'certificates' }, label: 'nav.certificates', icon: 'certificates', match: ['certificates'], feature: 'forms-certificates', group: 'configure' },
-  { to: { name: 'global' }, label: 'nav.global', icon: 'global', match: ['global'], feature: 'forms-global', group: 'configure' },
-  { to: { name: 'config' }, label: 'nav.config', icon: 'config', match: ['config'], feature: 'config-apply', group: 'configure' },
+  { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners' },
+  { to: { name: 'users' }, label: 'nav.users', icon: 'users', match: ['users'], feature: 'users' },
+  { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'], group: 'activity' },
+  // … proxies, rules, logs (group: 'activity')
+  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'advanced' },
+  // … routing, certificates, global, config (group: 'advanced', each with its feature)
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
 ```
@@ -465,15 +465,25 @@ Add new top-level routes here. Detail routes go in their parent's `match`
 list rather than getting their own nav item. `feature` hides an item unless
 the hub's `/status` lists it (hub mode only).
 
-On the desk a `group` is a headed run in the sidebar (a labelled
-`role="group"`). On phones (`useMediaQuery('(max-width: 768px)')`) the top
-bar shows the mark, the five views, one Configure button for the group and a
-More button holding the `more` items, the theme toggle, sign-out or lock and
-the stream status. Each button is a disclosure (`aria-expanded`,
-`aria-controls`) over a labelled panel; one is open at a time, Escape returns
-focus to the button, and a tap outside, tabbing out or a route change closes
-it. The button holding the current page is active and its `aria-label` names
-the page (`nav.current`). Direct mode has no Configure item.
+In hub mode the list is ordered by job: Dashboard, Listeners and Users, then
+two groups. On the desk a `group` is a headed run in the sidebar (a labelled
+`role="group"`): `activity` (Connections, Proxies, Rules, Logs) under a plain
+heading, and `advanced` (Exits, Routing, Certificates, Global, Config) under a
+heading that is a switch (`aria-expanded`). Advanced starts closed, opens when
+one of its pages is open, and remembers being opened
+(`shoes-panel:nav-advanced` in localStorage). Direct mode drops the groups and
+shows one flat list.
+
+On phones (`useMediaQuery('(max-width: 768px)')`) the hub's top bar shows the
+mark and five named items: Dashboard, Listeners, Users, one Activity button
+for that group, and a More button holding the `more` items, the Advanced
+pages under their heading, the theme toggle, sign-out or lock and the stream
+status. Without Listeners or Users (direct mode, or a hub that doesn't offer
+them) the five views stay in the bar as icons. Each button is a disclosure
+(`aria-expanded`, `aria-controls`) over a labelled panel; one is open at a
+time, Escape returns focus to the button, and a tap outside, tabbing out or a
+route change closes it. The button holding the current page is active and its
+`aria-label` names the page (`nav.current`).
 
 ## Runtime configuration (Docker)
 

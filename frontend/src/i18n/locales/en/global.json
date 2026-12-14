@@ -1,7 +1,7 @@
 {
   "global": {
     "title": "Global",
-    "subtitle": "Process-wide limits and the selection cache. shoes takes one of each across every config file: from the panel, the YAML editor or main.yaml.",
+    "subtitle": "Limits for the whole shoes process, and whether selector picks survive a restart.",
     "loadError": "Couldn't load the global settings: {message}",
     "noun": {
       "limits": "global limits",
