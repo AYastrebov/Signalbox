@@ -1,0 +1,210 @@
+# Spec 35 — Shorter paths to a listener and to access
+
+**Status:** not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+
+"Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
+
+## Goal
+
+Someone who has just installed Signalbox adds their first listener and hands a working QR code to another person, from a phone, without reading the docs and without meeting a word they don't know. Everything shoes can do stays one click away.
+
+## Where it stands
+
+The panel is clear where it watches (Dashboard, Connections) and heavy where it changes things, because the forms mirror shoes' config. The two jobs every operator does first are the longest:
+
+| # | Problem | Measured |
+|---|---|---|
+| 1 | **The start dialog offers 27 starts in one list.** Nine presets, an import, 16 empty protocol forms and a TUN device are radio buttons with no word on which to choose, followed by a routing question that has one answer on a new server. | `AddListenerDialog.vue` |
+| 2 | **A preset doesn't shorten the form.** VLESS + Reality opens every field of the schema: 2,500 px on a phone, about 25 terms (TLS targets, short IDs, Vision, transport), though only the name, the port and the site to imitate are the operator's to decide. | `EntryForm.vue` with a preset's entry |
+| 3 | **The review opens on YAML.** The first thing after Save is a diff of `panel.shoes.yaml`. What applying does to connections is below it. | `ReviewDialog.vue` |
+| 4 | **It ends without the thing they came for.** "Applied revision 7. shoes confirmed it." The link is in the row's More menu. | `EntryApplyStatus.vue` |
+| 5 | **The Users page can't start.** With nothing shared it says to go to Listeners, open a More menu and choose Share with users. | `users.start` |
+| 6 | **Sharing asks before it explains.** The dialog is 138 words, with up to four choices (a path or a port each, a port range, converting clients, keeping connections) before the one button. | `ListenerUsersDialog.vue` |
+| 7 | **A user's row has a button per listener.** Three shared listeners make three tinted buttons on every row, and a new user's link stops opening by itself. | `UserRow.vue`, `shown` |
+
+Counted: the first listener takes 8 clicks and 5 decisions; the first person given access, from a phone, about 14 steps.
+
+## Non-goals
+
+- **One link per user that updates itself** (a subscription, a page of their own). That's the Sharing milestone in the [roadmap](../ROADMAP.md); this spec only shortens the way to what exists.
+- **New protocols, presets or hub routes.**
+- **A wizard.** No steps with Back and Next: the start dialog, a form and a review stay what they are, each shorter.
+- **Editing gets the short form.** An existing listener opens in the full form, as today. See [Decisions](#decisions-to-make).
+
+## Anti-goals
+
+- **Nothing is taken away.** Every field, protocol and choice there is today stays reachable from the same place, behind one disclosure at most.
+- **Nothing is hidden that needs attention.** A field with a problem, or one shoes will refuse, is never inside a closed disclosure: it opens.
+- **The review never applies unseen.** The diff is one click away and the summary says in words everything the diff's impact line says now.
+- **No recommendation the project can't stand behind.** A hint says what a protocol needs and what it's for, not that it's the best or can't be detected.
+
+## Stage 1: adding a listener
+
+### The start dialog
+
+Four presets first, each with one line under its name:
+
+| Preset | Hint |
+|---|---|
+| VLESS + Reality + Vision | Looks like ordinary HTTPS to another site. Needs no domain and no certificate. |
+| AmneziaWG | A VPN for phones and routers, with a QR code per device. Needs no domain. |
+| Hysteria2 | Fast on poor connections, over UDP. Needs a certificate. |
+| Shadowsocks 2022 | Simple and light. Needs no certificate. |
+
+Below them, one disclosure, **More protocols**, closed. It holds what the dialog lists today, under the headings it has: the other presets (TUIC v5, Trojan + TLS, AnyTLS, SOCKS5, HTTP), an existing WireGuard or AmneziaWG server, the empty forms, a TUN device. Choosing something inside keeps it open.
+
+**Routing** is asked only when there's something to choose: a policy rule group or an exit exists. Then it's one select, "Traffic goes", with "Out directly" first. Otherwise the listener is direct and nothing is asked.
+
+The dialog on a new server is then four choices and a button.
+
+### The short form
+
+A preset declares what the operator has to decide (`Preset.quick`, a list of quick fields). An entry that came from a preset and hasn't been applied opens in the short form:
+
+| Preset | Fields |
+|---|---|
+| All | **Name**; **Port** (the address stays `0.0.0.0`) |
+| VLESS + Reality + Vision | **Site to imitate**: one host name, which becomes the Reality target's server name and its `dest` on port 443. The preset's note sits under it as its help |
+| Hysteria2, TUIC v5, Trojan + TLS, AnyTLS | **Certificate**: the identity picker the full form has |
+| AmneziaWG | **First device**: the client shoes won't start the listener without, as the full form's Clients section asks for it |
+| Shadowsocks 2022, SOCKS5, HTTP | nothing more |
+
+Generated keys, IDs and passwords aren't shown: they're made already, and the link carries them.
+
+Under the fields, **All settings** switches to the full form with the same values, and **Fewer settings** switches back. Both forms edit one entry, so nothing is lost either way, and the draft remembers which was open.
+
+The short form never hides a problem: the form's rules run on the whole entry as now, and a problem on a field the short form doesn't show opens the full form, where it's flagged.
+
+An empty protocol form, an import and a TUN device open in the full form.
+
+## Stage 2: the review and what follows
+
+### Summary first
+
+On the pages that edit entries (Listeners, Exits, Routing, Certificates, Global), the review shows, in this order:
+
+1. The title it has ("Add vless-reality").
+2. **What changes**, in words, from the change itself:
+   - added: the name, what it is and where ("VLESS · Reality · Vision on port 20050");
+   - changed: the settings that differ, by the labels the form gives them, five at most and then "and 3 more". A secret is named, never shown;
+   - deleted, enabled, disabled, moved, adopted: the title says it.
+3. **What applying does**: the impact sentences as they are now (reload or restart, the listeners whose connections drop, a download), and the warnings about entries in use, with their checkbox.
+4. **Show changes**, a disclosure, closed: the diff with **Show secrets**, and the optional message for History.
+5. Cancel and Apply.
+
+A refusal or a failed check opens the disclosure, since the problems point at lines.
+
+The Config page and History keep the review as it is: there the diff is the change.
+
+### After applying a new listener
+
+When the change applied was a new listener, the status line under the page title says what runs and offers the next step:
+
+- "vless-reality is running on port 20050." with **Show link and QR code** (when the hub makes links and the listener has one) and **Share with users…** (when the hub has users);
+- for AmneziaWG, **Show the device's QR code**, which opens Clients on the client just made.
+
+Other changes keep "Applied revision N. shoes confirmed it."
+
+## Stage 3: access
+
+### Sharing from the Users page
+
+The Users page gets a line above the list, **Shared listeners**: each shared listener by name, opening the dialog that manages its sharing, and **Share a listener…**, which lists the listeners that can be shared and opens the same dialog the Listeners page does. With nothing shared, that list is the page's empty state, in place of the directions to another page.
+
+The sharing logic moves out of `ListenersView` into a composable both pages use. Without `forms-listeners` the line shows the names only.
+
+### The sharing dialog
+
+One sentence, one warning when it applies, one button:
+
+- "Everyone on the Users page gets a link of their own to **hy2**. You can turn one person off, or end their access on a day, without affecting the others."
+- When the listener's own credential stops working while shared: "The links you've given out for it stop working."
+- **Share**.
+
+Everything else moves under **More options**, closed, with the defaults there are today: how users connect (a path each where the listener can, otherwise a port each), the port range, making its clients users, keeping connections for a day. A port range that's invalid or taken opens it.
+
+Target: 60 words or fewer before More options, in English.
+
+### One button per user
+
+A user's row has one tinted button, **Send access**, however many listeners are shared. It opens a dialog for that person:
+
+- each listener they can use, by name and kind, with its QR code and its link or config, as `ShareDialog` shows one today;
+- with one listener, it's open at once; with several, the first is open and the others are closed rows;
+- a listener that isn't running, or a user who is disabled, says so in place of the code.
+
+After **Add user**, this dialog opens for the new person, whatever the number of listeners.
+
+### The single link says what it is
+
+**Show link and QR code…** on a listener's row stays, for a server only its owner uses. With users on, its dialog adds one line: "This is the listener's own password: everyone who has it connects as the same client. To give people access you can take back, share the listener with users."
+
+## Stages
+
+| Stage | What | PR |
+|---|---|---|
+| 1 | The start dialog and the short form | `feat/35-simpler-flows` |
+| 2 | Summary-first review, and the next step after a new listener | `feat/35-simpler-flows-review` |
+| 3 | Sharing from the Users page, the shorter dialog, one button per user | `feat/35-simpler-flows-access` |
+
+Each ships on its own and none needs a release of the hub.
+
+## Acceptance criteria
+
+- [ ] A new server's start dialog shows four presets with hints and one closed disclosure; routing isn't asked there.
+- [ ] Every start the dialog has today is still in it, and the tests that pick one by its `data-test` pass unchanged.
+- [ ] From the Listeners page, a VLESS + Reality listener with the defaults takes four clicks to apply (Add listener, Continue, Save, Apply), and its form fits 900 px of height at 375 px wide.
+- [ ] The short form of every preset produces the entry the preset's fixture has (`sidecar/tests/fixtures/presets/`), but for the fields it shows.
+- [ ] A problem on a field outside the short form opens the full form with that field flagged.
+- [ ] On the entries pages the review shows no YAML until **Show changes** is opened; the Config page's and History's reviews are unchanged.
+- [ ] The summary of a changed entry never shows a secret's value.
+- [ ] After a new listener applies, its link and QR code are one click from the status line.
+- [ ] A listener can be shared with users without leaving the Users page.
+- [ ] The sharing dialog is 60 words or fewer before More options, and shares with one click when the defaults are right.
+- [ ] A user's row has one access button with one, two or five shared listeners.
+- [ ] Everything works at 375 px in English and Russian, with 44 px targets, by keyboard, and with a screen reader's names for the new disclosures and dialogs.
+- [ ] `docs/guide.md`, the README's screenshots and the frontend skill's references describe the new flows.
+
+## Implementation steps
+
+### Stage 1
+
+1. `forms/registry/types.ts`: `Preset.hint` and `Preset.quick`, and `recommended`. `forms/presets.ts`: the four recommended presets, their hints, and each preset's quick fields as a getter and a setter on the entry (the Reality one renames the target and its `dest` together).
+2. `AddListenerDialog.vue`: the recommended list, the **More protocols** disclosure, routing as a select when there is something to choose. It hands the form the preset's id.
+3. `components/forms/QuickForm.vue`: name, port and the preset's quick fields, with the widgets the full form uses (`FieldShell`, `IdentityChoice`, `WireguardPeers`). `ListenersView` shows it or `EntryForm` for an unapplied preset's entry, and the draft (`useEntryDraft`) keeps which.
+4. Rules run on the whole entry in both; a problem outside the quick fields switches to the full form.
+5. Texts in English and Russian; tests for the dialog, the quick fields of each preset against its fixture, the switch both ways, and the problem that opens the full form.
+
+### Stage 2
+
+1. `forms/change-summary.ts`: what an added entry is, and which settings differ between two entries, by form label; secrets by name only.
+2. `ReviewDialog.vue`: a `summary` prop; with it, the diff and the message sit in a closed disclosure that a refusal opens. `useEntriesPage` passes the summary; the Config page and History pass none.
+3. `EntryApplyStatus.vue`: actions beside the text. `ListenersView` offers them after an applied add.
+4. Tests for the summary (each kind of change, a secret, more than five settings), the disclosure, the actions.
+
+### Stage 3
+
+1. `composables/useListenerSharing.ts` from `ListenersView`'s `applySharing` and what it needs; both pages use it.
+2. `UsersView.vue`: the **Shared listeners** line and the empty state. `ListenerUsersDialog.vue`: the short text and **More options**.
+3. `components/users/AccessDialog.vue` on `ShareDialog`'s body; `UserRow.vue`: one button; it opens after **Add user**.
+4. `ShareDialog.vue`: the line about the listener's own password.
+5. `docs/guide.md`, the screenshots, the skill's references; tests for each.
+
+## Decisions to make
+
+| # | Question | Proposed |
+|---|---|---|
+| 1 | Which presets are recommended | The four above: one that needs nothing, one VPN, one over UDP, one simple. Trojan and TUIC need a certificate and add nothing a newcomer would choose them for |
+| 2 | Does editing get the short form | No. An existing listener may hold anything, and telling whether it still has its preset's shape is a guess. Revisit when someone asks |
+| 3 | Is a new listener shared with users from the start | Not in this spec. The status line offers it one click after applying; sharing by default would change what a preset makes and what its own link does |
+| 4 | Does the message for History stay in view | No: under **Show changes**. Without one, the hub names the revision after the change, as it does now |
+
+## Later, not in this spec
+
+From the same review, smaller or wider than these flows:
+
+- Proxies and Exits as one page, Rules and Routing as one page.
+- A line on the Dashboard that says whether the server is working: shoes running, listeners up, the last apply.
+- The source tag only on rows that aren't the panel's.
+- Rule conditions in words.
+- Type sizes under 11 px on phone cards, History's 11.8 px YAML, square tags beside pills, three sizes of dialog title.
