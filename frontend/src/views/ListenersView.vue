@@ -18,7 +18,7 @@ import EntryForm from '../components/forms/EntryForm.vue'
 import AddListenerDialog, { type AddedFrom } from '../components/listeners/AddListenerDialog.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { certificateSources, pemHolds, pemNames } from '../components/certificates/certificate-info'
-import { hasPaths } from '../forms/user-sharing'
+import { hasPaths, sharedBy } from '../forms/user-sharing'
 import ListenerUsersDialog from '../components/listeners/ListenerUsersDialog.vue'
 import ListenerList from '../components/listeners/ListenerList.vue'
 import type { NewClient } from '../components/listeners/ClientsDialog.vue'
@@ -43,7 +43,7 @@ import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { Generators } from '../forms/registry'
-import { clientsNeedingConfigs, withoutClient } from '../forms/wireguard-clients'
+import { clientsNeedingConfigs, isWireguardListener, withoutClient } from '../forms/wireguard-clients'
 import { refusalText } from '../lib/apply-outcome'
 import { isPolicyGroup } from '../forms/routing-rules'
 import { useSessionStore } from '../stores/session'
@@ -82,6 +82,7 @@ const {
   dropConflictDraft,
   review,
   status,
+  added,
   dismissStatus,
   pending,
   impact,
@@ -300,6 +301,24 @@ const newConfigs = computed(() => {
   return pending.value?.kind === 'form' && e?.original ? clientsNeedingConfigs(e.original, formValue.value, editedRow.value?.users) : 0
 })
 
+// ── After a new listener (spec 35): what it's for is one click from the status line ──
+const nextStep = computed(() => {
+  if (added.value !== 'server') return null
+  // The newest panel row is the one just added.
+  const row = rows.value.filter((r) => r.source === 'panel' && typeof r.id === 'number').sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0]
+  const item = row && items.value.find((i) => i.key === rowKey(row))
+  if (!item) return null
+  // As the row offers them (ListenerRow): Clients for a WireGuard listener, otherwise its link.
+  const clients = hasClients.value && isWireguardListener(row.entry)
+  return {
+    item,
+    text: t('listeners.added.running', { name: item.label, address: item.address }),
+    clients,
+    share: shareable.value && !clients && !row.user_ports && !hasPaths(row),
+    users: hasUsers.value && row.users === undefined && !!sharedBy(row.entry),
+  }
+})
+
 // ── Add ──
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
@@ -327,7 +346,14 @@ const showList = computed(() => desk.value || !editing.value)
       </div>
     </header>
 
-    <EntryApplyStatus :outcome="status" @dismiss="dismissStatus" />
+    <EntryApplyStatus :outcome="status" :message="nextStep?.text" @dismiss="dismissStatus">
+      <!-- A slot only when there's something to offer, so the line has no empty row of buttons. -->
+      <template v-if="nextStep && (nextStep.clients || nextStep.share || nextStep.users)" #default>
+        <button v-if="nextStep.clients" type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="next-clients" @click="onRowAction('clients', nextStep.item)">{{ t('listeners.added.clients') }}</button>
+        <button v-if="nextStep.share" type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="next-share" @click="onRowAction('share', nextStep.item)">{{ t('listeners.actions.share') }}</button>
+        <button v-if="nextStep.users" type="button" class="ui-btn ui-btn--small" data-test="next-users" @click="onRowAction('users', nextStep.item)">{{ t('listeners.actions.shareUsers') }}</button>
+      </template>
+    </EntryApplyStatus>
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('listeners.loadError', { message: entries.error.value.message }) }}</p>
 
@@ -484,6 +510,7 @@ const showList = computed(() => desk.value || !editing.value)
       :title="pending?.title ?? null"
       :base="pending?.base ?? ''"
       :next="pending?.next ?? ''"
+      :summary="pending?.summary ?? null"
       :impact="impact"
       mode="apply"
       :phase="review.phase.value"

@@ -38,6 +38,10 @@
       "resume": "Resume",
       "discard": "Discard"
     },
+    "added": {
+      "running": "{name} is running on {address}.",
+      "clients": "Configs and QR codes"
+    },
     "form": {
       "new": "New listener",
       "edit": "Edit {name}",

@@ -65,6 +65,7 @@ frontend/src/
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
 │   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
 │   ├── apply-outcome.ts             An apply's wording ("Applied revision N. shoes confirmed it."), for ReviewDialog and EntryApplyStatus
+│   │                                (a new listener's line is the Listeners page's own, spec 35)
 │   ├── focus-return.ts              Records a control that disables itself while it works, and puts focus back after its dialog
 │   ├── paths.ts                     The one resolver for entry paths (resolvePath, samePath, resolvedPath)
 │   ├── schema-walk.ts               JSON Schema walker: deref, expand (allOf/oneOf/if), propertiesOf, sortKeys

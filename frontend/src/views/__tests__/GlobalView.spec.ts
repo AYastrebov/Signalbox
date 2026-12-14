@@ -16,6 +16,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import GlobalView from '../GlobalView.vue'
 import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
+import { showChanges } from '../../components/config/__tests__/show-changes'
 
 enableAutoUnmount(afterEach)
 
@@ -248,6 +249,7 @@ describe('GlobalView', () => {
     expect(w.get('dialog[open] .review-title').text()).toBe('Adopt global limits')
     // The hub writes it under the current name, and the review says so; the diff shows it too.
     expect(w.get('dialog[open] [data-test="adopt-renamed-key"]').text()).toBe('Its key global_limits is written global_settings, the name shoes 0.3.7 reads; its values stay.')
+    await showChanges(w)
     expect(w.get('dialog[open] .diff-stub').text()).toContain('- global_settings:')
     await confirmReview(w)
     expect(w.get('[data-test="limits"] [data-test="global-source"]').text()).toBe('Panel')

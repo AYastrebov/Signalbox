@@ -24,6 +24,7 @@ vi.mock('../../../lib/clipboard', () => copy)
 
 import ReviewDialog from '../ReviewDialog.vue'
 import { setLocale } from '../../../i18n'
+import { showChanges } from './show-changes'
 
 enableAutoUnmount(afterEach)
 beforeEach(() => copy.copyText.mockReset().mockResolvedValue(true))
@@ -45,6 +46,81 @@ const res = (status: ApplyResponse['status'], r?: Partial<ApplyResult>, extra: P
   status,
   ...(r ? { result: result(r) } : {}),
   ...extra,
+})
+
+describe('ReviewDialog on an entries page (spec 35)', () => {
+  const impact = { kind: 'restart' as const, dropped: ['edge'] }
+
+  it('leads with what changes and what applying does, with the diff and the message behind Show changes', async () => {
+    const w = await mountDialog({ file: 'panel', title: 'Add edge', impact, summary: { added: { what: 'VLESS · Reality · Vision', where: '0.0.0.0:443' } } })
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(w.get('[data-test="summary"]').text()).toBe('VLESS · Reality · Vision, listening on 0.0.0.0:443.')
+    const fold = w.get('[data-test="changes"]')
+    expect(fold.element.tagName).toBe('DETAILS')
+    expect((fold.element as HTMLDetailsElement).open).toBe(false)
+    expect(fold.get('summary').text()).toBe('Show changes')
+    // No YAML, and no editor loaded for it, until it's asked for.
+    expect(w.find('.diff-stub').exists()).toBe(false)
+    // The impact is said before the fold, not inside it.
+    const impactEl = w.get('[data-test="impact"]').element
+    expect(fold.element.contains(impactEl)).toBe(false)
+    expect(impactEl.compareDocumentPosition(fold.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(impactEl.textContent).toContain('edge')
+    expect(fold.element.contains(w.get('[data-test="message"]').element)).toBe(true)
+
+    await showChanges(w)
+    expect(w.get('.diff-stub').text()).toBe('a: 1\n=>a: 2')
+    expect(w.get('[data-test="diff-title"]').text()).toBe('Changes to panel.shoes.yaml')
+    await w.get('[data-test="message"]').setValue('open 443')
+    await w.get('[data-test="confirm"]').trigger('click')
+    expect(w.emitted('confirm')).toEqual([['open 443']])
+  })
+
+  it('applies without the fold ever opened, and folds again the next time it opens', async () => {
+    const w = await mountDialog({ file: 'panel' })
+    await w.get('[data-test="confirm"]').trigger('click')
+    expect(w.emitted('confirm')).toEqual([['']])
+    await showChanges(w)
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    await flushPromises()
+    expect((w.get('[data-test="changes"]').element as HTMLDetailsElement).open).toBe(false)
+  })
+
+  it('names the settings that differ as the form labels them, five at most, and never their values', async () => {
+    const changed = [['name'], ['protocol', 'reality_targets', 'www.example.org'], ['protocol', 'reality_targets', 'www.google.com'], ['protocol', 'reality_targets', 'x', 'private_key']]
+    const w = await mountDialog({ file: 'panel', next: 'private_key: hunter2\n', summary: { changed } })
+    expect(w.get('[data-test="summary"]').text()).toBe('Changes: Name, Reality targets, Private key.')
+    expect(w.text()).not.toContain('hunter2')
+
+    const many = ['name', 'address', 'transport', 'sniff', 'dns', 'rules', 'tcp_settings', 'made_up_key'].map((k) => [k])
+    await w.setProps({ summary: { changed: many } })
+    expect(w.get('[data-test="summary"]').text()).toBe('Changes: Name, Listen address, Transport, Sniff hostnames, DNS and 3 more settings.')
+    await w.setProps({ summary: { changed: many.slice(0, 6) } })
+    expect(w.get('[data-test="summary"]').text()).toMatch(/and 1 more setting\.$/)
+    // A key no form has is shown as written.
+    await w.setProps({ summary: { changed: [['made_up_key']] } })
+    expect(w.get('[data-test="summary"]').text()).toBe('Changes: made_up_key.')
+  })
+
+  it('says nothing of its own for a change the title names, or one with no difference', async () => {
+    const w = await mountDialog({ file: 'panel', title: 'Delete edge' })
+    expect(w.find('[data-test="summary"]').exists()).toBe(false)
+    await w.setProps({ summary: { changed: [] } })
+    expect(w.find('[data-test="summary"]').exists()).toBe(false)
+  })
+
+  it('keeps the diff in view for the custom text, a restore and a comparison', async () => {
+    for (const props of [{}, { mode: 'restore' as const, revisionId: 3 }, { mode: 'diff' as const, revisionId: 3 }, { file: 'panel' as const, mode: 'diff' as const }]) {
+      const w = await mountDialog(props)
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      expect(w.find('details[data-test="changes"]').exists()).toBe(false)
+      expect(w.find('.diff-stub').exists()).toBe(true)
+      w.unmount()
+    }
+  })
 })
 
 describe('ReviewDialog', () => {
@@ -247,8 +323,8 @@ describe('ReviewDialog on panel.shoes.yaml', () => {
 
   async function mountPanel(props: Partial<Props> = {}) {
     const w = await mountDialog({ file: 'panel', base: panel('pwOLD'), next: panel('pwNEW'), ...props })
-    await vi.dynamicImportSettled()
-    await flushPromises()
+    // An entries page's review keeps the diff behind Show changes.
+    await showChanges(w)
     return w
   }
   const dialogText = (w: Awaited<ReturnType<typeof mountPanel>>) => w.element.textContent ?? ''

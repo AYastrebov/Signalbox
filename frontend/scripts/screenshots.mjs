@@ -161,6 +161,9 @@ const SHOTS = {
     await save(page, 'form')
     await page.getByRole('button', { name: 'Save' }).first().click()
     await settle(page, 2000)
+    // The review opens on its summary; the picture shows the diff behind it too.
+    await page.getByText('Show changes').click()
+    await settle(page, 1500)
     await save(page, 'review')
     await close()
   },
@@ -178,6 +181,8 @@ const SHOTS = {
     await settle(page, 1500)
     await page.getByRole('button', { name: 'Save' }).first().click()
     await settle(page, 2000)
+    await page.getByText('Show changes').click()
+    await settle(page, 1500)
     await save(card('dialog[open], [role=dialog]'), 'site-review')
     await close()
   },

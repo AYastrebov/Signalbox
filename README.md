@@ -27,7 +27,7 @@ Trojan, Shadowsocks and more, with users, quotas, QR codes and live traffic.
 
 ## What it does for you
 
-- You see every change as a diff, and shoes checks it before it goes live. If shoes still won't run it, the previous config comes back on its own. Any of the last 200 versions can be restored.
+- You see what every change does before it goes live, down to the diff, and shoes checks it first. If shoes still won't run it, the previous config comes back on its own. Any of the last 200 versions can be restored.
 - To add a listener, start from a preset with its keys generated, fill in a form, or write YAML. One panel covers every protocol.
 - Each person has their own keys and link, with an end date and a quota if you like, and you can take their access back at any time.
 - Every page works on a phone, in English and Russian, in a dark and a light theme. Only the YAML editor is read-only there.
@@ -91,9 +91,9 @@ Presets come with keys, UUIDs and passwords generated. Forms follow the config s
 
 ### Every change reviewed, checked and reversible
 
-The review shows the diff, with secrets hidden, and says whose connections would drop. The hub then checks the config, applies it, waits for shoes to confirm, and puts the old one back if it doesn't start. History keeps the last 200 changes.
+The review says what changes and whose connections would drop, with the diff one click away, secrets hidden. The hub then checks the config, applies it, waits for shoes to confirm, and puts the old one back if it doesn't start. History keeps the last 200 changes.
 
-![The review: a diff of the config and what applying it does to connections](docs/images/review.png)
+![The review of a new listener: what it is, what applying does to connections, and the diff of the config](docs/images/review.png)
 
 ### Live connections, and why each went where it did
 

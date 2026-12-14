@@ -3,7 +3,8 @@
 // a form's save leaves the form open with the operator's values, and a banner says why.
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
-import { appendItem, renderedBeforeCustom } from '../components/listeners/listener-info'
+import { addressText, appendItem, layers, renderedBeforeCustom } from '../components/listeners/listener-info'
+import { changedPaths, type ChangeSummary } from '../forms/change-summary'
 import { itemHasComments, customItems, cutItem } from '../forms/custom-items'
 import { ENTRY_DEFS, asWritten, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
@@ -48,6 +49,10 @@ export interface Pending {
   done?(): void | Promise<void>
   /** A reload of the live file (`POST config/reload`): the review dialog's `reload` mode, with no diff. */
   reload?: boolean
+  /** A form's save in words, for the review (spec 35): a new listener, or the settings that differ. */
+  summary?: ChangeSummary
+  /** A new entry of this kind: once it's applied, the page may offer what comes next. */
+  added?: EntryKind
 }
 
 
@@ -95,7 +100,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
    * cleared when the operator starts another change (a review or a form) or dismisses it.
    */
   const status = shallowRef<ApplyResponse | null>(null)
-  const clearStatus = () => (status.value = null)
+  /** The kind of the entry the last apply added and shoes confirmed: the page offers its next step beside the status (spec 35). */
+  const added = shallowRef<EntryKind | null>(null)
+  const clearStatus = () => {
+    status.value = null
+    added.value = null
+  }
   /**
    * The control that opened the review, for focus to return to when it closes. A form's Save
    * disables itself while the hub checks the entry, which drops its focus, so `save` records it
@@ -105,7 +115,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
 
   function ask(p: Pending, withImpact: Impact | null = null, from: HTMLElement | null = focused()) {
     opener = from
-    status.value = null
+    clearStatus()
     pending.value = p
     impact.value = withImpact
     review.show()
@@ -138,7 +148,10 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     }
     // After `done`, which may open a form (an adopted unnamed entry): the page keeps saying how
     // the apply went once the dialog is gone. A reload made no revision, so its dialog says it.
-    if (res.result && !p.reload) status.value = res
+    if (res.result && !p.reload) {
+      status.value = res
+      added.value = p.added && res.status === 200 && res.result.outcome === 'applied' ? p.added : null
+    }
   }
 
   async function loadLive() {
@@ -188,6 +201,13 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         title: title(e.id === null ? 'add' : 'save', name, e.kind),
         base: preview(before),
         next: preview(after),
+        summary:
+          e.id !== null
+            ? { changed: changedPaths(e.original, entry) }
+            : e.kind === 'server'
+              ? { added: { what: layers(entry), where: addressText(entry) } }
+              : undefined,
+        added: e.id === null ? e.kind : undefined,
         run: (message) => (e.id === null ? entries.add(entry, { message: message || undefined }) : entries.replace(e.id, entry, { message: message || undefined })),
         done: finish,
       },
@@ -344,5 +364,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, adoptInfo, starting, busy, status, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, adoptInfo, starting, busy, status, added, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

@@ -16,6 +16,7 @@ import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
 import CertificatesView from '../CertificatesView.vue'
 import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
+import { showChanges } from '../../components/config/__tests__/show-changes'
 
 enableAutoUnmount(afterEach)
 
@@ -254,6 +255,7 @@ describe('CertificatesView', () => {
     await vi.dynamicImportSettled()
     await settle()
     const review = () => w.get('.review-dialog .review')
+    await showChanges(w)
     expect(review().get('[data-test="diff-title"]').text()).toBe('Changes to panel.shoes.yaml')
     expect(review().get('.diff-stub').text()).toContain('pem: root')
     expect(review().text()).not.toContain(SECRET)

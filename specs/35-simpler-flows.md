@@ -1,6 +1,6 @@
 # Spec 35 — Shorter paths to a listener and to access
 
-**Status:** stage 1 built; stages 2 and 3 not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+**Status:** stages 1 and 2 built; stage 3 not started (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
 
 "Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
 
@@ -85,25 +85,27 @@ On the pages that edit entries (Listeners, Exits, Routing, Certificates, Global)
 
 1. The title it has ("Add vless-reality").
 2. **What changes**, in words, from the change itself:
-   - added: the name, what it is and where ("VLESS · Reality · Vision on port 20050");
-   - changed: the settings that differ, by the labels the form gives them, five at most and then "and 3 more". A secret is named, never shown;
-   - deleted, enabled, disabled, moved, adopted: the title says it.
+   - a new listener: what it is and where ("VLESS · Reality · Vision, listening on 0.0.0.0:20050."), under a title that has its name;
+   - changed: the settings that differ, by the labels the form gives them, five at most and then "and 3 more settings". A secret is named, never shown: the summary is made from where two entries differ, and reads no value;
+   - anything else (deleted, enabled, disabled, moved, adopted, a new entry on another page): the title says it, and there is no sentence.
 3. **What applying does**: the impact sentences as they are now (reload or restart, the listeners whose connections drop, a download), and the warnings about entries in use, with their checkbox.
-4. **Show changes**, a disclosure, closed: the diff with **Show secrets**, and the optional message for History.
+4. **Show changes**, a disclosure, closed on every open: the diff with **Show secrets**, and the optional message for History. The diff and its editor load when it's opened.
 5. Cancel and Apply.
 
-A refusal or a failed check opens the disclosure, since the problems point at lines.
+A refusal takes the place of all of this, as it did: shoes' message and its problems, with the warnings about entries in use kept beside it.
 
-The Config page and History keep the review as it is: there the diff is the change.
+The Config page and History keep the review as it is: there the diff is the change. So do a restore, a diff of two revisions and Reload shoes.
 
 ### After applying a new listener
 
 When the change applied was a new listener, the status line under the page title says what runs and offers the next step:
 
-- "vless-reality is running on port 20050." with **Show link and QR code** (when the hub makes links and the listener has one) and **Share with users…** (when the hub has users);
-- for AmneziaWG, **Show the device's QR code**, which opens Clients on the client just made.
+- "vless-reality is running on 0.0.0.0:20050." with **Show link and QR code…** (when the hub makes links and the listener has one) and **Share with users…** (when the hub has users and the listener can be shared);
+- for a WireGuard or AmneziaWG listener, **Configs and QR codes** in place of the link, which opens Clients, where the client just made is listed.
 
-Other changes keep "Applied revision N. shoes confirmed it."
+The buttons are the row's own actions, so they do what the row's menu does, and focus comes back to the button. They go with the line: Dismiss, the next review or form, or leaving the page. On a phone they take a row of their own under the sentence.
+
+Other changes keep "Applied revision N. shoes confirmed it.", and so does a new listener whose apply shoes didn't confirm or refused.
 
 ## Stage 3: access
 
@@ -156,9 +158,9 @@ Each ships on its own and none needs a release of the hub.
 - [x] From the Listeners page, a VLESS + Reality listener with the defaults takes four clicks to apply (Add listener, Continue, Save, Apply), and its form fits 900 px of height at 375 px wide. *Measured: 608 px in English and 709 px in Russian, from about 2,800 px.*
 - [x] The short form of every preset produces the entry the preset's fixture has (`sidecar/tests/fixtures/presets/`), but for the fields it shows.
 - [x] A problem on a field outside the short form opens the full form with that field flagged.
-- [ ] On the entries pages the review shows no YAML until **Show changes** is opened; the Config page's and History's reviews are unchanged.
-- [ ] The summary of a changed entry never shows a secret's value.
-- [ ] After a new listener applies, its link and QR code are one click from the status line.
+- [x] On the entries pages the review shows no YAML until **Show changes** is opened; the Config page's and History's reviews are unchanged. *Measured at 375 px: the review of a new VLESS + Reality listener is 358 px tall and 27 words (336 px in Russian), with no scrolling.*
+- [x] The summary of a changed entry never shows a secret's value.
+- [x] After a new listener applies, its link and QR code are one click from the status line.
 - [ ] A listener can be shared with users without leaving the Users page.
 - [ ] The sharing dialog is 60 words or fewer before More options, and shares with one click when the defaults are right.
 - [ ] A user's row has one access button with one, two or five shared listeners.
@@ -178,8 +180,8 @@ Each ships on its own and none needs a release of the hub.
 ### Stage 2
 
 1. `forms/change-summary.ts`: what an added entry is, and which settings differ between two entries, by form label; secrets by name only.
-2. `ReviewDialog.vue`: a `summary` prop; with it, the diff and the message sit in a closed disclosure that a refusal opens. `useEntriesPage` passes the summary; the Config page and History pass none.
-3. `EntryApplyStatus.vue`: actions beside the text. `ListenersView` offers them after an applied add.
+2. `ReviewDialog.vue`: a `summary` prop, and with `file="panel"` and `mode="apply"` the diff and the message sit in a closed disclosure. `useEntriesReview` makes the summary when a form is saved; the Config page and History pass none.
+3. `EntryApplyStatus.vue`: a `message` in place of the revision line and a slot for actions. `useEntriesReview` returns `added`, the kind of a new entry whose apply worked, and `ListenersView` offers the next step from it.
 4. Tests for the summary (each kind of change, a secret, more than five settings), the disclosure, the actions.
 
 ### Stage 3

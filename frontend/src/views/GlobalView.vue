@@ -313,6 +313,7 @@ const showList = computed(() => desk.value || !editing.value)
       :title="pending?.title ?? null"
       :base="pending?.base ?? ''"
       :next="pending?.next ?? ''"
+      :summary="pending?.summary ?? null"
       :impact="impact"
       mode="apply"
       :phase="review.phase.value"
