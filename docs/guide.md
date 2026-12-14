@@ -47,7 +47,7 @@ Saving goes through the same review, check and apply as the Config page. Here th
 
 ## Users
 
-A **user** is a person with access of their own. **Share with users…**, in a listener's More menu, opens it to everyone on the **Users** page. Adding someone there shows their config or link as a QR code. You can set the last day of their access and a quota, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
+A **user** is a person with access of their own. On the **Users** page, **Share a listener…** opens a listener to everyone on the page (so does **Share with users…** in a listener's More menu); the **Shared listeners** line names the ones that are, and each name opens its sharing. Adding someone shows their config or link as a QR code, and **Send access** on their row shows it again, for each listener they can use. You can set the last day of their access and a quota, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
 
 - **A WireGuard or AmneziaWG listener** takes users as clients, all on its one port, each config for one device. The clients it has can become users, and keep the configs they have.
 - **A WebSocket listener**, with or without TLS, can keep its one port and give each user a secret path and a password of their own. Links you gave out before stop working while it's shared.

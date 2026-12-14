@@ -68,6 +68,8 @@ export function useHubUsers() {
   return {
     list: readonly(list) as typeof list,
     error: readonly(error),
+    /** Reads the list again: after a change made elsewhere, such as a listener's sharing. */
+    reload: load,
     add: async (details: UserDetails) => (await (await send('POST', '/users', details)).json()) as User,
     update: async (id: string, details: UserDetails) => void (await send('PUT', `/users/${id}`, details)),
     /** New keys and passwords everywhere: what they had stops working. */

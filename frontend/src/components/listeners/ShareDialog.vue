@@ -26,8 +26,12 @@ const props = defineProps<{
   client?: { key: string; name: string } | null
   /** One user of the shared listener (spec 31): only their config, or their link. */
   user?: { id: string; name: string; link?: boolean } | null
+  /** The user's other listeners (spec 35): with several, the dialog switches between them and the page changes `target`. */
+  choices?: Array<{ id: number; label: string; /** It isn't running: nothing to show. */ off?: boolean }>
+  /** Say that this is the listener's own credential, and that users are the way to give access (spec 35). */
+  ownNote?: boolean
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; choose: [id: number] }>()
 const { t } = useI18n()
 const entries = useHubEntries()
 
@@ -149,6 +153,16 @@ watch(
 )
 onScopeDispose(forget)
 
+/** The listener shown, of a user's several. */
+const current = computed(() => (props.target && 'id' in props.target ? props.target.id : null))
+// Another of them: the same address, that listener's link or config.
+watch(current, (now, was) => {
+  if (!props.open || now === null || was === null) return
+  insecure.value = false
+  forget()
+  void load()
+})
+
 function toggle(i: number) {
   const next = new Set(shown.value)
   if (next.has(i)) next.delete(i)
@@ -198,6 +212,23 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
     <div v-if="open" class="share">
       <h2 id="share-title" ref="heading" class="share-title" tabindex="-1">{{ titleText }}</h2>
       <p class="share-note">{{ say('secret') }}</p>
+      <p v-if="ownNote" class="share-note" data-test="share-own">{{ t('listeners.share.own') }}</p>
+      <div v-if="choices && choices.length > 1" class="share-choices" role="group" aria-labelledby="share-choices-label" data-test="share-choices">
+        <span id="share-choices-label" class="share-label share-choices-label">{{ t('listeners.share.choices') }}</span>
+        <button
+          v-for="c in choices"
+          :key="c.id"
+          type="button"
+          class="ui-btn ui-btn--small share-choice"
+          :class="{ 'ui-btn--tinted': c.id === current }"
+          :aria-pressed="c.id === current"
+          :disabled="c.off"
+          data-test="share-choice"
+          @click="c.id !== current && emit('choose', c.id)"
+        >
+          {{ c.off ? t('listeners.share.choiceOff', { name: c.label }) : c.label }}
+        </button>
+      </div>
 
       <div class="share-fields">
         <label class="share-field">
@@ -310,6 +341,31 @@ const qrLabel = (label: string) => (label ? t('listeners.share.qrLabelled', { na
 </template>
 
 <style scoped>
+.share-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share-choices-label {
+  flex-basis: 100%;
+}
+
+.share-choice {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* The one shown has a mark as well as a tint. */
+.share-choice[aria-pressed='true']::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .share-dialog {
   --btn-bg: var(--bg-elevated);
   margin: auto;

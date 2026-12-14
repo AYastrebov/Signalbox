@@ -166,7 +166,10 @@
       },
       "tooLong": "This is too long for a QR code. Copy or download it instead.",
       "secretUser": "This code and link let someone connect as this user. Treat them as passwords.",
-      "titleUser": "Link for {name}"
+      "titleUser": "Link for {name}",
+      "choices": "Listener",
+      "choiceOff": "{name} (not running)",
+      "own": "This is the listener's own password: everyone who has it connects as the same client. To give people access you can take back, share the listener with users."
     },
     "clients": {
       "title": "Clients of {name}",
@@ -211,7 +214,7 @@
       "count": "{n} user | {n} users",
       "shareTitle": "Share {name} with users",
       "title": "Users of {name}",
-      "about": "Everyone on the Users page gets their own config for this listener. You can turn one person off, or set the day their access ends, without affecting the others.",
+      "about": "Everyone on the Users page gets their own config for this listener. You can turn one person off, or end their access on a day, without affecting the others.",
       "convert": "Make its client a user | Make its {n} clients users",
       "convertHelp": "They keep the configs they have. A user can't be made a client again.",
       "grace": "Keep connections for a day when the configuration changes",
@@ -230,8 +233,7 @@
       "stopNoClients": "It can't stop being shared: it has no clients of its own, and shoes won't run it without any. Disable or delete the listener instead.",
       "hasNone": "Nobody has access through this listener yet.",
       "portRange": "ports {first}–{last}",
-      "aboutCopies": "Everyone on the Users page gets a copy of this listener, with a port and a password of their own, and a link to it. You can turn one person off, or set the day their access ends, without affecting the others.",
-      "ownStops": "The listener itself stops running while it's shared, so the links you've given out for it stop working. Give those people links from the Users page instead.",
+      "ownStops": "The links you've already given out for it stop working.",
       "ports": "Ports for users",
       "firstPort": "First port",
       "lastPort": "Last port",
@@ -241,7 +243,7 @@
       "portsMove": "Users whose port changes need a new link.",
       "portsSave": "Change ports",
       "stopCopies": "If you stop sharing, users lose access through this listener, and it runs on its own port again. Sharing it again gives them new links.",
-      "aboutLinks": "Everyone on the Users page gets a link of their own to this listener. You can turn one person off, or set the day their access ends, without affecting the others.",
+      "aboutLinks": "Everyone on the Users page gets their own link to this listener. You can turn one person off, or end their access on a day, without affecting the others.",
       "way": "How users connect",
       "ways": {
         "path": "One port, a path each",
@@ -249,9 +251,10 @@
         "port": "A port each",
         "portHelp": "Each user gets a copy of the listener, with a port and a password of their own."
       },
-      "ownPathStops": "The listener's own path and password stop working while it's shared, and so do the links you've given out for it. Give those people links from the Users page instead.",
       "hasPaths": "Each has a path of their own on the listener's one port. To give them a port each, stop sharing it and share it again.",
-      "stopPaths": "If you stop sharing, users lose access through this listener, and its own path and password work again. Sharing it again gives them new links."
+      "stopPaths": "If you stop sharing, users lose access through this listener, and its own path and password work again. Sharing it again gives them new links.",
+      "portsLine": "Each person gets a port from {first}–{last}. Open them for {protocol} in the server's firewall.",
+      "more": "More options"
     }
   }
 }

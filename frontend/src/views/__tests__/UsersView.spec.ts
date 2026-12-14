@@ -81,11 +81,129 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('UsersView', () => {
-  it('says how to share a listener when none is', async () => {
+  it('sends to Listeners when there is no listener to share', async () => {
     const w = await mountView()
-    expect(w.get('[data-test="users-start"]').text()).toContain('Share with users')
-    expect(w.get('[data-test="users-start"] a').attributes('data-to')).toBe('listeners')
+    expect(w.get('[data-test="users-start"]').text()).toContain('there is no listener to share')
+    expect(w.get('[data-test="users-shared"] a').attributes('data-to')).toBe('listeners')
+    expect(w.find('[data-test="share-candidates"]').exists()).toBe(false)
     expect(w.find('[data-test="users-empty"]').exists()).toBe(true)
+  })
+
+  describe('sharing a listener from here (spec 35)', () => {
+    const add = async (entry: object) => {
+      const res = await call('/entries', 'POST', { entry }, { 'If-Match': `"${live}"` })
+      live = (await res.json()).revision.id
+    }
+    const candidates = (w: W) => w.findAll('[data-test="share-candidate"]')
+    const sharedNames = (w: W) => w.findAll('[data-test="shared-listener"]').map((b) => b.text())
+    const lu = (w: W) => w.get('.lu-dialog')
+
+    it('starts with the listeners that can be shared, and shares one without leaving the page', async () => {
+      await add(socks('proxy', 1080))
+      await add(listener('awg', 20))
+      // A TUN device is nobody's way in.
+      await add({ device_name: 'tun0', address: '10.9.0.1', mtu: 1400 })
+      const w = await mountView()
+      expect(w.get('[data-test="users-start"]').text()).toContain('Choose one to share')
+      expect(candidates(w).map((c) => c.text())).toEqual(['proxySOCKS5', 'awgWireGuard'])
+      expect(candidates(w)[0].attributes('aria-label')).toBe('Share proxy with users')
+      // No directions to another page, and no link to it.
+      expect(w.find('[data-test="users-shared"] a').exists()).toBe(false)
+
+      await candidates(w)[0].trigger('click')
+      await settle()
+      expect(lu(w).get('.lu-title').text()).toBe('Share proxy with users')
+      await lu(w).get('form').trigger('submit')
+      await settle()
+      expect(lu(w).find('.lu').exists()).toBe(false)
+      expect((await now()).listeners.map((l) => l.name)).toEqual(['proxy'])
+      // The page shows it at once, with the rest one click away.
+      expect(w.find('[data-test="users-start"]').exists()).toBe(false)
+      expect(sharedNames(w)).toEqual(['proxy'])
+      expect(w.find('[data-test="share-candidates"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(w.get('[data-test="share-listener"]').element)
+
+      const pick = w.get('[data-test="share-listener"]')
+      expect(pick.attributes('aria-expanded')).toBe('false')
+      await pick.trigger('click')
+      expect(pick.attributes('aria-expanded')).toBe('true')
+      expect(candidates(w).map((c) => c.text())).toEqual(['awgWireGuard'])
+      // Cancelled, the list is still there, and focus is back on the listener asked about.
+      await candidates(w)[0].trigger('click')
+      await settle()
+      await lu(w).get('.lu-actions .ui-btn').trigger('click')
+      await settle()
+      expect(candidates(w).map((c) => c.text())).toEqual(['awgWireGuard'])
+      expect(document.activeElement).toBe(candidates(w)[0].element)
+      await candidates(w)[0].trigger('click')
+      await settle()
+      await lu(w).get('form').trigger('submit')
+      await settle()
+      expect(sharedNames(w)).toEqual(['proxy', 'awg'])
+      // Nothing left to share: no button for it.
+      expect(w.find('[data-test="share-listener"]').exists()).toBe(false)
+
+      // And the first person's access opens as soon as they are added.
+      await w.get('[data-test="users-add"]').trigger('click')
+      await settle()
+      await fill(w, { 'user-name': 'anna' })
+      expect(w.get('.share-title').text()).toBe('Link for anna')
+    })
+
+    it('manages a shared listener: its users, and stopping', async () => {
+      await share(socks('proxy', 1080), { shared: true, ports: { first: 21000, last: 21009 } })
+      await person('anna')
+      const w = await mountView()
+      const name = w.get('[data-test="shared-listener"]')
+      expect(name.attributes('aria-label')).toBe('Sharing of proxy')
+      await name.trigger('click')
+      await settle()
+      expect(lu(w).get('.lu-title').text()).toBe('Users of proxy')
+      expect(lu(w).text()).toContain('1 person has access through this listener.')
+      // It is opened on the Users page: no link to it.
+      expect(lu(w).find('a').exists()).toBe(false)
+      for (let i = 0; i < 2; i++) {
+        await lu(w).get('[data-test="lu-stop"]').trigger('click')
+        await settle()
+      }
+      expect((await now()).listeners).toEqual([])
+      expect(w.get('[data-test="users-start"]').text()).toContain('Choose one to share')
+      // The name that opened it is gone: focus goes to the line's heading.
+      expect(document.activeElement).toBe(w.get('#users-shared-title').element)
+      expect(rowOf(w, 'anna').find('[data-test="user-show"]').exists()).toBe(false)
+    })
+
+    it('says what the hub refuses and keeps the dialog', async () => {
+      await add(socks('proxy', 1080))
+      const w = await mountView()
+      await candidates(w)[0].trigger('click')
+      await settle()
+      hub.fetch.mockImplementation((p: string, i?: RequestInit) => (p.endsWith('/users') && i?.method === 'POST' && p.startsWith('/entries/') ? Promise.resolve(new Response(JSON.stringify({ message: 'the ports are taken' }), { status: 422 })) : mockHubFetch(p, i)))
+      await lu(w).get('form').trigger('submit')
+      await settle()
+      expect(lu(w).get('[data-test="lu-error"]').text()).toContain('the ports are taken')
+      // The ports are what it most often refuses: they are in view now.
+      expect((lu(w).get('[data-test="lu-more"]').element as HTMLDetailsElement).open).toBe(true)
+    })
+
+    it('says so when the listeners can’t be read, and not that there are none', async () => {
+      hub.fetch.mockImplementation((p: string, i?: RequestInit) => (p === '/entries' ? Promise.resolve(new Response(JSON.stringify({ message: 'the hub is busy' }), { status: 503 })) : mockHubFetch(p, i)))
+      const w = await mountView()
+      expect(w.get('[data-test="users-entries-error"]').text()).toContain('the hub is busy')
+      expect(w.get('[data-test="users-start"]').text()).toBe('No listener is shared with users yet, so nobody here can connect.')
+      expect(w.find('[data-test="users-shared"] a').exists()).toBe(false)
+    })
+
+    it('only names the shared listeners for a hub without the listener forms', async () => {
+      await shared('awg', 20)
+      useSessionStore().features = ['users']
+      const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+      await settle()
+      expect(w.get('[data-test="shared-listener"]').element.tagName).toBe('SPAN')
+      expect(w.get('[data-test="shared-listener"]').text()).toBe('awg')
+      expect(w.find('[data-test="share-listener"]').exists()).toBe(false)
+      expect(hub.fetch.mock.calls.some(([p]) => p === '/entries')).toBe(false)
+    })
   })
 
   it('adds a user and shows their config', async () => {
@@ -120,20 +238,48 @@ describe('UsersView', () => {
     expect(rows(w)).toHaveLength(1)
   })
 
-  it('has a config button for each listener of several, and opens none by itself', async () => {
+  it('has one access button whatever the number of listeners, and opens the first for a new user', async () => {
     const a = await shared('awg', 20)
     const b = await shared('awg2', 30)
     const w = await mountView()
     await w.get('[data-test="users-add"]').trigger('click')
     await settle()
     await fill(w, { 'user-name': 'Anna' })
-    expect(w.find('.share').exists()).toBe(false)
+    const asked = (id: number) => hub.fetch.mock.calls.filter(([p]) => p === `/entries/${id}/share`).length
+    // The new person's config is up at once, on the first listener, with the other one click away.
+    expect(w.get('#share-title').text()).toBe('Config for Anna')
+    expect([asked(a), asked(b)]).toEqual([1, 0])
+    const choices = () => w.findAll('[data-test="share-choice"]')
+    expect(choices().map((c) => [c.text(), c.attributes('aria-pressed')])).toEqual([['awg', 'true'], ['awg2', 'false']])
+    await choices()[1].trigger('click')
+    await settle()
+    expect([asked(a), asked(b)]).toEqual([1, 1])
+    expect(choices().map((c) => c.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    expect(JSON.parse(hub.fetch.mock.calls.find(([p]) => p === `/entries/${b}/share`)![1].body)).toMatchObject({ host: 'vpn.example.com' })
+    // The one shown isn't asked for again.
+    await choices()[1].trigger('click')
+    await settle()
+    expect(asked(b)).toBe(1)
+    await w.get('[data-test="share-close"]').trigger('click')
+    await settle()
+
     const buttons = rowOf(w, 'Anna').findAll('[data-test="user-show"]')
-    expect(buttons.map((x) => x.text())).toEqual(['Config for awg', 'Config for awg2'])
-    await buttons[1].trigger('click')
+    expect(buttons.map((x) => [x.text(), x.attributes('aria-label')])).toEqual([['Send access', 'Send access to Anna']])
+  })
+
+  it('lists a listener that is off without offering it, and opens on one that runs', async () => {
+    await shared('awg', 20)
+    const b = await shared('awg2', 30)
+    await person('Anna')
+    const anna = await userNamed('Anna')
+    const listeners = (await now()).listeners.map((l) => ({ ...l, enabled: l.id === b }))
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) => (p === '/users' ? new Response(JSON.stringify({ apply: { state: 'done', message: null }, listeners, users: [anna] })) : mockHubFetch(p, i)))
+    const w = await mountView()
+    await rowOf(w, 'Anna').get('[data-test="user-show"]').trigger('click')
     await settle()
     expect(hub.fetch.mock.calls.some(([p]) => p === `/entries/${b}/share`)).toBe(true)
-    expect(hub.fetch.mock.calls.some(([p]) => p === `/entries/${a}/share`)).toBe(false)
+    const choices = w.findAll('[data-test="share-choice"]')
+    expect(choices.map((c) => [c.text(), c.attributes('disabled') !== undefined, c.attributes('aria-pressed')])).toEqual([['awg (not running)', true, 'false'], ['awg2', false, 'true']])
   })
 
   it('disables and enables, keeping the rest', async () => {
@@ -251,8 +397,10 @@ describe('UsersView', () => {
     expect(uri()).not.toContain(':p@')
     // No certificate, so nothing to skip the check of.
     expect(w.find('[data-test="share-insecure"]').exists()).toBe(false)
+    // One listener: nothing to switch between.
+    expect(w.find('[data-test="share-choices"]').exists()).toBe(false)
     await w.get('[data-test="share-close"]').trigger('click')
-    expect(rowOf(w, 'anna').get('[data-test="user-show"]').text()).toBe('Show link')
+    expect(rowOf(w, 'anna').get('[data-test="user-show"]').text()).toBe('Send access')
     const was = (await userNamed('anna')).listeners[0]
     expect(was).toMatchObject({ port: 21000, has_config: true })
 
@@ -273,7 +421,7 @@ describe('UsersView', () => {
     expect(anna.listeners[0].port).toBeUndefined()
     const w = await mountView()
     const show = rowOf(w, 'anna').get('[data-test="user-show"]')
-    expect(show.text()).toBe('Show link')
+    expect(show.text()).toBe('Send access')
     await show.trigger('click')
     await settle()
     const uri = (w.get('[data-test="share-uri"]').element as HTMLInputElement).value
@@ -297,8 +445,16 @@ describe('UsersView', () => {
     const work = await share(socks('work', 1080), { shared: true, ports: { first: 21000, last: 21009 } })
     await person('anna')
     const w = await mountView()
-    const names = () => rowOf(w, 'anna').findAll('[data-test="user-show"]').map((b) => b.text())
-    expect(names()).toEqual(['Config for home', 'Link for work'])
+    /** The listeners their access dialog offers; none to switch between when there is one. */
+    const names = async () => {
+      await rowOf(w, 'anna').get('[data-test="user-show"]').trigger('click')
+      await settle()
+      const out = [w.get('#share-title').text(), ...w.findAll('[data-test="share-choice"]').map((b) => b.text())]
+      await w.get('[data-test="share-close"]').trigger('click')
+      await settle()
+      return out
+    }
+    expect(await names()).toEqual(['Config for anna', 'home', 'work'])
     expect(rowOf(w, 'anna').find('[data-test="user-access"]').exists()).toBe(false)
 
     const edit = async () => {
@@ -314,7 +470,7 @@ describe('UsersView', () => {
     await boxes[0].setValue(false)
     await fill(w, {})
     expect((await userNamed('anna')).access).toEqual([work])
-    expect(names()).toEqual(['Show link'])
+    expect(await names()).toEqual(['Link for anna'])
     expect(rowOf(w, 'anna').get('[data-test="user-access"]').text()).toBe('Only through work')
 
     await chooseRowAction(rowOf(w, 'anna'), 'toggle')

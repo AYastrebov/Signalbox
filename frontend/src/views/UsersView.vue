@@ -2,7 +2,9 @@
 // The Users page (specs/31-users.md): the people with access to the listeners shared with users.
 // The hub answers a change at once and applies it a moment later, with no revision: users aren't
 // in History, so nothing here goes through the review dialog.
-import { computed, defineAsyncComponent, shallowRef } from 'vue'
+// The listeners they connect through are shared from here too (specs/35-simpler-flows.md): the
+// Shared listeners line opens the dialog the Listeners page has.
+import { computed, defineAsyncComponent, nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
@@ -10,7 +12,10 @@ import BulkBar, { type BulkAction } from '../components/users/BulkBar.vue'
 import BulkDialog from '../components/users/BulkDialog.vue'
 import UserDialog from '../components/users/UserDialog.vue'
 import UserRow, { type UserAction } from '../components/users/UserRow.vue'
-import { mayBeSelfSigned } from '../components/listeners/listener-info'
+import ListenerUsersDialog from '../components/listeners/ListenerUsersDialog.vue'
+import { layers, mayBeSelfSigned, rowKey, useLabel } from '../components/listeners/listener-info'
+import { useListenerSharing, type SharingItem } from '../composables/useListenerSharing'
+import { sharedBy } from '../forms/user-sharing'
 import { useHubUsage } from '../composables/useHubUsage'
 import { useHubEntries } from '../composables/useHubEntries'
 import { detailsOf, useHubUsers, type UserDetails } from '../composables/useHubUsers'
@@ -19,7 +24,8 @@ import type { BulkChange, User } from '../types/hub'
 
 const { t } = useI18n()
 const session = useSessionStore()
-const { list, error, add, update, rotate, remove, changeAll } = useHubUsers()
+const { list, error, add, update, rotate, remove, changeAll, reload } = useHubUsers()
+const entries = useHubEntries()
 
 const running = computed(() => new Set(list.value?.listeners.filter((l) => l.enabled).map((l) => l.id)))
 const leftOut = computed(() => list.value?.listeners.filter((l) => l.left_out) ?? [])
@@ -44,28 +50,76 @@ async function save(details: UserDetails) {
   if (user) return update(user.id, details)
   const added = await add(details)
   dialog.value = null
-  // Their config or link, unless there are several to choose from.
-  const ready = added.listeners.filter((l) => running.value.has(l.id))
-  if (ready.length === 1) show(added, ready[0].id)
+  // What they came to add someone for: their config or link.
+  show(added)
 }
 
 // ── Their config or link ──
 // The dialog and its QR encoder load on first use.
 const ShareDialog = defineAsyncComponent(() => import('../components/listeners/ShareDialog.vue'))
-const sharing = shallowRef<{ user: User; listener: number; link: boolean } | null>(null)
+const sharing = shallowRef<{ user: User; listener: number } | null>(null)
 const shareUsed = shallowRef(false)
-const entries = useHubEntries()
+/** They have a link to it, not a WireGuard config. */
+const shareLink = computed(() => !!sharing.value?.user.listeners.some((l) => l.id === sharing.value?.listener && !l.public_key))
 /** The listener has a certificate of its own, which a link may say not to check. */
 const selfSigned = computed(() => {
   const rows = entries.view.value?.rows ?? []
   const row = rows.find((r) => r.source === 'panel' && r.id === sharing.value?.listener)
-  return !!sharing.value?.link && mayBeSelfSigned(row?.entry ?? null, rows)
+  return shareLink.value && mayBeSelfSigned(row?.entry ?? null, rows)
 })
-function show(user: User, listener: number) {
-  const link = user.listeners.some((l) => l.id === listener && !l.public_key)
+/** Each listener they have a config or link for: the dialog switches between them. */
+const choices = computed(() => sharing.value?.user.listeners.filter((l) => l.has_config).map((l) => ({ id: l.id, label: l.name ?? `#${l.id}`, off: !running.value.has(l.id) })) ?? [])
+/** Opens on `listener`, or on the first of theirs that runs. */
+function show(user: User, listener?: number) {
+  const id = listener ?? user.listeners.find((l) => l.has_config && running.value.has(l.id))?.id
+  if (id === undefined) return
   shareUsed.value = true
-  sharing.value = { user, listener, link }
-  if (link) void entries.load()
+  sharing.value = { user, listener: id }
+  if (shareLink.value && entries.view.value === null) void entries.load()
+}
+
+// ── The listeners they connect through ──
+if (canShare.value) void entries.load()
+const listenerSharing = useListenerSharing({
+  entries,
+  rows: () => entries.view.value?.rows ?? [],
+  reload: () => Promise.all([entries.load(), reload()]),
+})
+/** The panel's listeners, as the sharing dialog takes them. */
+const listenerItems = computed<Array<SharingItem & { layers: string }>>(() =>
+  (entries.view.value?.rows ?? [])
+    .filter((r) => r.source === 'panel' && r.kind === 'server' && r.id !== undefined)
+    .map((r) => ({ key: rowKey(r), label: useLabel(r), layers: layers(r.entry), row: r })),
+)
+/** Those that could be shared and aren't. */
+const candidates = computed(() => listenerItems.value.filter((i) => i.row.users === undefined && sharedBy(i.row.entry)))
+/** The shared ones as the hub lists them, each with its row when this page may change it. */
+const sharedListeners = computed(() =>
+  (list.value?.listeners ?? []).map((l) => ({ id: l.id, name: l.name ?? `#${l.id}`, item: canShare.value ? (listenerItems.value.find((i) => i.row.id === l.id) ?? null) : null })),
+)
+const sharingItem = computed(() => listenerItems.value.find((i) => i.key === listenerSharing.of.value) ?? null)
+/** The list of listeners to share, asked for. With nothing shared it is the page's start, and always there. */
+const picking = shallowRef(false)
+let sharingOpener: HTMLElement | null = null
+/** `from` is the button clicked: Safari doesn't focus a button it clicks, so the focused element isn't it. */
+async function openSharing(key: string, from: EventTarget | null) {
+  sharingOpener = from instanceof HTMLElement ? from : null
+  // The rows were read when the page opened: someone may have shared it, or changed it, since.
+  await entries.load()
+  listenerSharing.of.value = key
+}
+const pickButton = shallowRef<HTMLButtonElement | null>(null)
+const sharedTitle = shallowRef<HTMLElement | null>(null)
+async function closeSharing() {
+  const key = listenerSharing.of.value
+  listenerSharing.of.value = null
+  // Shared, it has left the list to choose from; cancelled, the list stays as it was.
+  if (!candidates.value.some((c) => c.key === key)) picking.value = false
+  // Once the dialog has closed (a tick after the page has changed): the button that opened it may
+  // be gone, the listener being shared now, and the browser then leaves focus nowhere.
+  await nextTick()
+  await nextTick()
+  ;(sharingOpener?.isConnected ? sharingOpener : (pickButton.value ?? sharedTitle.value))?.focus()
 }
 
 // ── Disable, start a quota again, new keys, delete ──
@@ -157,6 +211,8 @@ function confirmedSelected() {
     </header>
 
     <p v-if="error" class="error-banner" role="alert">{{ t('users.loadError', { message: error }) }}</p>
+    <!-- The listeners couldn't be read: the page says so, not that there are none to share. -->
+    <p v-if="canShare && entries.error.value" class="error-banner" role="alert" data-test="users-entries-error">{{ t('users.loadError', { message: entries.error.value.message }) }}</p>
     <p v-if="failed" class="error-banner" role="alert" data-test="users-failed">{{ t('users.failed', { message: failed }) }}</p>
     <p v-if="list?.apply.state === 'failed'" class="error-banner" role="alert" data-test="users-apply-failed">{{ t('users.notRunning', { message: list.apply.message ?? '' }) }}</p>
 
@@ -164,9 +220,32 @@ function confirmedSelected() {
       {{ t(l.ports ? 'users.leftOutPorts' : l.paths ? 'users.leftOutPaths' : 'users.leftOutAddresses', { n: l.left_out, listener: l.name ?? `#${l.id}` }, l.left_out) }}
     </p>
 
-    <section v-if="list && !list.listeners.length" class="users-start" data-test="users-start">
-      <p>{{ t('users.start') }}</p>
-      <RouterLink v-if="canShare" class="ui-btn ui-btn--tinted" :to="{ name: 'listeners' }">{{ t('users.startLink') }}</RouterLink>
+    <section v-if="list" class="users-shared" :class="{ 'users-shared--start': !list.listeners.length }" aria-labelledby="users-shared-title" data-test="users-shared">
+      <h2 id="users-shared-title" ref="sharedTitle" class="users-shared-title" tabindex="-1">{{ t('users.shared.title') }}</h2>
+      <p v-if="!list.listeners.length" class="users-shared-text" data-test="users-start">
+        {{ !canShare || !entries.view.value ? t('users.shared.none') : candidates.length ? t('users.shared.start') : t('users.shared.noListeners') }}
+      </p>
+      <ul v-else class="users-shared-list" data-test="shared-listeners">
+        <li v-for="l in sharedListeners" :key="l.id">
+          <button v-if="l.item" type="button" class="ui-btn ui-btn--small users-shared-name" :aria-label="t('users.shared.manage', { name: l.name })" data-test="shared-listener" @click="openSharing(l.item.key, $event.currentTarget)">{{ l.name }}</button>
+          <span v-else class="users-shared-name users-shared-name--plain" data-test="shared-listener">{{ l.name }}</span>
+        </li>
+        <li v-if="canShare && candidates.length">
+          <button ref="pickButton" type="button" class="ui-btn ui-btn--small ui-btn--ghost" :aria-expanded="picking" aria-controls="users-share-candidates" data-test="share-listener" @click="picking = !picking">{{ t('users.shared.share') }}</button>
+        </li>
+      </ul>
+      <div v-if="canShare && candidates.length && (picking || !list.listeners.length)" id="users-share-candidates" class="users-candidates-box">
+        <p v-if="list.listeners.length" id="users-candidates-title" class="users-shared-text">{{ t('users.shared.candidates') }}</p>
+        <ul class="users-candidates" :aria-labelledby="list.listeners.length ? 'users-candidates-title' : 'users-shared-title'" data-test="share-candidates">
+          <li v-for="c in candidates" :key="c.key">
+            <button type="button" class="ui-btn users-candidate" :class="{ 'ui-btn--tinted': !list.listeners.length }" :aria-label="t('users.shared.shareNamed', { name: c.label })" data-test="share-candidate" @click="openSharing(c.key, $event.currentTarget)">
+              <span class="users-shared-name--plain">{{ c.label }}</span>
+              <span class="users-candidate-kind">{{ c.layers }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+      <RouterLink v-if="canShare && entries.view.value && !list.listeners.length && !candidates.length" class="ui-btn ui-btn--tinted" :to="{ name: 'listeners' }">{{ t('users.startLink') }}</RouterLink>
     </section>
 
     <DataCard v-if="list" :title="t('users.listLabel')">
@@ -192,7 +271,7 @@ function confirmedSelected() {
           @update:selected="pick(u.id, $event)"
           @usage="showUsage(u)"
           @action="act($event, u)"
-          @show="show(u, $event)"
+          @show="show(u)"
         />
       </ul>
       <p v-if="usage?.counted === false && list.users.length" class="users-empty users-uncounted" data-test="users-uncounted">{{ t('users.usage.uncounted') }}</p>
@@ -205,11 +284,14 @@ function confirmedSelected() {
       v-if="shareUsed"
       :open="!!sharing"
       :target="sharing ? { id: sharing.listener } : null"
-      :user="sharing ? { id: sharing.user.id, name: sharing.user.name, link: sharing.link } : null"
+      :user="sharing ? { id: sharing.user.id, name: sharing.user.name, link: shareLink } : null"
       :name="sharing?.user.name ?? ''"
       :self-signed="selfSigned"
+      :choices="choices"
+      @choose="sharing && show(sharing.user, $event)"
       @close="sharing = null"
     />
+    <ListenerUsersDialog v-if="canShare" :open="!!sharingItem" :item="sharingItem" v-bind="listenerSharing.offers.value" :apply="listenerSharing.apply" here @close="closeSharing" />
     <UsageDialog v-if="usageUsed" :open="!!usageShown" :user="usageShown" @close="usageShown = null" />
     <ConfirmDestructive
       :open="!!asked"
@@ -239,16 +321,81 @@ function confirmedSelected() {
   min-width: 0;
 }
 
-.users-start {
+.users-shared {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+/* Nothing shared yet: the page's start, in a frame. */
+.users-shared--start {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 16px;
   border: 1px solid var(--border-accent);
   border-radius: var(--radius);
+}
+
+.users-shared-title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.users-shared-text {
+  margin: 0;
+  max-width: 65ch;
   font-size: 0.85rem;
   line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.users-shared-list,
+.users-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.users-candidates-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.users-shared-name {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.users-shared-name--plain {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.users-candidate {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.users-candidate-kind {
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
@@ -260,12 +407,6 @@ function confirmedSelected() {
   font-size: 0.85rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.users-start p {
-  flex: 1 1 18rem;
-  margin: 0;
-  max-width: 65ch;
 }
 
 .users-head {
