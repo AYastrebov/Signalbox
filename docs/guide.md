@@ -10,14 +10,14 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Listeners** | What shoes listens on. See [below](#listeners) |
 | **Users** | People with access of their own. See [below](#users) |
 | **Connections** | Every open connection with its route, rates and age. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
-| **Proxies** | Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic |
+| **Proxies** | Where traffic leaves the server. **This server** gathers every listener whose traffic goes straight out; below it are the exits you added on the Exits page. Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic. With no exits there is nothing to configure here: add one on the Exits page first |
 | **Rules** | Each listener's rules in the order they match, with live hits |
 | **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections |
 | **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
 | **Global** | Limits for the whole process, and whether selector choices survive a restart |
-| **Config** | The YAML behind it all, for what the forms don't cover. See [below](#editing-the-config) |
+| **Config** | What shoes runs, and YAML for what the forms don't cover. See [below](#editing-the-config) |
 
 ## Listeners
 

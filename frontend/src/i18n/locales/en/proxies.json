@@ -1,15 +1,18 @@
 {
   "proxies": {
     "title": "Proxies",
-    "subtitle": "Groups and exits, their latency and live traffic",
+    "subtitle": "Where traffic leaves this server: groups and exits, their latency and live traffic",
     "loading": "Loading…",
     "groups": "Groups",
     "exits": "Exits",
+    "exitsNote": "An exit is where shoes sends a connection once it arrives: straight out from this server, or on through another one.",
     "chains": "Chains",
     "chainsNote": "A group's multi-hop member, tested over its whole path. Connections through one show its hops.",
-    "showBuiltIns": "Show built-ins (DIRECT, REJECT)",
-    "hideBuiltIns": "Hide built-ins (DIRECT, REJECT)",
-    "noExits": "No exits besides DIRECT and REJECT.",
+    "showBuiltIns": "Show built-in exits",
+    "hideBuiltIns": "Hide built-in exits",
+    "noExits": "No other exits: every listener's traffic leaves straight from this server.",
+    "noExitsHub": "To send it through another server, add an exit on the {link} page and choose it in a listener's routing.",
+    "noExitsDirect": "To send it through another server, add a client group to shoes' config and point a listener's rules at it.",
     "live": {
       "open": "{rate} · {n} open",
       "idle": "idle"
@@ -62,6 +65,13 @@
     "errors": {
       "switchFailed": "Couldn't switch to {member}: {message}",
       "groupTestFailed": "Group test failed: {message}"
+    },
+    "direct": {
+      "title": "This server",
+      "note": "Traffic leaves straight from its own address.",
+      "usedBy": "Used by {list}",
+      "defaultOf": "Default route of {list}, the same as DIRECT. shoes names it because the listener has no rules of its own.",
+      "defaultOfNone": "A listener's default route, the same as DIRECT. shoes names it because the listener has no rules of its own."
     }
   }
 }

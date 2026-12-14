@@ -1,0 +1,50 @@
+// Where traffic leaves straight from the server. A listener with no rules of its own gets shoes'
+// default rule, allow everything, whose direct client has no name: the controller then calls it
+// `client-<entry>-<n>` (control/catalog.rs, `visit_source_configs`) instead of DIRECT, and the
+// Proxies page would list it as an exit nobody made. It is DIRECT in all but name.
+import type { Proxy, Rule } from '../types/api'
+import { isGroup } from '../types/api'
+
+/** The name the controller gives an unnamed client: `client-<entry>-<ordinal>`. */
+const AUTO_NAME = /^client-\d+-\d+$/
+
+/**
+ * The direct leaves shoes named for a listener's default route: type Direct, an automatic name,
+ * a member of no group. A Direct exit someone named, or one inside a group, stays an exit.
+ */
+export function defaultDirects(proxies: Record<string, Proxy>): Set<string> {
+  const inGroups = new Set<string>()
+  for (const p of Object.values(proxies)) if (isGroup(p)) for (const m of p.all) inGroups.add(m)
+  return new Set(
+    Object.values(proxies)
+      .filter((p) => p.type === 'Direct' && AUTO_NAME.test(p.name) && !inGroups.has(p.name))
+      .map((p) => p.name),
+  )
+}
+
+export interface DirectRoutes {
+  /** Listeners with a rule that sends traffic straight out, in rule order. */
+  listeners: string[]
+  /** Each default leaf's listeners: the card says whose default route it is. */
+  owners: Map<string, string[]>
+}
+
+/** Who sends traffic straight out, from the controller's rules (users' copies already folded, `rulesOnce`). */
+export function directRoutes(rules: readonly Rule[], defaults: ReadonlySet<string>): DirectRoutes {
+  const listeners: string[] = []
+  const owners = new Map<string, string[]>()
+  const add = (list: string[], name: string) => {
+    if (!list.includes(name)) list.push(name)
+  }
+  for (const r of [...rules].sort((a, b) => a.index - b.index)) {
+    const inbound = r.shoes?.inbound
+    if (!inbound) continue
+    if (r.proxy === 'DIRECT' || defaults.has(r.proxy)) add(listeners, inbound)
+    if (defaults.has(r.proxy)) {
+      const list = owners.get(r.proxy) ?? []
+      add(list, inbound)
+      owners.set(r.proxy, list)
+    }
+  }
+  return { listeners, owners }
+}

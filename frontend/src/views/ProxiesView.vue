@@ -2,9 +2,13 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { GroupProxy, Proxy } from '../types/api'
+import type { GroupProxy, Proxy, Rule } from '../types/api'
 import { isGroup, isRelay } from '../types/api'
+import { useApi } from '../composables/useApi'
 import { useProxies } from '../composables/useProxies'
+import { getAppMode } from '../lib/app-mode'
+import { useSessionStore } from '../stores/session'
+import { defaultDirects, directRoutes } from '../utils/direct-routes'
 import { useConnections } from '../composables/streams'
 import { useConnectionRates } from '../composables/useConnectionRates'
 import { useSettingsStore } from '../stores/settings'
@@ -26,8 +30,48 @@ const all = computed<Proxy[]>(() => Object.values(proxies.value ?? {}))
 const groups = computed(() => all.value.filter(isGroup))
 // A group's multi-hop member is a Relay node (shoes 0.3.7): listed apart, with its hops.
 const chains = computed(() => all.value.filter(isRelay))
-const exits = computed(() => all.value.filter((p) => !isGroup(p) && !isRelay(p) && !BUILT_INS.has(p.name)))
-const builtIns = computed(() => all.value.filter((p) => BUILT_INS.has(p.name)))
+// A listener without rules leaves through a direct client shoes names `client-N-M`: DIRECT in all
+// but name, so it goes with the built-ins and its listeners with the Direct card.
+const defaults = computed(() => defaultDirects(proxies.value ?? {}))
+const exits = computed(() =>
+  all.value.filter((p) => !isGroup(p) && !isRelay(p) && !BUILT_INS.has(p.name) && !defaults.value.has(p.name)),
+)
+const builtIns = computed(() => all.value.filter((p) => BUILT_INS.has(p.name) || defaults.value.has(p.name)))
+
+// The rules say which listeners go straight out. Read again whenever the set of names changes
+// (a config reload); a failed read leaves the Direct card without its list.
+const { fetchRules } = useApi()
+const rules = shallowRef<Rule[]>([])
+const names = computed(() => Object.keys(proxies.value ?? {}).sort().join('\n'))
+watch(
+  names,
+  async (key) => {
+    if (!key) return
+    try {
+      rules.value = await fetchRules()
+    } catch {
+      // Not fatal: the exits still show.
+    }
+  },
+  { immediate: true },
+)
+const routes = computed(() => directRoutes(rules.value, defaults.value))
+const direct = computed(() => proxies.value?.DIRECT ?? null)
+/** DIRECT's load and every default route's: one way out. */
+const directLoad = computed(() => {
+  let count = 0
+  let rate = 0
+  for (const name of ['DIRECT', ...defaults.value]) {
+    const l = loads.value.get(name)
+    if (l) {
+      count += l.count
+      rate += l.rate
+    }
+  }
+  return count ? { count, rate } : undefined
+})
+const listJoin = (list: string[]) => list.join(', ')
+const exitsPage = computed(() => getAppMode() === 'hub' && useSessionStore().features.includes('forms-exits'))
 
 const open = computed(() => frame.value?.connections ?? [])
 const loads = computed(() => loadByProxy(open.value, rates.value))
@@ -52,7 +96,7 @@ watch(
   async ([hash, ready]) => {
     if (!hash || !ready) return
     const name = decodeURIComponent(hash.replace(/^#proxy-/, ''))
-    if (BUILT_INS.has(name)) showBuiltIns.value = true
+    if (BUILT_INS.has(name) || defaults.value.has(name)) showBuiltIns.value = true
     await nextTick()
     document.getElementById(`proxy-${name}`)?.scrollIntoView({ block: 'start' })
   },
@@ -111,14 +155,28 @@ watch(
       <section class="section" aria-labelledby="exits-title">
         <div class="section-head">
           <h2 id="exits-title" class="section-title">{{ t('proxies.exits') }}</h2>
-          <button type="button" class="ui-btn" :aria-pressed="showBuiltIns" @click="showBuiltIns = !showBuiltIns">
+          <button type="button" class="ui-btn" :aria-pressed="showBuiltIns" data-test="built-ins" @click="showBuiltIns = !showBuiltIns">
             {{ showBuiltIns ? t('proxies.hideBuiltIns') : t('proxies.showBuiltIns') }}
           </button>
         </div>
-        <p v-if="exits.length === 0 && !showBuiltIns" class="empty">{{ t('proxies.noExits') }}</p>
+        <p class="section-note">{{ t('proxies.exitsNote') }}</p>
         <div class="exits">
           <ExitCard
-            v-for="p in showBuiltIns ? [...exits, ...builtIns] : exits"
+            v-if="direct && routes.listeners.length"
+            :proxy="direct"
+            :label="t('proxies.direct.title')"
+            :linked="false"
+            :load="directLoad"
+            :testing="testing.has('DIRECT')"
+            :result="results.get('DIRECT')"
+            data-test="direct-card"
+            @test="test('DIRECT', settings.probeUrl)"
+          >
+            <p class="card-note">{{ t('proxies.direct.note') }}</p>
+            <p class="card-used" data-test="direct-used">{{ t('proxies.direct.usedBy', { list: listJoin(routes.listeners) }) }}</p>
+          </ExitCard>
+          <ExitCard
+            v-for="p in exits"
             :key="p.name"
             :proxy="p"
             :load="loads.get(p.name)"
@@ -126,6 +184,30 @@ watch(
             :result="results.get(p.name)"
             @test="test(p.name, settings.probeUrl)"
           />
+          <template v-if="showBuiltIns">
+            <ExitCard
+              v-for="p in builtIns"
+              :key="p.name"
+              :proxy="p"
+              :load="loads.get(p.name)"
+              :testing="testing.has(p.name)"
+              :result="results.get(p.name)"
+              @test="test(p.name, settings.probeUrl)"
+            >
+              <p v-if="defaults.has(p.name)" class="card-note" data-test="default-note">
+                {{ routes.owners.get(p.name)?.length ? t('proxies.direct.defaultOf', { list: listJoin(routes.owners.get(p.name)!) }) : t('proxies.direct.defaultOfNone') }}
+              </p>
+            </ExitCard>
+          </template>
+        </div>
+        <div v-if="exits.length === 0" class="empty-state" data-test="no-exits">
+          <p>{{ t('proxies.noExits') }}</p>
+          <i18n-t v-if="exitsPage" keypath="proxies.noExitsHub" tag="p" scope="global">
+            <template #link>
+              <RouterLink :to="{ name: 'exits' }" class="touch-target" data-test="exits-link">{{ t('nav.exits') }}</RouterLink>
+            </template>
+          </i18n-t>
+          <p v-else>{{ t('proxies.noExitsDirect') }}</p>
         </div>
       </section>
     </template>
@@ -175,6 +257,43 @@ watch(
 .empty {
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+.card-note,
+.card-used {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.card-used {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.empty-state {
+  max-width: 70ch;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.empty-state p {
+  margin: 0;
+}
+
+.empty-state p + p {
+  margin-top: 4px;
+}
+
+.empty-state a {
+  color: var(--accent);
 }
 
 .section-note {

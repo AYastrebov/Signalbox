@@ -138,7 +138,7 @@ src/
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
-│                            proxyLoad.ts, delay.ts, rules.ts, user-listeners.ts (spec 31)
+│                            proxyLoad.ts, delay.ts, rules.ts, user-listeners.ts (spec 31), direct-routes.ts (a listener's default route, which the controller names `client-<entry>-<n>`, folded into the Proxies page's This server card)
 └── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, ConfigView, ListenersView, ExitsView, RoutingView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 
