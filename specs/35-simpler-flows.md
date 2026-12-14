@@ -1,6 +1,6 @@
 # Spec 35 — Shorter paths to a listener and to access
 
-**Status:** built, in three stages (tracking issue #200) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+**Status:** shipped in three stages (#202, #203, #204; tracking issue #200). Open: a pass with a screen reader · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
 
 "Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
 
@@ -152,11 +152,11 @@ This is the dialog `ShareDialog` already was, with `choices`, not a new `AccessD
 
 | Stage | What | PR |
 |---|---|---|
-| 1 | The start dialog and the short form | `feat/35-simpler-flows` |
-| 2 | Summary-first review, and the next step after a new listener | `feat/35-simpler-flows-review` |
-| 3 | Sharing from the Users page, the shorter dialog, one button per user | `feat/35-simpler-flows-access` |
+| 1 | The start dialog and the short form | #202 |
+| 2 | Summary-first review, and the next step after a new listener | #203 |
+| 3 | Sharing from the Users page, the shorter dialog, one button per user | #204 |
 
-Each ships on its own and none needs a release of the hub.
+Each shipped on its own, and none needed a change to the hub.
 
 ## Acceptance criteria
 
