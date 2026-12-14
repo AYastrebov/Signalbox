@@ -1,14 +1,16 @@
 <script setup lang="ts">
-// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener": a preset, a WireGuard
+// Adding a listener, steps 1 and 4 of spec 27's "Adding a listener", as spec 35 shortened it: four
+// recommended presets with a line each, and under More protocols the other presets, a WireGuard
 // server's own file (spec 32, stage 4), an empty protocol form or a TUN device, and the routing (everything direct, a rule group, or through
 // an exit, spec 27 "Routing a listener through exits"). It
 // builds the entry, keys included, and hands it to the page, whose form does the address and
 // the fields.
 import { computed, nextTick, shallowRef, watch } from 'vue'
+import MoreOptions from '../forms/MoreOptions.vue'
 import { useI18n } from 'vue-i18n'
 import { splitGuard, withGuard } from '../../forms/guard'
 import { freeName, freePort, PRESETS, type PortUse } from '../../forms/presets'
-import { protocolSpec, SERVER_PROTOCOLS, type Generators } from '../../forms/registry'
+import { protocolSpec, SERVER_PROTOCOLS, type Generators, type QuickField } from '../../forms/registry'
 import { importServer, type ConfFile, type Message } from '../../forms/wireguard-conf'
 import type { ImportedClient } from '../../types/hub'
 import ConfImport, { confProblem } from '../forms/ConfImport.vue'
@@ -38,6 +40,8 @@ export interface AddedFrom {
   certificate: boolean
   noteKey?: string
   notes?: Message[]
+  /** A preset's short form: what it asks beyond the name and the port. */
+  quick?: readonly QuickField[]
   /** A TUN device rather than a listener. */
   kind?: 'server' | 'tun'
 }
@@ -46,8 +50,15 @@ const { t } = useI18n()
 
 /** The wrapper only (TLS) has no empty form of its own. */
 const PROTOCOLS = SERVER_PROTOCOLS.filter((p) => p.type !== 'tls')
+const RECOMMENDED = PRESETS.filter((p) => p.recommended)
+const OTHER_PRESETS = PRESETS.filter((p) => !p.recommended)
 
-const start = shallowRef<string>(`preset:${PRESETS[0].id}`)
+const start = shallowRef<string>(`preset:${RECOMMENDED[0].id}`)
+/** More protocols is open: closed until asked for, or when the choice made last time is inside. */
+const more = shallowRef(false)
+const inMore = () => !RECOMMENDED.some((p) => `preset:${p.id}` === start.value)
+/** Routing is asked only when there is something to choose. */
+const routes = computed(() => props.ruleGroups.length + (props.exitGroups?.length ?? 0) > 0)
 /** `''` is everything direct, `group:<name>` a rule group, `exit:<name>` through an exit. */
 const route = shallowRef('')
 /** The files to import. They hold private keys: gone once the dialog closes. */
@@ -66,6 +77,9 @@ watch(
     if (open) {
       error.value = null
       busy.value = false
+      more.value = inMore()
+      // A group or an exit chosen last time may be gone.
+      if (!routes.value) route.value = ''
       if (!el.open) {
         if (typeof el.showModal === 'function') el.showModal()
         else el.setAttribute('open', '')
@@ -89,7 +103,7 @@ async function build(): Promise<{ entry: Record<string, unknown>; from: AddedFro
   const [kind, id] = start.value.split(':')
   if (kind === 'preset') {
     const preset = PRESETS.find((p) => p.id === id)!
-    return { entry: await preset.build(props.generators, ctx.value), from: { certificate: !!preset.certificate, noteKey: preset.noteKey } }
+    return { entry: await preset.build(props.generators, ctx.value), from: { certificate: !!preset.certificate, noteKey: preset.noteKey, quick: preset.quick } }
   }
   if (kind === 'import') {
     const publicOf = async (private_key: string) => (await props.generators.generate('wireguard-public-key', { private_key })).public_key
@@ -153,8 +167,17 @@ function onCancel(e: Event) {
 
       <fieldset class="add-group">
         <legend class="add-legend">{{ t('listeners.addDialog.start') }}</legend>
+        <label v-for="p in RECOMMENDED" :key="p.id" class="add-option add-option--hinted">
+          <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`preset:${p.id}`" :data-test="`preset-${p.id}`" />
+          <span class="add-option-text">
+            <span>{{ t(p.titleKey) }}</span>
+            <small v-if="p.hintKey" class="add-hint">{{ t(p.hintKey) }}</small>
+          </span>
+        </label>
+        <MoreOptions v-model:open="more" class="add-more" :label="t('listeners.addDialog.more')" data-test="add-more">
+        <div class="add-more-body">
         <p class="add-sub">{{ t('listeners.addDialog.presets') }}</p>
-        <label v-for="p in PRESETS" :key="p.id" class="add-option">
+        <label v-for="p in OTHER_PRESETS" :key="p.id" class="add-option">
           <input v-model="start" class="add-radio" type="radio" name="add-start" :value="`preset:${p.id}`" :data-test="`preset-${p.id}`" />
           <span>{{ t(p.titleKey) }}</span>
         </label>
@@ -176,9 +199,11 @@ function onCancel(e: Event) {
             <span>{{ t('listeners.addDialog.tun') }}</span>
           </label>
         </template>
+        </div>
+        </MoreOptions>
       </fieldset>
 
-      <fieldset class="add-group">
+      <fieldset v-if="routes" class="add-group" data-test="add-routing">
         <legend class="add-legend">{{ t('listeners.addDialog.routing') }}</legend>
         <label class="add-option">
           <input v-model="route" class="add-radio" type="radio" name="add-route" value="" data-test="route-direct" />
@@ -272,7 +297,41 @@ function onCancel(e: Event) {
 }
 
 .add-radio {
+  flex-shrink: 0;
   accent-color: var(--accent);
+}
+
+/* A recommended preset: its name and, under it, what it's for and what it needs. */
+.add-option--hinted {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+
+.add-option--hinted .add-radio {
+  margin-top: 0.2em;
+}
+
+.add-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.add-hint {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.add-more {
+  margin-top: 6px;
+}
+
+.add-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .add-import {

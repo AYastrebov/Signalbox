@@ -23,9 +23,11 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 
 The page lists every listener shoes runs, whether it came from the panel, the YAML editor or `main.yaml`.
 
-**Add listener** starts from one of:
+**Add listener** offers four presets first, with a line on what each is for and what it needs: VLESS + Reality + Vision, AmneziaWG, Hysteria2 and Shadowsocks 2022. A preset generates its keys, UUIDs and passwords, takes a free port, and opens a short form: the name, the port, and the one thing that's yours to decide (the site a Reality listener imitates, a certificate, an AmneziaWG server's first client). **All settings** shows every field, and **Fewer settings** goes back.
 
-- **A preset:** VLESS + Reality + Vision, AmneziaWG, Hysteria2, TUIC v5, Trojan + TLS, Shadowsocks 2022, AnyTLS, SOCKS5 or HTTP. Keys, UUIDs and passwords are generated, and the address gets a free port.
+**More protocols** holds the rest:
+
+- **More presets:** TUIC v5, Trojan + TLS, AnyTLS, SOCKS5 and HTTP.
 - **An existing server:** a WireGuard or AmneziaWG server's own `.conf`, such as docker-amneziawg's. Its clients come along and keep the configs they have.
 - **An empty form:** any server protocol, including VMess, Snell, NaiveProxy, WireGuard, port forwarding, and the WebSocket and XHTTP wrappers.
 - **A TUN device.**
@@ -35,7 +37,7 @@ Two things a preset can't do for you:
 - Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate. Fill in the flagged field.
 - The Reality preset borrows `www.google.com` as its target. Choose a site of your own.
 
-**Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
+The dialog asks where the listener's traffic goes only when there's a rule group or an exit to send it through. In the full form, **Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
 
 **Show link and QR code…** gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
 

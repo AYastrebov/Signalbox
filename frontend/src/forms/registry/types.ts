@@ -103,10 +103,23 @@ export interface PresetContext {
   usedNetworks: string[]
 }
 
+/**
+ * What a preset's short form asks beyond the name and the port (spec 35, forms/quick.ts): the
+ * site a Reality listener imitates, the certificate of a QUIC listener or of a TLS one, a
+ * WireGuard listener's first client.
+ */
+export type QuickField = 'reality-site' | 'quic-identity' | 'tls-identity' | 'wireguard-peers'
+
 /** A named starting point that fills several layers of an entry at once. */
 export interface Preset {
   id: string
   titleKey: string
+  /** Offered first in the start dialog, with its hint; the others sit under More protocols (spec 35). */
+  recommended?: boolean
+  /** One line under a recommended preset's name: what it's for and what it needs (an i18n key). */
+  hintKey?: string
+  /** The short form's fields after the name and the port; none is an empty list. */
+  quick: QuickField[]
   /**
    * Needs a TLS certificate the panel can't make: the entry comes without an identity
    * (`cert` and `key`, or `certificate_source`), and the form opens with that field flagged.

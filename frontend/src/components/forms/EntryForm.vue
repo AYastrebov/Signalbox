@@ -6,16 +6,21 @@
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
 // submitted, so they're announced, and returns them. Saving and drafts belong to the page.
 //
+// A listener that came from a preset (`quick`) opens in the short form, QuickFields, until the
+// operator asks for all settings (`full`) or a problem sits on a field the short form doesn't
+// show (specs/35-simpler-flows.md). Both forms edit the same entry.
+//
 // Remount it (`:key`) for each entry the page opens: the problems the entry opened with and
 // the session memories (what a protocol switch added, each type's last body, each address
 // mode's last value) belong to one instance. Pass `fresh` for a new entry, so its blank
 // required fields wait to be touched instead of opening in red.
 //
 // Import only from lazy code: this pulls in validate.ts, and with it the entry validator.
-import { computed, nextTick, shallowRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, watch, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { readHosts } from '../../forms/hosts'
+import { quickFits } from '../../forms/quick'
 import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalSettingsRules } from '../../forms/global-rules'
@@ -33,6 +38,7 @@ import {
   RULE_SOURCE_GROUP_FIELDS,
   TUN_DOCS,
   TUN_FIELDS,
+  type QuickField,
   type Side,
 } from '../../forms/registry'
 import { effectiveTransport, fieldRules, tunRules, withSchema, type FieldProblem } from '../../forms/rules'
@@ -46,6 +52,7 @@ import DnsServersSection from './DnsServersSection.vue'
 import FakeIpSection from './FakeIpSection.vue'
 import HostsSection from './HostsSection.vue'
 import { problemId, provideForm, unclaimed, useProblems } from './context'
+import QuickFields from './QuickFields.vue'
 import FieldGroup from './FieldGroup.vue'
 import FieldShell from './FieldShell.vue'
 import LimitsForm from './LimitsForm.vue'
@@ -99,7 +106,11 @@ const props = defineProps<{
   ruleCacheDir?: string | null
   /** A listener shared with users (spec 31): it needs no clients of its own. */
   shared?: boolean
+  /** A listener from a preset: what its short form asks beyond the name and the port (spec 35). */
+  quick?: readonly QuickField[] | null
 }>()
+/** Every field rather than the short form. The page holds it, so a remount keeps the operator's choice. */
+const full = defineModel<boolean>('full', { default: false })
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
 const { t } = useI18n()
 
@@ -133,6 +144,9 @@ const dnsGroup = computed(() => props.kind === 'dns_group')
 const certSource = computed(() => props.kind === 'certificate_source')
 const pem = computed(() => props.kind === 'pem')
 const limits = computed(() => props.kind === 'global_settings')
+/** The entry still has the shape the short form reads: the full form may have changed it. */
+const canQuick = computed(() => !!props.quick && (props.kind ?? 'server') === 'server' && quickFits(entry.value, props.quick))
+const quickOn = computed(() => canQuick.value && !full.value)
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -209,6 +223,26 @@ watch(
     emit('problems', p)
   },
   { immediate: true },
+)
+// The short form never hides a problem: one that no field of it shows opens the full form,
+// where its field flags it. After the render, so the short form's fields have claimed theirs.
+watchPostEffect(() => {
+  if (quickOn.value && unclaimed(ctx).length) full.value = true
+})
+/** Switches between the two forms; focus follows to the button that switches back, once it's there. */
+let asked = false
+function showAll(all: boolean) {
+  asked = true
+  full.value = all
+}
+watch(
+  quickOn,
+  () => {
+    // Only when the operator asked: a form that opened itself in full leaves focus where it is.
+    if (asked) formEl.value?.querySelector<HTMLElement>('[data-form-switch]')?.focus()
+    asked = false
+  },
+  { flush: 'post' },
 )
 // Problems no field shows: listed at the bottom, once submitted or when the entry came with them.
 const others = computed(() => unclaimed(ctx).filter((p) => ctx.submitted.value || ctx.initial.has(problemId(p))))
@@ -407,8 +441,18 @@ defineExpose({ submit })
         </FieldShell>
       </template>
     </FieldGroup>
+    <template v-else-if="quickOn">
+      <QuickFields :value="entry" :quick="quick!" :fields="fields" :parts="parts" :used-ports="usedPorts" @update="update" />
+      <div class="entry-switch">
+        <button type="button" class="ui-btn ui-btn--small" data-form-switch data-test="form-all" @click="showAll(true)">{{ t('forms.quick.all') }}</button>
+        <span class="entry-switch-note">{{ t('forms.quick.allNote') }}</span>
+      </div>
+    </template>
+    <template v-else>
+      <div v-if="canQuick" class="entry-switch">
+        <button type="button" class="ui-btn ui-btn--small" data-form-switch data-test="form-fewer" @click="showAll(false)">{{ t('forms.quick.fewer') }}</button>
+      </div>
     <FieldGroup
-      v-else
       :value="entry"
       :fields="fields"
       :parts="parts"
@@ -453,6 +497,7 @@ defineExpose({ submit })
         </fieldset>
       </template>
     </FieldGroup>
+    </template>
 
     <div v-if="others.length" class="entry-problems">
       <h3 class="entry-problems-title">{{ t('forms.otherProblems') }}</h3>
@@ -463,7 +508,7 @@ defineExpose({ submit })
       </ul>
     </div>
 
-    <ViewYaml :entry="entry" :root="root" :kind="kind" />
+    <ViewYaml v-if="!quickOn" :entry="entry" :root="root" :kind="kind" />
   </form>
 </template>
 
@@ -478,6 +523,18 @@ defineExpose({ submit })
 }
 
 /* One column at every width: fields stack, nothing sets a fixed width (375 px phones). */
+.entry-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.entry-switch-note {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 .entry-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

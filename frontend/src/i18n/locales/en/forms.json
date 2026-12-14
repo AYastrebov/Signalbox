@@ -903,6 +903,15 @@
       }
     },
     "more": "More options",
+    "quick": {
+      "port": "Port",
+      "portHelp": "Clients connect to this port. Open it in the server's firewall.",
+      "site": "Site to imitate",
+      "siteHelp": "Reality borrows this site's handshake, so anyone who isn't your client sees that site. www.google.com works to start with; choose a site of your own.",
+      "all": "All settings",
+      "allNote": "Keys, IDs and passwords are already generated.",
+      "fewer": "Fewer settings"
+    },
     "docs": "Docs",
     "docsFor": "{protocol} documentation",
     "protocolInner": "Protocol inside",

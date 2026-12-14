@@ -7,6 +7,7 @@
 // The AmneziaWG preset (spec 32) likewise has no client yet, and shoes refuses a WireGuard listener
 // without one (`peers: true`).
 // sidecar/tests/fixtures/presets/ holds what each builds; the sidecar runs `shoes check` on it.
+// Four are recommended in the start dialog, and each says what its short form asks (spec 35).
 import { withGuard } from './guard'
 import { freeTunnel } from './wireguard'
 import type { Generators, Preset, PresetContext } from './registry/types'
@@ -64,6 +65,9 @@ export const PRESETS: Preset[] = [
   {
     id: 'vless-reality-vision',
     titleKey: 'listeners.preset.vlessRealityVision',
+    recommended: true,
+    hintKey: 'listeners.preset.hint.vlessRealityVision',
+    quick: ['reality-site'],
     // www.google.com works out of the box; the form asks the operator to pick their own `dest`.
     noteKey: 'listeners.preset.realityNote',
     async build(gen, ctx) {
@@ -88,6 +92,9 @@ export const PRESETS: Preset[] = [
   {
     id: 'amneziawg',
     titleKey: 'listeners.preset.amneziawg',
+    recommended: true,
+    hintKey: 'listeners.preset.hint.amneziawg',
+    quick: ['wireguard-peers'],
     peers: true,
     noteKey: 'listeners.preset.amneziawgNote',
     async build(gen, ctx) {
@@ -115,6 +122,9 @@ export const PRESETS: Preset[] = [
   {
     id: 'hysteria2',
     titleKey: 'listeners.preset.hysteria2',
+    recommended: true,
+    hintKey: 'listeners.preset.hint.hysteria2',
+    quick: ['quic-identity'],
     certificate: true,
     async build(gen, ctx) {
       return listener('hysteria2', ctx, { ...quic(), protocol: { type: 'hysteria2', password: await uuid(gen) } })
@@ -123,6 +133,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'tuic',
     titleKey: 'listeners.preset.tuic',
+    quick: ['quic-identity'],
     certificate: true,
     async build(gen, ctx) {
       const [id, password] = await Promise.all([uuid(gen), uuid(gen)])
@@ -132,6 +143,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'trojan-tls',
     titleKey: 'listeners.preset.trojanTls',
+    quick: ['tls-identity'],
     certificate: true,
     async build(gen, ctx) {
       return listener('trojan', ctx, { protocol: tlsAny({ type: 'trojan', password: await uuid(gen) }) })
@@ -140,6 +152,9 @@ export const PRESETS: Preset[] = [
   {
     id: 'ss2022',
     titleKey: 'listeners.preset.ss2022',
+    recommended: true,
+    hintKey: 'listeners.preset.hint.ss2022',
+    quick: [],
     async build(gen, ctx) {
       const cipher = '2022-blake3-aes-256-gcm'
       const { password } = await gen.generate('ss2022-password', { cipher })
@@ -149,6 +164,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'anytls',
     titleKey: 'listeners.preset.anytls',
+    quick: ['tls-identity'],
     certificate: true,
     async build(gen, ctx) {
       return listener('anytls', ctx, { protocol: tlsAny({ type: 'anytls', users: [{ name: 'user', password: await uuid(gen) }] }) })
@@ -157,6 +173,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'socks5',
     titleKey: 'listeners.preset.socks5',
+    quick: [],
     async build(gen, ctx) {
       // Never an open proxy: a username and a generated password.
       return listener('socks5', ctx, { protocol: { type: 'socks', username: 'user', password: await uuid(gen) } })
@@ -165,6 +182,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'http',
     titleKey: 'listeners.preset.http',
+    quick: [],
     async build(gen, ctx) {
       return listener('http', ctx, { protocol: { type: 'http', username: 'user', password: await uuid(gen) } })
     },

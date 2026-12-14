@@ -25,13 +25,81 @@ async function pick(w: ReturnType<typeof mountDialog>, start: string, route: str
   await w.setProps({ open: true })
   await flushPromises()
   await w.get(`[data-test="${start}"]`).setValue(true)
-  await w.get(`[data-test="${route}"]`).setValue(true)
+  // Routing is asked only when there is a rule group or an exit: without one, it's direct.
+  if (route !== 'route-direct' || w.find('[data-test="add-routing"]').exists()) await w.get(`[data-test="${route}"]`).setValue(true)
   await w.get('.add').trigger('submit')
   await flushPromises()
-  return w.emitted('create')!.at(-1) as [Record<string, unknown>, { certificate: boolean; noteKey?: string }]
+  return w.emitted('create')!.at(-1) as [Record<string, unknown>, AddedFrom]
 }
 
 describe('AddListenerDialog', () => {
+  it('shows four presets with a line each, and everything else under More protocols, closed', async () => {
+    const w = mountDialog([], [], { tunForms: true })
+    await w.setProps({ open: true })
+    await flushPromises()
+    const more = w.get('[data-test="add-more"]')
+    const outside = w.findAll('[name="add-start"]').filter((r) => !more.element.contains(r.element))
+    expect(outside.map((r) => r.attributes('data-test'))).toEqual(['preset-vless-reality-vision', 'preset-amneziawg', 'preset-hysteria2', 'preset-ss2022'])
+    expect((outside[0].element as HTMLInputElement).checked).toBe(true)
+    const hints = w.findAll('.add-hint').map((h) => h.text())
+    expect(hints).toHaveLength(4)
+    expect(hints[0]).toContain('no certificate')
+    expect(hints[2]).toContain('Needs a certificate')
+
+    expect((more.element as HTMLDetailsElement).open).toBe(false)
+    expect(more.get('summary').text()).toBe('More protocols')
+    const inside = more.findAll('[name="add-start"]').map((r) => r.attributes('data-test'))
+    expect(inside.slice(0, 6)).toEqual(['preset-tuic', 'preset-trojan-tls', 'preset-anytls', 'preset-socks5', 'preset-http', 'start-import'])
+    expect(inside).toContain('protocol-vmess')
+    expect(inside.at(-1)).toBe('start-tun')
+    // 9 presets, the import, 16 empty forms and the TUN device: nothing was dropped.
+    expect(outside.length + inside.length).toBe(27)
+  })
+
+  it('opens More protocols again on the choice made inside it last time', async () => {
+    const w = mountDialog()
+    await pick(w, 'protocol-socks', 'route-direct')
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    await flushPromises()
+    expect((w.get('[data-test="add-more"]').element as HTMLDetailsElement).open).toBe(true)
+    expect((w.get('[data-test="protocol-socks"]').element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('asks for the routing only when there is a rule group or an exit to choose', async () => {
+    const bare = mountDialog([])
+    await bare.setProps({ open: true })
+    await flushPromises()
+    expect(bare.find('[data-test="add-routing"]').exists()).toBe(false)
+    await bare.get('.add').trigger('submit')
+    await flushPromises()
+    expect(bare.emitted('create')!.at(-1)![0]).not.toHaveProperty('rules')
+
+    const exits = mountDialog([], [], { exitGroups: ['nl'] })
+    await exits.setProps({ open: true })
+    await flushPromises()
+    expect(exits.find('[data-test="add-routing"]').exists()).toBe(true)
+
+    // A group chosen last time is gone: the next listener is direct.
+    const w = mountDialog(['streaming'])
+    await pick(w, 'preset-http', 'route-streaming')
+    await w.setProps({ open: false, ruleGroups: [] })
+    await w.setProps({ open: true })
+    await flushPromises()
+    await w.get('.add').trigger('submit')
+    await flushPromises()
+    expect(w.emitted('create')!.at(-1)![0]).not.toHaveProperty('rules')
+  })
+
+  it("hands the form a preset's short fields, and none for an empty form, an import or a TUN device", async () => {
+    const w = mountDialog([], [], { tunForms: true })
+    expect((await pick(w, 'preset-vless-reality-vision', 'route-direct'))[1]).toMatchObject({ quick: ['reality-site'] })
+    expect((await pick(w, 'preset-hysteria2', 'route-direct'))[1]).toMatchObject({ quick: ['quic-identity'], certificate: true })
+    expect((await pick(w, 'preset-http', 'route-direct'))[1]).toMatchObject({ quick: [] })
+    expect((await pick(w, 'protocol-socks', 'route-direct'))[1]).not.toHaveProperty('quick')
+    expect((await pick(w, 'start-tun', 'route-direct'))[1]).not.toHaveProperty('quick')
+  })
+
   it('offers a TUN device when the hub has TUN forms, on a free device name', async () => {
     const off = mountDialog()
     await off.setProps({ open: true })

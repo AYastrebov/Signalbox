@@ -62,7 +62,8 @@ async function addFromPreset(w: W, preset: string, route = 'route-direct') {
   await $(w, 'add-listener').trigger('click')
   await settle()
   await $(w, `preset-${preset}`).setValue(true)
-  await $(w, route).setValue(true)
+  // Routing is asked only when there is a rule group or an exit: without one, it's direct.
+  if (route !== 'route-direct' || $(w, 'add-routing').exists()) await $(w, route).setValue(true)
   await w.find('.add').trigger('submit')
   await settle()
 }
@@ -177,11 +178,48 @@ describe('ListenersView', () => {
     expect(useEntryDraft('new').load()).toBeNull()
   })
 
+  it("opens a preset in its short form, applies what was typed there, and keeps the operator's choice of form", async () => {
+    const w = await mountView()
+    await addFromPreset(w, 'vless-reality-vision')
+    expect($(w, 'quick-fields').exists()).toBe(true)
+    expect(w.find('[data-field="protocol.type"]').exists()).toBe(false)
+    await $(w, 'quick-port').setValue('8443')
+    await $(w, 'quick-site').setValue('www.example.org')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('.review-title').text()).toBe('Add vless-reality')
+    await confirmReview(w)
+    const sent = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST')
+    const entry = JSON.parse(sent[0][1].body).entry
+    expect(entry.address).toBe('0.0.0.0:8443')
+    expect(Object.keys(entry.protocol.reality_targets)).toEqual(['www.example.org'])
+    expect(entry.protocol.reality_targets['www.example.org']).toMatchObject({ dest: 'www.example.org:443', vision: true })
+
+    // The next preset opens short again, whatever the last one was left on.
+    await addFromPreset(w, 'http')
+    await $(w, 'form-all').trigger('click')
+    await settle()
+    expect($(w, 'quick-fields').exists()).toBe(false)
+    await $(w, 'form-discard').trigger('click')
+    await settle()
+    await addFromPreset(w, 'socks5')
+    expect($(w, 'quick-fields').exists()).toBe(true)
+    // An existing listener has every field.
+    await $(w, 'form-discard').trigger('click')
+    await settle()
+    await rowNamed(w, 'vless-reality').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'quick-fields').exists()).toBe(false)
+    expect($(w, 'form-fewer').exists()).toBe(false)
+  })
+
   it('a listener form reads the global default DNS from whichever source holds the settings (spec 28 B4)', async () => {
     const yaml = `- dns_group: lan\n  dns_servers: udp://192.168.1.1\n- global_settings:\n    default_dns:\n      servers: lan\n`
     await mockHubFetch('/config', { method: 'PUT', headers: { 'If-Match': '"0"' }, body: JSON.stringify({ custom_yaml: yaml }) })
     const w = await mountView()
     await addFromPreset(w, 'http')
+    await $(w, 'form-all').trigger('click')
+    await settle()
     const system = w.get('[data-route="dns"] [data-route-mode] option[value="system"]')
     expect(system.text()).toBe('Global default (lan)')
     expect(w.find('[data-route="dns"] [data-route-mode] option[value="resolver"]').exists()).toBe(true)
@@ -283,7 +321,6 @@ describe('ListenersView', () => {
     await $(w, 'add-listener').trigger('click')
     await settle()
     await $(w, 'start-tun').setValue(true)
-    await $(w, 'route-direct').setValue(true)
     await w.find('.add').trigger('submit')
     await settle()
     const form = $(w, 'listener-form')
@@ -550,6 +587,11 @@ describe('ListenersView', () => {
     await hubWrite('/entries', 'POST', { entry: { name: 'wide', address: '0.0.0.0:10000-30000', protocol: { type: 'socks' } } })
     const w = await mountView()
     await addFromPreset(w, 'vless-reality-vision')
+    // The short form says it under the site; the full form keeps the preset's note.
+    expect(($(w, 'quick-site').element as HTMLInputElement).value).toBe('www.google.com')
+    expect($(w, 'form-preset-note').exists()).toBe(false)
+    await $(w, 'form-all').trigger('click')
+    await settle()
     expect($(w, 'form-preset-note').text()).toContain('www.google.com')
     await $(w, 'form-save').trigger('click')
     await settle()
