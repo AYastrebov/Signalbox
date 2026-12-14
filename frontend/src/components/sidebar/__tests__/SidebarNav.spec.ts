@@ -2,7 +2,10 @@ import type { MessageSchema } from '../../../i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-beforeEach(() => vi.stubEnv('VITE_MOCK', 'false'))
+beforeEach(() => {
+  vi.stubEnv('VITE_MOCK', 'false')
+  localStorage.clear()
+})
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -10,7 +13,7 @@ afterEach(() => {
   vi.doUnmock('../../../composables/useStream')
 })
 
-describe('config nav item', () => {
+describe('the sidebar', () => {
   async function mountNav(mode: 'hub' | 'direct', features: string[], at = '/dashboard') {
     vi.resetModules()
     vi.doMock('../../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode }), getRuntimeApiUrl: () => '' }))
@@ -50,115 +53,127 @@ describe('config nav item', () => {
     expect(w.text()).not.toContain('Config')
   })
 
-  it('shows Listeners under a Configure heading only with forms-listeners', async () => {
-    const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
-    const labels = w.findAll('a').map((a) => a.attributes('aria-label'))
-    expect(labels.slice(-3)).toEqual(['Listeners', 'Config', 'Settings'])
-    // The group is exposed to assistive tech: a labelled group holding its two links.
-    const group = w.get('[role="group"]')
-    expect(w.get(`#${group.attributes('aria-labelledby')}`).text()).toBe('Configure')
-    expect(group.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Config'])
+  const ALL = ['config-apply', 'forms-listeners', 'users', 'forms-exits', 'forms-routing', 'forms-certificates', 'forms-global']
+  const links = (w: { findAll(s: string): { attributes(n: string): string | undefined }[] }, within = '') =>
+    w.findAll(`${within} a`).map((a) => a.attributes('aria-label'))
+  const visible = (el: { attributes(): Record<string, string> }) => !(el.attributes().style ?? '').includes('display: none')
+
+  it('orders the hub by job: the everyday pages, then Activity, then Advanced', async () => {
+    const w = await mountNav('hub', ALL)
+    expect(links(w)).toEqual([
+      'Dashboard', 'Listeners', 'Users',
+      'Connections', 'Proxies', 'Rules', 'Logs',
+      'Exits', 'Routing', 'Certificates', 'Global', 'Config',
+      'Settings',
+    ])
+    // Each group is exposed to assistive tech: a labelled group holding its links.
+    const [activity, advanced] = w.findAll('[role="group"]')
+    expect(w.get(`#${activity.attributes('aria-labelledby')}`).text()).toBe('Activity')
+    expect(links(activity)).toEqual(['Connections', 'Proxies', 'Rules', 'Logs'])
+    expect(w.get(`#${advanced.attributes('aria-labelledby')}`).text()).toBe('Advanced')
+    expect(links(advanced)).toEqual(['Exits', 'Routing', 'Certificates', 'Global', 'Config'])
     expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
-    const without = await mountNav('hub', ['config-apply'])
-    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Listeners')
   })
 
-  it('lists Users after Listeners only with users', async () => {
-    const features = ['config-apply', 'forms-listeners', 'forms-exits']
-    const labels = async (f: string[]) => (await mountNav('hub', f)).get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))
-    expect(await labels([...features, 'users'])).toEqual(['Listeners', 'Users', 'Exits', 'Config'])
-    expect(await labels(features)).not.toContain('Users')
+  it.each([
+    ['Listeners', 'forms-listeners'],
+    ['Users', 'users'],
+    ['Exits', 'forms-exits'],
+    ['Routing', 'forms-routing'],
+    ['Certificates', 'forms-certificates'],
+    ['Global', 'forms-global'],
+    ['Config', 'config-apply'],
+  ])('lists %s only with %s', async (label, feature) => {
+    expect(links(await mountNav('hub', ALL))).toContain(label)
+    expect(links(await mountNav('hub', ALL.filter((f) => f !== feature)))).not.toContain(label)
   })
 
-  it('lists Exits between Listeners and Config only with forms-exits', async () => {
-    const w = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits'])
-    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Config'])
-    const without = await mountNav('hub', ['config-apply', 'forms-listeners'])
-    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Exits')
+  it('keeps direct mode one flat list, without headings', async () => {
+    const w = await mountNav('direct', ALL)
+    expect(links(w)).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs', 'Settings'])
+    expect(w.find('.nav-group').exists()).toBe(false)
+    expect(w.find('[role="group"]').exists()).toBe(false)
   })
 
-  it('lists Routing after Exits only with forms-routing, and in the phone Configure menu', async () => {
-    const features = ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing']
-    const w = await mountNav('hub', features)
-    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Config'])
-    const without = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits'])
-    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Routing')
-    w.unmount()
-    without.unmount()
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
-    try {
-      const phone = await mountNav('hub', features, '/routing')
-      const button = phone.get('[data-test="nav-menu-configure"]')
-      expect(button.attributes('aria-label')).toBe('Configure: Routing is open')
-      const panel = phone.get(`#${button.attributes('aria-controls')}`)
-      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Config'])
-      phone.unmount()
-    } finally {
-      vi.unstubAllGlobals()
+  describe('Advanced', () => {
+    const parts = (w: Awaited<ReturnType<typeof mountNav>>) => {
+      const button = w.get('[data-test="nav-group-advanced"]')
+      return { button, items: w.get(`#${button.attributes('aria-controls')}`) }
     }
-  })
 
-  it('lists Certificates after Routing only with forms-certificates, and in the phone Configure menu', async () => {
-    const features = ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing', 'forms-certificates']
-    const w = await mountNav('hub', features)
-    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Certificates', 'Config'])
-    const without = await mountNav('hub', ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing'])
-    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Certificates')
-    w.unmount()
-    without.unmount()
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
-    try {
-      const phone = await mountNav('hub', features, '/certificates')
-      const button = phone.get('[data-test="nav-menu-configure"]')
-      expect(button.attributes('aria-label')).toBe('Configure: Certificates is open')
-      const panel = phone.get(`#${button.attributes('aria-controls')}`)
-      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Exits', 'Routing', 'Certificates', 'Config'])
-      phone.unmount()
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
+    it('is closed until asked for, and remembers being opened', async () => {
+      const w = await mountNav('hub', ALL)
+      const { button, items } = parts(w)
+      expect(button.attributes('aria-expanded')).toBe('false')
+      expect(visible(items)).toBe(false)
+      // Activity has a plain heading: it is always open.
+      expect(w.findAll('[role="group"]').filter(visible)).toHaveLength(1)
 
-  it('lists Global last in Configure, before Config, only with forms-global, and in the phone Configure menu', async () => {
-    const features = ['config-apply', 'forms-listeners', 'forms-exits', 'forms-routing', 'forms-certificates', 'forms-global']
-    const all = ['Listeners', 'Exits', 'Routing', 'Certificates', 'Global', 'Config']
-    const w = await mountNav('hub', features)
-    expect(w.get('[role="group"]').findAll('a').map((a) => a.attributes('aria-label'))).toEqual(all)
-    const without = await mountNav('hub', features.filter((f) => f !== 'forms-global'))
-    expect(without.findAll('a').map((a) => a.attributes('aria-label'))).not.toContain('Global')
-    w.unmount()
-    without.unmount()
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
-    try {
-      const phone = await mountNav('hub', features, '/global')
-      const button = phone.get('[data-test="nav-menu-configure"]')
-      expect(button.attributes('aria-label')).toBe('Configure: Global is open')
-      const panel = phone.get(`#${button.attributes('aria-controls')}`)
-      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(all)
-      phone.unmount()
-    } finally {
-      vi.unstubAllGlobals()
-    }
+      await button.trigger('click')
+      expect(button.attributes('aria-expanded')).toBe('true')
+      expect(visible(items)).toBe(true)
+      w.unmount()
+
+      const again = parts(await mountNav('hub', ALL))
+      expect(again.button.attributes('aria-expanded')).toBe('true')
+      await again.button.trigger('click')
+      expect(visible(again.items)).toBe(false)
+      expect(parts(await mountNav('hub', ALL)).button.attributes('aria-expanded')).toBe('false')
+    })
+
+    it('opens for a page inside it, and says so when closed over one', async () => {
+      const w = await mountNav('hub', ALL, '/routing')
+      const { button, items } = parts(w)
+      expect(button.attributes('aria-expanded')).toBe('true')
+      expect(items.get('a.active').attributes('aria-label')).toBe('Routing')
+      expect(button.classes()).not.toContain('holds')
+      await button.trigger('click')
+      expect(visible(items)).toBe(false)
+      expect(button.classes()).toContain('holds')
+    })
+
+    it('opens when you go to one of its pages', async () => {
+      const w = await mountNav('hub', ALL)
+      const { button } = parts(w)
+      expect(button.attributes('aria-expanded')).toBe('false')
+      await w.vm.$router.push('/config')
+      await w.vm.$nextTick()
+      expect(button.attributes('aria-expanded')).toBe('true')
+    })
+
+    it('works without storage', async () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+      try {
+        const { button } = parts(await mountNav('hub', ALL))
+        await button.trigger('click')
+        expect(button.attributes('aria-expanded')).toBe('true')
+      } finally {
+        vi.restoreAllMocks()
+      }
+    })
   })
 
   describe('on a phone (the top bar)', () => {
     beforeEach(() => {
       vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener() {}, removeEventListener() {} }))
     })
-    const visible = (el: { attributes(): Record<string, string> }) => !(el.attributes().style ?? '').includes('display: none')
+    const bar = (w: Awaited<ReturnType<typeof mountNav>>) => links(w, '.sidebar-nav > .nav-section')
 
-    it('folds Configure into one item that opens its pages, and keeps the bar to seven items', async () => {
-      const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
-      const bar = w.findAll('.sidebar-nav > .nav-section a').map((a) => a.attributes('aria-label'))
-      expect(bar).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs'])
-      const button = w.get('[data-test="nav-menu-configure"]')
+    it('holds five named items: three pages, Activity and More', async () => {
+      const w = await mountNav('hub', ALL)
+      expect(bar(w)).toEqual(['Dashboard', 'Listeners', 'Users'])
+      expect(w.get('.sidebar').classes()).toContain('labelled')
+      const button = w.get('[data-test="nav-menu-activity"]')
+      expect(button.text()).toBe('Activity')
+      expect(w.get('[data-test="nav-menu-more"]').text()).toBe('More')
       expect(button.attributes('aria-expanded')).toBe('false')
       const panel = w.get(`#${button.attributes('aria-controls')}`)
       expect(visible(panel)).toBe(false)
-      // The panel is the labelled group, with its two links.
+      // The panel is the labelled group, with the live views.
       expect(panel.attributes('role')).toBe('group')
-      expect(w.get(`#${panel.attributes('aria-labelledby')}`).text()).toBe('Configure')
-      expect(panel.findAll('a').map((a) => a.attributes('aria-label'))).toEqual(['Listeners', 'Config'])
+      expect(w.get(`#${panel.attributes('aria-labelledby')}`).text()).toBe('Activity')
+      expect(links(panel)).toEqual(['Connections', 'Proxies', 'Rules', 'Logs'])
 
       await button.trigger('click')
       expect(button.attributes('aria-expanded')).toBe('true')
@@ -170,8 +185,8 @@ describe('config nav item', () => {
     })
 
     it('closes an open menu when its own button is tapped again', async () => {
-      const w = await mountNav('hub', ['config-apply', 'forms-listeners'])
-      const button = w.get('[data-test="nav-menu-configure"]')
+      const w = await mountNav('hub', ALL)
+      const button = w.get('[data-test="nav-menu-activity"]')
       const panel = w.get(`#${button.attributes('aria-controls')}`)
       await button.trigger('click')
       expect(button.attributes('aria-expanded')).toBe('true')
@@ -181,30 +196,46 @@ describe('config nav item', () => {
     })
 
     it('marks the folded item that holds the current page', async () => {
-      const w = await mountNav('hub', ['config-apply', 'forms-listeners'], '/listeners')
-      const button = w.get('[data-test="nav-menu-configure"]')
+      const w = await mountNav('hub', ALL, '/logs')
+      const button = w.get('[data-test="nav-menu-activity"]')
       expect(button.classes()).toContain('active')
-      expect(button.attributes('aria-label')).toBe('Configure: Listeners is open')
+      expect(button.attributes('aria-label')).toBe('Activity: Logs is open')
       expect(w.get('[data-test="nav-menu-more"]').classes()).not.toContain('active')
     })
 
-    it('puts Settings, the theme and sign-out in More, one menu open at a time', async () => {
-      const w = await mountNav('hub', ['config-apply', 'forms-listeners'], '/settings')
+    it('puts Settings, the Advanced pages, the theme and sign-out in More, one menu open at a time', async () => {
+      const w = await mountNav('hub', ALL, '/settings')
       const more = w.get('[data-test="nav-menu-more"]')
       expect(more.classes()).toContain('active')
       const panel = w.get(`#${more.attributes('aria-controls')}`)
-      expect(panel.get('a').text()).toBe('Settings')
+      expect(panel.findAll('a').map((a) => a.text())).toEqual(['Settings', 'Exits', 'Routing', 'Certificates', 'Global', 'Config'])
+      const group = panel.get('[role="group"]')
+      expect(w.get(`#${group.attributes('aria-labelledby')}`).text()).toBe('Advanced')
+      expect(group.findAll('a')).toHaveLength(5)
       expect(panel.text()).toContain('Sign out')
-      await w.get('[data-test="nav-menu-configure"]').trigger('click')
+      // The sidebar's switch for Advanced has no place in the bar.
+      expect(w.find('[data-test="nav-group-advanced"]').exists()).toBe(false)
+      await w.get('[data-test="nav-menu-activity"]').trigger('click')
       await more.trigger('click')
       expect(more.attributes('aria-expanded')).toBe('true')
-      expect(w.get('[data-test="nav-menu-configure"]').attributes('aria-expanded')).toBe('false')
+      expect(w.get('[data-test="nav-menu-activity"]').attributes('aria-expanded')).toBe('false')
     })
 
-    it('has no Configure item in direct mode, and More still holds Settings', async () => {
-      const w = await mountNav('direct', ['config-apply'])
-      expect(w.find('[data-test="nav-menu-configure"]').exists()).toBe(false)
-      expect(w.get('#nav-menu-more').get('a').text()).toBe('Settings')
+    it('names the Advanced page that is open on More', async () => {
+      const w = await mountNav('hub', ALL, '/routing')
+      const more = w.get('[data-test="nav-menu-more"]')
+      expect(more.classes()).toContain('active')
+      expect(more.attributes('aria-label')).toBe('More: Routing is open')
+    })
+
+    it('keeps the five views in the bar, as icons, without Listeners or Users', async () => {
+      for (const w of [await mountNav('direct', ALL), await mountNav('hub', ['config-apply'])]) {
+        expect(bar(w)).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs'])
+        expect(w.find('[data-test="nav-menu-activity"]').exists()).toBe(false)
+        expect(w.get('.sidebar').classes()).not.toContain('labelled')
+      }
+      expect((await mountNav('direct', ALL)).get('#nav-menu-more').findAll('a').map((a) => a.text())).toEqual(['Settings'])
+      expect((await mountNav('hub', ['config-apply'])).get('#nav-menu-more').findAll('a').map((a) => a.text())).toEqual(['Settings', 'Config'])
     })
   })
 })

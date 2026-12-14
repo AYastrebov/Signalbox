@@ -7,12 +7,12 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | Page | What it's for |
 |---|---|
 | **Dashboard** | Traffic now and over the last two minutes; the route flow, from listener through group to exit, as a live diagram whose every part opens the matching connections; the busiest destinations; memory, open connections and the config's generation |
+| **Listeners** | What shoes listens on. See [below](#listeners) |
+| **Users** | People with access of their own. See [below](#users) |
 | **Connections** | Every open connection with its route, rates and age. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
 | **Proxies** | Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic |
 | **Rules** | Each listener's rules in the order they match, with live hits |
 | **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections |
-| **Listeners** | What shoes listens on. See [below](#listeners) |
-| **Users** | People with access of their own. See [below](#users) |
 | **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
@@ -37,7 +37,7 @@ Two things a preset can't do for you:
 
 **Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
 
-**Share…** gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
+**Show link and QR code…** gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
 
 **WireGuard and AmneziaWG** listeners have **Clients** instead: add a device by name, and the hub makes its keys and shows its config as a QR code or a `.conf` file. The **AmneziaWG** switch generates the values that hide the tunnel from networks that block WireGuard. **Addresses clients can't reach** keeps clients off the server's localhost and private networks.
 

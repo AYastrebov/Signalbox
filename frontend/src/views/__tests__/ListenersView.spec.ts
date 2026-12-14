@@ -732,7 +732,7 @@ describe('ListenersView: share', () => {
     await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
     const w = await mountView(FEATURES)
     await openShare(w, 'a')
-    expect(dialog(w).get('#share-title').text()).toBe('Share a')
+    expect(dialog(w).get('#share-title').text()).toBe('Link and QR code for a')
     // jsdom's page is on localhost: no address to start from, and no request yet.
     expect((dialog(w).get('[data-test="share-host"]').element as HTMLInputElement).value).toBe('')
     expect(dialog(w).find('[data-test="share-need-host"]').exists()).toBe(true)

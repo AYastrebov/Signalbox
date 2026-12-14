@@ -229,16 +229,21 @@ hides the sidebar for full-screen auth pages.
 
 ### 2. Add navigation
 
-In `SidebarNav.vue`, add to the `navItems` array with an inline SVG icon and a
-`match` list of route names that should highlight it (include detail routes,
-e.g. `['outbounds', 'outbound-detail']`).
+In `SidebarNav.vue`, add to the `allNavItems` array with its icon's name (drawn in
+`NavIcon.vue`) and a `match` list of route names that should highlight it (include
+detail routes, e.g. `['outbounds', 'outbound-detail']`).
 
-A hub page that configures shoes takes `group: 'configure'` (and the hub
-`feature` that gates it). On phones the top bar folds that group into one
-Configure item that opens a menu of its pages; Settings (`more: true`), the
-theme toggle and sign-out or lock sit in a More menu. The bar holds the mark
-plus seven 44 px items at 360 px (five views, Configure, More), so a new
-top-level item needs a fold too, never a wider bar.
+The hub's sidebar is ordered by job: Dashboard, Listeners and Users first, the live
+views under an Activity heading (`group: 'activity'`), and the pages that shape
+shoes' config in detail under Advanced (`group: 'advanced'`), a switch that is
+closed until asked for or until one of its pages is open. A new hub page that
+configures shoes goes in `advanced` (with the hub `feature` that gates it) unless
+it is something most operators do every week. On phones the hub's top bar holds
+the mark and five named items: Dashboard, Listeners, Users, an Activity menu and
+More, which has Settings (`more: true`), the Advanced pages, the theme toggle and
+sign-out. Russian's names fill a 360 px bar, so a new top-level item needs a fold
+too, never a wider bar. Direct mode has no groups: its bar is the five views as
+icons, and More.
 
 ### 3. Create the view
 
@@ -361,7 +366,7 @@ design system. Key rules:
 | Default | — | 16 px root, 1200 px max content. |
 | Downscale | `max-width: 1024px` | Tablet portrait — main content padding tightens. |
 | Downscale | `max-width: 900px` | Dashboard 2-col grid (Instance + Listeners) collapses. |
-| Downscale | `max-width: 768px` | Sidebar becomes an icon-only top bar: five views, a Configure menu (hub), a More menu (Settings, theme, sign-out or lock, status). |
+| Downscale | `max-width: 768px` | Sidebar becomes a top bar. Hub: five named items (Dashboard, Listeners, Users, an Activity menu, More). Direct mode: the five views as icons, and More. More holds Settings, the hub's Advanced pages, theme, sign-out or lock, status. |
 | Downscale | `max-width: 600px` | Tables switch to stacked card lists. |
 | Downscale | `max-width: 540px` | Label/value rows stack vertically. |
 | Downscale | `max-width: 480px` | Phones: 12 px side padding; brand text drops to just the BrandMark. |

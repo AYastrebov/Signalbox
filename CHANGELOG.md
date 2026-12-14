@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The hub's **sidebar is ordered by what you do most**: Dashboard, Listeners and Users first, then Connections, Proxies, Rules and Logs under **Activity**, then Exits, Routing, Certificates, Global and Config under **Advanced**, which stays closed until you open it. On a phone the top bar has five named items (Dashboard, Listeners, Users, Activity, More) instead of seven icons.
+- A listener's **Share…** is now **Show link and QR code…**, so it no longer looks like **Share with users…**. It does what it did.
+- Shorter descriptions under the titles of the Listeners, Exits, Routing, Certificates and Global pages.
+
 ## [0.4.3] — 2026-12-11
 
 ### Added

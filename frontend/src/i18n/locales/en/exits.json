@@ -1,7 +1,7 @@
 {
   "exits": {
     "title": "Exits",
-    "subtitle": "The servers shoes connects out through, as client groups from the panel, the YAML editor and main.yaml.",
+    "subtitle": "Other servers traffic can leave through, when it shouldn't go out directly.",
     "noun": "exit",
     "add": "Add exit",
     "empty": "No exits yet.",

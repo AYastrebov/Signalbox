@@ -1,7 +1,7 @@
 {
   "listeners": {
     "title": "Listeners",
-    "subtitle": "Every listener shoes runs, from the panel, the YAML editor and main.yaml.",
+    "subtitle": "The protocols and ports clients connect to.",
     "add": "Add listener",
     "empty": "No listeners yet.",
     "loadError": "Couldn't load the listeners: {message}",
@@ -24,7 +24,7 @@
       "delete": "Delete",
       "toYaml": "Edit as YAML",
       "adopt": "Adopt",
-      "share": "Share…",
+      "share": "Show link and QR code…",
       "clients": "Clients",
       "users": "Users…",
       "shareUsers": "Share with users…"
@@ -108,7 +108,7 @@
       "amneziawgNote": "Name your first client below and add it: shoes needs at least one. After you save, its config and QR code are under Clients in the list. Let this listener's UDP port through the host's firewall."
     },
     "share": {
-      "title": "Share {name}",
+      "title": "Link and QR code for {name}",
       "secret": "Each code and link below lets a client connect as this listener's user. Treat them as passwords.",
       "host": "Server address",
       "hostHelp": "The name or IP address clients reach this server by. The hub can't know it, so check it.",
