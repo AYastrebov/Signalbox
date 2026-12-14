@@ -175,7 +175,7 @@ frontend/src/
     ├── ProxiesView.vue              Groups and exits; #proxy-<name> anchors
     ├── RulesView.vue                Rules per listener
     ├── LogsView.vue                 Live log tail: ?level=&q=, pause, clear, quiet-stream and process-level hints
-    ├── ConfigView.vue               Hub YAML editor (spec 26): editor, review dialog, history
+    ├── ConfigView.vue               Hub config (spec 26): running config, custom YAML editor, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
     ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
     ├── RoutingView.vue              Hub Routing page (spec 27, stage 4): rule groups, DNS groups, used by, Reload shoes

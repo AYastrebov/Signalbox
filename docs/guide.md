@@ -61,9 +61,13 @@ Users aren't part of the config's history. Changing one makes no revision, and r
 
 ## Editing the config
 
-The **Config** page edits the part of shoes' config that the panel owns. It is a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides.
+The **Config** page shows what shoes runs and edits the part of its config that you write by hand. It has three tabs:
 
-shoes runs two files. `main.yaml` holds the controller entry, is written by `init` and is shown read-only (the secret is hidden). `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages and your text in the editor. Don't edit it by hand.
+- **Running config:** the two files shoes loads, read-only. `main.yaml` holds the controller entry, is written by `init`, and its secret is hidden. `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages, followed by your custom YAML; its passwords and keys stay hidden until **Show secrets**. Beside it, **In this file** lists the entries by the page that manages them. Don't edit either file by hand.
+- **Custom YAML:** a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. It is empty until you write something, since everything the forms make lives in their pages. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides.
+- **History:** every change, described below.
+
+The page opens on Custom YAML when you have some (or an unsaved draft), and on Running config otherwise.
 
 Apply opens a review with a diff and says whether shoes reloads or restarts (a reload drops the sessions of every QUIC and TUN listener, and of a WireGuard listener whose own settings changed). Then the hub:
 
@@ -82,4 +86,4 @@ The outcome is one of:
 
 If someone edits `panel.shoes.yaml` on disk, the page shows a drift banner and Apply stays locked until you choose **Check and apply the file on disk** or **Overwrite with revision N**. shoes doesn't watch the file, so a hand edit only takes effect through the panel: the first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes. If shoes refuses the file, the panel keeps the running config and records the attempt in History. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
 
-Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. History lets you view a revision, diff it against the live one and restore it through the same review. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.
+Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. In History, **Changes** shows what a revision changed in `panel.shoes.yaml` against the one before it, with the entries it added, changed or removed; **Compare with live** diffs it against the running file; **Restore** brings it back through the same review. Secrets are hidden in these diffs until **Show secrets**. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.

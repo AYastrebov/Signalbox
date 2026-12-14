@@ -210,7 +210,8 @@ describe('ConfigView', () => {
     await w.find('.editor-stub').setValue(`${LIVE_TEXT}#x`)
     vi.advanceTimersByTime(800)
     await flushPromises()
-    expect(w.find('[role="tab"][aria-selected="true"]').text()).toContain('Problems')
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toContain('Custom YAML')
+    expect(w.find('[data-test="tab-problems"]').text()).toBe('1 problem')
     expect(w.find('[data-test="problem-line"]').text()).toContain("duplicate name 'main'")
   })
 
@@ -319,16 +320,77 @@ describe('ConfigView', () => {
     expect(w.find('[data-test="phone-note"]').exists()).toBe(false)
   })
 
+  it('opens on the editor when there is custom YAML, else on the running config', async () => {
+    const w = await mountView()
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toBe('Custom YAML')
+    expect(w.get('[data-test="editor-intro"]').text()).toContain('Written at the end of panel.shoes.yaml')
+
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), custom_yaml: '', rendered_yaml: '' }
+    })
+    const empty = await mountView()
+    expect(empty.find('[role="tab"][aria-selected="true"]').text()).toBe('Running config')
+    expect(empty.get('[data-test="editor-intro"]').text()).toContain('No custom YAML.')
+  })
+
+  it('opens on the editor when a draft is offered', async () => {
+    hub.load.mockImplementation(async () => {
+      view.value = { ...liveView(), custom_yaml: '' }
+    })
+    saveDraft(LIVE_ID, '- name: draft\n')
+    const w = await mountView()
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toBe('Custom YAML')
+  })
+
+  it('moves between its views with the arrow keys', async () => {
+    const w = await mountView()
+    const tabs = () => w.findAll('[role="tab"]')
+    await tabs()[1].trigger('keydown', { key: 'ArrowRight' })
+    expect(tabs()[2].attributes('aria-selected')).toBe('true')
+    expect(w.get('#config-panel-history').isVisible()).toBe(true)
+    await tabs()[2].trigger('keydown', { key: 'Home' })
+    expect(tabs()[0].attributes('aria-selected')).toBe('true')
+  })
+
+  it('shows the running panel.shoes.yaml with its secrets hidden until Show secrets', async () => {
+    useSessionStore().features = ['forms-listeners']
+    hub.load.mockImplementation(async () => {
+      view.value = {
+        ...liveView(),
+        custom_yaml: '',
+        managed: [
+          { id: 2, enabled: true, note: '', entry: { name: 'ss', address: '0.0.0.0:8388', protocol: { type: 'shadowsocks', password: 'hunter22' } } },
+          { id: 3, enabled: false, note: '', entry: { name: 'old', address: '0.0.0.0:1080', protocol: { type: 'socks' } } },
+        ],
+        rendered_yaml: '# managed: 2\n- name: ss\n  address: 0.0.0.0:8388\n  protocol:\n    type: shadowsocks\n    password: hunter22\n',
+      }
+    })
+    const w = await mountView()
+    await until(() => w.find('[data-test="running-text"]').exists())
+    const text = () => w.get('[data-test="running-text"]').text()
+    expect(text()).toContain('type: shadowsocks')
+    expect(text()).not.toContain('hunter22')
+    expect(text()).toContain('[hidden 1]')
+    await w.get('[data-test="running-secrets"]').trigger('click')
+    expect(text()).toContain('password: hunter22')
+    const listeners = w.get('[data-test="running-group-listeners"]').text()
+    expect(listeners).toContain('ss')
+    expect(listeners).toContain('old')
+    expect(listeners).toContain('off, not written')
+    expect(w.get('[data-test="running-group-custom"]').text()).toContain('None')
+    await w.get('[data-test="running-edit-custom"]').trigger('click')
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toBe('Custom YAML')
+  })
+
   it('shows main.yaml read-only with the secret redacted', async () => {
     const w = await mountView()
-    const tab = w.findAll('[role="tab"]').find((t) => t.text() === 'main.yaml')!
-    await tab.trigger('click')
-    expect(tab.attributes('aria-selected')).toBe('true')
-    const panel = w.find(`#${tab.attributes('aria-controls')}`)
-    const pre = panel.find('pre').text()
+    await w.get('[data-test="tab-running"]').trigger('click')
+    await w.get('[data-test="running-file-main"]').trigger('click')
+    expect(w.get('[data-test="running-file-main"]').attributes('aria-pressed')).toBe('true')
+    const pre = w.get('#config-panel-running pre').text()
     expect(pre).toContain('type: controller')
     expect(pre).toContain('secret: Secret hidden')
-    expect(panel.find('textarea').exists()).toBe(false)
+    expect(w.find('#config-panel-running textarea').exists()).toBe(false)
   })
 
   it('shows the load error', async () => {
@@ -666,7 +728,9 @@ describe('ConfigView review and apply', () => {
     await w.find('[data-test="close"]').trigger('click')
     expect(w.find('dialog h2').exists()).toBe(false)
     expect((w.find('.editor-stub').element as HTMLTextAreaElement).value).toBe(EDITED)
-    expect(w.find('[role="tab"][aria-selected="true"]').text()).toContain('Problems (1)')
+    // From any tab, back to the editor with its problems beside it.
+    expect(w.find('[role="tab"][aria-selected="true"]').text()).toContain('Custom YAML')
+    expect(w.find('.side-card').text()).toContain('Problems (1)')
     expect(w.find('[data-test="problem-line"]').text()).toContain("duplicate name 'main'")
   })
 

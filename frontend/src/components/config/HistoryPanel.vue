@@ -17,8 +17,6 @@ const PAGE_SIZE = 25
 const api = injectHubConfig()
 const props = defineProps<{
   liveId: number | null
-  /** The live custom text, the base of every diff and restore. */
-  liveCustom: string
   /** Drift is unresolved: restoring would be refused. */
   blocked: boolean
 }>()
@@ -85,23 +83,10 @@ onBeforeUnmount(() => {
 // A new live revision means a new row at the top.
 watch(() => props.liveId, loadFirst)
 
-// ── View ──
-const viewing = shallowRef<Revision | null>(null)
-const viewingLoading = shallowRef<number | null>(null)
+// ── Changes, compare and restore share one dialog ──
 const actionError = shallowRef<string | null>(null)
-
-async function fetchRevision(id: number): Promise<Revision | null> {
-  actionError.value = null
-  viewingLoading.value = id
-  try {
-    return await api.revision(id)
-  } catch (e) {
-    actionError.value = e instanceof Error ? e.message : String(e)
-    return null
-  } finally {
-    viewingLoading.value = null
-  }
-}
+/** The row whose revisions are loading: its buttons wait. */
+const busyId = shallowRef<number | null>(null)
 
 /** The panel entries a revision added, changed and removed, against the revision before it. */
 interface EntryChanges {
@@ -119,7 +104,7 @@ const entryChanges = shallowRef<EntryChanges | 'unavailable' | null>(null)
  */
 function entryLabel(r: ManagedEntry): string {
   for (const key of ['name', 'client_group']) {
-    const v = r.entry[key]
+    const v = (r.entry as Record<string, unknown>)[key]
     if (typeof v === 'string' && v) return v
   }
   return `#${r.id}`
@@ -144,9 +129,9 @@ function compareManaged(prev: Revision | null, rev: Revision): EntryChanges | nu
 }
 
 /**
- * A row's buttons disable themselves while its revision loads, which drops their focus: the
- * button pressed is recorded first, and focus goes back to it (View once the text is in; Diff
- * and Restore when their dialog closes), else to the panel.
+ * A row's buttons disable themselves while its revisions load, which drops their focus: the
+ * button pressed is recorded first, and focus goes back to it when the dialog closes, else to
+ * the panel.
  */
 let opener: HTMLElement | null = null
 const root = shallowRef<HTMLElement | null>(null)
@@ -155,55 +140,65 @@ async function restoreFocus(back: HTMLElement | null) {
   if (!gone) focusBack(back, () => root.value?.closest<HTMLElement>('[role="tabpanel"]') ?? root.value)
 }
 
-async function toggleView(id: number) {
-  const back = activeControl()
-  try {
-    await showView(id)
-  } finally {
-    void restoreFocus(back)
-  }
-}
-
-async function showView(id: number) {
-  if (viewing.value?.id === id) {
-    viewing.value = null
-    return
-  }
-  // The revision before it: the next row down, or the id before when the page ends here.
-  // Revision 1 has none, so everything in it is new.
-  const at = rows.value.findIndex((r) => r.id === id)
-  const prevId = rows.value[at + 1]?.id ?? (id > 1 ? id - 1 : null)
-  const [rev, prev] = await Promise.all([
-    fetchRevision(id),
-    prevId === null ? null : api.revision(prevId).catch(() => 'unavailable' as const),
-  ])
-  if (gone || !rev) return
-  entryChanges.value = prev === 'unavailable' || (prevId !== null && !prev) ? 'unavailable' : compareManaged(prev, rev)
-  viewing.value = rev
-}
-
-// ── Diff and restore share one dialog ──
 const review = useReviewDialog()
-const mode = shallowRef<'restore' | 'diff'>('diff')
+/** `changes`: the revision against the one before it; `diff`: against live; `restore`: back to it. */
+type Mode = 'changes' | 'diff' | 'restore'
+const mode = shallowRef<Mode>('changes')
 const target = shallowRef<Revision | null>(null)
+/** The diff's other side: the rendered file before `target` (changes) or the live one. */
+const base = shallowRef('')
 /** What restoring `target` does to shoes, from a check run when the dialog opens. */
 const restoreImpact = shallowRef<Impact | null>(null)
 let checkGeneration = 0
 
-async function openDialog(id: number, as: 'restore' | 'diff') {
+/**
+ * The texts a dialog compares. Revisions come without users (spec 31), the live one too, so a
+ * diff never shows the users' copies of a listener as a change.
+ */
+async function loadPair(id: number, as: Mode): Promise<{ rev: Revision; base: string } | null> {
+  if (as === 'changes') {
+    // The revision before it: the next row down, or the id before when the page ends here.
+    // Revision 1 has none, so everything in it is new.
+    const at = rows.value.findIndex((r) => r.id === id)
+    const prevId = rows.value[at + 1]?.id ?? (id > 1 ? id - 1 : null)
+    const [rev, prev] = await Promise.all([
+      api.revision(id),
+      prevId === null ? null : api.revision(prevId).catch(() => 'unavailable' as const),
+    ])
+    const missing = prev === 'unavailable' || (prevId !== null && !prev)
+    entryChanges.value = missing ? 'unavailable' : compareManaged(prev as Revision | null, rev)
+    // Without the revision before, the diff would claim the whole file is new: show none.
+    return { rev, base: missing ? rev.rendered_yaml : ((prev as Revision | null)?.rendered_yaml ?? '') }
+  }
+  const liveId = props.liveId
+  const [rev, live] = await Promise.all([api.revision(id), liveId === null ? null : liveId === id ? null : api.revision(liveId)])
+  return { rev, base: liveId === id ? rev.rendered_yaml : (live?.rendered_yaml ?? '') }
+}
+
+async function openDialog(id: number, as: Mode) {
   opener = activeControl()
-  const rev = await fetchRevision(id)
+  actionError.value = null
+  busyId.value = id
+  let pair: { rev: Revision; base: string } | null = null
+  try {
+    pair = await loadPair(id, as)
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busyId.value = null
+  }
   if (gone) return
-  if (!rev) {
+  if (!pair) {
     void restoreFocus(opener)
     opener = null
     return
   }
-  target.value = rev
+  target.value = pair.rev
+  base.value = pair.base
   mode.value = as
   restoreImpact.value = null
   review.show()
-  if (as === 'restore') void checkRestore(rev)
+  if (as === 'restore') void checkRestore(pair.rev)
 }
 
 /** Checks the revision's text so the dialog can say whether shoes reloads or restarts. */
@@ -244,6 +239,10 @@ watch(
     opener = null
     void restoreFocus(back)
   },
+)
+
+const dialogTitle = computed(() =>
+  mode.value === 'changes' && target.value ? t('config.history.changesTitle', { id: target.value.id }) : null,
 )
 
 // ── Display ──
@@ -303,17 +302,16 @@ defineExpose({ refresh: loadFirst })
           <button
             type="button"
             class="ui-btn ui-btn--small"
-            :aria-pressed="viewing?.id === r.id"
-            :disabled="viewingLoading === r.id"
-            data-test="history-view"
-            @click="toggleView(r.id)"
+            :disabled="busyId === r.id"
+            data-test="history-changes"
+            @click="openDialog(r.id, 'changes')"
           >
-            {{ t('config.history.view') }}
+            {{ t('config.history.changes') }}
           </button>
           <button
             type="button"
             class="ui-btn ui-btn--small"
-            :disabled="viewingLoading === r.id"
+            :disabled="busyId === r.id || r.id === liveId"
             data-test="history-diff"
             @click="openDialog(r.id, 'diff')"
           >
@@ -323,24 +321,13 @@ defineExpose({ refresh: loadFirst })
             <button
               type="button"
               class="ui-btn ui-btn--small"
-              :disabled="restoreDisabled(r) || viewingLoading === r.id"
+              :disabled="restoreDisabled(r) || busyId === r.id"
               data-test="history-restore"
               @click="openDialog(r.id, 'restore')"
             >
               {{ t('config.history.restore') }}
             </button>
           </span>
-        </div>
-
-        <div v-if="viewing?.id === r.id" class="viewer" data-test="history-text">
-          <p class="viewer-note">{{ t('config.history.viewing', { id: r.id }) }}</p>
-          <p v-if="entryChanges === 'unavailable'" class="viewer-note" data-test="history-entries-unavailable">{{ t('config.history.entriesUnavailable') }}</p>
-          <ul v-else-if="entryChanges" class="viewer-entries" data-test="history-entries" :aria-label="t('config.history.entries')">
-            <li v-for="kind in (['added', 'changed', 'removed'] as const)" v-show="entryChanges[kind].length" :key="kind">
-              {{ t(`config.history.entry.${kind}`, { list: entryChanges[kind].join(', ') }, entryChanges[kind].length) }}
-            </li>
-          </ul>
-          <pre class="viewer-pre" tabindex="0" :aria-label="t('config.history.viewing', { id: r.id })">{{ viewing.custom_yaml }}</pre>
         </div>
       </li>
     </ul>
@@ -365,10 +352,12 @@ defineExpose({ refresh: loadFirst })
 
     <ReviewDialog
       :open="review.open.value"
-      :base="liveCustom"
-      :next="target?.custom_yaml ?? ''"
+      :base="base"
+      :next="target?.rendered_yaml ?? ''"
       :impact="mode === 'restore' ? restoreImpact : null"
-      :mode="mode"
+      :mode="mode === 'changes' ? 'diff' : mode"
+      :title="dialogTitle"
+      file="panel"
       :phase="review.phase.value"
       :outcome="review.outcome.value"
       :error="review.error.value"
@@ -377,7 +366,16 @@ defineExpose({ refresh: loadFirst })
       @confirm="confirmRestore"
       @close="review.close()"
       @load-live="loadLive"
-    />
+    >
+      <template v-if="mode === 'changes'" #notes>
+        <p v-if="entryChanges === 'unavailable'" class="state" data-test="history-entries-unavailable">{{ t('config.history.entriesUnavailable') }}</p>
+        <ul v-else-if="entryChanges" class="entries" data-test="history-entries" :aria-label="t('config.history.entries')">
+          <li v-for="kind in (['added', 'changed', 'removed'] as const)" v-show="entryChanges[kind].length" :key="kind">
+            {{ t(`config.history.entry.${kind}`, { list: entryChanges[kind].join(', ') }, entryChanges[kind].length) }}
+          </li>
+        </ul>
+      </template>
+    </ReviewDialog>
   </div>
 </template>
 
@@ -395,7 +393,7 @@ defineExpose({ refresh: loadFirst })
   line-height: 1.5;
 }
 
-.viewer-entries {
+.entries {
   margin: 0 0 8px;
   padding-left: 1.1rem;
   font-family: var(--font-mono);
@@ -528,38 +526,6 @@ defineExpose({ refresh: loadFirst })
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
-}
-
-.viewer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.viewer-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.74rem;
-}
-
-.viewer-pre {
-  margin: 0;
-  max-height: 16rem;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  line-height: 1.6;
-}
-
-.viewer-pre:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .older {

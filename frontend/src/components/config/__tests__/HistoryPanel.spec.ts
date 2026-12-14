@@ -31,7 +31,7 @@ const api = vi.hoisted(() => ({ revisions: vi.fn(), revision: vi.fn(), restore: 
 
 async function mountPanel(props: Record<string, unknown> = {}) {
   const w = mount(HistoryPanel, {
-    props: { liveId: 30, liveCustom: 'live: 1\n', blocked: false, ...props },
+    props: { liveId: 30, blocked: false, ...props },
     global: { stubs: { RouterLink: true }, provide: { [hubConfigKey as symbol]: api } },
   })
   await flushPromises()
@@ -60,7 +60,7 @@ describe('HistoryPanel', () => {
 
   it('throws a clear error when no ancestor provides the hub config', () => {
     const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(() => mount(HistoryPanel, { props: { liveId: 30, liveCustom: '', blocked: false } })).toThrow(/useHubConfig was not provided/)
+    expect(() => mount(HistoryPanel, { props: { liveId: 30, blocked: false } })).toThrow(/useHubConfig was not provided/)
     quiet.mockRestore()
   })
 
@@ -103,15 +103,43 @@ describe('HistoryPanel', () => {
     expect(rows[1].find('[data-test="history-restore"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('shows a revision read-only, and hides it again', async () => {
+  it("shows a revision's changes: the rendered file against the revision before it", async () => {
     const w = await mountPanel()
     const row = w.findAll('[data-test="history-row"]')[2]
-    await row.find('[data-test="history-view"]').trigger('click')
+    await row.find('[data-test="history-changes"]').trigger('click')
     await flushPromises()
     expect(api.revision).toHaveBeenCalledWith(28)
-    expect(row.find('[data-test="history-text"] pre').text()).toBe('rev: 28')
-    await row.find('[data-test="history-view"]').trigger('click')
-    expect(row.find('[data-test="history-text"]').exists()).toBe(false)
+    expect(api.revision).toHaveBeenCalledWith(27)
+    expect(w.find('h2').text()).toBe('Revision 28: what changed')
+    await vi.waitFor(() => expect(w.find('.diff-stub').text()).toBe('rev: 27\n=>rev: 28'))
+    expect(w.find('[data-test="diff-title"]').text()).toBe('Changes to panel.shoes.yaml')
+    expect(w.find('[data-test="confirm"]').exists()).toBe(false)
+  })
+
+  it('compares the oldest revision with an empty file', async () => {
+    api.revisions.mockResolvedValue([summary(2), summary(1)])
+    const w = await mountPanel({ liveId: 2 })
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-changes"]').trigger('click')
+    await flushPromises()
+    expect(api.revision).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(w.find('.diff-stub').text()).toBe('=>rev: 1'))
+  })
+
+  it('hides the secrets in a diff until Show secrets', async () => {
+    api.revision.mockImplementation(async (id: number): Promise<Revision> => ({
+      ...summary(id),
+      custom_yaml: '',
+      rendered_yaml: `- name: ss\n  protocol:\n    type: shadowsocks\n    password: pass-${id}\n`,
+      managed: [],
+    }))
+    const w = await mountPanel()
+    await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(w.find('.diff-stub').exists()).toBe(true))
+    expect(w.find('.diff-stub').text()).not.toContain('pass-')
+    await w.get('[data-test="show-secrets"]').trigger('click')
+    expect(w.find('.diff-stub').text()).toContain('pass-30')
+    expect(w.find('.diff-stub').text()).toContain('pass-29')
   })
 
   it("lists the panel entries a revision added, changed and removed against the previous one's", async () => {
@@ -134,11 +162,11 @@ describe('HistoryPanel', () => {
     }))
     const w = await mountPanel()
     const first = w.findAll('[data-test="history-row"]')[0]
-    await first.find('[data-test="history-view"]').trigger('click')
+    await first.find('[data-test="history-changes"]').trigger('click')
     await flushPromises()
     expect(api.revision).toHaveBeenCalledWith(30)
     expect(api.revision).toHaveBeenCalledWith(29)
-    const changes = first.find('[data-test="history-entries"]')
+    const changes = w.find('dialog [data-test="history-entries"]')
     // An exit is labelled by its client_group, as the hub's own_names reads it.
     expect(changes.text()).toContain('Added: edge, nl')
     expect(changes.text()).not.toContain('#5')
@@ -150,10 +178,11 @@ describe('HistoryPanel', () => {
 
     // No managed changes: no list.
     api.revision.mockImplementation(async (id: number): Promise<Revision> => ({ ...summary(id), custom_yaml: '', rendered_yaml: '', managed: [] }))
+    await w.get('[data-test="cancel"]').trigger('click')
     const second = w.findAll('[data-test="history-row"]')[1]
-    await second.find('[data-test="history-view"]').trigger('click')
+    await second.find('[data-test="history-changes"]').trigger('click')
     await flushPromises()
-    expect(second.find('[data-test="history-entries"]').exists()).toBe(false)
+    expect(w.find('[data-test="history-entries"]').exists()).toBe(false)
   })
 
   it('says the comparison is unavailable when the previous revision fails to load', async () => {
@@ -163,17 +192,17 @@ describe('HistoryPanel', () => {
       return { ...summary(id), custom_yaml: '', rendered_yaml: '', managed: [{ id: 1, enabled: true, note: '', entry: { name: 'edge' } }] }
     })
     const first = w.findAll('[data-test="history-row"]')[0]
-    await first.find('[data-test="history-view"]').trigger('click')
+    await first.find('[data-test="history-changes"]').trigger('click')
     await flushPromises()
-    expect(first.find('[data-test="history-entries-unavailable"]').exists()).toBe(true)
-    expect(first.find('[data-test="history-entries"]').exists()).toBe(false)
+    expect(w.find('[data-test="history-entries-unavailable"]').exists()).toBe(true)
+    expect(w.find('[data-test="history-entries"]').exists()).toBe(false)
   })
 
-  it('puts focus back on the button pressed: View once loaded, Diff and Restore when their dialog closes', async () => {
+  it('puts focus back on the button pressed when its dialog closes', async () => {
     // Found in the 2026-11-07 retest: the row's buttons disable themselves while the revision
     // loads, so focus fell to <body>.
     const w = mount(HistoryPanel, {
-      props: { liveId: 30, liveCustom: 'live: 1\n', blocked: false },
+      props: { liveId: 30, blocked: false },
       attachTo: document.body,
       global: { stubs: { RouterLink: true }, provide: { [hubConfigKey as symbol]: api } },
     })
@@ -188,10 +217,7 @@ describe('HistoryPanel', () => {
       await flushPromises()
       return el
     }
-    const view = await press('history-view')
-    expect(w.find('[data-test="history-text"]').exists()).toBe(true)
-    expect(document.activeElement).toBe(view)
-    for (const test of ['history-diff', 'history-restore']) {
+    for (const test of ['history-changes', 'history-diff', 'history-restore']) {
       const el = await press(test)
       expect(w.find('dialog[open]').exists()).toBe(true)
       await w.get('dialog[open]').trigger('cancel')
@@ -206,8 +232,15 @@ describe('HistoryPanel', () => {
     await w.findAll('[data-test="history-row"]')[1].find('[data-test="history-diff"]').trigger('click')
     await flushPromises()
     expect(w.find('h2').text()).toBe('Revision 29 against live')
-    expect(w.find('.diff-stub').text()).toBe('live: 1\n=>rev: 29')
+    // The live side is the live revision's file, without users, as every revision is.
+    expect(api.revision).toHaveBeenCalledWith(30)
+    await vi.waitFor(() => expect(w.find('.diff-stub').text()).toBe('rev: 30\n=>rev: 29'))
     expect(w.find('[data-test="confirm"]').exists()).toBe(false)
+  })
+
+  it('offers no comparison of the live revision with itself', async () => {
+    const w = await mountPanel()
+    expect(w.findAll('[data-test="history-row"]')[0].find('[data-test="history-diff"]').attributes('disabled')).toBeDefined()
   })
 
   it('restores only after the dialog confirms, then tells the view', async () => {

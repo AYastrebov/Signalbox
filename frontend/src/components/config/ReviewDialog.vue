@@ -28,10 +28,10 @@ const props = withDefaults(
     /** Overrides the mode's title (the Listeners page names the change: "Delete listener edge"). */
     title?: string | null
     /**
-     * What the diff shows: the custom text (the Config page, History) or the rendered
-     * `panel.shoes.yaml`, managed rows and custom text (the entries pages). The panel file's
-     * secrets are hidden until the operator shows them; on the Config page the editor beside
-     * the dialog shows the same text in full, so hiding it there would protect nothing.
+     * What the diff shows: the custom text (the Config page's Apply) or the rendered
+     * `panel.shoes.yaml`, managed rows and custom text (the entries pages, History). The panel
+     * file's secrets are hidden until the operator shows them; for the Config page's Apply the
+     * editor beside the dialog shows the same text in full, so hiding it there would protect nothing.
      */
     file?: 'custom' | 'panel'
     /**
@@ -88,8 +88,8 @@ const DiffView = defineAsyncComponent({
   },
 })
 
-// The secret rule reads the forms' registry, which the entries pages already load; the
-// Config page never fetches it.
+// The secret rule reads the forms' registry: a lazy chunk that the entries pages and the Config
+// page's Running config load, never the entry chunk.
 type MaskSecrets = typeof import('../../forms/secrets').maskSecrets
 const maskSecrets = shallowRef<MaskSecrets | null>(null)
 const revealed = shallowRef(false)

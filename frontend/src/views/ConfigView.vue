@@ -7,7 +7,7 @@ import DriftBanner from '../components/config/DriftBanner.vue'
 import HistoryPanel from '../components/config/HistoryPanel.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import ProblemsPanel from '../components/config/ProblemsPanel.vue'
-import MainYamlPanel from '../components/config/MainYamlPanel.vue'
+import RunningConfig from '../components/config/RunningConfig.vue'
 import { hubConfigKey } from '../composables/config-context'
 import { useHubConfig, type ApplyResponse } from '../composables/useHubConfig'
 import { useMediaQuery } from '../composables/useMediaQuery'
@@ -131,6 +131,7 @@ function onEdit(value: string) {
 function restoreDraft() {
   const draft = draftOffer.value
   if (draft === null) return
+  tab.value = 'custom'
   draftOffer.value = null
   confirmingDiscard.value = false
   onEdit(draft)
@@ -208,7 +209,7 @@ const applyBlock = computed<'drift' | 'phone' | 'checking' | 'unchanged' | null>
 const applyReason = computed(() => (applyBlock.value ? t(`config.apply.blocked${applyBlock.value[0].toUpperCase()}${applyBlock.value.slice(1)}`) : undefined))
 
 function showProblems() {
-  tab.value = 'problems'
+  tab.value = 'custom'
 }
 
 /**
@@ -412,15 +413,11 @@ async function resolveDriftWith(how: 'import' | 'overwrite') {
 }
 
 // ── Tabs ──
-type Tab = 'problems' | 'main' | 'history'
-const TABS: Tab[] = ['problems', 'main', 'history']
-const tab = shallowRef<Tab>('problems')
+// The page's three views: what runs, the YAML written by hand, and every change so far.
+type Tab = 'running' | 'custom' | 'history'
+const TABS: Tab[] = ['running', 'custom', 'history']
+const tab = shallowRef<Tab>('running')
 const tabButtons = ref<HTMLButtonElement[]>([])
-
-const tabLabel = (id: Tab) =>
-  id === 'problems' && problems.value.length
-    ? t('config.tabs.problemsCount', { n: problems.value.length })
-    : t(`config.tabs.${id}`)
 
 function onTabKey(e: KeyboardEvent) {
   const step = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[e.key]
@@ -430,6 +427,12 @@ function onTabKey(e: KeyboardEvent) {
   const next = edge ?? (TABS.indexOf(tab.value) + step + TABS.length) % TABS.length
   tab.value = TABS[next]
   tabButtons.value[next]?.focus()
+}
+
+async function editCustom() {
+  tab.value = 'custom'
+  await nextTick()
+  tabButtons.value[TABS.indexOf('custom')]?.focus()
 }
 
 function jump(line: number) {
@@ -447,6 +450,8 @@ onMounted(async () => {
   syncedCustom = view.value.custom_yaml
   const draft = loadDraft(liveId.value)
   if (draft !== null && draft !== view.value.custom_yaml) draftOffer.value = draft
+  // Someone who writes YAML by hand lands in it; everyone else on what runs.
+  if (view.value.custom_yaml.trim() || draftOffer.value !== null) tab.value = 'custom'
   void runCheck()
 })
 
@@ -502,8 +507,6 @@ onBeforeUnmount(() => {
 
       <DriftBanner v-if="view.drift" :live-id="liveId" :busy="driftBusy" :error="driftError" @resolve="resolveDriftWith" />
 
-      <p v-if="phone" class="config-note" data-test="phone-note">{{ t('config.phoneReadOnly') }}</p>
-
       <div
         v-if="draftOffer !== null"
         class="draft-banner"
@@ -535,71 +538,100 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="config-grid">
-        <DataCard class="editor-card" :title="t('config.editor.title')">
-          <div class="editor-frame">
-            <p v-if="editorFailed" class="state state-error" role="alert">{{ t('config.editor.loadError') }}</p>
-            <template v-else>
-              <YamlEditor
-                ref="editor"
-                :model-value="text"
-                :readonly="phone"
-                :problems="problems"
-                :schema="schema"
-                :names="names"
-                @update:model-value="onEdit"
-                @ready="editorReady = true"
-              />
-              <p v-if="!editorReady" class="state editor-loading" role="status">{{ t('config.editor.loading') }}</p>
-            </template>
-          </div>
-        </DataCard>
+      <div class="tabs" role="tablist" :aria-label="t('config.views.label')" @keydown="onTabKey">
+        <button
+          v-for="id in TABS"
+          :id="`config-tab-${id}`"
+          :key="id"
+          ref="tabButtons"
+          type="button"
+          role="tab"
+          class="tab"
+          :aria-selected="tab === id"
+          :aria-controls="`config-panel-${id}`"
+          :tabindex="tab === id ? 0 : -1"
+          :data-test="`tab-${id}`"
+          @click="tab = id"
+        >
+          {{ t(`config.views.${id}`) }}
+          <span v-if="id === 'custom' && problems.length" class="tab-count" data-test="tab-problems">{{ t('config.views.problems', { n: problems.length }, problems.length) }}</span>
+          <span v-else-if="id === 'custom' && isDraft" class="tab-count tab-count--draft">{{ t('config.strip.draft') }}</span>
+        </button>
+      </div>
 
-        <DataCard class="side-card">
-          <div class="tabs" role="tablist" :aria-label="t('config.tabs.label')" @keydown="onTabKey">
-            <button
-              v-for="id in TABS"
-              :id="`config-tab-${id}`"
-              :key="id"
-              ref="tabButtons"
-              type="button"
-              role="tab"
-              class="tab"
-              :aria-selected="tab === id"
-              :aria-controls="`config-panel-${id}`"
-              :tabindex="tab === id ? 0 : -1"
-              @click="tab = id"
-            >
-              {{ tabLabel(id) }}
-            </button>
-          </div>
-          <div
-            v-for="id in TABS"
-            v-show="tab === id"
-            :id="`config-panel-${id}`"
-            :key="id"
-            class="tab-panel"
-            role="tabpanel"
-            :aria-labelledby="`config-tab-${id}`"
-            tabindex="0"
-          >
-            <ProblemsPanel
-              v-if="id === 'problems'"
-              :problems="problems"
-              :pending="checkState === 'checking'"
-              @jump="jump"
-            />
-            <MainYamlPanel v-else-if="id === 'main'" :text="view.main_yaml" />
-            <HistoryPanel
-              v-else-if="id === 'history'"
-              :ref="(el) => (historyPanel = el as HistoryHandle | null)"
-              :live-id="liveId"
-              :live-custom="view.custom_yaml"
-              :blocked="view.drift"
-              @settled="onRestored"
-              @load-live="loadLiveKeeping(isDraft ? text : null)"
-            />
-          </div>
+      <div
+        v-show="tab === 'running'"
+        id="config-panel-running"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="config-tab-running"
+        tabindex="-1"
+      >
+        <DataCard :title="t('config.views.running')">
+          <RunningConfig
+            :rendered="view.rendered_yaml"
+            :main="view.main_yaml"
+            :managed="view.managed"
+            :custom="view.custom_yaml"
+            @edit-custom="editCustom"
+          />
+        </DataCard>
+      </div>
+
+      <div
+        v-show="tab === 'custom'"
+        id="config-panel-custom"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="config-tab-custom"
+        tabindex="-1"
+      >
+        <p v-if="phone" class="config-note" data-test="phone-note">{{ t('config.phoneReadOnly') }}</p>
+        <div class="config-grid">
+          <DataCard class="editor-card" :title="t('config.editor.title')">
+            <p class="editor-intro" :class="{ 'editor-intro--empty': !text.trim() }" data-test="editor-intro">
+              {{ text.trim() ? t('config.editor.intro') : t('config.editor.empty') }}
+            </p>
+            <div class="editor-frame">
+              <p v-if="editorFailed" class="state state-error" role="alert">{{ t('config.editor.loadError') }}</p>
+              <template v-else>
+                <YamlEditor
+                  ref="editor"
+                  :model-value="text"
+                  :readonly="phone"
+                  :problems="problems"
+                  :schema="schema"
+                  :names="names"
+                  @update:model-value="onEdit"
+                  @ready="editorReady = true"
+                />
+                <p v-if="!editorReady" class="state editor-loading" role="status">{{ t('config.editor.loading') }}</p>
+              </template>
+            </div>
+          </DataCard>
+
+          <DataCard class="side-card" :title="problems.length ? t('config.tabs.problemsCount', { n: problems.length }) : t('config.tabs.problems')">
+            <ProblemsPanel :problems="problems" :pending="checkState === 'checking'" @jump="jump" />
+          </DataCard>
+        </div>
+      </div>
+
+      <div
+        v-show="tab === 'history'"
+        id="config-panel-history"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="config-tab-history"
+        tabindex="-1"
+      >
+        <DataCard :title="t('config.views.history')">
+          <HistoryPanel
+            :ref="(el) => (historyPanel = el as HistoryHandle | null)"
+            :live-id="liveId"
+            :blocked="view.drift"
+            @settled="onRestored"
+            @load-live="loadLiveKeeping(isDraft ? text : null)"
+          />
         </DataCard>
       </div>
 
@@ -755,9 +787,40 @@ onBeforeUnmount(() => {
 .tabs {
   display: flex;
   gap: 4px;
-  margin: -8px 0 16px;
+  margin: 0 0 20px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.tab-count {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.tab-count--draft {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.editor-intro {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.editor-intro--empty {
+  padding: 10px 14px;
+  border: 1px dashed var(--border-accent);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
 }
 
 .tab {
@@ -808,6 +871,10 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
+}
+
+.tab-panel {
+  min-width: 0;
 }
 
 @media (max-width: 768px), (pointer: coarse) {
