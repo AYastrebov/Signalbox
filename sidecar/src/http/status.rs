@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::openapi::ErrorBody;
 use super::{AppState, Reads};
+use crate::certificates::CertificateSummary;
 use crate::panel_config::ConfigStatus;
 use crate::supervisor::ShoesStatus;
 
@@ -31,6 +32,7 @@ const FEATURES: &[&str] = &[
     "user-paths",
     "api-tokens",
     "mcp",
+    "certificate-status",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,
@@ -51,6 +53,10 @@ struct HubStatus {
     shoes: ShoesStatus,
     features: &'static [&'static str],
     config: ConfigStatus,
+    /// The certificates that expired or will soon, as last looked at; `null`
+    /// until the hub has looked.
+    #[schema(required = true)]
+    certificates: Option<CertificateSummary>,
     dirs: HubDirs,
 }
 
@@ -59,19 +65,30 @@ struct HubStatus {
     path = "/status",
     tag = "status",
     responses(
-        (status = 200, description = "The hub, shoes and the live revision", body = HubStatus),
+        (status = 200, description = "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` is `null`.", body = HubStatus),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["read"]))
 )]
-pub(super) async fn status(_a: Reads, State(state): State<AppState>) -> Response {
+pub(super) async fn status(a: Reads, State(state): State<AppState>) -> Response {
+    let mut shoes = state.supervisor.status();
+    let mut certificates = state.certificates.summary();
+    if !a.sees_secrets() {
+        // shoes quotes values in its messages, and one mistyped in a file by
+        // hand isn't a secret the hub knows to scrub.
+        shoes.last_error = None;
+        if let Some(worst) = certificates.as_mut().and_then(|c| c.worst.as_mut()) {
+            worst.reason = None;
+        }
+    }
     let body = HubStatus {
         admin_version: env!("CARGO_PKG_VERSION"),
         instance_id: state.instance_id.to_string(),
         mode: "hub",
-        shoes: state.supervisor.status(),
+        shoes,
         features: FEATURES,
         config: state.pipeline.status(),
+        certificates,
         dirs: HubDirs {
             config: state.config.config_dir.display().to_string(),
             data: state.config.data_dir.display().to_string(),

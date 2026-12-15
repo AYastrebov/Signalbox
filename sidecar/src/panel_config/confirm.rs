@@ -76,7 +76,8 @@ pub(super) async fn await_reload(
                 return Ok(Confirm::Died(exit_message(code)));
             }
             SupervisorEvent::SpawnFailed { error } => return Ok(Confirm::SpawnFailed(error)),
-            SupervisorEvent::Output(OutputEvent::Other) | SupervisorEvent::Spawned { .. } => {}
+            SupervisorEvent::Output(OutputEvent::RenewalFailed { .. } | OutputEvent::Other)
+            | SupervisorEvent::Spawned { .. } => {}
         }
     }
 }
@@ -141,7 +142,9 @@ pub(super) async fn late_answer(
                     "Reload rejected after the confirm timeout; previous servers restored: {m}"
                 ),
             ),
-            SupervisorEvent::Output(OutputEvent::Other) => continue,
+            SupervisorEvent::Output(OutputEvent::RenewalFailed { .. } | OutputEvent::Other) => {
+                continue;
+            }
             _ => return None,
         });
     }

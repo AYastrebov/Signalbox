@@ -254,6 +254,8 @@ struct Inner {
     users: Mutex<UsersSync>,
     /// See [`Pipeline::doors`].
     doors: watch::Sender<HashSet<Door>>,
+    /// See [`Pipeline::runs_done`].
+    runs_done: watch::Sender<u64>,
     check_permit: Semaphore,
 }
 
@@ -275,6 +277,7 @@ impl Pipeline {
             outstanding: Mutex::new(None),
             users: Mutex::default(),
             doors: watch::Sender::default(),
+            runs_done: watch::Sender::default(),
             check_permit: Semaphore::new(1),
         });
         inner.reconcile().await?;
@@ -369,6 +372,12 @@ impl Pipeline {
     /// ([`user_listeners::doors`]).
     pub fn doors(&self) -> watch::Receiver<HashSet<Door>> {
         self.inner.doors.subscribe()
+    }
+
+    /// Changes when a run ends, whatever came of it: the config, or the
+    /// files it names, may not be what they were.
+    pub fn runs_done(&self) -> watch::Receiver<u64> {
+        self.inner.runs_done.subscribe()
     }
 
     pub fn users_apply(&self) -> UsersApply {
@@ -675,6 +684,7 @@ impl Inner {
         self.disk.set_in_run(true);
         let reply = self.handle_in_run(work).await;
         self.disk.set_in_run(false);
+        self.runs_done.send_modify(|n| *n += 1);
         reply
     }
 

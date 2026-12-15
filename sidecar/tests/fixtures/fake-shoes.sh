@@ -149,6 +149,8 @@ case "$mode" in
     on_hup() {
       hups=$((hups + 1))
       echo "$hups" > "$panel.hups"
+      # `# fake: log <line>`: logs that line on the way.
+      sed -n 's/^# fake: log //p' "$panel" >&2
       delay=$(sed -n 's/^# fake: hup-late //p' "$panel" | head -n 1)
       refuse=$(sed -n 's/^# fake: hup-late-rejected //p' "$panel" | head -n 1)
       download=$(sed -n 's/^# fake: hup-download //p' "$panel" | head -n 1)

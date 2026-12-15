@@ -60,7 +60,8 @@ async fn status_reports_supervisor_state() {
             "user-limits",
             "user-paths",
             "api-tokens",
-            "mcp"
+            "mcp",
+            "certificate-status"
         ])
     );
     for dir in ["config", "data"] {
@@ -92,4 +93,39 @@ async fn instance_id_is_stable_per_process_and_new_per_start() {
     );
     a.shutdown().await;
     b.shutdown().await;
+}
+
+/// shoes quotes values in its messages, so only who may see secrets gets them.
+#[tokio::test]
+async fn a_read_token_gets_no_text_of_shoes() {
+    use common::post;
+    use shoes_admin::http::{Assets, router};
+    use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
+
+    let mut c = ctx(false).await;
+    let t = login(&c).await;
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-shoes.sh");
+    let crashing = Supervisor::start_with_timing(
+        fake.into(),
+        vec!["crash".into()],
+        c._dir.path().to_path_buf(),
+        SupervisorTiming::scaled(std::time::Duration::from_millis(50)),
+    );
+    let mut state = c.state.clone();
+    state.supervisor = crashing.clone();
+    c.app = router(state, Assets::Dir(c._dir.path().to_path_buf()));
+    while crashing.status().last_error.is_none() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    for (scope, sees) in [("read", false), ("admin", true)] {
+        let body = format!(r#"{{"name":"{scope}","scope":"{scope}"}}"#);
+        let r = post("/abc123/api/v1/tokens", &body).cookie(&t);
+        let v: serde_json::Value = serde_json::from_str(&text(r.send(&c.app).await).await).unwrap();
+        let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
+        let r = get(STATUS).header("authorization", &bearer);
+        let v: serde_json::Value = serde_json::from_str(&text(r.send(&c.app).await).await).unwrap();
+        assert_eq!(v["shoes"]["last_error"].is_string(), sees, "{scope}: {v}");
+    }
+    crashing.shutdown().await;
+    c.shutdown().await;
 }

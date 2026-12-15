@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod acme_terms;
 pub mod amnezia;
+pub mod certificates;
 pub mod clients;
 pub mod config;
 pub mod cutoff;
