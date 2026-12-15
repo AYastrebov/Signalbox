@@ -213,6 +213,7 @@ async fn ctx_full(
         login_limiter: Arc::new(LoginLimiter::default()),
         token_limiter: Default::default(),
         uncounted: Default::default(),
+        certificates: shoes_admin::certificates::Certificates::new(dir.path().to_path_buf()),
         http,
         session_recheck: recheck,
         generate_timeout,

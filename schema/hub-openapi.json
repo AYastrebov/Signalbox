@@ -215,6 +215,46 @@
         ]
       }
     },
+    "/api/v1/certificates": {
+      "get": {
+        "tags": [
+          "entries"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Every certificate shoes has from its configuration: each certificate source, and what listeners name by PEM entry, path or text. File paths are in it, never what a file holds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/config": {
       "get": {
         "tags": [
@@ -2644,7 +2684,7 @@
         "operationId": "status",
         "responses": {
           "200": {
-            "description": "The hub, shoes and the live revision",
+            "description": "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` is `null`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3908,6 +3948,239 @@
           }
         }
       },
+      "Certificate": {
+        "type": "object",
+        "description": "One certificate shoes serves, or keeps ready to.",
+        "required": [
+          "kind",
+          "state",
+          "entry",
+          "path",
+          "names",
+          "issuer",
+          "self_signed",
+          "not_before",
+          "not_after",
+          "renews_at",
+          "failure",
+          "retry_at",
+          "blocks",
+          "listeners"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "boolean",
+            "description": "Outside its dates, shoes refuses every change and doesn't start."
+          },
+          "entry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertificateEntry",
+                "description": "Its own entry: the certificate source or PEM. `null` when a listener\nholds it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertificateFailure",
+                "description": "The last renewal that failed, until a newer certificate is there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CertificateKind"
+          },
+          "listeners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CertificateEntry"
+            },
+            "description": "The listeners that use it."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The DNS names and addresses it is for; what it should be for while\nACME has issued none."
+          },
+          "not_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "not_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds, the latest start and earliest end over the whole chain,\nas shoes takes them."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The certificate file, as the config has it."
+          },
+          "renews_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ACME: when shoes renews it at the latest."
+          },
+          "retry_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "ACME: when shoes tries again, if it's waiting to."
+          },
+          "self_signed": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CertificateState"
+          }
+        }
+      },
+      "CertificateEntry": {
+        "type": "object",
+        "description": "An entry in `GET entries`.",
+        "required": [
+          "source",
+          "id",
+          "index",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The panel's id, for `source: panel`.",
+            "minimum": 0
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntrySource"
+          }
+        }
+      },
+      "CertificateFailure": {
+        "type": "object",
+        "required": [
+          "at",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When shoes said so, in Unix seconds."
+          },
+          "reason": {
+            "type": "string",
+            "description": "shoes' words."
+          }
+        }
+      },
+      "CertificateKind": {
+        "type": "string",
+        "enum": [
+          "files",
+          "acme",
+          "pem",
+          "path",
+          "inline"
+        ]
+      },
+      "CertificateList": {
+        "type": "object",
+        "required": [
+          "certificates"
+        ],
+        "properties": {
+          "certificates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Certificate"
+            }
+          }
+        }
+      },
+      "CertificateState": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "soon",
+          "expired",
+          "not_yet",
+          "waiting",
+          "missing",
+          "unreadable",
+          "invalid"
+        ]
+      },
+      "CertificateSummary": {
+        "type": "object",
+        "required": [
+          "expired",
+          "soon",
+          "worst"
+        ],
+        "properties": {
+          "expired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "soon": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "worst": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorstCertificate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CheckResult": {
         "type": "object",
         "required": [
@@ -4411,11 +4684,23 @@
           "shoes",
           "features",
           "config",
+          "certificates",
           "dirs"
         ],
         "properties": {
           "admin_version": {
             "type": "string"
+          },
+          "certificates": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertificateSummary",
+                "description": "The certificates that expired or will soon, as last looked at; `null`\nuntil the hub has looked."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "config": {
             "$ref": "#/components/schemas/ConfigStatus"
@@ -5757,6 +6042,50 @@
           },
           "source": {
             "$ref": "#/components/schemas/EntrySource"
+          }
+        }
+      },
+      "WorstCertificate": {
+        "type": "object",
+        "description": "The certificate to worry about first.",
+        "required": [
+          "name",
+          "kind",
+          "state",
+          "not_after",
+          "blocks",
+          "reason"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CertificateKind"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first name it is for, else its entry's name or its file."
+          },
+          "not_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last renewal failed, in shoes' words. `null` for a read-only\ntoken."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CertificateState"
           }
         }
       }

@@ -1,7 +1,7 @@
 //! Runs stock shoes as a child process, tracks its state from its output and
 //! restarts it with backoff.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -69,8 +69,31 @@ pub enum OutputEvent {
     RejectedRetained(String),
     RejectedRestored(String),
     ActivationFailed(String),
+    /// A certificate source couldn't be renewed, or its files read again
+    /// (spec 36). shoes goes on with the last good certificate.
+    RenewalFailed {
+        source: String,
+        reason: String,
+        /// Seconds until shoes tries again, for ACME.
+        retry_in: Option<i64>,
+    },
     Other,
 }
+
+/// The last failure of one certificate source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedRenewal {
+    /// When the line came in, in Unix seconds: shoes writes local time
+    /// without an offset.
+    pub at: i64,
+    pub reason: String,
+    pub retry_in: Option<i64>,
+}
+
+/// The most kept of a reason.
+const MAX_REASON: usize = 500;
+/// The most sources whose failures are kept.
+const MAX_SOURCES: usize = 256;
 
 pub fn parse_line(line: &str) -> OutputEvent {
     if line.trim_end() == "Servers ready" {
@@ -85,7 +108,38 @@ pub fn parse_line(line: &str) -> OutputEvent {
     if let Some(rest) = line.strip_prefix("shoes: Reload activation failed:") {
         return OutputEvent::ActivationFailed(rest.trim().to_string());
     }
-    OutputEvent::Other
+    renewal_failed(line).unwrap_or(OutputEvent::Other)
+}
+
+/// The two lines shoes logs about a certificate source that failed
+/// (certificates/acme.rs and certificates/runtime.rs). Only from that module,
+/// and only whole: part of another line isn't one.
+fn renewal_failed(line: &str) -> Option<OutputEvent> {
+    let (prefix, message) = line.strip_prefix('[')?.split_once("] ")?;
+    let (_, module) = prefix.rsplit_once(' ')?;
+    if !module.starts_with("shoes::certificates") {
+        return None;
+    }
+    let (source, what) = message
+        .strip_prefix("Certificate source ")?
+        .split_once(' ')?;
+    let (reason, retry_in) =
+        if let Some(acme) = what.strip_prefix("ACME attempt failed (state_dir '") {
+            let (_, acme) = acme.split_once("'): ")?;
+            let (reason, rest) = acme.rsplit_once("; retry in ")?;
+            let seconds = rest.strip_suffix(" seconds; retaining last good certificate")?;
+            (reason, Some(seconds.parse().ok()?))
+        } else {
+            let reason = what.strip_prefix("update failed: ")?.strip_suffix(
+                "; retrying and retaining last good pair (expired certificates are not served)",
+            )?;
+            (reason, None)
+        };
+    Some(OutputEvent::RenewalFailed {
+        source: source.to_string(),
+        reason: reason.chars().take(MAX_REASON).collect(),
+        retry_in,
+    })
 }
 
 /// What subscribers of [`Supervisor::subscribe`] see: every spawn (or failed
@@ -192,6 +246,8 @@ struct Shared {
     /// Latest stderr line of the current run. shoes logs everything (INFO
     /// included) to stderr, so this only becomes `last_error` on exit.
     last_stderr: Mutex<Option<String>>,
+    /// See [`Supervisor::failed_renewals`].
+    failed_renewals: Mutex<BTreeMap<String, FailedRenewal>>,
     stop: watch::Sender<bool>,
     done: watch::Sender<bool>,
     events: broadcast::Sender<SupervisorEvent>,
@@ -220,6 +276,7 @@ impl Shared {
             }),
             lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
             last_stderr: Mutex::new(None),
+            failed_renewals: Mutex::default(),
             stop: watch::channel(false).0,
             done: watch::channel(false).0,
             events: broadcast::channel(EVENT_CAPACITY).0,
@@ -304,6 +361,12 @@ impl Supervisor {
 
     pub fn recent_lines(&self) -> Vec<String> {
         self.shared.lines.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// The last failure shoes logged for each certificate source, by name.
+    /// shoes doesn't say when one is over.
+    pub fn failed_renewals(&self) -> BTreeMap<String, FailedRenewal> {
+        self.shared.failed_renewals.lock().unwrap().clone()
     }
 
     /// A fresh receiver of output events and exits from now on.
@@ -508,11 +571,38 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
         return;
     }
     update_status(shared, line, &event, is_stderr);
+    note_renewal(shared, &event);
     // After the status update (lock released), so subscribers never read a
     // status older than the event.
     if event != OutputEvent::Other {
         shared.emit(SupervisorEvent::Output(event));
     }
+}
+
+fn note_renewal(shared: &Shared, event: &OutputEvent) {
+    let OutputEvent::RenewalFailed {
+        source,
+        reason,
+        retry_in,
+    } = event
+    else {
+        return;
+    };
+    let mut failed = shared.failed_renewals.lock().unwrap();
+    if failed.len() >= MAX_SOURCES && !failed.contains_key(source) {
+        let oldest = failed.iter().min_by_key(|(_, f)| f.at);
+        if let Some(name) = oldest.map(|(name, _)| name.clone()) {
+            failed.remove(&name);
+        }
+    }
+    failed.insert(
+        source.clone(),
+        FailedRenewal {
+            at: crate::accounts::now_secs(),
+            reason: reason.clone(),
+            retry_in: *retry_in,
+        },
+    );
 }
 
 /// The log note for a reload answer no apply asked for, or `None` when the
@@ -545,7 +635,7 @@ fn update_status(shared: &Shared, line: &str, event: &OutputEvent, is_stderr: bo
         OutputEvent::RejectedRetained(_)
         | OutputEvent::RejectedRestored(_)
         | OutputEvent::ActivationFailed(_) => status.last_error = Some(line.to_string()),
-        OutputEvent::Other => {
+        OutputEvent::RenewalFailed { .. } | OutputEvent::Other => {
             if is_stderr {
                 *shared.last_stderr.lock().unwrap() = Some(line.to_string());
             }
@@ -792,6 +882,66 @@ mod tests {
             OutputEvent::ActivationFailed("port taken".into())
         );
         assert_eq!(parse_line("something else"), OutputEvent::Other);
+    }
+
+    // As panel-0.3.8-4 writes them (logging.rs, certificates/acme.rs `failure`
+    // and certificates/runtime.rs `watch_files`).
+    const ACME_FAILED: &str = "[2026-12-15T16:47:27.432 ERROR shoes::certificates::acme] Certificate source web ACME attempt failed (state_dir '/etc/shoes/acme'): CA rejected request: rateLimited (status Some(429)); retry in 3600 seconds; retaining last good certificate";
+    const FILES_FAILED: &str = "[2026-12-15T16:47:27.432 ERROR shoes::certificates::runtime] Certificate source @files-0 update failed: certificate file '/c.pem' and private key file '/k.pem': invalid or mismatched certificate/private key; retrying and retaining last good pair (expired certificates are not served)";
+
+    #[test]
+    fn parse_line_reads_a_failed_renewal() {
+        assert_eq!(
+            parse_line(ACME_FAILED),
+            OutputEvent::RenewalFailed {
+                source: "web".into(),
+                reason: "CA rejected request: rateLimited (status Some(429))".into(),
+                retry_in: Some(3600),
+            }
+        );
+        assert_eq!(
+            parse_line(FILES_FAILED),
+            OutputEvent::RenewalFailed {
+                source: "@files-0".into(),
+                reason: "certificate file '/c.pem' and private key file '/k.pem': invalid or mismatched certificate/private key".into(),
+                retry_in: None,
+            }
+        );
+    }
+
+    #[test]
+    fn parse_line_leaves_other_certificate_lines() {
+        for line in [
+            // Not from shoes' certificates, or not where the message starts.
+            &ACME_FAILED.replace("shoes::certificates::acme", "shoes::tcp"),
+            &ACME_FAILED.replace("] Certificate", "] x Certificate"),
+            &ACME_FAILED[ACME_FAILED.find("Certificate").unwrap()..],
+            // Another shape.
+            &ACME_FAILED.replace("3600 seconds", "an hour"),
+            &FILES_FAILED.replace("; retrying", "; trying"),
+            "[2026-12-15T16:47:27.432 INFO shoes::certificates::runtime] Certificate source web rotated",
+        ] {
+            assert_eq!(parse_line(line), OutputEvent::Other, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_last_failed_renewal_of_each_source_is_kept() {
+        let shared = Shared::new();
+        let mut sink = Vec::new();
+        for line in [
+            ACME_FAILED,
+            FILES_FAILED,
+            &ACME_FAILED.replace("rateLimited", "dns"),
+        ] {
+            handle_line_to(&shared, line, true, &mut sink);
+        }
+        let failed = shared.failed_renewals.lock().unwrap();
+        assert_eq!(failed.len(), 2);
+        assert!(failed["web"].reason.contains("dns"));
+        // Still shoes' last words, should it exit now.
+        assert!(shared.last_stderr.lock().unwrap().is_some());
+        assert_eq!(shared.status.lock().unwrap().last_error, None);
     }
 
     /// A log sink whose reader went away (EPIPE).

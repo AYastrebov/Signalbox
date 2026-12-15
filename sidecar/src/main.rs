@@ -161,6 +161,14 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         db.clone(),
         pipeline.clone(),
     ));
+    let certificates = shoes_admin::certificates::Certificates::new(config.config_dir.clone());
+    tokio::spawn(shoes_admin::certificates::keep(
+        certificates.clone(),
+        db.clone(),
+        pipeline.clone(),
+        config.controller_secret.clone(),
+        supervisor.clone(),
+    ));
     let state = AppState {
         config: std::sync::Arc::new(config),
         db,
@@ -169,6 +177,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         login_limiter: Default::default(),
         token_limiter: Default::default(),
         uncounted: Default::default(),
+        certificates,
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,
         generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,

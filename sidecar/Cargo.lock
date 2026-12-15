@@ -1904,6 +1904,7 @@ dependencies = [
  "utoipa-axum",
  "webpki-roots",
  "x25519-dalek",
+ "x509-parser",
 ]
 
 [[package]]

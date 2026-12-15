@@ -42,6 +42,9 @@ saphyr = "0.4"
 # The event parser saphyr loads with, for scalars left unresolved (managed.rs).
 saphyr-parser = "0.4"
 x25519-dalek = { version = "3", default-features = false, features = ["static_secrets"] }
+# Certificates' dates and names (certificates.rs). Without its `verify`
+# features, which bring a crypto provider; nothing is verified here.
+x509-parser = { version = "0.18.1", default-features = false }
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = { version = "0.3.0", default-features = false }
 # The MCP server's code sandbox (sandbox.rs): QuickJS-ng, compiled from C as
