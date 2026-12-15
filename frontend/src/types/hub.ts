@@ -23,6 +23,7 @@ export type RevisionSummary = Hub.RevisionSummary
 export type CheckResult = Hub.CheckResult
 export type ApplyResult = Hub.ApplyResult
 export type ConfigStatus = Hub.ConfigStatus
+export type ShoesStatus = Hub.ShoesStatus
 
 /** A form-managed row (sidecar/src/panel_config/managed.rs). */
 export type ManagedEntry = Omit<Hub.ManagedEntry, 'entry'> & { entry: Record<string, unknown> }

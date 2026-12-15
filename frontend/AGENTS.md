@@ -44,8 +44,11 @@ The protocol forms (spec 27) edit managed entries through `useHubEntries`. `comp
 | 401 / dropped socket | — | `lib/session-expiry.ts` → `confirmSignedOut()` re-checks `/auth/session` (200 either way, `username` null when signed out, so a signed-out load logs no 401) before redirecting; concurrent callers share one check (`refresh()` too) |
 | Status | — | `lib/hub-api.ts` → `fetchHubStatus()` (`/api/v1/status`) |
 | Update banner | chunk failures only | chunk failures, and `/status` `admin_version` polled |
+| Health lines | — | shoes stopped or restarted by itself, and the file's drift, from the same poll |
 
-**The update banner.** The hub serves only the current build's chunks (`assets/*`, immutable-cached, a missing one a bare 404), so a tab open across an upgrade fails its next lazy import. `lib/app-update.ts` holds the state: `main.ts` installs a `vite:preloadError` listener before anything loads (it calls `preventDefault`, so Vite's import resolves to `undefined` instead of throwing: a caller that reads a dynamic import must let that land in its failure branch, as `ReviewDialog`'s secrets import and `i18n` `loadFile` do), and `router.onError` offers the reload for a chunk error (`isChunkLoadError`), remembering the route asked for, and logs anything else (a handler silences vue-router's own logging). `components/common/UpdateBanner.vue`, in `App.vue` on every layout, shows `common.update.*` (a static area) in a polite live region that never takes focus, with Later and Reload; Reload opens the remembered route, else reloads in place. Nothing reloads by itself. Hub mode only, the banner also runs `useHubUpdateWatch()`: while signed in and visible it re-reads `/status` every `UPDATE_POLL_MS` (60 s) and at once when the tab comes back into view, never in a hidden tab; `noteHubStatus` takes the first reply (the session store's sign-in read) as the tab's baseline, kept across sign-out since the bundle doesn't change, and offers the reload once per newer `admin_version`; a new `instance_id` with the same version is a restart of the same build, whose chunks still exist, so it shows nothing. A 401 goes to `confirmSignedOut`; any other failure waits for the next tick.
+**The update banner.** The hub serves only the current build's chunks (`assets/*`, immutable-cached, a missing one a bare 404), so a tab open across an upgrade fails its next lazy import. `lib/app-update.ts` holds the state: `main.ts` installs a `vite:preloadError` listener before anything loads (it calls `preventDefault`, so Vite's import resolves to `undefined` instead of throwing: a caller that reads a dynamic import must let that land in its failure branch, as `ReviewDialog`'s secrets import and `i18n` `loadFile` do), and `router.onError` offers the reload for a chunk error (`isChunkLoadError`), remembering the route asked for, and logs anything else (a handler silences vue-router's own logging). `components/common/UpdateBanner.vue`, in `App.vue` on every layout, shows `common.update.*` (a static area) in a polite live region that never takes focus, with Later and Reload; Reload opens the remembered route, else reloads in place. Nothing reloads by itself. In hub mode `noteHubStatus` also compares each `/status` reply (below) with the first one the tab saw (the session store's sign-in read), kept across sign-out since the bundle doesn't change, and offers the reload once per newer `admin_version`; a new `instance_id` with the same version is a restart of the same build, whose chunks still exist, so it shows nothing.
+
+**The health lines.** `App.vue` runs `useHubStatusWatch()` in hub mode: while signed in and visible it re-reads `/status` every 15 s (3 s while shoes is down), and at once when the tab comes back into view, when the controller's streams drop or return, and when `askHubHealth()` is called (`hub-apply`'s `settle`, after a write that ran or that drift refused). `fetchHubStatus` notes every reply in `lib/hub-health.ts`: `shoesTrouble` is `down` or `restarted` by `restarts`, which counts exits nobody asked for, so an apply's own restart is neither. `components/common/HubHealth.vue` shows the lines above every page in a polite live region; shoes' last message changes with each try, so it has `aria-live="off"`. The Config page shows drift in its own banner, fed by `useHubConfig().noteDrift`, which changes the flag and never the ETag. A failed read forgets what was known, since it may not hold any more. A 401 goes to `confirmSignedOut`; any other failure waits for the next tick.
 
 `lib/endpoint.ts` → `resolveEndpoint()` is the one place REST and streams get their base URL and token, so both always target the same host. Never build controller URLs anywhere else.
 
@@ -88,11 +91,11 @@ src/
 │   ├── useEntryDraft.ts     An unsaved entry form in this browser (best-effort localStorage), namespaced by page
 │   ├── useEntriesPage.ts    An entries page's form, drafts, focus return; useEntriesReview.ts: review, apply, row actions, Adopt
 │   ├── useNow.ts            Refcounted reactive clock
-│   ├── useHubUpdateWatch.ts Hub: /status poll while visible and signed in, for the update banner
+│   ├── useHubStatusWatch.ts Hub: /status poll while visible and signed in, for the health lines and the update banner
 │   └── useTheme.ts          Deprecated shim over the settings store
 ├── components/
 │   ├── auth/                ModeChooser, PassphraseSetup, ServerSetup, UnlockForm (direct mode)
-│   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList, ActionMenu (a row's More menu; menu-place), UpdateBanner (the shell's reload offer)
+│   ├── common/              DataCard, BrandMark, ConnectionTest, VirtualList, ActionMenu (a row's More menu; menu-place), UpdateBanner (the shell's reload offer), HubHealth (the lines above every page)
 │   ├── connections/         Toolbar, Table, Cards (mobile), Drawer, RouteBreadcrumbs
 │   ├── proxies/             GroupCard, MemberRow, ExitCard, DelayBadge, DelaySparkline, ProtocolBadge
 │   ├── rules/               RulesSection, RuleTargetChip
@@ -130,7 +133,8 @@ src/
 │                            connection-test, runtime-config (/config.json), vault (WebCrypto), migrations,
 │                            paths (the one resolver for entry paths: rule checks and resolved-path displays),
 │                            focus-return (focus back to a control that disabled itself while its dialog was open),
-│                            app-update (the update banner's state: chunk errors, the /status version baseline)
+│                            app-update (the update banner's state: chunk errors, the /status version baseline),
+│                            hub-health (shoes stopped or restarted, drift: the health lines' state)
 ├── mock/                    Mock controller (data.ts simulation + server.ts routes/MockWebSocket; doors.ts gives the mock hub's users connections)
 ├── router/                  16 routes: / (dashboard), /connections, /proxies, /rules, /logs, /settings, /listeners, /users, /exits, /routing, /certificates, /global and /config (hub), /login (hub), /welcome, /unlock (direct); any other address redirects to /
 ├── stores/                  Pinia: auth, server, session, settings

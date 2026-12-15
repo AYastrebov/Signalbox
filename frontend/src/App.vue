@@ -2,9 +2,14 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import SidebarNav from './components/sidebar/SidebarNav.vue'
+import HubHealth from './components/common/HubHealth.vue'
 import UpdateBanner from './components/common/UpdateBanner.vue'
+import { useHubStatusWatch } from './composables/useHubStatusWatch'
+import { getAppMode } from './lib/app-mode'
 
 const route = useRoute()
+const hub = getAppMode() === 'hub'
+if (hub) useHubStatusWatch()
 const isBlank = computed(() => route.meta.blank === true)
 </script>
 
@@ -12,6 +17,7 @@ const isBlank = computed(() => route.meta.blank === true)
   <div class="app-layout" :class="{ 'blank-layout': isBlank }">
     <SidebarNav v-if="!isBlank" />
     <main class="main-content" :class="{ 'full-width': isBlank }">
+      <HubHealth v-if="hub && !isBlank" />
       <RouterView v-slot="{ Component }">
         <Transition name="fade" mode="out-in">
           <component :is="Component" />

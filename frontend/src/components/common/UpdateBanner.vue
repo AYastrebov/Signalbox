@@ -3,14 +3,12 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { getAppMode } from '../../lib/app-mode'
 import { dismissReload, pendingReloadTarget, updateOffered } from '../../lib/app-update'
-import { useHubUpdateWatch } from '../../composables/useHubUpdateWatch'
 
 // The shell's "a newer version is being served" note (lib/app-update.ts). The live region
 // stays in the DOM so screen readers announce the text when it appears; it never takes focus.
 const { t } = useI18n()
 const router = useRouter()
 const hub = getAppMode() === 'hub'
-if (hub) useHubUpdateWatch()
 
 function reload() {
   // A failed navigation reloads at the page it was opening; otherwise at the current URL.

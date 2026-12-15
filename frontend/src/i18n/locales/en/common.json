@@ -17,6 +17,22 @@
       "direct": "The panel was updated. Reload to use the new version.",
       "reload": "Reload",
       "later": "Later"
+    },
+    "health": {
+      "down": {
+        "title": "shoes has stopped, so nothing can connect.",
+        "hint": "The hub keeps trying to start it. If it doesn't come back, fix what shoes reports, or restore an earlier revision in Config."
+      },
+      "restarted": {
+        "title": "shoes stopped by itself and is running again.",
+        "hint": "Connections open at the time were dropped. The shoes-admin log on the server says why."
+      },
+      "drift": {
+        "title": "panel.shoes.yaml was changed outside the panel.",
+        "hint": "No change made here can be applied until you choose which version to keep."
+      },
+      "says": "Its last message:",
+      "config": "Open Config"
     }
   }
 }

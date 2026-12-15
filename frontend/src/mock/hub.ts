@@ -20,6 +20,7 @@ import type {
   Quota,
   QuotaLimit,
   RevisionSummary,
+  ShoesStatus,
   Traffic,
   UserUsage,
 } from '../types/hub'
@@ -42,6 +43,8 @@ import type {
 //                             `# mock: <marker>`, so Import fails that way
 //                             (`drift-reject`, `drift-invalid`, ...)
 //   `# mock: invalid`         422 with a YAML problem
+//   `# mock: shoes-down`      /status: shoes keeps exiting
+//   `# mock: shoes-restarted` /status: shoes exited by itself and is back
 //
 // Entries share the revisions with /config: a form save is a revision that
 // carries the managed rows, and the editor's apply keeps the live rows. A
@@ -303,11 +306,15 @@ function apply(
   return json(silent ? 202 : 200, result)
 }
 
+/** A `# mock: drift` takes hold on the first read after the apply that carried it. */
+function settleDrift() {
+  if (!state.driftPending) return
+  state.drift = true
+  state.driftPending = false
+}
+
 function view(): ConfigView {
-  if (state.driftPending) {
-    state.drift = true
-    state.driftPending = false
-  }
+  settleDrift()
   const current = live()
   return {
     live: current ? summary(current) : null,
@@ -323,13 +330,22 @@ function view(): ConfigView {
 /** As the hub's: random per start, here per page load. */
 const INSTANCE_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
 
+function shoesStatus(): ShoesStatus {
+  const base = { pid: 4242, restarts: 0, version: '0.3.8', last_error: null }
+  if (hasMarker(state.customYaml, 'shoes-down')) {
+    return { ...base, state: 'exited', pid: null, restarts: 4, last_error: 'Error: failed to bind 0.0.0.0:443: Address already in use (os error 98)' }
+  }
+  return { ...base, state: 'ready', restarts: hasMarker(state.customYaml, 'shoes-restarted') ? 1 : 0 }
+}
+
 function status() {
+  settleDrift()
   const current = live()
   return {
     admin_version: 'mock',
     instance_id: INSTANCE_ID,
     mode: 'hub',
-    shoes: { state: 'running', pid: 4242, restarts: 0, version: '0.3.8', last_error: null },
+    shoes: shoesStatus(),
     features: [
       'controller-proxy',
       'config-apply',

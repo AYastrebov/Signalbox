@@ -23,7 +23,7 @@ the SVG traffic chart.
 frontend/src/
 │
 ├── main.ts                          Loads /config.json, creates app + Pinia, wires data-theme, mounts router
-├── App.vue                          Root shell: SidebarNav + RouterView with <Transition name="fade">
+├── App.vue                          Root shell: SidebarNav, HubHealth (hub) + RouterView with <Transition name="fade">
 ├── vite-env.d.ts                    __APP_VERSION__, __GIT_SHA__, __BUILD_DATE__ globals
 │
 ├── assets/
@@ -63,7 +63,8 @@ frontend/src/
 ├── lib/
 │   ├── app-mode.ts                  getAppMode() 'hub' | 'direct', appBasePath(), hubApiBase()
 │   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
-│   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status
+│   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status, noted in hub-health.ts
+│   ├── hub-health.ts                shoesTrouble, shoesError, fileDrifted: the lines above every page
 │   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
 │   ├── apply-outcome.ts             An apply's wording ("Applied revision N. shoes confirmed it."), for ReviewDialog and EntryApplyStatus
 │   │                                (a new listener's line is the Listeners page's own, spec 35)

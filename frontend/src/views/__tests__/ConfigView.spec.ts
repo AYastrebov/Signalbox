@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { CheckResult, ConfigView as HubConfigView } from '../../types/hub'
 import { clearDraft, loadDraft, saveDraft } from '../../lib/config-draft'
+import { forgetHubHealth, noteHubHealth } from '../../lib/hub-health'
 import { useSessionStore } from '../../stores/session'
 
 const LIVE_ID = 7
@@ -20,6 +21,7 @@ const hub = vi.hoisted(() => ({
   revisions: vi.fn(),
   revision: vi.fn(),
   restore: vi.fn(),
+  noteDrift: vi.fn(),
 }))
 const copy = vi.hoisted(() => ({ copyText: vi.fn() }))
 vi.mock('../../lib/clipboard', () => copy)
@@ -460,6 +462,14 @@ describe('ConfigView review and apply', () => {
     const w = await mountView()
     expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-test="apply"]').element.parentElement!.getAttribute('title')).toBe('Use a larger screen to apply.')
+  })
+
+  it('passes on drift that /status reports while the page is open', async () => {
+    await mountView()
+    noteHubHealth({ config: { drift: true } })
+    await flushPromises()
+    expect(hub.noteDrift).toHaveBeenCalledWith(true)
+    forgetHubHealth()
   })
 
   it('disables Apply while drift is unresolved, and shows the banner', async () => {

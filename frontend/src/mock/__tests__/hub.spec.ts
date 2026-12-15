@@ -154,6 +154,12 @@ describe('mock hub config', () => {
     expect(blocked.status).toBe(423)
   })
 
+  it('/status says when the file drifted, and how shoes does', async () => {
+    expect((await call('/status')).body).toMatchObject({ shoes: { state: 'ready', restarts: 0 }, config: { drift: false } })
+    await put('# mock: shoes-down\n# mock: drift\n', '"0"')
+    expect((await call('/status')).body).toMatchObject({ shoes: { state: 'exited', restarts: 4 }, config: { drift: true } })
+  })
+
   it('drift import and overwrite apply; without drift they are 409 No drift', async () => {
     expect((await call('/config/drift/import', { method: 'POST' })).body).toEqual({ message: 'No drift' })
     await put('# mock: drift\n', '"0"')

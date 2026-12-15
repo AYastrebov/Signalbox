@@ -1,4 +1,5 @@
 import { ApiRequestError } from './api-error'
+import { askHubHealth } from './hub-health'
 import type { ApplyResult, Problem } from '../types/hub'
 
 /**
@@ -53,5 +54,7 @@ export async function settle(res: Response, reload: () => Promise<void>): Promis
       break
   }
   if (out.result) await reload()
+  // The write may have restarted shoes or settled the file's drift, or been refused for it.
+  if (out.result || status === 423) askHubHealth()
   return out
 }
