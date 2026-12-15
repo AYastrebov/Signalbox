@@ -4,7 +4,7 @@
 import { isObj } from './field-shape'
 import { samePath } from '../lib/paths'
 import { protocolSpec } from './registry'
-import { parseIp, type Ip } from './routing-rules'
+import { parseIp, type Ip } from '../utils/ip'
 import type { FieldProblem } from './rules'
 
 type Obj = Record<string, unknown>

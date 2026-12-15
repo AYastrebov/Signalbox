@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { routerKey } from 'vue-router'
 import type { QuotaLimit, Sharing, User, UserList } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+const push = vi.fn()
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
 
 import { fromDateInput } from '../../components/users/expiry'
@@ -51,7 +53,7 @@ async function settle() {
 }
 async function mountView() {
   useSessionStore().features = ['forms-listeners', 'users', 'user-usage', 'user-limits']
-  const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } } } })
+  const w = mount(UsersView, { attachTo: document.body, global: { provide: { [routerKey as symbol]: { push } }, stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } } } })
   await settle()
   return w
 }
@@ -197,7 +199,7 @@ describe('UsersView', () => {
     it('only names the shared listeners for a hub without the listener forms', async () => {
       await shared('awg', 20)
       useSessionStore().features = ['users']
-      const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+      const w = mount(UsersView, { attachTo: document.body, global: { provide: { [routerKey as symbol]: { push } }, stubs: { RouterLink: true } } })
       await settle()
       expect(w.get('[data-test="shared-listener"]').element.tagName).toBe('SPAN')
       expect(w.get('[data-test="shared-listener"]').text()).toBe('awg')
@@ -355,7 +357,7 @@ describe('UsersView', () => {
     const list = (state: string, message: string | null = null) => new Response(JSON.stringify({ apply: { state, message }, listeners: [], users: [] }))
     const answers = [list('pending'), list('pending'), list('failed', 'panel.shoes.yaml was changed'), list('done')]
     hub.fetch.mockImplementation(async () => answers.shift() ?? list('done'))
-    const w = mount(UsersView, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    const w = mount(UsersView, { attachTo: document.body, global: { provide: { [routerKey as symbol]: { push } }, stubs: { RouterLink: true } } })
     await flushPromises()
     expect(w.get('[data-test="users-pending"]').text()).toBe('Applying the change…')
     await vi.advanceTimersByTimeAsync(2000)
@@ -741,7 +743,7 @@ describe('UsersView', () => {
       w.unmount()
       hub.fetch.mockClear()
       useSessionStore().features = ['users']
-      mount(UsersView, { global: { stubs: { RouterLink: true } } })
+      mount(UsersView, { global: { provide: { [routerKey as symbol]: { push } }, stubs: { RouterLink: true } } })
       await settle()
       expect(hub.fetch.mock.calls.some(([p]) => p.startsWith('/usage'))).toBe(false)
     })
@@ -752,5 +754,30 @@ describe('UsersView', () => {
       const w = await mountView()
       expect(rowOf(w, 'Anna').get('[data-test="user-usage"]').text()).toMatch(/GiB|MiB/)
     })
+  })
+
+  it('links to what someone has open, while they are on', async () => {
+    await shared('awg', 20)
+    await person('anna')
+    await person('boris', { enabled: false })
+    const w = await mountView()
+    const link = rowOf(w, 'anna').get('[data-test="user-connections"]')
+    expect(link.attributes('data-to')).toBe('connections')
+    expect(link.attributes('aria-label')).toBe("anna's connections")
+    expect(rowOf(w, 'boris').find('[data-test="user-connections"]').exists()).toBe(false)
+  })
+
+  it('has that link in the menu on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+    try {
+      await shared('awg', 20)
+      const { id } = await person('anna')
+      const w = await mountView()
+      expect(w.find('[data-test="user-connections"]').exists()).toBe(false)
+      await chooseRowAction(rowOf(w, 'anna'), 'connections')
+      expect(push).toHaveBeenCalledWith({ name: 'connections', query: { user: id } })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

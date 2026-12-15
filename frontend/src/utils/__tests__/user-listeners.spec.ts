@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Rule } from '../../types/api'
-import { copiedListener, rulesOnce, underListeners } from '../user-listeners'
+import { copiedListener, rulesOnce, seatedName, underListeners } from '../user-listeners'
 import { conn } from './fixtures'
 
 const ANNA = 'hy.0123456789abcdef.12345678'
@@ -54,4 +54,17 @@ it('counts the connections of every path toward the same rule', () => {
   expect(underListeners([on(PATHS)])[0].rulePayload).toBe('cdn (root/websocket/0): x')
   // The targets of a copy are the listener's own.
   expect(underListeners([on(ANNA)])[0].rulePayload).toBe('hy (root/websocket/7): x')
+})
+
+it('keeps whose place a connection came in by', () => {
+  const seat = (inboundName: string, payload: string) => underListeners([conn({ rulePayload: `${inboundName} ${payload}`, metadata: { inboundName } })])[0].seat
+  expect(seat(ANNA, '(root/websocket/7): x')).toBe('0123456789abcdef')
+  expect(seat(PATHS, '(root/tls/a/websocket/7): x')).toBe(7)
+  expect(seat(PATHS, '(root): x')).toBeUndefined()
+  expect(seat('hy', '(root/websocket/7): x')).toBeUndefined()
+})
+
+it('calls a listener without a name as the hub does', () => {
+  expect(seatedName({ id: 3 })).toBe('listener-3')
+  expect(seatedName({ id: 3, name: 'cdn' })).toBe('cdn')
 })

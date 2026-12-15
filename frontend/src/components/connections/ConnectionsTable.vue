@@ -108,7 +108,10 @@ function onKey(e: KeyboardEvent, id: string) {
               :aria-label="t('connections.preReload.label')"
             >↺</span>
             </span>
-            <span class="source mono muted-text" :title="t('connections.table.sourceTitle', { addr: sourceLabel(c) })">{{ t('connections.table.from', { addr: sourceLabel(c) }) }}</span>
+            <span class="source mono muted-text" :title="c.user ? t('connections.table.sourceUserTitle', { name: c.user.name, addr: sourceLabel(c) }) : t('connections.table.sourceTitle', { addr: sourceLabel(c) })">
+              <template v-if="c.user"><span class="user" data-test="conn-user">{{ c.user.name }}</span> · {{ sourceLabel(c) }}</template>
+              <template v-else>{{ t('connections.table.from', { addr: sourceLabel(c) }) }}</template>
+            </span>
           </div>
           <div role="cell" class="c-inbound">
             <span class="inbound mono" :title="c.metadata.inboundName">{{ c.metadata.inboundName }}</span>
@@ -251,6 +254,12 @@ function onKey(e: KeyboardEvent, id: string) {
   font-size: 0.68rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.user {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  color: var(--text-primary);
 }
 
 .dest {

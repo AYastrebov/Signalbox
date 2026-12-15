@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // One user in the list: their state, the last day of access, the quota, the note, one button for
 // their configs and links (specs/35-simpler-flows.md: one, however many listeners are shared),
-// and what can be done with them.
+// what they have open now (the Connections page), and what can be done with them.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
 import { detailsOf } from '../../composables/useHubUsers'
+import { useMediaQuery } from '../../composables/useMediaQuery'
 import { useSettingsStore } from '../../stores/settings'
 import type { SharedListener, User, UserUsage } from '../../types/hub'
 import { formatBytes } from '../../utils/format'
@@ -14,7 +15,7 @@ import UsageChart from './UsageChart.vue'
 import QuotaMeter from './QuotaMeter.vue'
 import { expiryDay } from './expiry'
 
-export type UserAction = 'edit' | 'toggle' | 'restart' | 'rotate' | 'delete'
+export type UserAction = 'connections' | 'edit' | 'toggle' | 'restart' | 'rotate' | 'delete'
 
 const props = defineProps<{
   user: User
@@ -60,7 +61,10 @@ const narrowed = computed(() => {
 })
 const noConfig = computed(() => props.user.listeners.filter((l) => !l.has_config))
 
+/** A phone has no room for the link beside the buttons: it is in the menu there. */
+const narrow = useMediaQuery('(max-width: 600px)')
 const menu = computed<ActionMenuItem<UserAction>[]>(() => [
+  ...(narrow.value && props.user.enabled ? [{ id: 'connections' as const, label: t('users.actions.connections'), test: 'action-connections' }] : []),
   ...(props.user.quota ? [{ id: 'restart' as const, label: t('users.actions.restart'), test: 'action-restart' }] : []),
   { id: 'toggle', label: detailsOf(props.user).enabled ? t('users.actions.disable') : t('users.actions.enable'), test: 'action-toggle' },
   { id: 'rotate', label: t('users.actions.rotate'), test: 'action-rotate' },
@@ -108,6 +112,15 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
       <button type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('users.actions.editNamed', { name: user.name })" data-test="user-edit" @click="emit('action', 'edit')">
         {{ t('users.actions.edit') }}
       </button>
+      <RouterLink
+        v-if="user.enabled && !narrow"
+        class="ui-btn ui-btn--small ui-btn--ghost"
+        :to="{ name: 'connections', query: { user: user.id } }"
+        :aria-label="t('users.actions.connectionsNamed', { name: user.name })"
+        data-test="user-connections"
+      >
+        {{ t('users.actions.connections') }}
+      </RouterLink>
       <ActionMenu :name="user.name" :items="menu" :disabled="busy" @select="emit('action', $event)" />
     </div>
   </li>

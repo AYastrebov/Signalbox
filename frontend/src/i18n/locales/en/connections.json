@@ -8,12 +8,14 @@
     "empty": {
       "loading": "Waiting for the first snapshot…",
       "none": "No open connections.",
-      "noMatch": "No connections match these filters."
+      "noMatch": "No connections match these filters.",
+      "user": "{name} has no open connections."
     },
     "clearFilters": "Clear filters",
     "errors": {
       "closeOne": "Couldn't close the connection: {message}",
-      "closeAll": "Couldn't close all connections: {message}"
+      "closeAll": "Couldn't close all connections: {message}",
+      "users": "Couldn't load the users: {message}"
     },
     "confirmCloseAll": {
       "title": "Close all connections",
@@ -23,15 +25,18 @@
     "toolbar": {
       "search": "Search connections",
       "searchPlaceholder": "Host, IP, id or listener",
+      "searchPlaceholderUsers": "Host, IP, user or listener",
       "filters": "Filters",
       "pause": "Pause",
       "resume": "Resume",
       "closeAll": "Close all…",
       "facet": {
+        "user": "User",
         "inbound": "Listener",
         "exit": "Exit",
         "rule": "Rule"
       },
+      "noSuchUser": "Deleted user",
       "all": "All",
       "network": "Network",
       "groupChip": "group: {name}",
@@ -53,6 +58,7 @@
         "age": "Age"
       },
       "sourceTitle": "Source {addr}",
+      "sourceUserTitle": "{name}, from {addr}",
       "from": "from {addr}"
     },
     "preReload": {
@@ -84,6 +90,7 @@
       "details": "Details",
       "rows": {
         "id": "Id",
+        "user": "User",
         "network": "Network",
         "listener": "Listener",
         "source": "Source",
@@ -98,6 +105,8 @@
         "started": "Started",
         "generation": "Config generation"
       },
+      "showUser": "Show all",
+      "showUserNamed": "Show all of {name}'s connections",
       "startedValue": "{date} · {ago} ago",
       "generationPreReload": "{n} (pre-reload: follows the old config)",
       "setupNotes": "Setup notes",

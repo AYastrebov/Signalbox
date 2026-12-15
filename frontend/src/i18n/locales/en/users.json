@@ -26,7 +26,9 @@
       "rotate": "New keys and passwords…",
       "delete": "Delete…",
       "access": "Send access",
-      "accessNamed": "Send access to {name}"
+      "accessNamed": "Send access to {name}",
+      "connections": "Connections",
+      "connectionsNamed": "{name}'s connections"
     },
     "dialog": {
       "add": "Add a user",

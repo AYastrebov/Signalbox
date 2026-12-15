@@ -188,10 +188,11 @@ last snapshot (the drawer stays readable after it closes).
   back/forward) cancels a pending keystroke.
 - **ConnectionsTable:** a CSS-grid table (`role="table"`) with sortable
   headers (`aria-sort`), 48 px rows inside `VirtualList`. Source is the
-  second line of the Destination cell, the protocol that of the Listener cell,
+  second line of the Destination cell, after the user's name when `user` is
+  set, the protocol that of the Listener cell,
   and Total has download over upload. Totals hide at ≤1024 px, and the
   table scrolls sideways inside its card rather than widening the page.
-- **ConnectionCards:** the ≤600 px layout, 100 px cards in `VirtualList`.
+- **ConnectionCards:** the ≤600 px layout, 100 px cards in `VirtualList`. The user's name leads the line with the listener.
 - **ConnectionDrawer:** takes the `connection` as shown and the `raw` one, with the controller's own exit names, for the raw JSON. A native modal `<dialog>` styled as a side panel. `showModal()` traps focus, makes the page inert and handles Esc. A backdrop click also dismisses it, and focus returns to the row that opened it. Copy uses `lib/clipboard.ts` (`copyText`, which falls back to `execCommand` off HTTPS). If that fails, it selects the JSON for a manual copy.
 - **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent, the rule in
   words (`criteriaLabel`) and DIRECT as This server (`exitLabel`). Pass `wrap`

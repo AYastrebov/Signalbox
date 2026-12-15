@@ -11,8 +11,10 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { useNow } from '../composables/useNow'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { useExitNames } from '../composables/useExitNames'
+import { useConnectionUsers } from '../composables/useConnectionUsers'
 import { useSettingsStore } from '../stores/settings'
 import { formatNumber, formatRate } from '../utils/format'
+import { withUsers } from '../utils/connection-users'
 import { throughDirect } from '../utils/direct-routes'
 import { useI18n } from 'vue-i18n'
 import ConnectionsToolbar from '../components/connections/ConnectionsToolbar.vue'
@@ -46,7 +48,9 @@ const newestGeneration = useLatestGeneration(frame)
 const latestGeneration = computed(() => newestGeneration.value ?? 0)
 // Everything but the drawer's raw JSON shows a listener's default route as DIRECT.
 const { defaults } = useExitNames(newestGeneration, status)
-const shownList = computed(() => throughDirect(shown.value, defaults.value))
+const { find, names: userNames, loading: usersLoading, error: usersError } = useConnectionUsers(() => live.value)
+const named = (list: Connection[]) => throughDirect(withUsers(list, find.value), defaults.value)
+const shownList = computed(() => named(shown.value))
 
 const { filter, filtered, facets, active, update, toggleSort, clear } = useConnectionFilter(shownList, shownRates)
 
@@ -116,7 +120,7 @@ watch(
   { immediate: true },
 )
 
-const selected = computed(() => (selectedSnapshot.value ? throughDirect([selectedSnapshot.value], defaults.value)[0] : null))
+const selected = computed(() => (selectedSnapshot.value ? named([selectedSnapshot.value])[0] : null))
 
 function select(id: string) {
   closeError.value = null
@@ -127,7 +131,17 @@ function dismiss() {
   selectedId.value = null
 }
 
-const loading = computed(() => frame.value === null && status.value !== 'error')
+function showUser(user: string) {
+  dismiss()
+  update({ user })
+}
+
+const loading = computed(() => (frame.value === null && status.value !== 'error') || (!!filter.value.user && usersLoading.value))
+/** Whoever the filter asks for, when they have nothing open: no other filter is to blame. */
+const idleUser = computed(() => {
+  const { user } = filter.value
+  return user && !shownList.value.some((c) => c.user?.id === user) ? (userNames.value.get(user) ?? '') : ''
+})
 const subtitle = computed(() => {
   const open = live.value.length
   const parts = [t('connections.subtitle.open', { n: formatNumber(open) })]
@@ -146,11 +160,13 @@ const subtitle = computed(() => {
     </header>
 
     <div v-if="status === 'error' && streamError" class="error-banner" role="alert">{{ streamError }}</div>
+    <div v-if="filter.user && usersError" class="error-banner" role="alert">{{ t('connections.errors.users', { message: usersError }) }}</div>
     <div v-if="actionError" class="error-banner" role="alert">{{ actionError }}</div>
 
     <ConnectionsToolbar
       :filter="filter"
       :facets="facets"
+      :users="userNames"
       :active="active"
       :paused="paused"
       :pending-updates="pendingUpdates"
@@ -164,7 +180,7 @@ const subtitle = computed(() => {
     <p v-if="loading" class="empty">{{ t('connections.empty.loading') }}</p>
     <p v-else-if="shownList.length === 0" class="empty">{{ t('connections.empty.none') }}</p>
     <div v-else-if="filtered.length === 0" class="empty">
-      {{ t('connections.empty.noMatch') }}
+      {{ idleUser ? t('connections.empty.user', { name: idleUser }) : t('connections.empty.noMatch') }}
       <button type="button" class="ui-btn ui-btn--tinted" @click="clear">{{ t('connections.clearFilters') }}</button>
     </div>
     <ConnectionCards
@@ -199,7 +215,9 @@ const subtitle = computed(() => {
       :close-error="closeError"
       :rate="rates.get(selected.id)"
       :latest-generation="latestGeneration"
+      :only-theirs="!!selected.user && filter.user === selected.user.id"
       :now="now"
+      @show-user="showUser"
       @dismiss="dismiss"
       @close-connection="closeOne"
     />

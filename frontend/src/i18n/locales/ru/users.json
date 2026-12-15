@@ -26,7 +26,9 @@
       "rotate": "Новые ключи и пароли…",
       "delete": "Удалить…",
       "access": "Выдать доступ",
-      "accessNamed": "Выдать доступ: {name}"
+      "accessNamed": "Выдать доступ: {name}",
+      "connections": "Соединения",
+      "connectionsNamed": "Соединения: {name}"
     },
     "dialog": {
       "add": "Новый пользователь",

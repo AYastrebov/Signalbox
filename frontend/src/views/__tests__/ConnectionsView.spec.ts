@@ -19,8 +19,12 @@ const api = vi.hoisted(() => ({
   fetchProxies: vi.fn(async (): Promise<Record<string, unknown>> => ({})),
 }))
 vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
+const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string) => hub.fetch(p) }))
 
 import ConnectionsView from '../ConnectionsView.vue'
+import { useSessionStore } from '../../stores/session'
+import { underListeners } from '../../utils/user-listeners'
 
 // Unmount every wrapper after each test, so watchers on the shared frame and
 // useNow's interval don't leak into the next one.
@@ -32,12 +36,12 @@ const push = (...list: ReturnType<typeof conn>[]) => {
   frame.value = { downloadTotal: 0, uploadTotal: 0, memory: 0, connections: list }
 }
 
-async function setup() {
+async function setup(path = '/connections') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/connections', component: ConnectionsView }],
   })
-  await router.push('/connections')
+  await router.push(path)
   const w = mount(ConnectionsView, { global: { plugins: [router] }, attachTo: document.body })
   await flushPromises()
   return w
@@ -46,6 +50,7 @@ async function setup() {
 beforeEach(() => {
   setActivePinia(createPinia())
   frame.value = null
+  hub.fetch.mockReset()
   api.closeConnection.mockClear()
   api.closeAllConnections.mockClear()
   // jsdom lacks <dialog> methods used by ConfirmDestructive.
@@ -191,5 +196,111 @@ describe('ConnectionsView', () => {
     expect(w.get('.drawer .kv').text()).toContain('Everything')
     expect(w.get('.drawer .kv').text()).not.toContain('client-6-1')
     expect(w.get('.drawer .json').text()).toContain('client-6-1')
+  })
+})
+
+describe('whose each connection is (spec 31)', () => {
+  const ANNA = '0123456789abcdef'
+  const BORIS = 'fedcba9876543210'
+  const CLARA = 'aaaaaaaaaaaaaaaa'
+  const user = (id: string, name: string) => ({ id, name, note: '', enabled: true, expires_at: null, quota: null, created_at: 0, access: null, listeners: [] })
+  const answer = (...users: object[]) => hub.fetch.mockImplementation(async () => new Response(JSON.stringify({ apply: { state: 'done', message: null }, listeners: [], users })))
+  const of = (id: string, owner: string, host: string) => underListeners([conn({ id, rulePayload: `hy.${owner}.12345678 (root): x`, metadata: { host, inboundName: `hy.${owner}.12345678` } })])[0]
+  const anna = of('1', ANNA, 'anna.example')
+  const boris = of('2', BORIS, 'boris.example')
+  const signIn = () => (useSessionStore().features = ['users'])
+
+  it('names the user in the row, the search and the filter', async () => {
+    signIn()
+    answer(user(ANNA, 'Anna'), user(BORIS, 'Boris'))
+    push(a, anna, boris)
+    const w = await setup()
+    const row = w.findAll('.cbody').find((r) => r.text().includes('anna.example'))!
+    expect(row.get('[data-test="conn-user"]').text()).toBe('Anna')
+    expect(row.get('.inbound').text()).toBe('hy')
+    expect(w.findAll('[data-test="conn-user"]')).toHaveLength(2)
+    const select = w.get('.facet select')
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['All', 'Anna (1)', 'Boris (1)'])
+    await select.setValue(BORIS)
+    await flushPromises()
+    expect(hosts(w)).toEqual(['boris.example:443'])
+    expect(w.vm.$route.query).toEqual({ user: BORIS })
+  })
+
+  it('opens on one user from a link, and says when they have nothing open', async () => {
+    signIn()
+    answer(user(ANNA, 'Anna'), user(CLARA, 'Clara'))
+    push(a, anna)
+    const w = await setup(`/connections?user=${ANNA}`)
+    expect(hosts(w)).toEqual(['anna.example:443'])
+    await w.get('.facet select').setValue('')
+    await w.vm.$router.replace(`/connections?user=${CLARA}`)
+    await flushPromises()
+    expect(w.get('.empty').text()).toContain('Clara has no open connections.')
+    expect(w.get('.facet select').text()).toContain('Clara (0)')
+    await w.vm.$router.replace('/connections?user=gone')
+    await flushPromises()
+    expect(w.get('.empty').text()).toContain('No connections match')
+    expect(w.get('.facet select').text()).toContain('Deleted user (0)')
+  })
+
+  it('waits for the users before it says that nothing matches', async () => {
+    signIn()
+    hub.fetch.mockImplementation(() => new Promise(() => {}))
+    push(anna)
+    const w = await setup(`/connections?user=${ANNA}`)
+    expect(w.get('.empty').text()).toContain('Waiting for the first snapshot')
+  })
+
+  it('says when the hub can’t tell the users', async () => {
+    signIn()
+    hub.fetch.mockImplementation(async () => new Response('{"message":"down"}', { status: 500 }))
+    push(anna)
+    const w = await setup(`/connections?user=${ANNA}`)
+    expect(w.get('[role="alert"]').text()).toContain('down')
+  })
+
+  it('shows the user in the details, with the rest of theirs a click away', async () => {
+    signIn()
+    answer(user(ANNA, 'Anna'))
+    push(a, anna)
+    const w = await setup()
+    await w.findAll('.cbody').find((r) => r.text().includes('anna.example'))!.trigger('click')
+    expect(w.get('[data-test="drawer-user"]').text()).toContain('Anna')
+    // What shoes sent has neither.
+    expect(w.get('.json').text()).not.toMatch(/"(user|seat)"/)
+    await w.get('[data-test="drawer-show-user"]').trigger('click')
+    await flushPromises()
+    expect(w.find('.drawer').exists()).toBe(false)
+    expect(hosts(w)).toEqual(['anna.example:443'])
+    await w.get('.cbody').trigger('click')
+    expect(w.find('[data-test="drawer-show-user"]').exists()).toBe(false)
+  })
+
+  it('reads the users again for someone it doesn’t know, once', async () => {
+    signIn()
+    answer(user(ANNA, 'Anna'))
+    push(anna)
+    const w = await setup()
+    expect(hub.fetch).toHaveBeenCalledTimes(1)
+    answer(user(ANNA, 'Anna'), user(BORIS, 'Boris'))
+    push(anna, boris)
+    await flushPromises()
+    expect(hub.fetch).toHaveBeenCalledTimes(2)
+    expect(w.text()).toContain('Boris')
+    const gone = of('3', CLARA, 'clara.example')
+    push(anna, gone)
+    await flushPromises()
+    push(anna, gone)
+    await flushPromises()
+    expect(hub.fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('asks nothing and shows nothing new without the hub’s users', async () => {
+    push(a, anna)
+    const w = await setup()
+    expect(hub.fetch).not.toHaveBeenCalled()
+    expect(w.find('[data-test="conn-user"]').exists()).toBe(false)
+    expect(w.findAll('.facet')).toHaveLength(3)
   })
 })

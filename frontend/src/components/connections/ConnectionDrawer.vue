@@ -20,12 +20,16 @@ const props = defineProps<{
   closeError: string | null
   rate: Rate | undefined
   latestGeneration: number
+  /** The list has only their user's connections already. */
+  onlyTheirs: boolean
   now: number
 }>()
 
 const emit = defineEmits<{
   dismiss: []
   closeConnection: [id: string]
+  /** Show all that this user has open. */
+  showUser: [id: string]
 }>()
 
 const { t } = useI18n()
@@ -77,7 +81,7 @@ function fmtRate(v: number | null | undefined) {
   return v == null ? '—' : formatRate(v, settings.byteUnits)
 }
 
-const json = computed(() => JSON.stringify(props.raw, null, 2))
+const json = computed(() => JSON.stringify({ ...props.raw, seat: undefined, user: undefined }, null, 2))
 
 async function copy() {
   if (await copyText(json.value)) {
@@ -167,6 +171,13 @@ watch(
       <section class="block">
         <h3 class="block-title">{{ t('connections.drawer.details') }}</h3>
         <dl class="kv">
+          <template v-if="c.user">
+            <dt class="user">{{ t('connections.drawer.rows.user') }}</dt>
+            <dd class="user" data-test="drawer-user">
+              {{ c.user.name }}
+              <button v-if="!onlyTheirs" type="button" class="ui-btn ui-btn--small" :aria-label="t('connections.drawer.showUserNamed', { name: c.user.name })" data-test="drawer-show-user" @click="emit('showUser', c.user.id)">{{ t('connections.drawer.showUser') }}</button>
+            </dd>
+          </template>
           <template v-for="[k, v] in rows" :key="k">
             <dt>{{ k }}</dt>
             <dd>{{ v || '—' }}</dd>
@@ -405,6 +416,15 @@ watch(
   font-size: 0.76rem;
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+
+.kv .user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
 }
 
 .timeline {

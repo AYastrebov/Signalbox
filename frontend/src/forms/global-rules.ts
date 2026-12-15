@@ -6,7 +6,8 @@ import { globalSettingsOf } from './entry-kinds'
 import { isObj } from './field-shape'
 import { resolvePath } from '../lib/paths'
 import { GLOBAL_LIMIT_FIELDS } from './registry'
-import { isUrlString, parseIp, reservedAddress } from './routing-rules'
+import { isUrlString, reservedAddress } from './routing-rules'
+import { parseIp } from '../utils/ip'
 import type { FieldProblem } from './rules'
 
 type Obj = Record<string, unknown>
