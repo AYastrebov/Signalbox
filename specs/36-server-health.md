@@ -1,6 +1,6 @@
 # Spec 36 — Server health: certificates, stops and the log
 
-**Status:** draft, waiting for the [decisions](#decisions-to-make) · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
+**Status:** in progress: stage 1 built, stages 2 and 3 to do; the [decisions](#decisions) are made · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
 
 "Measured" below means: on 2026-12-15, with the hub at 85ca3e7 and shoes `panel-0.3.8-4` (a macOS build; the log level on the release's own Linux binary). Paths in shoes are under `src/` at that tag.
 
@@ -45,7 +45,7 @@ Hub and panel only. It ships without waiting for shoes.
 
 ### What the hub reads
 
-A task, `certificates.rs`, looks at every certificate the live config serves: once at start, after each apply and every hour. It finds them in the rendered `panel.shoes.yaml` and `main.yaml`, where shoes would:
+A task, `certificates.rs`, looks at every certificate the live config serves: once at start, after each apply and every hour. It also looks when shoes logs a failed renewal, and every minute while something is wrong, so a warning goes soon after the cause does. It finds them where shoes would, in the live revision's entries and `main.yaml`. Those are what the files are rendered from, so each certificate can link to its row, and a listener's copies for users don't count as more listeners:
 
 | Where | What is read |
 |---|---|
@@ -53,7 +53,9 @@ A task, `certificates.rs`, looks at every certificate the live config serves: on
 | `certificate_source`, `type: acme` | `state.json` in its `state_dir` |
 | `cert` of a TLS target or of a server's `quic_settings` | the file, the inline PEM, or the `pem` entry it names |
 
-Relative paths resolve against the config dir, as for shoes. The hub runs as the user shoes runs as, under systemd and in the image, so it can read what shoes can. A source nothing uses is read too, since it blocks changes all the same (problem 1).
+A `pem` entry no listener uses as its `cert` isn't read: it may hold a key. Nor is anything that's turned off.
+
+Relative paths resolve against the config dir, as for shoes. The hub runs as the user shoes runs as, under systemd and in the image, so it can read what shoes can. A source nothing uses is read too, since it blocks changes all the same (problem 1). A certificate blocks when it or its key is a file; with both as text shoes doesn't look at the dates (measured), and ACME never blocks.
 
 Like shoes, it takes the latest start and the earliest end over the whole chain. It also keeps the DNS names, the issuer, and whether the certificate signs itself. X.509 parsing is `x509-parser` 0.18 with default features: no second TLS provider comes with it.
 
@@ -69,7 +71,7 @@ Like shoes, it takes the latest start and the earliest end over the whole chain.
 
 One rule for `soon` fits both kinds: shoes renews an ACME certificate with a third of its lifetime left or earlier (`acme.rs`, `renewal_time`), so by the last quarter its renewal is late. For a 90-day certificate that's 30 days against 14; for a 6-day one, 48 hours against 36.
 
-**Why a renewal failed** is only in shoes' log, at `error`, so it's there at every level. `parse_line` learns two lines: `Certificate source <name> ACME attempt failed (…): <reason>; retry in <n> seconds; …` and `Certificate source <name> update failed: <error>; …`. The last one for each source is kept with its time until a newer certificate is seen. A line in another shape is ignored.
+**Why a renewal failed** is only in shoes' log, at `error`, so it's there at every level. `parse_line` learns two lines: `Certificate source <name> ACME attempt failed (…): <reason>; retry in <n> seconds; …` and `Certificate source <name> update failed: <error>; …`. The last one for each source is kept with its time until a newer certificate is seen. For files, shoes repeats the line every minute while it's true, so one older than 90 seconds is over. That's also how a new certificate with the wrong key shows, which the hub can't see for itself. A source shoes made up for a path is called `@files-<n>`, so its line is matched by the paths in it. A line in another shape is ignored.
 
 ### API
 
@@ -82,14 +84,14 @@ One rule for `soon` fits both kinds: shoes renews an ACME certificate with a thi
 **The line above every page** (`HubHealth`), with a link to Certificates:
 
 - `soon`, as a warning: "The certificate for proxy.example.com expires in 6 days." With a failed renewal, its reason.
-- `expired`, as a danger: "The certificate for proxy.example.com has expired." Until stage 2 ships, the hint says what that blocks and the way out: "Until you renew it, or turn it off with the listeners that use it, no change can be applied, people can't be cut off, and shoes won't start again if it stops."
+- `expired`, as a danger: "The certificate for proxy.example.com has expired." Until stage 2 ships, the hint says what that blocks and the way out: "Put a renewed one in its place. Until then no change can be applied, people can't be cut off, and shoes won't start again if it stops." Turning it off isn't a way out: the source and its listener are two entries, and shoes refuses either change while the other is there (measured). For ACME and for text, which block nothing, the hint says only that its listeners can't be used.
 
 Several certificates make one line, with the worst first and the count of the others.
 
 **The Certificates page:**
 
 - Every row says until when the certificate is valid, with the days left once it's `soon`. An ACME row says when it renews, or why it couldn't and when it tries next.
-- A section **Named by path in a listener** lists certificates that have no entry of their own, each with a link to its listener (problem 5). They're read-only there.
+- A section **Named in a listener** lists certificates that have no entry of their own, by path or as text, each with a link to its listener (problem 5). They're read-only there.
 - The listener form's certificate picker shows the same date beside each choice.
 
 ## Stage 2: what shoes has to change
@@ -130,7 +132,7 @@ The page doesn't promise much for `info`: certificates issued and rotated, WireG
 
 | Stage | What | Needs |
 |---|---|---|
-| 1 | Certificates: expiry in the API, on the page and above every page | – |
+| 1 (built) | Certificates: expiry in the API, on the page and above every page | – |
 | 2 | An expired certificate takes down only its listener; the log level switch | `panel-0.3.8-5` |
 | 3 | The last stop kept, and recent lines on Logs | – |
 
@@ -138,11 +140,11 @@ Each is a PR of its own (stage 2 also one in the fork for each change).
 
 ## Acceptance criteria
 
-- [ ] A certificate with 13 days left shows a warning above every page and its date on Certificates. One with 15 days left shows only the date.
-- [ ] An ACME certificate inside its normal renewal time shows no warning. One whose renewals fail shows the reason shoes gave and when it tries next.
-- [ ] A listener that names its certificate by path appears on Certificates and links to the listener.
+- [x] A certificate with 13 days left shows a warning above every page and its date on Certificates. One with 15 days left shows only the date.
+- [x] An ACME certificate inside its normal renewal time shows no warning. One whose renewals fail shows the reason shoes gave and when it tries next.
+- [x] A listener that names its certificate by path appears on Certificates and links to the listener.
 - [ ] With an expired certificate on one listener: adding another listener applies, disabling a user cuts them off, and shoes starts after a kill. Checked with real shoes.
-- [ ] A renewed file goes live within a minute, without an apply, and the warning goes after the next look.
+- [x] A renewed file goes live within a minute, without an apply, and the warning goes after the next look.
 - [ ] No key material is in any answer, log line or error, with an ACME `state.json` and a file holding a certificate and its key as fixtures.
 - [ ] A read-only token gets no text of shoes' from `GET status`, and gets no `logs/recent`.
 - [ ] Changing the log level keeps open connections open, and the level survives a restart of shoes and of the hub.
@@ -175,9 +177,11 @@ Each is a PR of its own (stage 2 also one in the fork for each change).
 2. `http/status.rs` and `http/logs.rs`.
 3. Panel: the line and its dismissal, recent lines on Logs.
 
-## Decisions to make
+## Decisions
 
-| # | Question | Recommendation |
+As recommended, on 2026-12-15.
+
+| # | Question | Decision |
 |---|---|---|
 | 1 | How does an expired certificate stop blocking everything | **F1, in shoes.** It's where the rule is, and shoes already lives with an expired certificate while it runs. The hub could leave such listeners out of the file instead, but then it has to notice every renewal and put them back, and a shoes that starts before the hub has looked is still down |
 | 2 | How is the log level changed | **F2, without a restart.** Restarting shoes with another `RUST_LOG` needs no change there, but drops every connection each time |

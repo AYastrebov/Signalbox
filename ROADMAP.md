@@ -20,7 +20,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 ### Server health · [36](specs/36-server-health.md)
 
-When certificates expire, why shoes last stopped, and a log level you can change from the panel. Today one expired certificate blocks every change, taking back a person's access included; after this it takes down only its own listener. The spec waits for decisions, two of them about small changes to shoes.
+When certificates expire, why shoes last stopped, and a log level you can change from the panel. Today one expired certificate blocks every change, taking back a person's access included; after this it takes down only its own listener. The expiry dates and warnings are built (stage 1); the rest needs two small changes to shoes first.
 
 ### Sharing · spec to write
 

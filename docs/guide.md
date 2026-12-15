@@ -65,6 +65,14 @@ A **quota** is how much someone may download and upload together: in total, or p
 
 Users aren't part of the config's history. Changing one makes no revision, and restoring a revision neither brings back a deleted user nor removes one.
 
+## Certificates
+
+The **Certificates** page says until when each certificate is valid, who issued it and for which names. It lists your certificate sources and PEMs, and below them the certificates a listener names by path or holds as text. The hub reads the certificate files for this, never the key files.
+
+Every page warns from 14 days before a certificate expires, or in the last quarter of its life if that's shorter. An ACME certificate is renewed well before that, so a warning for one means the renewals fail; the page shows shoes' reason and when it tries next. For a certificate from files, replace the files: shoes picks them up on its own, without a change here. If the new certificate and key don't belong together, shoes keeps the old pair and the page says so.
+
+**Don't let a certificate file expire.** shoes takes one for an invalid config: until it's renewed, no change can be applied, including turning a user off, and shoes doesn't start again if it stops. Listeners that are already running go on. Turning the listener off doesn't help, as that's a change too. An expired ACME certificate stops only the listeners that use it.
+
 ## Editing the config
 
 The **Config** page shows what shoes runs and edits the part of its config that you write by hand. It has three tabs:
