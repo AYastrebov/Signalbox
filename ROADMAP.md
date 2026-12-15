@@ -18,6 +18,10 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 ## Next
 
+### Server health · [36](specs/36-server-health.md)
+
+When certificates expire, why shoes last stopped, and a log level you can change from the panel. Today one expired certificate blocks every change, taking back a person's access included; after this it takes down only its own listener. The spec waits for decisions, two of them about small changes to shoes.
+
 ### Sharing · spec to write
 
 One link per user that keeps itself up to date: a subscription the client app refreshes, and a page with the person's links, configs and QR codes, for AmneziaWG too.
