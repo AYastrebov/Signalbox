@@ -82,8 +82,8 @@ describe('ProxiesView: traffic that leaves directly', () => {
     expect(card.text()).toContain('This server')
     expect(card.get('[data-test="direct-used"]').text()).toBe('Used by shadowsocks, vless-reality, hysteria2, amneziawg')
     expect(exits.find('#proxy-client-5-1').exists()).toBe(false)
-    // One way out, many names: Connections couldn't filter it, so no link.
-    expect(card.find('a').exists()).toBe(false)
+    // One way out, many names: Connections lists them all under DIRECT.
+    expect(card.get('a').attributes('href')).toBe('/c?exit=DIRECT')
     await card.get('.test').trigger('click')
     expect(state.test).toHaveBeenLastCalledWith('DIRECT', useSettingsStore().probeUrl)
   })
@@ -107,6 +107,7 @@ describe('ProxiesView: traffic that leaves directly', () => {
     await w.get('[data-test="built-ins"]').trigger('click')
     const card = w.get('#proxy-client-5-1')
     expect(card.get('[data-test="default-note"]').text()).toContain('Default route of shadowsocks, the same as DIRECT')
+    expect(card.find('a').exists()).toBe(false)
     expect(w.find('#proxy-REJECT').exists()).toBe(true)
   })
 

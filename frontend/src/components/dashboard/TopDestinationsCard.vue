@@ -28,7 +28,7 @@ const max = computed(() => Math.max(...top.value.map((d) => d.rate), 0))
             <span class="rate">{{ formatRate(d.rate, settings.byteUnits) }}</span>
           </span>
           <span class="meta">
-            <span class="exit">{{ t('dashboard.top.via', { exit: d.exit || '—' }) }}</span>
+            <span class="exit">{{ d.exit === 'DIRECT' ? t('dashboard.top.direct') : t('dashboard.top.via', { exit: d.exit || '—' }) }}</span>
             <span class="count">{{ t('dashboard.flow.conn', { n: formatNumber(d.count) }) }}</span>
           </span>
           <span class="bar" aria-hidden="true">

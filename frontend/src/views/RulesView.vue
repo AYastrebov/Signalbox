@@ -8,6 +8,7 @@ import { useConnectionRates } from '../composables/useConnectionRates'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { loadByRule } from '../utils/proxyLoad'
 import { matchesRule, sectionsByListener } from '../utils/rules'
+import { defaultDirects, rulesThroughDirect } from '../utils/direct-routes'
 import RulesSection from '../components/rules/RulesSection.vue'
 
 const { t } = useI18n()
@@ -24,7 +25,7 @@ const search = shallowRef('')
 async function load() {
   try {
     const [r, p] = await Promise.all([fetchRules(), fetchProxies()])
-    rules.value = r
+    rules.value = rulesThroughDirect(r, defaultDirects(p))
     proxies.value = p
     loadError.value = null
   } catch (e) {

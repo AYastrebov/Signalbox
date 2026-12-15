@@ -20,7 +20,7 @@ const props = withDefaults(
     result?: ManualResult
     /** Shown in place of the proxy's name (the card keeps the name as its id). */
     label?: string | null
-    /** Off when the load covers more than this name, so Connections couldn't filter it. */
+    /** Off for a default route's name: Connections lists those together, as This server. */
     linked?: boolean
   }>(),
   { result: undefined, label: null, linked: true },
@@ -41,7 +41,7 @@ const testable = computed(() => props.proxy.type !== 'Reject')
   <article :id="`proxy-${proxy.name}`" class="exit">
     <div class="row">
       <span v-if="relay || !linked" class="name"><span class="name-text" :title="proxy.name">{{ label ?? proxy.name }}</span></span>
-      <RouterLink v-else :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: proxy.name })">
+      <RouterLink v-else :to="{ name: 'connections', query: { exit: proxy.name } }" class="name touch-target" :title="t('proxies.exit.connectionsTitle', { name: label ?? proxy.name })">
         <span class="name-text">{{ label ?? proxy.name }}</span>
       </RouterLink>
       <ProtocolBadge :type="proxy.type" />

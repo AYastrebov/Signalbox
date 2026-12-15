@@ -2,6 +2,8 @@
 import { computed, shallowRef, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '../../utils/format'
+import { exitLabel } from '../../utils/direct-routes'
+import { payloadLabel } from '../../utils/rules'
 import type { ConnectionFilter, FacetValue, NetFilter } from '../../composables/useConnectionFilter'
 
 const { t } = useI18n()
@@ -79,15 +81,15 @@ const facetCount = computed(
 )
 
 /** Keep a deep-linked value selectable even when no open connection has it. */
-function withCurrent(list: FacetValue[], current: string): FacetValue[] {
+function withCurrent(list: FacetValue[], current: string, label = (v: string) => v): FacetValue[] {
   if (!current || list.some((f) => f.value === current)) return list
-  return [{ value: current, label: current, count: 0 }, ...list]
+  return [{ value: current, label: label(current), count: 0 }, ...list]
 }
 
 const facetMenus = computed(() => [
   { key: 'inbound' as const, label: t('connections.toolbar.facet.inbound'), options: withCurrent(props.facets.inbound, props.filter.inbound) },
-  { key: 'exit' as const, label: t('connections.toolbar.facet.exit'), options: withCurrent(props.facets.exit, props.filter.exit) },
-  { key: 'rule' as const, label: t('connections.toolbar.facet.rule'), options: withCurrent(props.facets.rule, props.filter.rule) },
+  { key: 'exit' as const, label: t('connections.toolbar.facet.exit'), options: withCurrent(props.facets.exit, props.filter.exit, exitLabel) },
+  { key: 'rule' as const, label: t('connections.toolbar.facet.rule'), options: withCurrent(props.facets.rule, props.filter.rule, payloadLabel) },
 ])
 
 const nets = computed<{ value: NetFilter; label: string }[]>(() => [

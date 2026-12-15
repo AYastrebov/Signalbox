@@ -75,7 +75,7 @@ src/
 │   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
 │   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
-│   ├── useRelays.ts         Relay nodes from /proxies (a group's chain members), loaded the same way, for the route flow
+│   ├── useExitNames.ts      From /proxies, loaded the same way: Relay nodes (a group's chain members) and listeners' default routes, for the dashboard and Connections
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
 │   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useProxies.ts        /proxies polling (visible tab only), optimistic select, latency tests via lib/limit
@@ -138,7 +138,7 @@ src/
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
-│                            proxyLoad.ts, delay.ts, rules.ts, user-listeners.ts (spec 31), direct-routes.ts (a listener's default route, which the controller names `client-<entry>-<n>`, folded into the Proxies page's This server card)
+│                            proxyLoad.ts, delay.ts, rules.ts, rule-criteria.ts (shoes' rule expressions in words), user-listeners.ts (spec 31), direct-routes.ts (a listener's default route, which the controller names `client-<entry>-<n>`: `throughDirect` and `rulesThroughDirect` read it as DIRECT, and `exitLabel` shows DIRECT as This server. A page that shows exits goes through them)
 └── views/                   DashboardView, ConnectionsView, ProxiesView, RulesView, LogsView, ConfigView, ListenersView, ExitsView, RoutingView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 

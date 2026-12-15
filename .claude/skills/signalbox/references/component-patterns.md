@@ -126,8 +126,10 @@ data arrives.
 `RouteFlowCard` takes `connections`, `rates` (from `useConnectionRates`),
 `inbounds` (from `useInbounds(generation, connectionsStatus)`, which reloads
 when the stream opens or the generation changes and clears on a server
-switch), `relays` (from `useRelays`, the same triggers: the Relay nodes of
-`/proxies`) and `loading`. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
+switch), `relays` (from `useExitNames`, the same triggers: the Relay nodes of
+`/proxies`) and `loading`. The dashboard passes `connections` through
+`throughDirect` first, so every listener's default route is one DIRECT node,
+which `shortName` shows as This server. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
 `utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
 connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
 (≤768 px). Both take `{ graph, metric }`.
@@ -186,11 +188,13 @@ last snapshot (the drawer stays readable after it closes).
   back/forward) cancels a pending keystroke.
 - **ConnectionsTable:** a CSS-grid table (`role="table"`) with sortable
   headers (`aria-sort`), 48 px rows inside `VirtualList`. Source is the
-  second line of the Destination cell. Totals hide at ≤1024 px, and the
+  second line of the Destination cell, the protocol that of the Listener cell,
+  and Total has download over upload. Totals hide at ≤1024 px, and the
   table scrolls sideways inside its card rather than widening the page.
 - **ConnectionCards:** the ≤600 px layout, 100 px cards in `VirtualList`.
-- **ConnectionDrawer:** a native modal `<dialog>` styled as a side panel. `showModal()` traps focus, makes the page inert and handles Esc. A backdrop click also dismisses it, and focus returns to the row that opened it. Copy uses `lib/clipboard.ts` (`copyText`, which falls back to `execCommand` off HTTPS). If that fails, it selects the JSON for a manual copy.
-- **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent. Pass `wrap`
+- **ConnectionDrawer:** takes the `connection` as shown and the `raw` one, with the controller's own exit names, for the raw JSON. A native modal `<dialog>` styled as a side panel. `showModal()` traps focus, makes the page inert and handles Esc. A backdrop click also dismisses it, and focus returns to the row that opened it. Copy uses `lib/clipboard.ts` (`copyText`, which falls back to `execCommand` off HTTPS). If that fails, it selects the JSON for a manual copy.
+- **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent, the rule in
+  words (`criteriaLabel`) and DIRECT as This server (`exitLabel`). Pass `wrap`
   to let it wrap instead of truncating.
 - **Pre-reload** connections (`shoesGeneration` below the newest seen in this
   stream session, from `useLatestGeneration`, so it never drops back) get a

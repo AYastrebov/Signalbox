@@ -156,8 +156,8 @@ Proxies carry **no byte counters**. To get per-outbound traffic, sum `/connectio
 ```
 
 - Rules are projected per inbound and scope. `shoes.inherited: true` marks rules inherited from an outer protocol layer.
-- `type` is always `"Shoes"`. The matcher text is in `payload`, after `"<inbound> (<scope>): "`: since 0.3.7 the expression as JSON with address leaves wrapped (`control/catalog.rs:359-377`). Captured: `{"masks":"0.0.0.0/0"}`, `{"masks":"127.0.0.2/32"}` (a bare IP gains its prefix), `{"masks":["example.net","10.0.0.0/8"]}`, `{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}`. In 0.3.6 it was the bare value, `"0.0.0.0/0"`. A rule with no description prints `match all`. A remote source's `url` and `download` are left out. The panel shows a masks-only rule's masks unwrapped (`utils/rules.ts` `criteriaLabel`).
-- A listener with no rules still gets one, `{"masks":"0.0.0.0/0"}` to its own direct client (`client-7-1`).
+- `type` is always `"Shoes"`. The matcher text is in `payload`, after `"<inbound> (<scope>): "`: since 0.3.7 the expression as JSON with address leaves wrapped (`control/catalog.rs:359-377`). Captured: `{"masks":"0.0.0.0/0"}`, `{"masks":"127.0.0.2/32"}` (a bare IP gains its prefix), `{"masks":["example.net","10.0.0.0/8"]}`, `{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}`. In 0.3.6 it was the bare value, `"0.0.0.0/0"`. A rule with no description prints `match all`. A remote source's `url` and `download` are left out. The panel puts it in words (`utils/rule-criteria.ts` `criteriaLabel`, one case per key of `Expression` in `src/rules/mod.rs`); one over 4096 bytes is cut with `...`, isn't JSON any more and shows as printed.
+- A listener with no rules still gets one, `{"masks":"0.0.0.0/0"}` to its own direct client (`client-7-1`), which its connections name in `chains` too. The panel reads that as DIRECT (`utils/direct-routes.ts`).
 - `shoes.inbound` is the only way to list every listener, idle ones included.
 
 ### Connection

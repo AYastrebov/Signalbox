@@ -16,6 +16,7 @@ vi.mock('../../composables/streams', () => ({
 const api = vi.hoisted(() => ({
   closeConnection: vi.fn(async () => {}),
   closeAllConnections: vi.fn(async () => {}),
+  fetchProxies: vi.fn(async (): Promise<Record<string, unknown>> => ({})),
 }))
 vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
 
@@ -169,5 +170,26 @@ describe('ConnectionsView', () => {
     await flushPromises()
     expect(api.closeAllConnections).toHaveBeenCalledOnce()
     expect(w.findAll('.cbody.closing')).toHaveLength(2)
+  })
+
+  it("shows listeners' default routes as This server: one exit to filter by, and shoes' name in the raw JSON", async () => {
+    const leaf = (name: string, type: string) => ({ name, type, udp: true, alive: true, history: [] })
+    api.fetchProxies.mockResolvedValueOnce({ DIRECT: leaf('DIRECT', 'Direct'), 'client-5-1': leaf('client-5-1', 'Direct'), 'client-6-1': leaf('client-6-1', 'Direct') })
+    const w = await setup()
+    const everything = (inbound: string) => `${inbound} (root): {"masks":"0.0.0.0/0"}`
+    push(
+      conn({ id: 'x', chains: ['client-5-1'], rulePayload: everything('ss'), metadata: { inboundName: 'ss' } }),
+      conn({ id: 'y', chains: ['client-6-1'], rulePayload: everything('hy2'), metadata: { inboundName: 'hy2' } }),
+    )
+    await flushPromises()
+    expect(w.findAll('.cbody .crumbs').map((c) => c.text())).toEqual(['Everything→This server', 'Everything→This server'])
+    const [, exits, rules] = w.findAll('.facet select')
+    expect(exits.findAll('option').map((o) => o.text())).toEqual(['All', 'This server (2)'])
+    expect(rules.findAll('option').map((o) => o.text())).toEqual(['All', 'hy2: Everything (1)', 'ss: Everything (1)'])
+
+    await w.findAll('.cbody').find((r) => r.text().includes('hy2'))!.trigger('click')
+    expect(w.get('.drawer .kv').text()).toContain('Everything')
+    expect(w.get('.drawer .kv').text()).not.toContain('client-6-1')
+    expect(w.get('.drawer .json').text()).toContain('client-6-1')
   })
 })

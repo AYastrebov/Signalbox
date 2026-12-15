@@ -12,7 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Proxies** opens its exits with a **This server** card: every listener whose traffic leaves straight from the server, with their combined traffic and a latency test. A listener without rules of its own no longer shows up as an exit named `client-<n>-1`: that is shoes' name for its default route, the same as DIRECT, and it now sits with DIRECT and REJECT under **Show built-in exits**, saying whose it is. With no exits, the page says what an exit is and links to the Exits page.
 
+- **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
+
 ### Fixed
+- **Dashboard, Connections and Rules** still showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server** too, with one entry in the Exit filter, and the This server card on Proxies opens those connections. A connection's raw JSON keeps shoes' name.
+- The Connections table cut off listeners' names, totals and, in Russian, ages. The name is now above its protocol, and download above upload.
 - History's **Changes** (formerly **View**) and **Compare with live** showed only the custom YAML, so a change made on the Listeners or another page looked empty. They now diff the whole `panel.shoes.yaml`, secrets hidden, and Changes compares with the revision before.
 
 ## [0.4.3] — 2026-12-14

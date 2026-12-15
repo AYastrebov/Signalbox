@@ -55,7 +55,7 @@ describe('RouteFlow', () => {
       'Listener ss-legacy',
       'Group proxy',
       'Exit hk-reality',
-      'Exit DIRECT',
+      'Exit This server',
     ])
     expect(nodes.every((n) => n.attributes('tabindex') === '0')).toBe(true)
     expect(w.find('g.node.idle').attributes('aria-label')).toContain('ss-legacy: idle')
@@ -103,7 +103,7 @@ describe('RouteFlow in Russian', () => {
     const labels = w.findAll('g.node').map((n) => n.attributes('aria-label')!)
     expect(labels[0]).toMatch(/^Вход reality: .*, 1 открытое соединение, передано /)
     expect(labels[3]).toMatch(/^Группа proxy: /)
-    expect(labels[5]).toMatch(/^Выход DIRECT: /)
+    expect(labels[5]).toMatch(/^Выход Этот сервер: /)
     expect(w.find('g.node.idle').attributes('aria-label')).toBe('Вход ss-legacy: простаивает. Открыть в «Соединениях»')
   })
 })

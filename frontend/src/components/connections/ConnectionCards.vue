@@ -61,7 +61,7 @@ function rate(c: Connection, dir: 'up' | 'down') {
         </span>
         <span class="line"><RouteBreadcrumbs :connection="c" /></span>
         <span class="line bottom">
-          <span class="inbound"><strong>{{ c.metadata.type }}</strong> {{ c.metadata.inboundName }}</span>
+          <span class="inbound">{{ c.metadata.inboundName }} <span class="proto">{{ c.metadata.type }}</span></span>
           <span class="rates">
             <span class="down" :aria-label="t('connections.cards.download', { rate: rate(c, 'down') })">↓ {{ rate(c, 'down') }}</span>
             <span class="up" :aria-label="t('connections.cards.upload', { rate: rate(c, 'up') })">↑ {{ rate(c, 'up') }}</span>
@@ -149,14 +149,14 @@ function rate(c: Connection, dir: 'up' | 'down') {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   min-width: 0;
 }
 
-.inbound strong {
+.proto {
   font-family: var(--font-display);
-  color: var(--text-primary);
+  color: var(--text-muted);
 }
 
 .rates {

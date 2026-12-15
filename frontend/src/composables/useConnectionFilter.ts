@@ -11,6 +11,8 @@ import {
   searchText,
   startMs,
 } from '../utils/connections'
+import { exitLabel } from '../utils/direct-routes'
+import { payloadLabel } from '../utils/rules'
 
 export type SortKey = 'dest' | 'source' | 'inbound' | 'route' | 'down' | 'up' | 'downTotal' | 'upTotal' | 'age'
 export type SortDir = 'asc' | 'desc'
@@ -109,9 +111,9 @@ function sortValue(c: Connection, sort: SortKey, rates: Map<string, Rate>): stri
     case 'source':
       return sourceLabel(c)
     case 'inbound':
-      return `${c.metadata.type} ${c.metadata.inboundName}`.toLowerCase()
+      return `${c.metadata.inboundName} ${c.metadata.type}`.toLowerCase()
     case 'route':
-      return `${ruleLabel(c)} ${c.chains.slice().reverse().join(' ')}`.toLowerCase()
+      return [ruleLabel(c), ...groupsOf(c), exitLabel(exitOf(c))].join(' ').toLowerCase()
     case 'down':
       return rates.get(c.id)?.downRate ?? -1
     case 'up':
@@ -173,8 +175,8 @@ function facet(list: readonly Connection[], pick: (c: Connection) => string, lab
 export function facets(list: readonly Connection[]) {
   return {
     inbound: facet(list, (c) => c.metadata.inboundName, (v, c) => `${v} · ${c.metadata.type}`),
-    exit: facet(list, exitOf),
-    rule: facet(list, (c) => c.rulePayload, (_v, c) => `${c.metadata.inboundName}: ${ruleLabel(c)}`),
+    exit: facet(list, exitOf, exitLabel),
+    rule: facet(list, (c) => c.rulePayload, payloadLabel),
   }
 }
 

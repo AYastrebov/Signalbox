@@ -35,6 +35,7 @@ const INBOUNDS = [
   { name: 'hy2', type: 'hysteria2', network: 'udp' as const, weight: 3 },
   { name: 'trojan', type: 'trojan', network: 'tcp' as const, weight: 1 },
   { name: 'local-socks', type: 'Socks5', network: 'tcp' as const, weight: 2 },
+  { name: 'plain-ss', type: 'Shadowsocks', network: 'tcp' as const, weight: 1 },
 ]
 
 function leaf(name: string, type: string, udp = true): LeafProxy {
@@ -219,6 +220,8 @@ function openConnection(ageSec = 0): Connection {
       ? { ...route, criteria: GITHUB_TCP }
       : { ...route, target: 'DIRECT', criteria: ANY }
   }
+  // plain-ss has no rules of its own.
+  if (inbound.name === 'plain-ss') route = { ...route, target: 'client-11-1', criteria: ANY }
   const destination = route.port === '53' ? '1.1.1.1' : ''
   const host = route.host
   return {

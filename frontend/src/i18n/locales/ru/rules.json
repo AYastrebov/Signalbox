@@ -21,11 +21,24 @@
     "target": {
       "kind": {
         "group": "группа",
-        "exit": "выход",
-        "direct": "напрямую",
-        "reject": "блокировка"
+        "exit": "выход"
       },
       "showTitle": "Показать {target} на странице «Прокси»"
+    },
+    "criteria": {
+      "everything": "Всё",
+      "domain": "ровно {list}",
+      "subdomains": "поддомены {list}",
+      "domainPattern": "домены вида {list}",
+      "domainKeyword": "домены со словом {list}",
+      "domainRegex": "домены по выражению {list}",
+      "port": "порт {list}",
+      "ruleSet": "группа наборов {list}",
+      "file": "файл набора правил {path}",
+      "download": "загружаемый набор правил",
+      "and": "и",
+      "or": "или",
+      "not": "не {what}"
     }
   }
 }

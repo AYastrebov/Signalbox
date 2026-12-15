@@ -1,9 +1,13 @@
 // Where traffic leaves straight from the server. A listener with no rules of its own gets shoes'
 // default rule, allow everything, whose direct client has no name: the controller then calls it
 // `client-<entry>-<n>` (control/catalog.rs, `visit_source_configs`) instead of DIRECT, and the
-// Proxies page would list it as an exit nobody made. It is DIRECT in all but name.
-import type { Proxy, Rule } from '../types/api'
+// pages would show it as an exit nobody made. It is DIRECT in all but name, so connections and
+// rules go through `throughDirect` and `rulesThroughDirect` first, and `exitLabel` names it.
+import type { Connection, Proxy, Rule } from '../types/api'
 import { isGroup } from '../types/api'
+import { t } from '../i18n'
+
+const DIRECT = 'DIRECT'
 
 /** The name the controller gives an unnamed client: `client-<entry>-<ordinal>`. */
 const AUTO_NAME = /^client-\d+-\d+$/
@@ -39,7 +43,7 @@ export function directRoutes(rules: readonly Rule[], defaults: ReadonlySet<strin
   for (const r of [...rules].sort((a, b) => a.index - b.index)) {
     const inbound = r.shoes?.inbound
     if (!inbound) continue
-    if (r.proxy === 'DIRECT' || defaults.has(r.proxy)) add(listeners, inbound)
+    if (r.proxy === DIRECT || defaults.has(r.proxy)) add(listeners, inbound)
     if (defaults.has(r.proxy)) {
       const list = owners.get(r.proxy) ?? []
       add(list, inbound)
@@ -47,4 +51,24 @@ export function directRoutes(rules: readonly Rule[], defaults: ReadonlySet<strin
     }
   }
   return { listeners, owners }
+}
+
+/** `connections` with a default route's name read as DIRECT. Whatever has none stays the same object. */
+export function throughDirect(connections: Connection[], defaults: ReadonlySet<string>): Connection[] {
+  if (defaults.size === 0) return connections
+  return connections.map((c) =>
+    c.chains.some((n) => defaults.has(n)) ? { ...c, chains: c.chains.map((n) => (defaults.has(n) ? DIRECT : n)) } : c,
+  )
+}
+
+/** The same for the controller's rules: one that targets a default route targets DIRECT. */
+export function rulesThroughDirect(rules: Rule[], defaults: ReadonlySet<string>): Rule[] {
+  return rules.map((r) => (defaults.has(r.proxy) ? { ...r, proxy: DIRECT } : r))
+}
+
+/** An exit's name as the pages show it: shoes' two built-in ones in words, any other as it is. */
+export function exitLabel(name: string): string {
+  if (name === DIRECT) return t('proxies.direct.title')
+  if (name === 'REJECT') return t('proxies.blocked')
+  return name
 }

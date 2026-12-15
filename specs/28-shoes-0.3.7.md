@@ -171,7 +171,7 @@ Ships in one PR with the pin bump.
   - `mock/data.ts`: rule payloads wrapped in `{"masks": …}`, `Relay` nodes, no `Fallback`.
   - `types/api.ts`: `sniffProtocol` on `ConnectionMetadata`.
   - The Proxies and Exits views render `Relay` nodes (`api.ts` already has `RelayProxy`) as plain entries with their hops; no new design. Done as: a Chains section on the Proxies page (`ExitCard`s with their hops, no connections link or live load, since a connection's `chains` names the hops and never the Relay), a member row's tooltip, and the Exits page's live pick (`via-nl (nl → de)`).
-  - The Rules page and the route breadcrumbs show a masks-only rule's masks unwrapped (`utils/rules.ts` `criteriaLabel`); any other expression stays as shoes prints it.
+  - The Rules page and the route breadcrumbs show a masks-only rule's masks unwrapped (`utils/rules.ts` `criteriaLabel`); any other expression stays as shoes prints it. *Since then every expression is in words (`utils/rule-criteria.ts`).*
   - The connection drawer shows `sniffProtocol` when set (B9's detail row; the column stays in B9).
 - en and ru for every new string.
 

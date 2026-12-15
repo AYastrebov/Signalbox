@@ -21,11 +21,24 @@
     "target": {
       "kind": {
         "group": "group",
-        "exit": "exit",
-        "direct": "direct",
-        "reject": "blocked"
+        "exit": "exit"
       },
       "showTitle": "Show {target} in Proxies"
+    },
+    "criteria": {
+      "everything": "Everything",
+      "domain": "exactly {list}",
+      "subdomains": "subdomains of {list}",
+      "domainPattern": "domains like {list}",
+      "domainKeyword": "domains with {list}",
+      "domainRegex": "domains matching {list}",
+      "port": "port {list}",
+      "ruleSet": "rule-set group {list}",
+      "file": "rule-set file {path}",
+      "download": "downloaded rule set",
+      "and": "and",
+      "or": "or",
+      "not": "not {what}"
     }
   }
 }
