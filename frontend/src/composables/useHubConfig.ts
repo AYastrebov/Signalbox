@@ -27,6 +27,7 @@ export function useHubConfig(): {
   loading: Ref<boolean>
   error: Ref<string | null>
   load(): Promise<void>
+  noteDrift(drift: boolean): void
   check(customYaml: string): Promise<CheckResult>
   apply(customYaml: string, message?: string): Promise<ApplyResponse>
   revisions(before?: number): Promise<RevisionSummary[]>
@@ -55,6 +56,14 @@ export function useHubConfig(): {
     } finally {
       loading.value = false
     }
+  }
+
+  /**
+   * `/status` says the file drifted, or no longer does. Only the flag changes: taking the ETag
+   * of a later revision along would let an edit made on this one overwrite it unasked.
+   */
+  function noteDrift(drift: boolean): void {
+    if (view.value && view.value.drift !== drift) view.value = { ...view.value, drift }
   }
 
   async function check(customYaml: string): Promise<CheckResult> {
@@ -114,5 +123,5 @@ export function useHubConfig(): {
     return schemaCache
   }
 
-  return { view, etag, loading, error, load, check, apply, revisions, revision, restore, resolveDrift, reload, schema }
+  return { view, etag, loading, error, load, noteDrift, check, apply, revisions, revision, restore, resolveDrift, reload, schema }
 }

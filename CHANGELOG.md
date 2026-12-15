@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Connections says whose each connection is.** On a listener shared with users, the person's name stands before the address they come from, in the table, on the phone's cards and in a connection's details. The new **User** filter shows one person's connections, search finds people by name, and **Connections** beside a person on the Users page (in their **More** menu on a phone) opens what they have open now. `GET /users` gives a user's `position` on a listener where each has a path.
+- **Every page says when the server needs you.** A line at the top appears when shoes has stopped, with its last message while the hub keeps starting it again; for a minute after it stopped by itself and came back; and when `panel.shoes.yaml` was changed outside the panel, which only the Config page said. The Config page now shows that without a reload too. A restart you asked for shows nothing.
 
 ### Changed
 - **Config** has three tabs. **Running config** shows what shoes runs: `panel.shoes.yaml`, with its passwords and keys hidden until **Show secrets**, and `main.yaml`, beside a list of what the file holds by the page that manages it. **Custom YAML** is the editor, which now says where everything else is when it's empty. **History** is the third. The page opens on the editor only when there's custom YAML or a draft.

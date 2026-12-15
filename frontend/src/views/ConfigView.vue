@@ -14,6 +14,7 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import { CheckInterruptedError, useReviewDialog } from '../composables/useReviewDialog'
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
 import { activeControl, focusBack } from '../lib/focus-return'
+import { fileDrifted } from '../lib/hub-health'
 import type { CheckResult, Impact, Problem } from '../types/hub'
 import { useSessionStore } from '../stores/session'
 
@@ -378,6 +379,8 @@ function onRestored(res: ApplyResponse) {
 // ── Drift ──
 const driftBusy = shallowRef(false)
 const driftError = shallowRef<string | null>(null)
+// The file changed, or was put right elsewhere, while this page was open.
+watch(fileDrifted, (drift) => driftBusy.value || hub.noteDrift(drift))
 
 async function resolveDriftWith(how: 'import' | 'overwrite') {
   driftBusy.value = true

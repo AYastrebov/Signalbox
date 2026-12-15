@@ -5,6 +5,7 @@ vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => 
 
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { ApiRequestError } from '../../lib/api-error'
+import { healthAsks } from '../../lib/hub-health'
 import { useHubConfig } from '../useHubConfig'
 
 const json = (status: number, body?: unknown, headers: Record<string, string> = {}) =>
@@ -70,6 +71,29 @@ describe('useHubConfig', () => {
     expect(res.live).toBe(1)
     expect(res.message).toContain('revision 1')
     expect(c.etag.value).toBe('"0"')
+  })
+
+  it('noteDrift changes the flag alone: the ETag stays the edit\'s own', async () => {
+    const c = useHubConfig()
+    c.noteDrift(true)
+    expect(c.view.value).toBeNull()
+    await c.load()
+    const before = c.view.value!
+    c.noteDrift(true)
+    expect(c.view.value).toEqual({ ...before, drift: true })
+    expect(c.etag.value).toBe('"0"')
+  })
+
+  it('asks for a fresh reading of the server after a write that ran, or that drift refused', async () => {
+    const c = useHubConfig()
+    await c.load()
+    const asks = healthAsks.value
+    await c.apply('# mock: invalid\n')
+    expect(healthAsks.value).toBe(asks)
+    await c.apply('# mock: drift\n')
+    expect(healthAsks.value).toBe(asks + 1)
+    expect((await c.apply('a: 1\n')).status).toBe(423)
+    expect(healthAsks.value).toBe(asks + 2)
   })
 
   it('a 423 reports the drift message', async () => {
