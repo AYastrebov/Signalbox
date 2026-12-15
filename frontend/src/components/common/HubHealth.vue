@@ -4,8 +4,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { fileDrifted, shoesError, shoesTrouble } from '../../lib/hub-health'
+import { certificateTrouble, fileDrifted, shoesError, shoesTrouble } from '../../lib/hub-health'
 import { useSessionStore } from '../../stores/session'
+import { daysUntil } from '../certificates/validity'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -15,9 +16,13 @@ const onConfig = computed(() => route.name === 'config')
 const toConfig = computed(() => !onConfig.value && session.features.includes('config-apply'))
 
 interface Line {
-  key: 'down' | 'restarted' | 'drift'
+  key: 'down' | 'restarted' | 'drift' | 'certificate'
   tone: 'danger' | 'warning'
   link: boolean
+  /** Where the link goes, when that isn't Config. */
+  to?: string
+  title: string
+  hint: string
 }
 const lines = computed<Line[]>(() => {
   const out: Line[] = []
@@ -25,9 +30,36 @@ const lines = computed<Line[]>(() => {
   const drift = fileDrifted.value && !onConfig.value
   const down = shoesTrouble.value === 'down'
   // One way to the Config page is enough: with both, the changed file has to be settled first.
-  if (shoesTrouble.value) out.push({ key: shoesTrouble.value, tone: down ? 'danger' : 'warning', link: down && !drift && toConfig.value })
-  if (drift) out.push({ key: 'drift', tone: 'warning', link: toConfig.value })
+  if (shoesTrouble.value) out.push(said(shoesTrouble.value, down ? 'danger' : 'warning', down && !drift && toConfig.value))
+  if (certificate.value?.tone === 'danger') out.push(certificate.value)
+  if (drift) out.push(said('drift', 'warning', toConfig.value))
+  if (certificate.value?.tone === 'warning') out.push(certificate.value)
   return out
+})
+
+function said(key: 'down' | 'restarted' | 'drift', tone: Line['tone'], link: boolean): Line {
+  return { key, tone, link, title: t(`common.health.${key}.title`), hint: t(`common.health.${key}.hint`) }
+}
+
+/** The worst certificate, with how many more there are (spec 36). */
+const certificate = computed<Line | null>(() => {
+  const c = certificateTrouble.value
+  if (!c) return null
+  const expired = c.state === 'expired'
+  const name = c.name ?? t('common.health.certificate.unnamed')
+  const n = daysUntil(c.not_after ?? 0)
+  const how = c.kind === 'acme' ? 'acme' : c.kind === 'files' || c.kind === 'path' ? 'files' : 'other'
+  const title = expired ? t('common.health.certificate.expired.title', { name }) : n ? t('common.health.certificate.soon.title', { name, n }, n) : t('common.health.certificate.soon.today', { name })
+  const hint = t(expired ? `common.health.certificate.expired.${c.blocks ? 'blocks' : how === 'acme' ? 'acme' : 'other'}` : `common.health.certificate.soon.${how}`)
+  const others = c.others > 0 ? ` ${t('common.health.certificate.others', { n: c.others }, c.others)}` : ''
+  return {
+    key: 'certificate',
+    tone: expired ? 'danger' : 'warning',
+    link: route.name !== 'certificates' && session.features.includes('forms-certificates'),
+    to: 'certificates',
+    title,
+    hint: hint + others,
+  }
 })
 </script>
 
@@ -36,16 +68,19 @@ const lines = computed<Line[]>(() => {
     <div v-for="line in lines" :key="line.key" class="health-line" :class="`health-line--${line.tone}`" :data-test="`health-${line.key}`">
       <div class="health-text">
         <p class="health-title">
-          <span class="health-shape" :class="{ 'health-shape--diamond': line.key === 'drift' }" aria-hidden="true" />
-          {{ t(`common.health.${line.key}.title`) }}
+          <span class="health-shape" :class="{ 'health-shape--diamond': line.key === 'drift', 'health-shape--circle': line.key === 'certificate' }" aria-hidden="true" />
+          {{ line.title }}
         </p>
-        <p class="health-hint">{{ t(`common.health.${line.key}.hint`) }}</p>
+        <p class="health-hint">{{ line.hint }}</p>
         <!-- Its timestamp changes with every try: shown, not announced again and again. -->
         <p v-if="line.key === 'down' && shoesError" class="health-error" aria-live="off" data-test="health-error">
           <span class="health-says">{{ t('common.health.says') }}</span> {{ shoesError }}
         </p>
+        <p v-if="line.key === 'certificate' && certificateTrouble?.reason" class="health-error" aria-live="off" data-test="health-certificate-reason">
+          <span class="health-says">{{ t('common.health.certificate.says') }}</span> {{ certificateTrouble.reason }}
+        </p>
       </div>
-      <RouterLink v-if="line.link" class="ui-btn" :to="{ name: 'config' }" :data-test="`health-${line.key}-config`">{{ t('common.health.config') }}</RouterLink>
+      <RouterLink v-if="line.link" class="ui-btn" :to="{ name: line.to ?? 'config' }" :data-test="`health-${line.key}-${line.to ?? 'config'}`">{{ t(line.to ? 'common.health.certificate.open' : 'common.health.config') }}</RouterLink>
     </div>
   </div>
 </template>
@@ -97,7 +132,8 @@ const lines = computed<Line[]>(() => {
   color: var(--text-secondary);
 }
 
-/* A square for shoes itself, and the Config page's diamond for the file changed under you. */
+/* A square for shoes itself, the Config page's diamond for the file changed under you, and a
+   disc for a certificate. */
 .health-shape {
   flex: none;
   width: 8px;
@@ -111,6 +147,10 @@ const lines = computed<Line[]>(() => {
 
 .health-shape--diamond {
   transform: rotate(45deg);
+}
+
+.health-shape--circle {
+  border-radius: 50%;
 }
 
 /* One log line, however long shoes made it. */

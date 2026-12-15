@@ -32,7 +32,26 @@
         "hint": "No change made here can be applied until you choose which version to keep."
       },
       "says": "Its last message:",
-      "config": "Open Config"
+      "config": "Open Config",
+      "certificate": {
+        "unnamed": "one of your listeners",
+        "soon": {
+          "title": "The certificate for {name} expires in 1 day. | The certificate for {name} expires in {n} days.",
+          "today": "The certificate for {name} expires in less than a day.",
+          "acme": "shoes renews it on its own, but hasn't managed to yet.",
+          "files": "Replace the file with a renewed one. shoes picks it up on its own.",
+          "other": "Renew it before then."
+        },
+        "expired": {
+          "title": "The certificate for {name} has expired.",
+          "blocks": "Put a renewed one in its place. Until then no change can be applied, people can't be cut off, and shoes won't start again if it stops.",
+          "acme": "Listeners refuse connections that need it until shoes gets a new one.",
+          "other": "Devices that check it won't connect until you replace it."
+        },
+        "others": "1 more certificate has expired or will soon. | {n} more certificates have expired or will soon.",
+        "says": "shoes couldn't renew it:",
+        "open": "Open Certificates"
+      }
     }
   }
 }

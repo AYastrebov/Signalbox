@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import type { ConfigStatus, ShoesStatus } from '../types/hub'
+import type { CertificateSummary, ConfigStatus, ShoesStatus } from '../types/hub'
 
 // Hub mode: what the last `/status` said about the server itself, for the lines above every page
 // (`components/common/HubHealth.vue`). `fetchHubStatus` notes each reply here, whoever asked;
@@ -24,8 +24,13 @@ export const shoesTrouble = computed<'down' | 'restarted' | null>(() => {
 /** shoes' last words before it exited, when it's down. */
 export const shoesError = computed(() => (shoesTrouble.value === 'down' ? (shoes.value?.last_error ?? null) : null))
 
-export function noteHubHealth(status: { shoes?: Partial<ShoesStatus>; config?: Pick<ConfigStatus, 'drift'> }): void {
+/** The certificates that expired or will soon, as the hub last read them (spec 36). Null when none did, or the hub is older. */
+export const certificateTrouble = shallowRef<(NonNullable<CertificateSummary['worst']> & { others: number }) | null>(null)
+
+export function noteHubHealth(status: { shoes?: Partial<ShoesStatus>; config?: Pick<ConfigStatus, 'drift'>; certificates?: CertificateSummary | null }): void {
   shoes.value = status.shoes ?? null
+  const c = status.certificates
+  certificateTrouble.value = c?.worst ? { ...c.worst, others: c.expired + c.soon - 1 } : null
   fileDrifted.value = status.config?.drift ?? false
 }
 
@@ -33,6 +38,7 @@ export function noteHubHealth(status: { shoes?: Partial<ShoesStatus>; config?: P
 export function forgetHubHealth(): void {
   shoes.value = null
   fileDrifted.value = false
+  certificateTrouble.value = null
 }
 
 /** Counts the times something asked for a fresh reading. */

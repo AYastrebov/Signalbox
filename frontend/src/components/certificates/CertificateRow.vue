@@ -2,9 +2,9 @@
 // One certificate source or PEM in the list: its name, kind and source, a one-line summary, and
 // the entries that use it, with the actions its source allows. Panel rows show Edit and put
 // the rest behind their More menu (row-menu.ts); YAML editor rows offer Adopt, and Reload shoes
-// beside it; main.yaml rows are read-only. shoes' controller says nothing
-// about certificates, so an ACME row links to Logs, where shoes reports an issuance, a failed
-// attempt or a missing cached certificate (src/certificates/acme.rs:541, :738, :1057 at v0.3.7).
+// beside it; main.yaml rows are read-only. Until when the certificate is valid comes from the hub
+// (spec 36); an ACME row also links to Logs, where shoes reports an issuance, a failed attempt
+// or a missing cached certificate (src/certificates/acme.rs:541, :738, :1057 at v0.3.7).
 // A PEM file offers Reload shoes from every source, since shoes reads it from disk and the hub
 // runs it with --no-reload. A files source needs none: shoes watches its files
 // (certificates/runtime.rs:337-397). Named, never placed: no Up or Down.
@@ -14,8 +14,9 @@ import ActionMenu from '../common/ActionMenu.vue'
 import EntryRowDraft from '../config/EntryRowDraft.vue'
 import { rowMenuItems } from '../config/row-menu'
 import type { EntryAction } from '../../composables/useEntriesPage'
-import type { EntryRow } from '../../types/hub'
+import type { Certificate, EntryRow } from '../../types/hub'
 import type { UseRef } from '../exits/ExitRow.vue'
+import CertificateValidity from './CertificateValidity.vue'
 
 export type CertificateAction = EntryAction | 'reload'
 
@@ -29,6 +30,8 @@ export interface CertificateItem {
   /** Files, ACME or PEM. */
   kindLabel: string
   summary: string
+  /** What the hub read of it; none for a PEM no listener uses as its certificate, or an older hub. */
+  certificate?: Certificate
   usedBy: UseRef[]
   /** A PEM file shoes reads: Reload shoes reads it again. */
   reload: boolean
@@ -58,6 +61,7 @@ const choose = (a: CertificateAction) => emit('action', a)
     </div>
 
     <p class="group-summary" data-test="certificate-summary">{{ item.summary }}</p>
+    <CertificateValidity v-if="item.certificate" :certificate="item.certificate" />
     <p v-if="item.logs" class="group-logs">
       <RouterLink :to="item.logs" class="group-link touch-target" data-test="certificate-logs">{{ t('certificates.logs', { name: item.label }) }}</RouterLink>
     </p>

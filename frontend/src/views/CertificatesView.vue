@@ -4,8 +4,9 @@
 // Edit as YAML. A row shows its kind (Files, ACME, PEM), its domains or paths (never a PEM's
 // text) and the entries that use it (certificate-info `usedBy`, by shape). Deleting, disabling
 // or renaming one in use warns with those entries: shoes refuses an unknown certificate_source
-// and reads a missing PEM name as a path (certificates/mod.rs:713-752 at v0.3.7). shoes'
-// controller has no certificate status, so an ACME row links to Logs instead. A PEM file offers
+// and reads a missing PEM name as a path (certificates/mod.rs:713-752 at v0.3.7). Until when each
+// is valid comes from the hub (spec 36, lib/certificates.ts), with a third section for those a
+// listener names by path or holds as text. A PEM file offers
 // Reload shoes (`POST config/reload`), as a rule-set file does on the Routing page.
 // Phone: the lists, then a full-screen form; desk (≥ 1024 px): lists and form side by side. The
 // form, drafts, review and row actions are the entries page's (useEntriesPage).
@@ -18,6 +19,7 @@ import AddCertificateDialog from '../components/certificates/AddCertificateDialo
 import { certificateSources, isPemFile, pemHolds, pemNames, summary, usedBy } from '../components/certificates/certificate-info'
 import CertificateList from '../components/certificates/CertificateList.vue'
 import type { CertificateAction, CertificateItem } from '../components/certificates/CertificateRow.vue'
+import DirectCertificates, { type DirectCertificate } from '../components/certificates/DirectCertificates.vue'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
@@ -31,6 +33,8 @@ import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
 import { useSessionStore } from '../stores/session'
+import { certificates, certificatesFailed, loadCertificates } from '../lib/certificates'
+import { certificateTrouble } from '../lib/hub-health'
 import type { EntryRow } from '../types/hub'
 
 type Obj = Record<string, unknown>
@@ -96,6 +100,14 @@ function labelFor(r: EntryRow): string {
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 
+const dated = computed(() => session.features.includes('certificate-status'))
+// With the rows, so after every apply, and when the hub's own look found a change. An unchanged
+// look gives the same key.
+const troubleKey = computed(() => JSON.stringify(certificateTrouble.value))
+watch([() => entries.view.value, troubleKey, dated], ([view]) => view && dated.value && void loadCertificates(), { immediate: true })
+const entryKey = (e: { source: string; id: number | null; index: number }) => (e.source === 'panel' ? `panel:${e.id}` : `${e.source}:${e.index}`)
+const byEntry = computed(() => new Map(dated.value ? certificates.value.flatMap((c) => (c.entry ? [[entryKey(c.entry), c] as const] : [])) : []))
+
 const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
 
 /** Where to change it: a listener on the Listeners page, an exit on Exits, a group on Routing, a custom entry in the editor. */
@@ -107,13 +119,25 @@ function useLink(r: EntryRow): RouteLocationRaw | null {
   return r.kind === 'rule_group' || r.kind === 'dns_group' ? { name: 'routing' } : null
 }
 
-const usesOf = (kind: CertKind, name: string): UseRef[] =>
-  usedBy(allRows.value, kind, name).map((r) => ({
-    key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
-    source: r.source,
-    to: useLink(r),
-  }))
+const useOf = (r: EntryRow): UseRef => ({
+  key: rowKey(r),
+  text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
+  source: r.source,
+  to: useLink(r),
+})
+const usesOf = (kind: CertKind, name: string): UseRef[] => usedBy(allRows.value, kind, name).map(useOf)
+
+/** The certificates with no entry of their own: a listener names the file, or holds the text. */
+const directItems = computed<DirectCertificate[]>(() => {
+  if (!dated.value) return []
+  const rowOf = new Map(allRows.value.map((r) => [rowKey(r), r]))
+  return certificates.value
+    .filter((c) => !c.entry)
+    .map((certificate, i) => {
+      const users = certificate.listeners.flatMap((l) => rowOf.get(entryKey(l)) ?? [])
+      return { key: certificate.path ?? `text-${i}`, certificate, usedBy: users.map(useOf) }
+    })
+})
 
 function kindLabel(r: EntryRow): string {
   if (r.kind === 'pem') return t('certificates.kind.pem')
@@ -132,6 +156,7 @@ const itemOf = (r: EntryRow): CertificateItem => {
     named: name !== null,
     kindLabel: kindLabel(r),
     summary: summary(r, session.dirs),
+    certificate: byEntry.value.get(rowKey(r)),
     usedBy: name ? usesOf(kind, name) : [],
     reload: isPemFile(r),
     // shoes logs "Certificate source <name> …" (certificates/acme.rs:533, :730, :1049); Logs matches case-insensitively.
@@ -228,6 +253,8 @@ const showList = computed(() => desk.value || !editing.value)
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('certificates.loadError', { message: entries.error.value.message }) }}</p>
 
+    <p v-if="dated && certificatesFailed" class="error-banner" role="alert" data-test="validity-error">{{ t('certificates.validity.loadError') }}</p>
+
     <div class="certificates-grid" :class="{ 'certificates-grid--split': desk && editing }">
       <div v-show="showList" class="lists">
         <DataCard ref="listCard" class="list-card" :title="t('certificates.sources')" data-test="certificate-sources">
@@ -261,6 +288,10 @@ const showList = computed(() => desk.value || !editing.value)
             :busy="busy || !schema"
             @action="onRowAction"
           />
+        </DataCard>
+        <DataCard v-if="directItems.length" class="list-card" :title="t('certificates.direct.title')" data-test="direct-certificates">
+          <p class="direct-note">{{ t('certificates.direct.note') }}</p>
+          <DirectCertificates :items="directItems" :label="t('certificates.direct.title')" />
         </DataCard>
       </div>
 
@@ -402,6 +433,13 @@ const showList = computed(() => desk.value || !editing.value)
 
 .list-card {
   min-width: 0;
+}
+
+.direct-note {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .draft-note {
