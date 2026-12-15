@@ -21,6 +21,7 @@ import {
   LOG_LEVEL_RANK,
   tick,
 } from './data'
+import { rulesByDoors } from './doors'
 import { isGroup } from '../types/api'
 
 const MOCK_DELAY = 200
@@ -89,7 +90,7 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
       if (d === 'failed') return error(503, 'delay test failed or unavailable')
       return json({ delay: d })
     }
-    if (a === 'rules' && segs.length === 1) return json({ rules: mockRules })
+    if (a === 'rules' && segs.length === 1) return json({ rules: rulesByDoors(mockRules) })
     if (a === 'providers' && (b === 'proxies' || b === 'rules') && segs.length === 2) return json({ providers: {} })
     if (a === 'connections' && segs.length === 1) return json(mockConnections())
   }

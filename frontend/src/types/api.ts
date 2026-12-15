@@ -204,6 +204,12 @@ export interface ConnectionNote {
   text: string
 }
 
+/** Whose a connection is (utils/connection-users.ts). */
+export interface ConnectionUser {
+  id: string
+  name: string
+}
+
 export interface Connection {
   id: string
   metadata: ConnectionMetadata
@@ -219,6 +225,12 @@ export interface Connection {
   /** Config generation the connection was opened under; changes on reload. */
   shoesGeneration: number
   notes?: ConnectionNote[]
+  /**
+   * The panel's own, as `user` is; shoes sends neither. Whose place on a shared listener it came in
+   * by: a user's id, or the position of a path (utils/user-listeners.ts).
+   */
+  seat?: string | number
+  user?: ConnectionUser
 }
 
 /**

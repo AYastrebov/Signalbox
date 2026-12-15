@@ -39,6 +39,7 @@ frontend/src/
 │   ├── useApi.ts                    REST client; ApiRequestError; mock/real branch
 │   ├── useStream.ts                 StreamDef, refcounted channels, backoff, server retarget
 │   ├── streams.ts                   trafficDef/memoryDef/connectionsDef/logsDef + hooks
+│   ├── useConnectionUsers.ts        Whose each connection is: the hub's users, read again for someone new
 │   ├── useConnectionRates.ts        Frame deltas → Map<id, { upRate, downRate }>
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
@@ -108,12 +109,15 @@ frontend/src/
 │
 ├── mock/
 │   ├── data.ts                      Simulated shoes instance, mutated by tick()
+│   ├── doors.ts                     The mock hub's users as ways into its shared listeners, for data.ts and server.ts
 │   └── server.ts                    mockFetch (REST routes) + MockWebSocket (streams)
 │
 ├── utils/
 │   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
 │   ├── logs.ts                      parseLogFrame, LOG_LEVELS + belowProcessLevel, matchesLog, formatLogTime, linkify (IP/host → /connections?q=)
 │   ├── rates.ts                     deriveRates/sumRates: per-connection rates from snapshots
+│   ├── connection-users.ts          userFinder: a connection's user by seat (id, path position) or tunnel address
+│   ├── ip.ts                        parseIp, parseCidr, contains
 │   ├── connections.ts               destination/source labels, route parts, rule label, search text
 │   ├── flow.ts                      buildFlow (paths, nodes, idle, REJECT), rankNodes, topDestinations
 │   ├── flowLayout.ts                layoutFlow: deterministic columns, band slots, Bézier links

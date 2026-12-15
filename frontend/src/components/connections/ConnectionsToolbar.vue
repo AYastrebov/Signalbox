@@ -10,7 +10,9 @@ const { t } = useI18n()
 
 const props = defineProps<{
   filter: ConnectionFilter
-  facets: { inbound: FacetValue[]; exit: FacetValue[]; rule: FacetValue[] }
+  facets: { user: FacetValue[]; inbound: FacetValue[]; exit: FacetValue[]; rule: FacetValue[] }
+  /** The hub's users' names by id; empty without any. */
+  users: ReadonlyMap<string, string>
   active: boolean
   paused: boolean
   pendingUpdates: number
@@ -76,7 +78,7 @@ function onSearchKey(e: KeyboardEvent) {
 
 const filtersOpen = shallowRef(false)
 const facetCount = computed(
-  () => [props.filter.inbound, props.filter.exit, props.filter.rule, props.filter.group].filter(Boolean).length +
+  () => [props.filter.user, props.filter.inbound, props.filter.exit, props.filter.rule, props.filter.group].filter(Boolean).length +
     (props.filter.net !== 'all' ? 1 : 0),
 )
 
@@ -87,6 +89,9 @@ function withCurrent(list: FacetValue[], current: string, label = (v: string) =>
 }
 
 const facetMenus = computed(() => [
+  ...(props.users.size || props.filter.user
+    ? [{ key: 'user' as const, label: t('connections.toolbar.facet.user'), options: withCurrent(props.facets.user, props.filter.user, (id) => props.users.get(id) ?? t('connections.toolbar.noSuchUser')) }]
+    : []),
   { key: 'inbound' as const, label: t('connections.toolbar.facet.inbound'), options: withCurrent(props.facets.inbound, props.filter.inbound) },
   { key: 'exit' as const, label: t('connections.toolbar.facet.exit'), options: withCurrent(props.facets.exit, props.filter.exit, exitLabel) },
   { key: 'rule' as const, label: t('connections.toolbar.facet.rule'), options: withCurrent(props.facets.rule, props.filter.rule, payloadLabel) },
@@ -98,7 +103,7 @@ const nets = computed<{ value: NetFilter; label: string }[]>(() => [
   { value: 'udp', label: 'UDP' },
 ])
 
-function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
+function onFacet(key: 'user' | 'inbound' | 'exit' | 'rule', e: Event) {
   emit('update', { [key]: (e.target as HTMLSelectElement).value })
 }
 </script>
@@ -115,7 +120,7 @@ function onFacet(key: 'inbound' | 'exit' | 'rule', e: Event) {
         <input
           v-model="search"
           type="search"
-          :placeholder="t('connections.toolbar.searchPlaceholder')"
+          :placeholder="users.size ? t('connections.toolbar.searchPlaceholderUsers') : t('connections.toolbar.searchPlaceholder')"
           autocomplete="off"
           spellcheck="false"
           @keydown="onSearchKey"

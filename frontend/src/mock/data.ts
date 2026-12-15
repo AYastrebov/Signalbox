@@ -1,3 +1,4 @@
+import { byDoors } from './doors'
 import { mockPeerTotals } from './peers'
 import type {
   Configs,
@@ -311,7 +312,7 @@ export function mockConnections(): ConnectionsResponse {
     downloadTotal,
     memory: rss,
     shoesPeerTotals: mockPeerTotals(),
-    connections: connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains], notes: c.notes && [...c.notes] })),
+    connections: byDoors(connections.map((c) => ({ ...c, metadata: { ...c.metadata }, chains: [...c.chains], notes: c.notes && [...c.notes] }))),
   }
 }
 

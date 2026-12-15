@@ -787,7 +787,7 @@ async fn users_with_a_path_each_of_one_listener() {
     let boris = add(&c, &t, "Boris").await;
     assert_eq!(
         boris["listeners"],
-        json!([{ "id": 1, "name": "cdn", "addresses": [], "has_config": true }])
+        json!([{ "id": 1, "name": "cdn", "addresses": [], "position": 1, "has_config": true }])
     );
     let v = done(&c, &t).await;
     assert_eq!(

@@ -4,6 +4,7 @@ import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
 import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
+import { provideMockDoors } from './doors'
 import { provideMockPeers } from './peers'
 import type {
   User,
@@ -1047,11 +1048,29 @@ const userRow = (u: MockUser) => ({
   listeners: sharedRows().flatMap((r): User['listeners'] => {
     if (!has(u, r)) return []
     const named = { id: r.id, ...(definedNames(r.entry)[0] ? { name: definedNames(r.entry)[0] } : {}) }
-    if (seated(r)) return [{ ...named, addresses: [], ...(r.user_ports ? { port: r.user_ports.first + u.slots[r.users!] } : {}), has_config: true }]
+    if (seated(r)) return [{ ...named, addresses: [], ...(r.user_ports ? { port: r.user_ports.first + u.slots[r.users!] } : { position: u.slots[r.users!] }), has_config: true }]
     const a = u.access[r.users!]
     return [{ ...named, public_key: a.peer.public_key, addresses: a.peer.allowed_ips, has_config: !!a.private_key }]
   }),
 })
+
+provideMockDoors(
+  () =>
+    new Map(
+      sharedRows().flatMap((r) => {
+        const name = definedNames(r.entry)[0] ?? `listener-${r.id}`
+        const theirs = r.enabled ? state.users.filter((u) => !u.disabled && has(u, r)) : []
+        // A WireGuard listener runs without users too, for its own clients.
+        if (!seated(r) && !theirs.length) return []
+        const doors = theirs.map((u) => {
+          if (!seated(r)) return { inbound: name, address: u.access[r.users!].peer.allowed_ips[0].split('/')[0] }
+          if (r.user_ports) return { inbound: `${name}.${u.id}.${u.secret.slice(0, 8)}` }
+          return { inbound: `${name}.${r.users}.${r.users!.slice(0, 8)}`, position: u.slots[r.users!] }
+        })
+        return [[name, doors] as const]
+      }),
+    ),
+)
 
 /** `/users` (sidecar/src/http/users.rs). A change is answered at once and runs a moment later. */
 function usersRoute(id: string | undefined, rotate: boolean, method: string, init: RequestInit): Response {

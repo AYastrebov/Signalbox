@@ -5577,6 +5577,12 @@
             "description": "The port of the copy of the listener that is theirs.",
             "minimum": 0
           },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which target of the listener's WebSocket is theirs, when each user has\na path: shoes names it by this in their connections.",
+            "minimum": 0
+          },
           "public_key": {
             "type": "string",
             "description": "Their WireGuard key."

@@ -6,6 +6,7 @@
 // Shared listeners line opens the dialog the Listeners page has.
 import { computed, defineAsyncComponent, nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import DataCard from '../components/common/DataCard.vue'
 import ConfirmDestructive from '../components/settings/ConfirmDestructive.vue'
 import BulkBar, { type BulkAction } from '../components/users/BulkBar.vue'
@@ -23,6 +24,7 @@ import { useSessionStore } from '../stores/session'
 import type { BulkChange, User } from '../types/hub'
 
 const { t } = useI18n()
+const router = useRouter()
 const session = useSessionStore()
 const { list, error, add, update, rotate, remove, changeAll, reload } = useHubUsers()
 const entries = useHubEntries()
@@ -145,8 +147,9 @@ function confirmed() {
 }
 
 function act(action: UserAction, user: User) {
+  if (action === 'connections') void router.push({ name: 'connections', query: { user: user.id } })
   // Someone whose time is up needs a later date first.
-  if (action === 'edit' || (action === 'toggle' && user.disabled === 'expired')) dialog.value = { user }
+  else if (action === 'edit' || (action === 'toggle' && user.disabled === 'expired')) dialog.value = { user }
   else if (action === 'toggle') void run(user, () => update(user.id, { ...detailsOf(user), enabled: !detailsOf(user).enabled }))
   else if (action === 'restart') void run(user, async () => void (await changeAll([user.id], { action: 'restart_quota' })))
   else asked.value = { what: action, user }

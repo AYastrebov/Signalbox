@@ -20,6 +20,8 @@ export type NetFilter = 'all' | 'tcp' | 'udp'
 
 export interface ConnectionFilter {
   q: string
+  /** A user's id (links from the Users page). */
+  user: string
   inbound: string
   exit: string
   /** A group anywhere in the chain (deep links from the route-flow dashboard). */
@@ -33,6 +35,7 @@ export interface ConnectionFilter {
 
 export const DEFAULT_FILTER: ConnectionFilter = {
   q: '',
+  user: '',
   inbound: '',
   exit: '',
   group: '',
@@ -68,6 +71,7 @@ export function parseFilter(query: LocationQuery): ConnectionFilter {
   const dir = str(query.dir)
   return {
     q: str(query.q),
+    user: str(query.user),
     inbound: str(query.inbound),
     exit: str(query.exit),
     group: str(query.group),
@@ -81,7 +85,7 @@ export function parseFilter(query: LocationQuery): ConnectionFilter {
 /** Only non-default values go into the URL, so a clean view has a clean URL. */
 export function filterToQuery(f: ConnectionFilter): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const key of ['q', 'inbound', 'exit', 'group', 'rule'] as const) {
+  for (const key of ['q', 'user', 'inbound', 'exit', 'group', 'rule'] as const) {
     if (f[key]) out[key] = f[key]
   }
   if (f.net !== 'all') out.net = f.net
@@ -93,6 +97,7 @@ export function filterToQuery(f: ConnectionFilter): Record<string, string> {
 }
 
 export function matches(c: Connection, f: ConnectionFilter, needle = f.q.trim().toLowerCase()): boolean {
+  if (f.user && c.user?.id !== f.user) return false
   if (f.inbound && c.metadata.inboundName !== f.inbound) return false
   if (f.exit && exitOf(c) !== f.exit) return false
   if (f.group && !groupsOf(c).includes(f.group)) return false
@@ -174,6 +179,7 @@ function facet(list: readonly Connection[], pick: (c: Connection) => string, lab
 /** Values seen in the current frame, with counts, for the facet menus. */
 export function facets(list: readonly Connection[]) {
   return {
+    user: facet(list, (c) => c.user?.id ?? '', (id, c) => c.user?.name ?? id),
     inbound: facet(list, (c) => c.metadata.inboundName, (v, c) => `${v} · ${c.metadata.type}`),
     exit: facet(list, exitOf, exitLabel),
     rule: facet(list, (c) => c.rulePayload, payloadLabel),
@@ -198,7 +204,7 @@ export function useConnectionFilter(
   const facetValues = computed(() => facets(toValue(connections)))
   const active = computed(() => {
     const f = filter.value
-    return !!(f.q || f.inbound || f.exit || f.group || f.rule || f.net !== 'all')
+    return !!(f.q || f.user || f.inbound || f.exit || f.group || f.rule || f.net !== 'all')
   })
 
   function update(patch: Partial<ConnectionFilter>) {

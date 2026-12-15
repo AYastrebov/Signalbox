@@ -48,6 +48,7 @@ export function searchText(c: Connection): string {
     m.remoteDestination,
     c.id,
     m.inboundName,
+    c.user?.name,
     m.type,
     m.sniffProtocol,
     m.destinationPort,

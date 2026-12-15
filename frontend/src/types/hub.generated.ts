@@ -605,6 +605,11 @@ export interface UserListener {
   name?: string
   /** The port of the copy of the listener that is theirs. */
   port?: number
+  /**
+   * Which target of the listener's WebSocket is theirs, when each user has
+   * a path: shoes names it by this in their connections.
+   */
+  position?: number
   /** Their WireGuard key. */
   public_key?: string
 }

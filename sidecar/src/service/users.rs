@@ -57,6 +57,11 @@ pub struct UserListener {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub port: Option<u16>,
+    /// Which target of the listener's WebSocket is theirs, when each user has
+    /// a path: shoes names it by this in their connections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub position: Option<u16>,
     /// Share has their link or config. It hasn't when the hub doesn't know
     /// their WireGuard private key.
     pub has_config: bool,
@@ -183,6 +188,7 @@ fn listener_of(r: &ManagedEntry, user: &User, access: &Access) -> Option<UserLis
         public_key: None,
         addresses: Vec::new(),
         port: None,
+        position: None,
         has_config: true,
     };
     let seat = || {
@@ -197,7 +203,12 @@ fn listener_of(r: &ManagedEntry, user: &User, access: &Access) -> Option<UserLis
                 ..listener
             });
         }
-        Way::Paths => return seat().map(|_| listener),
+        Way::Paths => {
+            return Some(UserListener {
+                position: Some(seat()?.slot),
+                ..listener
+            });
+        }
     }
     let mut peers = access.peers.iter();
     let g = peers.find(|g| g.user_id == user.id && g.template == *template && g.allowed)?;

@@ -8,12 +8,14 @@
     "empty": {
       "loading": "Ожидание первого снимка…",
       "none": "Открытых соединений нет.",
-      "noMatch": "Под эти фильтры не подходит ни одно соединение."
+      "noMatch": "Под эти фильтры не подходит ни одно соединение.",
+      "user": "{name}: открытых соединений нет."
     },
     "clearFilters": "Сбросить фильтры",
     "errors": {
       "closeOne": "Не удалось закрыть соединение: {message}",
-      "closeAll": "Не удалось закрыть все соединения: {message}"
+      "closeAll": "Не удалось закрыть все соединения: {message}",
+      "users": "Не удалось загрузить пользователей: {message}"
     },
     "confirmCloseAll": {
       "title": "Закрыть все соединения",
@@ -23,15 +25,18 @@
     "toolbar": {
       "search": "Поиск соединений",
       "searchPlaceholder": "Хост, IP, id или вход",
+      "searchPlaceholderUsers": "Хост, IP, пользователь или вход",
       "filters": "Фильтры",
       "pause": "Пауза",
       "resume": "Продолжить",
       "closeAll": "Закрыть все…",
       "facet": {
+        "user": "Пользователь",
         "inbound": "Вход",
         "exit": "Выход",
         "rule": "Правило"
       },
+      "noSuchUser": "Удалённый пользователь",
       "all": "Все",
       "network": "Сеть",
       "groupChip": "группа: {name}",
@@ -53,6 +58,7 @@
         "age": "Возраст"
       },
       "sourceTitle": "Источник {addr}",
+      "sourceUserTitle": "{name}, источник {addr}",
       "from": "от {addr}"
     },
     "preReload": {
@@ -84,6 +90,7 @@
       "details": "Подробности",
       "rows": {
         "id": "Id",
+        "user": "Пользователь",
         "network": "Сеть",
         "listener": "Вход",
         "source": "Источник",
@@ -98,6 +105,8 @@
         "started": "Открыто",
         "generation": "Поколение конфигурации"
       },
+      "showUser": "Показать все",
+      "showUserNamed": "Показать все соединения: {name}",
       "startedValue": "{date} · {ago} назад",
       "generationPreReload": "{n} (до перезагрузки: следует старой конфигурации)",
       "setupNotes": "Этапы подключения",
