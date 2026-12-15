@@ -40,7 +40,7 @@ const EVERY: Duration = Duration::from_secs(3600);
 const EVERY_IN_TROUBLE: Duration = Duration::from_secs(60);
 /// shoes repeats what is wrong with a file source every minute, so an older
 /// line is about something that's over.
-const FILES_FAILURE_AGE: i64 = 180;
+const FILES_FAILURE_AGE: i64 = 90;
 /// What shoes says of a file outside its dates. The state says that already.
 const NOT_VALID: &str = "certificate is not currently valid";
 
