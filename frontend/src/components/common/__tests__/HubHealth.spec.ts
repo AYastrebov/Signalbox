@@ -69,4 +69,55 @@ describe('HubHealth', () => {
     noteHubHealth({ shoes: DOWN })
     expect(show().findComponent(RouterLinkStub).exists()).toBe(false)
   })
+
+  describe('certificates', () => {
+    const soon = { name: 'proxy.example.com', kind: 'files', state: 'soon', not_after: Date.now() / 1000 + 6.5 * 86_400, blocks: true, reason: null } as const
+    beforeEach(() => void (useSessionStore().features = ['config-apply', 'forms-certificates']))
+
+    it('warns before one expires, with a way to the page', async () => {
+      const w = show()
+      noteHubHealth({ certificates: { expired: 0, soon: 1, worst: soon } })
+      await w.vm.$nextTick()
+      const line = w.get('[data-test="health-certificate"]')
+      expect(line.text()).toContain('The certificate for proxy.example.com expires in 6 days.')
+      expect(line.text()).not.toContain('more')
+      expect(line.classes()).toContain('health-line--warning')
+      expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'certificates' })
+      route.name = 'certificates'
+      await w.vm.$nextTick()
+      expect(w.findComponent(RouterLinkStub).exists()).toBe(false)
+      noteHubHealth({ certificates: { expired: 0, soon: 0, worst: null } })
+      await w.vm.$nextTick()
+      expect(w.text()).toBe('')
+    })
+
+    it('says what an expired one blocks, before a changed file, and how many more there are', async () => {
+      const w = show()
+      noteHubHealth({ config: { drift: true }, certificates: { expired: 2, soon: 1, worst: { ...soon, state: 'expired' } } })
+      await w.vm.$nextTick()
+      const lines = w.findAll('.health-line')
+      expect(lines.map((l) => l.attributes('data-test'))).toEqual(['health-certificate', 'health-drift'])
+      expect(lines[0].text()).toContain('has expired')
+      expect(lines[0].text()).toContain('no change can be applied')
+      expect(lines[0].text()).toContain('2 more certificates')
+      expect(lines[0].classes()).toContain('health-line--danger')
+    })
+
+    it("gives ACME's reason, and does not say an expired ACME certificate blocks changes", async () => {
+      const w = show()
+      const worst = { ...soon, kind: 'acme', state: 'expired', blocks: false, name: null, reason: 'no DNS' } as const
+      noteHubHealth({ certificates: { expired: 1, soon: 0, worst } })
+      await w.vm.$nextTick()
+      expect(w.text()).toContain('one of your listeners')
+      expect(w.text()).not.toContain('no change can be applied')
+      const reason = w.get('[data-test="health-certificate-reason"]')
+      expect(reason.text()).toContain('no DNS')
+      expect(reason.attributes('aria-live')).toBe('off')
+    })
+
+    it('takes the status of an older hub', () => {
+      noteHubHealth({ shoes: DOWN, certificates: undefined })
+      expect(show().find('[data-test="health-certificate"]').exists()).toBe(false)
+    })
+  })
 })

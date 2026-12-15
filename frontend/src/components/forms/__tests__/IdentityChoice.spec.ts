@@ -189,3 +189,32 @@ describe('IdentityChoice', () => {
     expect(w.find('[data-default-target-add]').exists()).toBe(true)
   })
 })
+
+describe('until when each source is valid (spec 36)', () => {
+  it('stands beside its name, once the hub told', async () => {
+    const [{ createPinia, setActivePinia }, { useSessionStore }, { flushPromises }, api] = await Promise.all([
+      import('pinia'),
+      import('../../../stores/session'),
+      import('@vue/test-utils'),
+      import('../../../lib/hub-api'),
+    ])
+    const certificate = { kind: 'files', state: 'expired', entry: { source: 'panel', id: 1, index: 0, name: 'edge' }, not_after: Date.UTC(2026, 11, 1, 12) / 1000 }
+    const ask = vi.spyOn(api, 'hubFetch').mockImplementation(async () => new Response(JSON.stringify({ certificates: [certificate] })))
+    setActivePinia(createPinia())
+    const options = (w: Wrapper) => w.findAll('[data-identity-source] option').map((o) => o.text())
+
+    const older = mountForm(tlsTarget('a.example', { certificate_source: 'edge' }))
+    await flushPromises()
+    expect(ask).not.toHaveBeenCalled()
+    expect(options(older)).toContain('edge · Files')
+    older.unmount()
+
+    useSessionStore().features = ['certificate-status']
+    const w = mountForm(tlsTarget('a.example', { certificate_source: 'edge' }))
+    await flushPromises()
+    expect(options(w)).toContain('edge · Files · expired Dec 1, 2026')
+    expect(options(w)).toContain('le · ACME: vpn.example.com')
+    ask.mockRestore()
+    setActivePinia(undefined)
+  })
+})

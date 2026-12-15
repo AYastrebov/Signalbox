@@ -73,6 +73,67 @@ export interface BulkResult {
   changed: number
 }
 
+/** One certificate shoes serves, or keeps ready to. */
+export interface Certificate {
+  /** Outside its dates, shoes refuses every change and doesn't start. */
+  blocks: boolean
+  entry: CertificateEntry | null
+  failure: CertificateFailure | null
+  issuer: string | null
+  kind: CertificateKind
+  /** The listeners that use it. */
+  listeners: CertificateEntry[]
+  /**
+   * The DNS names and addresses it is for; what it should be for while
+   * ACME has issued none.
+   */
+  names: string[]
+  not_after: number | null
+  /**
+   * Unix seconds, the latest start and earliest end over the whole chain,
+   * as shoes takes them.
+   */
+  not_before: number | null
+  /** The certificate file, as the config has it. */
+  path: string | null
+  /** ACME: when shoes renews it at the latest. */
+  renews_at: number | null
+  /** ACME: when shoes tries again, if it's waiting to. */
+  retry_at: number | null
+  self_signed: boolean
+  state: CertificateState
+}
+
+/** An entry in `GET entries`. */
+export interface CertificateEntry {
+  /** The panel's id, for `source: panel`. */
+  id: number | null
+  index: number
+  name: string | null
+  source: EntrySource
+}
+
+export interface CertificateFailure {
+  /** When shoes said so, in Unix seconds. */
+  at: number
+  /** shoes' words. */
+  reason: string
+}
+
+export type CertificateKind = 'files' | 'acme' | 'pem' | 'path' | 'inline'
+
+export interface CertificateList {
+  certificates: Certificate[]
+}
+
+export type CertificateState = 'ok' | 'soon' | 'expired' | 'not_yet' | 'waiting' | 'missing' | 'unreadable' | 'invalid'
+
+export interface CertificateSummary {
+  expired: number
+  soon: number
+  worst: WorstCertificate | null
+}
+
 export interface CheckResult {
   impact: Impact | null
   ok: boolean
@@ -214,6 +275,7 @@ export interface HubDirs {
 
 export interface HubStatus {
   admin_version: string
+  certificates: CertificateSummary | null
   config: ConfigStatus
   dirs: HubDirs
   features: string[]
@@ -664,4 +726,19 @@ export interface WireguardListener {
   index: number
   name?: string
   source: EntrySource
+}
+
+/** The certificate to worry about first. */
+export interface WorstCertificate {
+  blocks: boolean
+  kind: CertificateKind
+  /** The first name it is for, else its entry's name or its file. */
+  name: string | null
+  not_after: number | null
+  /**
+   * Why the last renewal failed, in shoes' words. `null` for a read-only
+   * token.
+   */
+  reason: string | null
+  state: CertificateState
 }

@@ -24,6 +24,10 @@ export type CheckResult = Hub.CheckResult
 export type ApplyResult = Hub.ApplyResult
 export type ConfigStatus = Hub.ConfigStatus
 export type ShoesStatus = Hub.ShoesStatus
+/** Until when a certificate is valid, and why its last renewal failed (spec 36). */
+export type Certificate = Hub.Certificate
+export type CertificateList = Hub.CertificateList
+export type CertificateSummary = Hub.CertificateSummary
 
 /** A form-managed row (sidecar/src/panel_config/managed.rs). */
 export type ManagedEntry = Omit<Hub.ManagedEntry, 'entry'> & { entry: Record<string, unknown> }

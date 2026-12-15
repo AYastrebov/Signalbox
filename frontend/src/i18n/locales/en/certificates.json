@@ -71,6 +71,39 @@
       "pemHint": "A named certificate or key, as a file path or pasted text, that certificate and key fields can name.",
       "next": "Continue",
       "cancel": "Cancel"
+    },
+    "validity": {
+      "ok": "Valid until {day}",
+      "soon": "Expires on {day}, in 1 day | Expires on {day}, in {n} days",
+      "today": "Expires on {day}, in less than a day",
+      "expired": "Expired on {day}",
+      "notYet": "Not valid until {day}",
+      "waiting": "No certificate issued yet",
+      "missing": "The certificate file isn't there",
+      "unreadable": "The hub can't open the certificate file",
+      "invalid": "The hub found no certificate it can read",
+      "renews": "shoes renews it by {day}",
+      "retry": "shoes tries again at {at}",
+      "failed": "The last attempt failed, {at}:",
+      "unread": "shoes couldn't take the files as they are, {at}:",
+      "issuer": "issued by {issuer}",
+      "selfSigned": "self-signed",
+      "more": "{names} and {n} more",
+      "loadError": "The hub couldn't read the certificates, so their dates aren't shown.",
+      "short": {
+        "ok": "until {day}",
+        "soon": "expires {day}",
+        "expired": "expired {day}",
+        "notYet": "valid from {day}",
+        "waiting": "none issued yet",
+        "missing": "file missing",
+        "unreadable": "can't be opened",
+        "invalid": "not a certificate"
+      }
+    },
+    "direct": {
+      "title": "Named in a listener",
+      "note": "These have no entry of their own: the listener names the file, or holds the PEM text. Change them there."
     }
   }
 }

@@ -13,13 +13,15 @@
 // unknown source, a server name outside an ACME source's domains) show on the picker in source
 // mode and on the mode otherwise.
 import { getActivePinia } from 'pinia'
-import { computed, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { withKey, type Obj } from '../../forms/field-shape'
 import type { FieldSpec } from '../../forms/registry'
 import { propertiesOf, type Schema } from '../../lib/schema-walk'
+import { loadCertificates, ofSource } from '../../lib/certificates'
 import { useSessionStore } from '../../stores/session'
+import { validityShort } from '../certificates/validity'
 import { pathOf, useForm, useProblems } from './context'
 import FieldShell from './FieldShell.vue'
 import SchemaField from './SchemaField.vue'
@@ -39,7 +41,11 @@ const emit = defineEmits<{ update: [Obj] }>()
 const { t } = useI18n()
 const form = useForm()
 // The sources live on the Certificates page, when the hub offers it (a form mounted on its own has no session).
-const certificatesPage = getActivePinia() ? useSessionStore().features.includes('forms-certificates') : false
+const features = getActivePinia() ? useSessionStore().features : []
+const certificatesPage = features.includes('forms-certificates')
+// Until when each source's certificate is valid (spec 36), beside its name.
+const dated = features.includes('certificate-status')
+onMounted(() => dated && void loadCertificates())
 
 const PAIR = ['cert', 'key'] as const
 const has = (k: string) => Object.hasOwn(props.value, k)
@@ -80,6 +86,10 @@ const sourceNames = computed(() => {
   return sourceValue.value && !names.includes(sourceValue.value) ? [...names, sourceValue.value] : names
 })
 function sourceLabel(name: string): string {
+  const certificate = dated ? ofSource(name) : undefined
+  return certificate ? `${sourceKind(name)} · ${validityShort(certificate)}` : sourceKind(name)
+}
+function sourceKind(name: string): string {
   const s = sources.value.get(name)
   if (!s) return t('forms.identity.unknown', { name })
   if (s.type === 'acme') {

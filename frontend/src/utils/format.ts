@@ -61,6 +61,11 @@ export function formatDateTime(d: Date): string {
   return d.toLocaleString(currentLocale())
 }
 
+/** A day in the active locale's own format, from Unix seconds. */
+export function formatDay(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleDateString(currentLocale(), { dateStyle: 'medium' })
+}
+
 // `now` is taken as an argument so time-sensitive UI can pass a reactive
 // clock (see useNow) and re-render as time passes, not only on new data.
 export function formatSince(

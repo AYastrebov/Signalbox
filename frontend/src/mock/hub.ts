@@ -4,6 +4,7 @@ import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
 import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
+import { mockCertificates, mockCertificateSummary } from './certificates'
 import { provideMockDoors } from './doors'
 import { provideMockPeers } from './peers'
 import type {
@@ -45,6 +46,8 @@ import type {
 //   `# mock: invalid`         422 with a YAML problem
 //   `# mock: shoes-down`      /status: shoes keeps exiting
 //   `# mock: shoes-restarted` /status: shoes exited by itself and is back
+// A word in a certificate source's name, or in the path a listener names, sets its certificate's
+// state (mock/certificates.ts).
 //
 // Entries share the revisions with /config: a form save is a revision that
 // carries the managed rows, and the editor's apply keeps the live rows. A
@@ -364,7 +367,9 @@ function status() {
       'user-paths',
       'api-tokens',
       'mcp',
+      'certificate-status',
     ],
+    certificates: mockCertificateSummary(mockCertificates(entriesView().rows)),
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
     dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
   }
@@ -394,6 +399,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (!state.signedIn) return json(401, { message: 'Not signed in' })
 
   if (route === '/status' && method === 'GET') return json(200, status())
+  if (route === '/certificates' && method === 'GET') return json(200, { certificates: mockCertificates(entriesView().rows) })
 
   // API tokens (spec 30), with the hub's answers: 201 with the token once,
   // 409 for a name in use, 422 for an empty or long name, 404 for an unknown id.

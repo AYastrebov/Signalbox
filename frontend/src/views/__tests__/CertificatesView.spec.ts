@@ -464,4 +464,51 @@ describe('CertificatesView: an edited row\'s draft', () => {
     await hubWrite('/entries', 'POST', { entry: edge })
     await expectRowDraft({ page: 'certificates', id: 1, mount: () => mountView(), row: (w) => rowNamed(w, 'edge') })
   })
+
+  describe('validity (spec 36)', () => {
+    const WITH = [...FEATURES, 'certificate-status']
+    const direct: Obj = {
+      name: 'direct',
+      address: '0.0.0.0:8444',
+      protocol: { type: 'tls', tls_targets: { 'a.example': { cert: '/etc/ssl/soon.pem', key: '/etc/ssl/a.key', protocol: { type: 'trojan', password: 'p' } } } },
+    }
+
+    it('says until when, on the source and on a file a listener names', async () => {
+      await hubWrite('/entries', 'POST', { entry: edge })
+      await hubWrite('/entries', 'POST', { entry: ca })
+      await hubWrite('/entries', 'POST', { entry: tlsIn })
+      await hubWrite('/entries', 'POST', { entry: direct })
+      const w = await mountView(WITH)
+      expect(rowNamed(w, 'edge').get('[data-test="certificate-validity"]').text()).toContain('Valid until')
+      // A PEM no listener serves isn't read: it may be a key.
+      expect(rowNamed(w, 'ca').find('[data-test="certificate-validity"]').exists()).toBe(false)
+      const rows = $(w, 'direct-certificates').findAll('[data-test="direct-certificate"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0].text()).toContain('/etc/ssl/soon.pem')
+      expect(rows[0].text()).toContain('in 6 days')
+      expect(rows[0].get('.link-stub').attributes('data-to')).toBe('listeners')
+      expect(rows[0].get('.link-stub').text()).toContain('direct')
+    })
+
+    it('asks again after a change, and drops the dates when the hub has none', async () => {
+      await hubWrite('/entries', 'POST', { entry: edge })
+      const w = await mountView(WITH)
+      const asked = () => hub.fetch.mock.calls.filter(([p]) => p === '/certificates').length
+      const before = asked()
+      hub.fetch.mockImplementation((p: string, i?: RequestInit) => (p === '/certificates' ? Promise.resolve(new Response('{}', { status: 500 })) : mockHubFetch(p, i)))
+      await chooseRowAction(rowNamed(w, 'edge'), 'toggle')
+      await settle()
+      await confirmReview(w)
+      expect(asked()).toBeGreaterThan(before)
+      expect($(w, 'validity-error').exists()).toBe(true)
+      expect($(w, 'certificate-validity').exists()).toBe(false)
+    })
+
+    it('asks nothing of an older hub', async () => {
+      await hubWrite('/entries', 'POST', { entry: direct })
+      const w = await mountView()
+      expect(hub.fetch.mock.calls.some(([p]) => p === '/certificates')).toBe(false)
+      expect($(w, 'direct-certificates').exists()).toBe(false)
+    })
+  })
 })
