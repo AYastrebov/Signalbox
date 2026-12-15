@@ -72,6 +72,7 @@
       "usedBy": "Used by {list}",
       "defaultOf": "Default route of {list}, the same as DIRECT. shoes names it because the listener has no rules of its own.",
       "defaultOfNone": "A listener's default route, the same as DIRECT. shoes names it because the listener has no rules of its own."
-    }
+    },
+    "blocked": "Blocked"
   }
 }

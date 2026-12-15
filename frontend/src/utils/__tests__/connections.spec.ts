@@ -18,7 +18,7 @@ describe('connection labels', () => {
 
   it('reverses chains into rule → groups → exit', () => {
     expect(routeParts(conn({ chains: ['eu-hy2', 'eu', 'proxy'] }))).toEqual({
-      rule: '["openai.com"]',
+      rule: 'openai.com',
       groups: ['proxy', 'eu'],
       exit: 'eu-hy2',
     })
@@ -26,10 +26,9 @@ describe('connection labels', () => {
   })
 
   it('strips the "<inbound> (scope): " prefix from rulePayload', () => {
-    expect(ruleLabel(conn({ rulePayload: 'local-socks (root): "0.0.0.0/0"' }))).toBe('"0.0.0.0/0"')
+    expect(ruleLabel(conn({ rulePayload: 'local-socks (root): "0.0.0.0/0"' }))).toBe('Everything')
     expect(ruleLabel(conn({ rulePayload: 'odd payload' }))).toBe('odd payload')
-    // shoes 0.3.7 wraps masks: shown unwrapped, as on the Rules page.
-    expect(ruleLabel(conn({ rulePayload: 'inbound-9 (root): {"masks":"127.0.0.2/32"}' }))).toBe('"127.0.0.2/32"')
+    expect(ruleLabel(conn({ rulePayload: 'inbound-9 (root): {"masks":"127.0.0.2/32"}' }))).toBe('127.0.0.2/32')
     expect(ruleLabel(conn({ rulePayload: '', rule: 'Match' }))).toBe('Match')
   })
 

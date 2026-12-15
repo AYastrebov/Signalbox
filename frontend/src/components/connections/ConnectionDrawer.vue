@@ -6,12 +6,14 @@ import type { Rate } from '../../utils/rates'
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatNumber, formatRate, formatSince } from '../../utils/format'
 import { useI18n } from 'vue-i18n'
-import { destinationLabel, sourceLabel } from '../../utils/connections'
+import { destinationLabel, ruleLabel, sourceLabel } from '../../utils/connections'
 import RouteBreadcrumbs from './RouteBreadcrumbs.vue'
 
 const props = defineProps<{
   /** The latest snapshot of the selected connection (kept after it closes). */
   connection: Connection
+  /** The same one as the controller names its exits, for the raw JSON. */
+  raw: Connection
   /** No longer present in the newest frame. */
   gone: boolean
   closing: boolean
@@ -55,7 +57,7 @@ const rows = computed(() => {
   }
   if (meta.dnsMode) list.push([t('connections.drawer.rows.dnsMode'), meta.dnsMode])
   if (meta.process) list.push([t('connections.drawer.rows.process'), meta.processPath || meta.process])
-  list.push([t('connections.drawer.rows.rule'), c.value.rulePayload || c.value.rule])
+  list.push([t('connections.drawer.rows.rule'), ruleLabel(c.value)])
   list.push([
     t('connections.drawer.rows.started'),
     t('connections.drawer.startedValue', {
@@ -75,7 +77,7 @@ function fmtRate(v: number | null | undefined) {
   return v == null ? '—' : formatRate(v, settings.byteUnits)
 }
 
-const json = computed(() => JSON.stringify(c.value, null, 2))
+const json = computed(() => JSON.stringify(props.raw, null, 2))
 
 async function copy() {
   if (await copyText(json.value)) {

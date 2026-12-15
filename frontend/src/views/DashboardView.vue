@@ -12,7 +12,8 @@ import RouteFlowCard from '../components/dashboard/RouteFlowCard.vue'
 import TopDestinationsCard from '../components/dashboard/TopDestinationsCard.vue'
 import { useConnectionRates } from '../composables/useConnectionRates'
 import { useInbounds } from '../composables/useInbounds'
-import { useRelays } from '../composables/useRelays'
+import { useExitNames } from '../composables/useExitNames'
+import { throughDirect } from '../utils/direct-routes'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 
 const { t } = useI18n()
@@ -30,12 +31,12 @@ const useMock = import.meta.env.VITE_MOCK === 'true'
 // The newest generation seen; it doesn't drop back when the last
 // post-reload connection closes.
 const generation = useLatestGeneration(connections)
-const open = computed(() => connections.value?.connections ?? [])
 const rates = useConnectionRates(connections)
 /** Listener names from /rules, so idle listeners show too. */
 const { inbounds, error: inboundsError } = useInbounds(generation, connectionsStatus)
-/** Chain members from /proxies, so a connection through one shows as that chain. */
-const { relays } = useRelays(generation, connectionsStatus)
+/** From /proxies: chain members, so a connection through one shows as that chain, and default routes, which are DIRECT. */
+const { relays, defaults } = useExitNames(generation, connectionsStatus)
+const open = computed(() => throughDirect(connections.value?.connections ?? [], defaults.value))
 
 const controller = computed(() => {
   if (useMock) return t('dashboard.controllerMock')

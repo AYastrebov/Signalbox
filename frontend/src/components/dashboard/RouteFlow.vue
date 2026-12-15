@@ -6,7 +6,8 @@ import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { layoutFlow, DEFAULT_LAYOUT, type NodeBox } from '../../utils/flowLayout'
 import { useSettingsStore } from '../../stores/settings'
 import { formatBytes, formatNumber, formatRate } from '../../utils/format'
-import { flowLink, columnLabel, hopsText, nodeName } from './flowLinks'
+import { exitLabel } from '../../utils/direct-routes'
+import { flowLink, columnLabel, hopsText, nodeName, shortName } from './flowLinks'
 
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
 
@@ -47,7 +48,7 @@ function ariaLabel(n: FlowNode) {
 
 function bandTitle(b: (typeof layout.value.bands)[number]) {
   const p = b.path
-  const route = [p.listener, p.group, p.exit].filter(Boolean).join(' → ')
+  const route = [p.listener, p.group, exitLabel(p.exit)].filter(Boolean).join(' → ')
   return t('dashboard.flow.band', { route, rate: rate(p.rate), n: formatNumber(p.count) }, p.count)
 }
 
@@ -151,7 +152,7 @@ const tooltipStyle = computed(() => {
             :x="labelX(b)"
             :y="b.y + TOP + b.h / 2 - 2"
             :text-anchor="b.node.column === 'listener' ? 'end' : 'start'"
-          >{{ clip(b.node.name, 22) }}</text>
+          >{{ clip(shortName(b.node), 22) }}</text>
           <text
             class="value"
             :x="labelX(b)"
@@ -163,7 +164,7 @@ const tooltipStyle = computed(() => {
     </svg>
 
     <div v-if="activeBox" class="tooltip" :class="{ below: tooltipBelow }" :style="tooltipStyle" aria-hidden="true">
-      <strong class="tt-name">{{ activeBox.node.name }}</strong>
+      <strong class="tt-name">{{ shortName(activeBox.node) }}</strong>
       <span class="tt-kind">{{ columnLabel(activeBox.node.column) }}{{ activeBox.node.protocol ? ` · ${activeBox.node.protocol}` : '' }}</span>
       <span v-if="activeBox.node.hops" class="tt-kind" data-test="tt-hops">{{ hopsText(activeBox.node.hops) }}</span>
       <template v-if="activeBox.node.idle">

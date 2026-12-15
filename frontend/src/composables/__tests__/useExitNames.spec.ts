@@ -9,7 +9,7 @@ vi.mock('../../stores/server', () => ({ useServerStore: () => store }))
 const api = vi.hoisted(() => ({ fetchProxies: vi.fn<() => Promise<Record<string, Proxy>>>() }))
 vi.mock('../useApi', () => ({ useApi: () => api }))
 
-import { useRelays } from '../useRelays'
+import { useExitNames } from '../useExitNames'
 
 const proxies = (relay: string) =>
   ({
@@ -21,7 +21,7 @@ function setup() {
   const generation = shallowRef<number | null>(null)
   const status = shallowRef<StreamStatus>('connecting')
   const scope = effectScope()
-  const out = scope.run(() => useRelays(generation, status))!
+  const out = scope.run(() => useExitNames(generation, status))!
   return { generation, status, scope, ...out }
 }
 
@@ -31,7 +31,7 @@ beforeEach(() => {
   api.fetchProxies.mockReset()
 })
 
-describe('useRelays', () => {
+describe('useExitNames', () => {
   it('loads the Relay nodes on mount and again on a new generation or a reopened stream', async () => {
     api.fetchProxies.mockResolvedValueOnce(proxies('via-a'))
     const s = setup()
@@ -63,6 +63,26 @@ describe('useRelays', () => {
     answer(proxies('old'))
     await flushPromises()
     expect(s.relays.value).toEqual([])
+    s.scope.stop()
+  })
+
+  it("knows listeners' default routes, and keeps a name the config dropped until the server changes", async () => {
+    const leaves = (names: Record<string, string>) =>
+      Object.fromEntries(Object.entries(names).map(([name, type]) => [name, { name, type, udp: true, alive: true, history: [] }])) as unknown as Record<string, Proxy>
+    api.fetchProxies.mockResolvedValueOnce(leaves({ DIRECT: 'Direct', 'client-5-1': 'Direct', 'client-6-1': 'Direct' }))
+    const s = setup()
+    await flushPromises()
+    expect([...s.defaults.value]).toEqual(['client-5-1', 'client-6-1'])
+
+    // client-5-1 is now somebody's VLESS client, and client-6-1 is gone.
+    api.fetchProxies.mockResolvedValueOnce(leaves({ DIRECT: 'Direct', 'client-4-1': 'Direct', 'client-5-1': 'VLESS' }))
+    s.generation.value = 2
+    await flushPromises()
+    expect([...s.defaults.value].sort()).toEqual(['client-4-1', 'client-6-1'])
+
+    store.activeServerId = 'b'
+    await nextTick()
+    expect(s.defaults.value.size).toBe(0)
     s.scope.stop()
   })
 })

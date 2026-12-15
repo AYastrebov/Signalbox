@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { Connection } from '../../types/api'
 import { routeParts } from '../../utils/connections'
+import { exitLabel } from '../../utils/direct-routes'
 import { useI18n } from 'vue-i18n'
 
 // rule → group… → exit. Shared with the dashboard's route-flow tooltip.
@@ -9,10 +10,8 @@ const props = defineProps<{ connection: Connection; wrap?: boolean }>()
 const { t } = useI18n()
 
 const parts = computed(() => routeParts(props.connection))
-const title = computed(() => {
-  const p = parts.value
-  return [props.connection.rulePayload || p.rule, ...p.groups, p.exit || t('connections.route.unrouted')].join(' → ')
-})
+const exit = computed(() => (parts.value.exit ? exitLabel(parts.value.exit) : t('connections.route.unrouted')))
+const title = computed(() => [parts.value.rule, ...parts.value.groups, exit.value].join(' → '))
 </script>
 
 <template>
@@ -23,7 +22,7 @@ const title = computed(() => {
       <span class="crumb group">{{ g }}</span>
     </template>
     <span class="sep" aria-hidden="true">→</span>
-    <span class="crumb exit">{{ parts.exit || t('connections.route.unrouted') }}</span>
+    <span class="crumb exit">{{ exit }}</span>
   </span>
 </template>
 
@@ -55,7 +54,7 @@ const title = computed(() => {
 .crumb.rule {
   color: var(--text-muted);
   flex-shrink: 2;
-  min-width: 4ch;
+  min-width: 3ch;
 }
 
 .crumb.group {

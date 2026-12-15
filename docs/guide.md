@@ -9,9 +9,9 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Dashboard** | Traffic now and over the last two minutes; the route flow, from listener through group to exit, as a live diagram whose every part opens the matching connections; the busiest destinations; memory, open connections and the config's generation |
 | **Listeners** | What shoes listens on. See [below](#listeners) |
 | **Users** | People with access of their own. See [below](#users) |
-| **Connections** | Every open connection with its route, rates and age. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
+| **Connections** | Every open connection with its route, rates and age. A route reads from the rule that matched to where the traffic leaves: **Everything → This server** is a listener with no rules of its own. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
 | **Proxies** | Where traffic leaves the server. **This server** gathers every listener whose traffic goes straight out; below it are the exits you added on the Exits page. Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic. With no exits there is nothing to configure here: add one on the Exits page first |
-| **Rules** | Each listener's rules in the order they match, with live hits |
+| **Rules** | Each listener's rules in the order they match, in words, with live hits. **This server** means traffic leaves straight from it |
 | **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections |
 | **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |

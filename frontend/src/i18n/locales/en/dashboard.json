@@ -79,7 +79,8 @@
     "top": {
       "title": "Top destinations",
       "empty": "No open connections.",
-      "via": "via {exit}"
+      "via": "via {exit}",
+      "direct": "straight from this server"
     }
   }
 }

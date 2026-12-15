@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Proxy, Rule } from '../../types/api'
-import { criteriaLabel, matchesRule, ruleCriteria, sectionsByListener, targetKind } from '../rules'
+import { matchesRule, payloadLabel, ruleCriteria, sectionsByListener, targetKind } from '../rules'
 import { delayState } from '../delay'
 
 const rule = (index: number, inbound: string, criteria: string, proxy: string, scope = 'root'): Rule => ({
@@ -23,19 +23,12 @@ describe('rules', () => {
   })
 
   it('strips the payload prefix, scope included', () => {
-    expect(ruleCriteria(rule(0, 'tls', '["a.com"]', 'x', 'sni:example'))).toBe('["a.com"]')
+    expect(ruleCriteria(rule(0, 'tls', '["a.com"]', 'x', 'sni:example'))).toBe('a.com')
   })
 
-  // Captured from shoes 0.3.7's /rules.
-  it("unwraps shoes 0.3.7's masks-only criteria and keeps any other expression as printed", () => {
-    expect(ruleCriteria(rule(0, 'inbound-9', '{"masks":["example.net","10.0.0.0/8"]}', 'REJECT'))).toBe('["example.net","10.0.0.0/8"]')
-    expect(ruleCriteria(rule(1, 'inbound-9', '{"masks":"127.0.0.2/32"}', 'picker'))).toBe('"127.0.0.2/32"')
-    const compound = '{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}'
-    expect(ruleCriteria(rule(2, 'inbound-9', compound, 'fastest'))).toBe(compound)
-    expect(criteriaLabel('{"masks":{"rule_source_group":"ads"}}')).toBe('{"masks":{"rule_source_group":"ads"}}')
-    expect(criteriaLabel('{"masks": broken')).toBe('{"masks": broken')
-    expect(criteriaLabel('match all')).toBe('match all')
-    expect(matchesRule(rule(3, 'r', '{"masks":["github.com"]}', 'proxy'), 'github')).toBe(true)
+  it('names a payload by its listener and criteria, as a filter shows it', () => {
+    expect(payloadLabel('hy2 (root/tls/a.com): {"masks":["a.com","b.com"]}')).toBe('hy2: a.com, b.com')
+    expect(payloadLabel('odd payload')).toBe('odd payload')
   })
 
   it('classifies targets', () => {
@@ -48,7 +41,10 @@ describe('rules', () => {
 
   it('searches criteria and target', () => {
     expect(rules.filter((r) => matchesRule(r, 'OPENAI')).map((r) => r.index)).toEqual([0])
+    // By shoes' name for a target and by the page's.
     expect(rules.filter((r) => matchesRule(r, 'reject')).map((r) => r.index)).toEqual([1])
+    expect(rules.filter((r) => matchesRule(r, 'blocked')).map((r) => r.index)).toEqual([1])
+    expect(rules.filter((r) => matchesRule(r, 'everything')).map((r) => r.index)).toEqual([2])
   })
 })
 

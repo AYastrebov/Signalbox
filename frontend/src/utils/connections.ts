@@ -1,6 +1,6 @@
 import type { Connection } from '../types/api'
 import { t } from '../i18n'
-import { criteriaLabel } from './rules'
+import { payloadCriteria } from './rules'
 
 /** `host:port`, else `destinationIP:port` (bracketed for IPv6). */
 export function destinationLabel(c: Connection): string {
@@ -27,16 +27,9 @@ export function groupsOf(c: Connection): string[] {
   return c.chains.slice(1).reverse()
 }
 
-/**
- * The matched rule's criteria. shoes prefixes `rulePayload` with
- * `<inbound> (<scope>): `; the listener is already its own column. Masks
- * are unwrapped as on the Rules page (`criteriaLabel`).
- */
+/** The matched rule's criteria, in words; the listener is already its own column. */
 export function ruleLabel(c: Connection): string {
-  const payload = c.rulePayload
-  if (!payload) return c.rule || t('connections.route.unmatched')
-  const m = /^.+? \([^)]*\): (.*)$/s.exec(payload)
-  return criteriaLabel(m ? m[1] : payload)
+  return c.rulePayload ? payloadCriteria(c.rulePayload) : c.rule || t('connections.route.unmatched')
 }
 
 /** Breadcrumb parts in display order: rule → groups… → exit. */

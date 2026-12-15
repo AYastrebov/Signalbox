@@ -36,7 +36,7 @@ const { t } = useI18n()
         <tr v-for="r in rules" :key="r.index">
           <td class="c-idx mono">{{ r.index }}</td>
           <td class="c-criteria">
-            <span class="criteria mono">{{ ruleCriteria(r) }}</span>
+            <span class="criteria mono" :title="r.payload">{{ ruleCriteria(r) }}</span>
             <span v-if="r.shoes?.scope && r.shoes.scope !== 'root'" class="tag">{{ t('rules.section.scope', { scope: r.shoes.scope }) }}</span>
             <span v-if="r.shoes?.inherited" class="tag">{{ t('rules.section.inherited') }}</span>
           </td>

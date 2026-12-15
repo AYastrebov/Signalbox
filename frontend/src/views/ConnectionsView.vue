@@ -10,8 +10,10 @@ import { useConnectionFilter } from '../composables/useConnectionFilter'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useNow } from '../composables/useNow'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
+import { useExitNames } from '../composables/useExitNames'
 import { useSettingsStore } from '../stores/settings'
 import { formatNumber, formatRate } from '../utils/format'
+import { throughDirect } from '../utils/direct-routes'
 import { useI18n } from 'vue-i18n'
 import ConnectionsToolbar from '../components/connections/ConnectionsToolbar.vue'
 import ConnectionsTable from '../components/connections/ConnectionsTable.vue'
@@ -36,12 +38,15 @@ const paused = shallowRef(false)
 const frozen = shallowRef<{ list: Connection[]; rates: Map<string, Rate> } | null>(null)
 const pendingUpdates = shallowRef(0)
 
-const shownList = computed(() => (paused.value && frozen.value ? frozen.value.list : live.value))
+const shown = computed(() => (paused.value && frozen.value ? frozen.value.list : live.value))
 const shownRates = computed(() => (paused.value && frozen.value ? frozen.value.rates : rates.value))
 // Kept across frames: closing the last post-reload connection mustn't
 // un-mark the older ones.
 const newestGeneration = useLatestGeneration(frame)
 const latestGeneration = computed(() => newestGeneration.value ?? 0)
+// Everything but the drawer's raw JSON shows a listener's default route as DIRECT.
+const { defaults } = useExitNames(newestGeneration, status)
+const shownList = computed(() => throughDirect(shown.value, defaults.value))
 
 const { filter, filtered, facets, active, update, toggleSort, clear } = useConnectionFilter(shownList, shownRates)
 
@@ -105,11 +110,13 @@ watch(
       selectedSnapshot.value = null
       return
     }
-    const current = live.value.find((c) => c.id === id) ?? shownList.value.find((c) => c.id === id)
+    const current = live.value.find((c) => c.id === id) ?? shown.value.find((c) => c.id === id)
     if (current) selectedSnapshot.value = current
   },
   { immediate: true },
 )
+
+const selected = computed(() => (selectedSnapshot.value ? throughDirect([selectedSnapshot.value], defaults.value)[0] : null))
 
 function select(id: string) {
   closeError.value = null
@@ -184,12 +191,13 @@ const subtitle = computed(() => {
     />
 
     <ConnectionDrawer
-      v-if="selectedSnapshot"
-      :connection="selectedSnapshot"
-      :gone="!liveIds.has(selectedSnapshot.id)"
-      :closing="closing.has(selectedSnapshot.id)"
+      v-if="selected && selectedSnapshot"
+      :connection="selected"
+      :raw="selectedSnapshot"
+      :gone="!liveIds.has(selected.id)"
+      :closing="closing.has(selected.id)"
       :close-error="closeError"
-      :rate="rates.get(selectedSnapshot.id)"
+      :rate="rates.get(selected.id)"
       :latest-generation="latestGeneration"
       :now="now"
       @dismiss="dismiss"

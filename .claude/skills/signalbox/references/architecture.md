@@ -43,7 +43,7 @@ frontend/src/
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
 │   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
-│   ├── useRelays.ts                 Relay nodes from /proxies (a group's chain members) for the route flow, loaded the same way
+│   ├── useExitNames.ts              From /proxies, loaded the same way: Relay nodes (a group's chain members) and the names of listeners' default routes
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
@@ -120,7 +120,9 @@ frontend/src/
 │   ├── trafficStats.ts              peak / average / now over the traffic window
 │   ├── proxyLoad.ts                 live load per proxy, per group member, per rule (from /connections)
 │   ├── delay.ts                     delayState(): manual result or last sample → ok/timeout/failed/unprobed
-│   └── rules.ts                     sections per listener, rule criteria, target kind, search
+│   ├── direct-routes.ts             a listener's default route (`client-<entry>-<n>`) read as DIRECT, and exitLabel(): DIRECT → This server
+│   ├── rule-criteria.ts             criteriaLabel(): shoes' rule expression in words
+│   └── rules.ts                     sections per listener, payload labels, target kind, search
 │
 ├── components/
 │   ├── common/
@@ -141,7 +143,7 @@ frontend/src/
 │   │   └── DelayBadge.vue, DelaySparkline.vue, ProtocolBadge.vue
 │   ├── rules/
 │   │   ├── RulesSection.vue         one listener's rules: #, criteria, target, live hits
-│   │   └── RuleTargetChip.vue       kind in text (group/exit/direct/blocked), links to /proxies#proxy-<name>
+│   │   └── RuleTargetChip.vue       a group or exit with its kind, linked to /proxies#proxy-<name>; This server or Blocked
 │   ├── logs/
 │   │   ├── LogsToolbar.vue          level segments, search, Pause / Wrap / Clear
 │   │   ├── LogList.vue              follow-tail over VirtualList (28 px rows); wrapped rows in normal flow; Jump to latest (N new)

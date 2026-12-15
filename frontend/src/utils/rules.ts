@@ -1,6 +1,8 @@
 import type { Proxy, Rule } from '../types/api'
 import { isGroup } from '../types/api'
 import { t } from '../i18n'
+import { exitLabel } from './direct-routes'
+import { criteriaLabel } from './rule-criteria'
 
 export type TargetKind = 'group' | 'exit' | 'direct' | 'reject'
 
@@ -11,32 +13,25 @@ export function targetKind(target: string, proxies: Record<string, Proxy> | null
   return p && isGroup(p) ? 'group' : 'exit'
 }
 
-/**
- * Criteria as shown: shoes 0.3.7 prints the expression as JSON with address
- * leaves wrapped (`{"masks":["a.com","10.0.0.0/8"]}`, control/catalog.rs:359-377),
- * so a rule that is only masks shows its masks, `["a.com","10.0.0.0/8"]`.
- * Anything else (`all`, `any`, `not`, `network`…, "match all") stays as printed.
- */
-export function criteriaLabel(criteria: string): string {
-  if (!criteria.startsWith('{"masks":')) return criteria
-  try {
-    const v: unknown = JSON.parse(criteria)
-    if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1) {
-      const m = (v as { masks: unknown }).masks
-      if (typeof m === 'string' || (Array.isArray(m) && m.every((x) => typeof x === 'string'))) return JSON.stringify(m)
-    }
-  } catch {
-    // Not JSON after all: show it as printed.
-  }
-  return criteria
+/** A rule's payload in two: the listener it's on, and its criteria as shoes prints them. */
+function splitPayload(payload: string): { inbound: string; criteria: string } {
+  const m = /^(.+?) \([^)]*\): (.*)$/s.exec(payload)
+  return m ? { inbound: m[1], criteria: m[2] } : { inbound: '', criteria: payload }
 }
 
-/** The rule's criteria: `payload` minus its `"<inbound> (<scope>): "` prefix, masks unwrapped (`criteriaLabel`). */
+/** The criteria in a payload (`<inbound> (<scope>): <criteria>`), in words. */
+export const payloadCriteria = (payload: string) => criteriaLabel(splitPayload(payload).criteria)
+
+/** A payload as one line: `<inbound>: <criteria>`, in words. */
+export function payloadLabel(payload: string): string {
+  const { inbound } = splitPayload(payload)
+  return inbound ? `${inbound}: ${payloadCriteria(payload)}` : payloadCriteria(payload)
+}
+
+/** The rule's criteria in words, its payload's prefix read from the rule itself. */
 export function ruleCriteria(rule: Rule): string {
   const prefix = `${rule.shoes?.inbound} (${rule.shoes?.scope}): `
-  if (rule.shoes && rule.payload.startsWith(prefix)) return criteriaLabel(rule.payload.slice(prefix.length))
-  const m = /^.+? \([^)]*\): (.*)$/s.exec(rule.payload)
-  return criteriaLabel(m ? m[1] : rule.payload)
+  return rule.shoes && rule.payload.startsWith(prefix) ? criteriaLabel(rule.payload.slice(prefix.length)) : payloadCriteria(rule.payload)
 }
 
 export interface RuleSection {
@@ -56,8 +51,8 @@ export function sectionsByListener(rules: readonly Rule[]): RuleSection[] {
   return [...out].map(([inbound, list]) => ({ inbound, rules: list }))
 }
 
+/** Whether a search finds the rule: by what the page shows, or by what shoes calls it. */
 export function matchesRule(rule: Rule, needle: string): boolean {
-  if (!needle) return true
   const n = needle.toLowerCase()
-  return ruleCriteria(rule).toLowerCase().includes(n) || rule.proxy.toLowerCase().includes(n)
+  return [ruleCriteria(rule), exitLabel(rule.proxy), rule.proxy].some((s) => s.toLowerCase().includes(n))
 }

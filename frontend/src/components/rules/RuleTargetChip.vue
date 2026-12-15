@@ -2,18 +2,18 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TargetKind } from '../../utils/rules'
+import { exitLabel } from '../../utils/direct-routes'
 
-// Kind is spelled out in text, so colour is never the only signal; REJECT is
-// also hatched.
+// What the target is stands in text, so colour is never the only signal: a group or an exit by its
+// kind, shoes' two built-in ones by what they do. Blocked is also hatched.
 const props = defineProps<{ target: string; kind: TargetKind }>()
 const { t } = useI18n()
-const kindLabel = computed(() => t(`rules.target.kind.${props.kind}`))
-const linkable = computed(() => props.kind === 'group' || props.kind === 'exit')
+const kindLabel = computed(() => (props.kind === 'group' || props.kind === 'exit' ? t(`rules.target.kind.${props.kind}`) : null))
 </script>
 
 <template>
   <RouterLink
-    v-if="linkable"
+    v-if="kindLabel"
     :to="{ name: 'proxies', hash: `#proxy-${encodeURIComponent(target)}` }"
     class="chip touch-target"
     :class="kind"
@@ -22,9 +22,8 @@ const linkable = computed(() => props.kind === 'group' || props.kind === 'exit')
     <span class="kind">{{ kindLabel }}</span>
     <span class="target">{{ target }}</span>
   </RouterLink>
-  <span v-else class="chip" :class="kind">
-    <span class="kind">{{ kindLabel }}</span>
-    <span class="target">{{ target }}</span>
+  <span v-else class="chip" :class="kind" :title="target">
+    <span class="target">{{ exitLabel(target) }}</span>
   </span>
 </template>
 
@@ -78,8 +77,7 @@ a.chip:hover {
   background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--bg-elevated) 4px 8px);
 }
 
-.reject .target,
-.reject .kind {
+.reject .target {
   color: var(--danger);
 }
 </style>

@@ -111,16 +111,15 @@ function onKey(e: KeyboardEvent, id: string) {
             <span class="source mono muted-text" :title="t('connections.table.sourceTitle', { addr: sourceLabel(c) })">{{ t('connections.table.from', { addr: sourceLabel(c) }) }}</span>
           </div>
           <div role="cell" class="c-inbound">
-            <strong class="proto">{{ c.metadata.type }}</strong>
             <span class="inbound mono" :title="c.metadata.inboundName">{{ c.metadata.inboundName }}</span>
+            <span class="proto muted-text">{{ c.metadata.type }}</span>
           </div>
           <div role="cell" class="c-route"><RouteBreadcrumbs :connection="c" /></div>
           <div role="cell" class="c-num mono down">{{ rate(c, 'down') }}</div>
           <div role="cell" class="c-num mono up">{{ rate(c, 'up') }}</div>
           <div role="cell" class="c-total mono num">
-            <span class="down">{{ formatBytes(c.download, settings.byteUnits) }}</span>
-            <span class="muted-text"> / </span>
-            <span class="up">{{ formatBytes(c.upload, settings.byteUnits) }}</span>
+            <span class="down">↓ {{ formatBytes(c.download, settings.byteUnits) }}</span>
+            <span class="up">↑ {{ formatBytes(c.upload, settings.byteUnits) }}</span>
           </div>
           <div role="cell" class="c-age mono num muted-text">{{ formatSince(c.start, now, 'relative') }}</div>
         </div>
@@ -141,7 +140,7 @@ function onKey(e: KeyboardEvent, id: string) {
 }
 
 .ctable {
-  --cols: minmax(180px, 2.4fr) minmax(100px, 1fr) minmax(150px, 2fr) 84px 84px 140px 56px;
+  --cols: minmax(180px, 2.25fr) minmax(110px, 1fr) minmax(150px, 2.1fr) 84px 84px 96px 84px;
   min-width: 880px;
 }
 
@@ -277,22 +276,22 @@ function onKey(e: KeyboardEvent, id: string) {
   color: var(--text-muted);
 }
 
-.c-inbound {
+/* The name over its protocol, and down over up, so neither is cut at the column's width. */
+.c-inbound,
+.cbody .c-total {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.proto {
-  font-weight: 600;
-  font-size: 0.78rem;
-  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
 }
 
 .inbound {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-secondary);
+}
+
+.proto {
+  font-size: 0.7rem;
 }
 
 .c-num {
@@ -325,11 +324,12 @@ function onKey(e: KeyboardEvent, id: string) {
 @media (max-width: 1024px) {
   /* Totals move to the drawer. */
   .ctable {
-    --cols: minmax(150px, 2.2fr) minmax(90px, 1fr) minmax(130px, 1.8fr) 80px 80px 52px;
+    --cols: minmax(150px, 2fr) minmax(100px, 1fr) minmax(130px, 2fr) 80px 80px 84px;
     min-width: 660px;
   }
 
-  .c-total {
+  .chead .c-total,
+  .cbody .c-total {
     display: none;
   }
 }

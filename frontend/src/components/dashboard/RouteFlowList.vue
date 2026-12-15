@@ -5,7 +5,7 @@ import type { FlowGraph, FlowMetric, FlowNode } from '../../utils/flow'
 import { metricOf, rankNodes } from '../../utils/flow'
 import { useSettingsStore } from '../../stores/settings'
 import { formatNumber, formatRate } from '../../utils/format'
-import { flowLink, hopsText } from './flowLinks'
+import { flowLink, hopsText, shortName } from './flowLinks'
 
 // Below 768 px: the flow as three ranked lists with inline bars.
 const props = defineProps<{ graph: FlowGraph; metric: FlowMetric }>()
@@ -43,7 +43,7 @@ function width(n: FlowNode, max: number) {
         <li v-for="n in s.nodes" :key="n.id">
           <RouterLink :to="flowLink(n)" class="item" :class="{ idle: n.idle, reject: n.reject }">
             <span class="head">
-              <span class="name">{{ n.name }}</span>
+              <span class="name">{{ shortName(n) }}</span>
               <span v-if="n.protocol" class="protocol">{{ n.protocol }}</span>
               <span v-if="n.hops" class="protocol" data-test="hops">{{ hopsText(n.hops) }}</span>
               <span class="value">{{ value(n) }}</span>
