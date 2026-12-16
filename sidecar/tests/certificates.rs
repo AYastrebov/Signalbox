@@ -120,8 +120,40 @@ async fn certificates_say_until_when() {
     send(&c, get(CERTIFICATES).cookie(&t)).await;
     let v = until(&c, &t, |v| v["expired"] == 1).await;
     assert_eq!(v["worst"]["state"], "expired");
-    assert_eq!(v["worst"]["blocks"], true);
     assert!(rev > 0);
+    c.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_check_tells_of_a_certificate_that_is_out_of_date() {
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let key = write_certificate(&c, "old.pem", -1);
+    write_certificate(&c, "good.pem", 60);
+    let check = async |body: &str| {
+        let (st, v) = send(&c, post("/abc123/api/v1/entries/check", body).cookie(&t)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["ok"], true, "{v}");
+        v["certificates"].clone()
+    };
+    let old = check(&listener("one", 1443, "old.pem")).await;
+    assert_eq!(old[0]["state"], "expired");
+    assert_eq!(old[0]["names"], json!(["proxy.example.com"]));
+    assert_eq!(old[0]["listeners"][0]["name"], "one");
+    assert!(!old.to_string().contains(&key));
+    assert_eq!(check(&listener("one", 1443, "good.pem")).await, json!([]));
+
+    // Once it's there, only a change that touches it says so.
+    let rev = add(&c, &t, &listener("one", 1443, "old.pem"), 0).await;
+    assert!(rev > 0);
+    assert_eq!(check(&listener("two", 1444, "good.pem")).await, json!([]));
+
+    // And the YAML editor's check.
+    let yaml = "- address: 127.0.0.1:1445\n  protocol:\n    type: tls\n    default_tls_target: { cert: old.pem, key: old.pem, protocol: { type: socks } }\n";
+    let body = json!({ "custom_yaml": yaml }).to_string();
+    let (st, v) = send(&c, post("/abc123/api/v1/config/check", &body).cookie(&t)).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["certificates"].as_array().unwrap().len(), 1, "{v}");
     c.shutdown().await;
 }
 

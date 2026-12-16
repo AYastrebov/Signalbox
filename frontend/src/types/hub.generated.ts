@@ -75,8 +75,6 @@ export interface BulkResult {
 
 /** One certificate shoes serves, or keeps ready to. */
 export interface Certificate {
-  /** Outside its dates, shoes refuses every change and doesn't start. */
-  blocks: boolean
   entry: CertificateEntry | null
   failure: CertificateFailure | null
   issuer: string | null
@@ -135,6 +133,11 @@ export interface CertificateSummary {
 }
 
 export interface CheckResult {
+  /**
+   * The certificates the change is about that are outside their dates.
+   * shoes takes them, but nobody can connect by a listener that uses one.
+   */
+  certificates: Certificate[]
   impact: Impact | null
   ok: boolean
   problems: Problem[]
@@ -337,6 +340,26 @@ export interface ListenerUsage {
   id?: number
   name?: string
   traffic: Traffic
+}
+
+/** The levels a released shoes has messages of. */
+export type LogLevel = 'error' | 'warning' | 'info'
+
+export interface LogLevelChoice {
+  level: LogLevel
+}
+
+/** Where the level comes from. */
+export type LogLevelFrom = 'panel' | 'environment' | 'default'
+
+export interface LogLevelSetting {
+  from: LogLevelFrom
+  /**
+   * What shoes writes now, in its words, so `silent`, `debug` and `trace`
+   * are possible too. While it doesn't answer, what it starts with.
+   */
+  level: string
+  pending: LogLevel | null
 }
 
 export interface LoginBody {
@@ -730,7 +753,6 @@ export interface WireguardListener {
 
 /** The certificate to worry about first. */
 export interface WorstCertificate {
-  blocks: boolean
   kind: CertificateKind
   /** The first name it is for, else its entry's name or its file. */
   name: string | null

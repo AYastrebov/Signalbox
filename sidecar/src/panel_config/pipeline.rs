@@ -380,6 +380,11 @@ impl Pipeline {
         self.inner.runs_done.subscribe()
     }
 
+    /// Where relative paths in the config start.
+    pub fn config_dir(&self) -> &Path {
+        &self.inner.deps.config_dir
+    }
+
     pub fn users_apply(&self) -> UsersApply {
         let sync = lock(&self.inner.users);
         match (&sync.error, sync.waiting) {
@@ -1075,6 +1080,7 @@ impl Inner {
                     ok: false,
                     problems,
                     impact: None,
+                    certificates: Vec::new(),
                 });
             }
         };
@@ -1094,6 +1100,7 @@ impl Inner {
                 ok: false,
                 problems: clashes,
                 impact: None,
+                certificates: Vec::new(),
             });
         }
         let rows = full;
@@ -1109,6 +1116,7 @@ impl Inner {
                     ok: false,
                     problems: vec![problem],
                     impact: None,
+                    certificates: Vec::new(),
                 });
             }
         };
@@ -1129,6 +1137,7 @@ impl Inner {
             ok: true,
             problems: Vec::new(),
             impact: Some(impact),
+            certificates: Vec::new(),
         })
     }
 

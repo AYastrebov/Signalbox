@@ -833,10 +833,21 @@ impl HubMcp {
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
         });
+        let out_of_date: String = res
+            .certificates
+            .iter()
+            .map(|c| {
+                let name = c.names.first().or(c.path.as_ref());
+                format!(
+                    " The certificate for {} isn't valid now: nobody can connect by a listener that uses it.",
+                    name.map_or("a listener", String::as_str)
+                )
+            })
+            .collect();
         Ok(Json(CheckOut {
             summary: if res.ok {
                 format!(
-                    "shoes accepts it; applying it would {}.",
+                    "shoes accepts it; applying it would {}.{out_of_date}",
                     match impact.as_deref() {
                         Some("restart") => "restart shoes, dropping its connections",
                         Some("reload") => "reload shoes",

@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::apply_response::{
     Audit, BODY_LIMIT, applied, bad_request, finish, if_match, invalid, json_body, no_store,
-    scrub_check, scrub_revision, scrub_summary,
+    scrub_revision, scrub_summary,
 };
 use super::openapi::{ErrorBody, InvalidBody, StaleBody};
 use super::{AppState, Reads, ReadsSecrets, Writes};
@@ -19,7 +19,7 @@ use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
 use crate::panel_config::{ApplyResult, CheckResult, ConfigView, Revision, RevisionSummary};
 use crate::service::config as service_config;
-use crate::service::reads;
+use crate::service::{entries, reads};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -94,8 +94,7 @@ async fn check(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     validate_custom(&body.custom_yaml).map_err(invalid)?;
-    let mut result = state.pipeline.check(&body.custom_yaml, None).await?;
-    scrub_check(&mut result, &state.config.controller_secret);
+    let result = entries::check_custom(state.hub(), &body.custom_yaml).await?;
     Ok(no_store(Json(result).into_response()))
 }
 

@@ -1,5 +1,8 @@
 //! `/api/v1/settings/mcp` (spec 30): the MCP server's switch, from a signed-in
 //! session only. Audited `mcp_enabled` / `mcp_disabled`.
+//!
+//! `/api/v1/settings/log-level` (spec 36): how much shoes logs. Audited
+//! `log_level`, with the level.
 
 use axum::Json;
 use axum::extract::State;
@@ -12,12 +15,15 @@ use utoipa_axum::routes;
 
 use super::apply_response::{json_body, no_store};
 use super::openapi::ErrorBody;
-use super::{AppState, Session};
+use super::{AppState, Reads, Session, Writes};
 use crate::error::ApiError;
-use crate::{accounts, settings};
+use crate::log_level::{LogLevel, LogLevelSetting};
+use crate::{accounts, log_level, settings};
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_mcp, put_mcp))
+    OpenApiRouter::new()
+        .routes(routes!(get_mcp, put_mcp))
+        .routes(routes!(get_log_level, put_log_level))
 }
 
 /// The MCP server's switch, and where it answers.
@@ -88,4 +94,57 @@ async fn put_mcp(
     )
     .await?;
     Ok(no_store(Json(current(&state).await?).into_response()))
+}
+
+#[derive(Deserialize, ToSchema)]
+struct LogLevelChoice {
+    level: LogLevel,
+}
+
+#[utoipa::path(
+    get,
+    path = "/settings/log-level",
+    tag = "status",
+    responses(
+        (status = 200, description = "How much shoes logs, and where that comes from", body = LogLevelSetting),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
+async fn get_log_level(_a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
+    let setting = log_level::current(&state.db, &state.controller()).await?;
+    Ok(no_store(Json(setting).into_response()))
+}
+
+#[utoipa::path(
+    put,
+    path = "/settings/log-level",
+    tag = "status",
+    request_body = LogLevelChoice,
+    responses(
+        (status = 200, description = "Changed at once, without ending a connection, unless `pending` says it waits for shoes' next start", body = LogLevelSetting),
+        (status = 400, description = "Not a level a released shoes has messages of", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody),
+        (status = 403, description = "The token's scope doesn't allow it, or a cross-origin request", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["admin"]))
+)]
+async fn put_log_level(
+    actor: Writes,
+    State(state): State<AppState>,
+    body: Result<Json<LogLevelChoice>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let LogLevelChoice { level } = json_body(body)?;
+    let controller = state.controller();
+    log_level::set(&state.db, &state.supervisor, &controller, level).await?;
+    accounts::audit(
+        &state.db,
+        &actor.audit_name(),
+        "log_level",
+        level.name(),
+        accounts::now_secs(),
+    )
+    .await?;
+    let setting = log_level::current(&state.db, &controller).await?;
+    Ok(no_store(Json(setting).into_response()))
 }

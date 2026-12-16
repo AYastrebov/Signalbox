@@ -61,7 +61,8 @@ async fn status_reports_supervisor_state() {
             "user-paths",
             "api-tokens",
             "mcp",
-            "certificate-status"
+            "certificate-status",
+            "log-level",
         ])
     );
     for dir in ["config", "data"] {

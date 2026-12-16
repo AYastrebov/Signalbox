@@ -24,7 +24,7 @@ pub(super) fn no_store(mut res: Response) -> Response {
     res
 }
 
-pub(super) use crate::service::apply::{Audit, scrub_check, scrub_revision, scrub_summary};
+pub(super) use crate::service::apply::{Audit, scrub_revision, scrub_summary};
 
 pub(super) fn bad_request(e: impl std::fmt::Display) -> ApiError {
     ApiError::BadRequest(format!("Invalid request: {e}"))

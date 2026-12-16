@@ -10,6 +10,7 @@ pub mod error;
 pub mod generate;
 pub mod http;
 pub mod init;
+pub mod log_level;
 pub mod panel_config;
 pub mod sandbox;
 pub mod secrets;

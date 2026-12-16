@@ -18,6 +18,8 @@ use tokio::process::Command;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
+use crate::log_level::{LogLevel, rust_log};
+
 const RING_CAPACITY: usize = 200;
 const EVENT_CAPACITY: usize = 64;
 /// The longest output line kept; the rest of a longer line is dropped.
@@ -246,6 +248,8 @@ struct Shared {
     /// Latest stderr line of the current run. shoes logs everything (INFO
     /// included) to stderr, so this only becomes `last_error` on exit.
     last_stderr: Mutex<Option<String>>,
+    /// What the next child gets as `RUST_LOG`; `None`: what the hub has.
+    log_level: Mutex<Option<LogLevel>>,
     /// See [`Supervisor::failed_renewals`].
     failed_renewals: Mutex<BTreeMap<String, FailedRenewal>>,
     stop: watch::Sender<bool>,
@@ -276,6 +280,7 @@ impl Shared {
             }),
             lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
             last_stderr: Mutex::new(None),
+            log_level: Mutex::new(None),
             failed_renewals: Mutex::default(),
             stop: watch::channel(false).0,
             done: watch::channel(false).0,
@@ -336,8 +341,14 @@ impl Supervisor {
     /// Runs `bin args` in `cwd`. The hub passes its config dir, where
     /// `shoes check` also runs, so a relative path in the config (a PEM
     /// `path`, `cache_file_path`) means the same file to both.
-    pub fn start(bin: PathBuf, args: Vec<OsString>, cwd: PathBuf) -> Supervisor {
-        Self::start_with_timing(bin, args, cwd, SupervisorTiming::production())
+    /// `log_level` is the one chosen in the panel, if any.
+    pub fn start(
+        bin: PathBuf,
+        args: Vec<OsString>,
+        cwd: PathBuf,
+        log_level: Option<LogLevel>,
+    ) -> Supervisor {
+        Self::start_as(bin, args, cwd, log_level, SupervisorTiming::production())
     }
 
     pub fn start_with_timing(
@@ -346,7 +357,18 @@ impl Supervisor {
         cwd: PathBuf,
         timing: SupervisorTiming,
     ) -> Supervisor {
+        Self::start_as(bin, args, cwd, None, timing)
+    }
+
+    fn start_as(
+        bin: PathBuf,
+        args: Vec<OsString>,
+        cwd: PathBuf,
+        log_level: Option<LogLevel>,
+        timing: SupervisorTiming,
+    ) -> Supervisor {
         let shared = Arc::new(Shared::new());
+        *shared.log_level.lock().unwrap() = log_level;
         tokio::spawn(run_loop(shared.clone(), bin, args, cwd, timing));
         Supervisor {
             _stop_on_drop: Arc::new(StopOnDrop(shared.clone())),
@@ -357,6 +379,16 @@ impl Supervisor {
 
     pub fn status(&self) -> ShoesStatus {
         self.shared.status.lock().unwrap().clone()
+    }
+
+    /// The level every child from now on starts with. The running one isn't
+    /// told (see `log_level.rs`).
+    pub fn set_log_level(&self, level: LogLevel) {
+        *self.shared.log_level.lock().unwrap() = Some(level);
+    }
+
+    pub fn log_level(&self) -> Option<LogLevel> {
+        *self.shared.log_level.lock().unwrap()
     }
 
     pub fn recent_lines(&self) -> Vec<String> {
@@ -776,7 +808,12 @@ async fn run_once(
     stop: &mut watch::Receiver<bool>,
     timing: SupervisorTiming,
 ) -> std::io::Result<RunEnd> {
-    let mut child = Command::new(bin)
+    let mut command = Command::new(bin);
+    if let Some(level) = *shared.log_level.lock().unwrap() {
+        let inherited = std::env::var("RUST_LOG").ok();
+        command.env("RUST_LOG", rust_log(level, inherited.as_deref()));
+    }
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())

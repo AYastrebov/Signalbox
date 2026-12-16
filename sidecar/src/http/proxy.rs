@@ -498,13 +498,19 @@ pub struct Controller {
 }
 
 impl Controller {
-    async fn send(&self, method: Method, path: &str) -> Result<Response<Incoming>, ApiError> {
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Body,
+    ) -> Result<Response<Incoming>, ApiError> {
         let req = axum::http::Request::builder()
             .method(method)
             .uri(format!("http://{}{path}", self.addr))
             .header(header::ACCEPT, "application/json")
+            .header(header::CONTENT_TYPE, "application/json")
             .header(header::AUTHORIZATION, bearer(&self.secret)?)
-            .body(Body::empty())
+            .body(body)
             .map_err(|e| ApiError::Internal(e.into()))?;
         let sent = self.http.client.request(req);
         let res = match tokio::time::timeout(self.http.response_timeout, sent).await {
@@ -523,7 +529,7 @@ impl Controller {
 
     /// `GET <path>`, as JSON.
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
-        let res = self.send(Method::GET, path).await?;
+        let res = self.send(Method::GET, path, Body::empty()).await?;
         let body = Limited::new(res.into_body(), CONTROLLER_JSON_LIMIT);
         let bytes = tokio::time::timeout(self.http.response_timeout, body.collect())
             .await
@@ -537,7 +543,16 @@ impl Controller {
 
     /// `DELETE <path>`.
     pub async fn delete(&self, path: &str) -> Result<(), ApiError> {
-        self.send(Method::DELETE, path).await.map(drop)
+        self.send(Method::DELETE, path, Body::empty())
+            .await
+            .map(drop)
+    }
+
+    /// `PATCH <path>` with JSON.
+    pub async fn patch(&self, path: &str, body: &serde_json::Value) -> Result<(), ApiError> {
+        self.send(Method::PATCH, path, Body::from(body.to_string()))
+            .await
+            .map(drop)
     }
 }
 

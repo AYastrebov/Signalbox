@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::apply::{Audit, record, scrub, scrub_check};
 use super::{Error, Hub};
+use crate::certificates;
 use crate::panel_config::adopt::{append_item, take_item};
 use crate::panel_config::managed::{ManagedEntry, UserPorts, entry_kind, kind_noun, yaml_items};
 use crate::panel_config::names::own_names;
@@ -118,30 +119,44 @@ fn scrub_value(v: &mut Value, secret: &str) {
 /// (its controller secret redacted).
 pub async fn list(hub: Hub<'_>) -> anyhow::Result<EntryList> {
     let view = hub.pipeline.view().await?;
-    let mut rows = Vec::new();
     let access = users::access(hub.db).await?;
-    for (i, row) in view.managed.into_iter().enumerate() {
-        let users = access.running_on(&row);
+    let users: Vec<_> = view.managed.iter().map(|r| access.running_on(r)).collect();
+    let mut rows = rows_of(view.managed, &view.custom_yaml);
+    for (row, users) in rows.iter_mut().zip(users) {
+        row.users = users;
+    }
+    rows.extend(main_rows(hub, &view.main_yaml));
+    Ok(EntryList {
+        live: view.live.map(|l| l.id),
+        rows,
+    })
+}
+
+/// The panel's rows, then the YAML editor's.
+fn rows_of(managed: Vec<ManagedEntry>, custom: &str) -> Vec<EntryRow> {
+    let managed = managed.into_iter().enumerate().map(|(i, row)| {
         let mut r = EntryRow::new(Source::Panel, i, row.entry);
         r.id = Some(row.id);
         r.enabled = Some(row.enabled);
         r.note = Some(row.note);
         r.user_ports = row.user_ports;
-        r.users = users;
-        rows.push(r);
+        r
+    });
+    let custom = yaml_items(custom).into_iter().enumerate();
+    managed
+        .chain(custom.map(|(i, entry)| EntryRow::new(Source::Custom, i, entry)))
+        .collect()
+}
+
+/// `main.yaml`'s, from the view's text, which is redacted already.
+fn main_rows(hub: Hub<'_>, main: &str) -> Vec<EntryRow> {
+    let mut entries = yaml_items(main);
+    for entry in &mut entries {
+        scrub_value(entry, hub.controller_secret);
     }
-    for (i, entry) in yaml_items(&view.custom_yaml).into_iter().enumerate() {
-        rows.push(EntryRow::new(Source::Custom, i, entry));
-    }
-    // `view.main_yaml` is already redacted.
-    for (i, mut entry) in yaml_items(&view.main_yaml).into_iter().enumerate() {
-        scrub_value(&mut entry, hub.controller_secret);
-        rows.push(EntryRow::new(Source::Main, i, entry));
-    }
-    Ok(EntryList {
-        live: view.live.map(|l| l.id),
-        rows,
-    })
+    let rows = entries.into_iter().enumerate();
+    rows.map(|(i, entry)| EntryRow::new(Source::Main, i, entry))
+        .collect()
 }
 
 fn unprocessable(message: impl Into<String>) -> Error {
@@ -288,8 +303,30 @@ pub async fn check(
             entry,
         }),
     }
-    let mut result = hub.pipeline.check(&live.custom, Some(rows)).await?;
+    check_state(hub, &live.custom, rows).await
+}
+
+/// The YAML editor's text, beside the live rows.
+pub async fn check_custom(hub: Hub<'_>, custom: &str) -> Result<CheckResult, Error> {
+    let rows = read_live(hub).await?.rows;
+    check_state(hub, custom, rows).await
+}
+
+async fn check_state(
+    hub: Hub<'_>,
+    custom: &str,
+    rows: Vec<ManagedEntry>,
+) -> Result<CheckResult, Error> {
+    let mut result = hub.pipeline.check(custom, Some(rows.clone())).await?;
     scrub_check(&mut result, hub.controller_secret);
+    if result.ok {
+        let live = hub.pipeline.view().await?;
+        let before = rows_of(live.managed, &live.custom_yaml);
+        let mut after = rows_of(rows, custom);
+        after.extend(main_rows(hub, &live.main_yaml));
+        let dir = hub.pipeline.config_dir();
+        result.certificates = certificates::out_of_date(&before, &after, dir).await?;
+    }
     Ok(result)
 }
 

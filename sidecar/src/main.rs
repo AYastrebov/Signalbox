@@ -129,6 +129,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     // which then stops shoes, instead of killing the hub and orphaning it.
     let shutdown = http::shutdown_signals()?;
     shoes_admin::users::reuse_slots(&db).await?;
+    let log_level = shoes_admin::settings::log_level(&db).await?;
     let supervisor = Supervisor::start(
         config.shoes_bin.clone(),
         vec![
@@ -137,6 +138,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             config.config_dir.join("panel.shoes.yaml").into_os_string(),
         ],
         config.config_dir.clone(),
+        log_level,
     );
     let pipeline = match shoes_admin::panel_config::pipeline::Pipeline::start(
         shoes_admin::panel_config::pipeline::PipelineDeps {
@@ -189,6 +191,10 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         state.pipeline.doors(),
         state.controller(),
         Default::default(),
+    ));
+    tokio::spawn(shoes_admin::log_level::keep(
+        supervisor.clone(),
+        state.controller(),
     ));
     let meter = Meter::new(
         state.db.clone(),
