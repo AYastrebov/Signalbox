@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import type { CertificateSummary, ConfigStatus, ShoesStatus } from '../types/hub'
+import type { CertificateSummary, ConfigStatus, LastExit, ShoesStatus } from '../types/hub'
 
 // Hub mode: what the last `/status` said about the server itself, for the lines above every page
 // (`components/common/HubHealth.vue`). `fetchHubStatus` notes each reply here, whoever asked;
@@ -12,14 +12,44 @@ export const fileDrifted = shallowRef(false)
 
 /**
  * `down`: shoes exited by itself and hasn't come back (it may be starting again right now).
- * `restarted`: it did that and runs again; the hub forgets after a minute without another exit.
+ * `restarted`: it did that and runs again, from a hub older than `last_exit`, which forgets
+ * after a minute without another exit.
  * A restart the hub was asked for counts no failed run, so it's neither.
  */
 export const shoesTrouble = computed<'down' | 'restarted' | null>(() => {
   const s = shoes.value
   if (!s?.restarts) return null
-  return s.state === 'ready' ? 'restarted' : 'down'
+  if (s.state !== 'ready') return 'down'
+  return s.last_exit === undefined ? 'restarted' : null
 })
+
+const DISMISSED_KEY = 'shoes-panel:dismissed-stop'
+function readDismissed(): number {
+  try {
+    return Number(localStorage.getItem(DISMISSED_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+/** When the stop was that this browser has seen enough of. */
+const dismissedStop = shallowRef(readDismissed())
+
+/** How shoes last stopped by itself, for a day after, while it runs and until that's dismissed. */
+export const lastStop = computed<LastExit | null>(() => {
+  const s = shoes.value
+  if (!s?.last_exit || s.state === 'exited' || shoesTrouble.value === 'down') return null
+  return s.last_exit.last_day > 0 && s.last_exit.at > dismissedStop.value ? s.last_exit : null
+})
+
+/** Until shoes stops by itself again. */
+export function dismissStop(): void {
+  dismissedStop.value = shoes.value?.last_exit?.at ?? dismissedStop.value
+  try {
+    localStorage.setItem(DISMISSED_KEY, String(dismissedStop.value))
+  } catch {
+    // Private mode: it stays away for this visit.
+  }
+}
 
 /** shoes' last words before it exited, when it's down. */
 export const shoesError = computed(() => (shoesTrouble.value === 'down' ? (shoes.value?.last_error ?? null) : null))

@@ -4,8 +4,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { certificateTrouble, fileDrifted, shoesError, shoesTrouble } from '../../lib/hub-health'
+import { certificateTrouble, dismissStop, fileDrifted, lastStop, shoesError, shoesTrouble } from '../../lib/hub-health'
 import { useSessionStore } from '../../stores/session'
+import { formatMoment } from '../../utils/format'
 import { daysUntil } from '../certificates/validity'
 
 const { t } = useI18n()
@@ -16,14 +17,15 @@ const onConfig = computed(() => route.name === 'config')
 const toConfig = computed(() => !onConfig.value && session.features.includes('config-apply'))
 
 interface Line {
-  key: 'down' | 'restarted' | 'drift' | 'certificate'
+  key: 'down' | 'restarted' | 'stopped' | 'drift' | 'certificate'
   tone: 'danger' | 'warning'
   link: boolean
   /** Where the link goes, when that isn't Config. */
-  to?: string
+  to?: 'certificates' | 'logs'
   title: string
   hint: string
 }
+const OPEN = { config: 'common.health.config', certificates: 'common.health.certificate.open', logs: 'common.health.logs' } as const
 const lines = computed<Line[]>(() => {
   const out: Line[] = []
   // The Config page has its own banner for this, with the two ways out.
@@ -32,6 +34,7 @@ const lines = computed<Line[]>(() => {
   // One way to the Config page is enough: with both, the changed file has to be settled first.
   if (shoesTrouble.value) out.push(said(shoesTrouble.value, down ? 'danger' : 'warning', down && !drift && toConfig.value))
   if (certificate.value?.tone === 'danger') out.push(certificate.value)
+  if (stopped.value) out.push(stopped.value)
   if (drift) out.push(said('drift', 'warning', toConfig.value))
   if (certificate.value?.tone === 'warning') out.push(certificate.value)
   return out
@@ -39,6 +42,30 @@ const lines = computed<Line[]>(() => {
 
 function said(key: 'down' | 'restarted' | 'drift', tone: Line['tone'], link: boolean): Line {
   return { key, tone, link, title: t(`common.health.${key}.title`), hint: t(`common.health.${key}.hint`) }
+}
+
+/** The last stop nobody asked for, for a day (spec 36). */
+const stopped = computed<Line | null>(() => {
+  const s = lastStop.value
+  if (!s) return null
+  const why = s.signal === 9 ? 'killed' : s.signal ? 'signal' : s.code ? 'code' : 'clean'
+  return {
+    key: 'stopped',
+    tone: 'warning',
+    link: route.name !== 'logs' && session.features.includes('recent-logs'),
+    to: 'logs',
+    title: t('common.health.stopped.title', { n: s.last_day, when: formatMoment(s.at) }, s.last_day),
+    hint: `${t(`common.health.stopped.${why}`, { code: s.code, signal: s.signal })} ${t('common.health.stopped.dropped')}`,
+  }
+})
+
+/** Its button goes with the line, so focus moves to the page's heading. */
+function dismiss() {
+  dismissStop()
+  const heading = document.querySelector<HTMLElement>('.page-title')
+  if (!heading) return
+  heading.tabIndex = -1
+  heading.focus()
 }
 
 /** The worst certificate, with how many more there are (spec 36). */
@@ -76,11 +103,15 @@ const certificate = computed<Line | null>(() => {
         <p v-if="line.key === 'down' && shoesError" class="health-error" aria-live="off" data-test="health-error">
           <span class="health-says">{{ t('common.health.says') }}</span> {{ shoesError }}
         </p>
+        <p v-if="line.key === 'stopped' && lastStop?.message" class="health-error" data-test="health-stopped-message">
+          <span class="health-says">{{ t('common.health.says') }}</span> {{ lastStop.message }}
+        </p>
         <p v-if="line.key === 'certificate' && certificateTrouble?.reason" class="health-error" aria-live="off" data-test="health-certificate-reason">
           <span class="health-says">{{ t('common.health.certificate.says') }}</span> {{ certificateTrouble.reason }}
         </p>
       </div>
-      <RouterLink v-if="line.link" class="ui-btn" :to="{ name: line.to ?? 'config' }" :data-test="`health-${line.key}-${line.to ?? 'config'}`">{{ t(line.to ? 'common.health.certificate.open' : 'common.health.config') }}</RouterLink>
+      <RouterLink v-if="line.link" class="ui-btn" :to="{ name: line.to ?? 'config' }" :data-test="`health-${line.key}-${line.to ?? 'config'}`">{{ t(OPEN[line.to ?? 'config']) }}</RouterLink>
+      <button v-if="line.key === 'stopped'" type="button" class="ui-btn ui-btn--ghost" data-test="health-dismiss" @click="dismiss">{{ t('common.health.dismiss') }}</button>
     </div>
   </div>
 </template>

@@ -32,6 +32,11 @@ export type CertificateSummary = Hub.CertificateSummary
 /** How much shoes logs (spec 36). */
 export type LogLevel = Hub.LogLevel
 export type LogLevelSetting = Hub.LogLevelSetting
+/** What shoes wrote before the Logs page opened. */
+export type RecentLine = Hub.RecentLine
+export type RecentLogs = Hub.RecentLogs
+/** How shoes last stopped by itself. */
+export type LastExit = Hub.LastExit
 
 /** A form-managed row (sidecar/src/panel_config/managed.rs). */
 export type ManagedEntry = Omit<Hub.ManagedEntry, 'entry'> & { entry: Record<string, unknown> }

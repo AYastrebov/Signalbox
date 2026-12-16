@@ -278,4 +278,95 @@ describe('LogsView', () => {
       expect(hubFetch).not.toHaveBeenCalled()
     })
   })
+
+  describe('with a hub that keeps the last lines', () => {
+    const at = (time: string) => Date.parse(`2026-11-04T09:19:${time}Z`)
+    const started = { at: at('00.000'), kind: 'started', level: null, message: '' }
+    const old = (time: string, message: string, level: string | null = 'info') => ({ at: at(time), kind: 'line', level, message })
+    let lines: object[]
+    beforeEach(() => {
+      mode.value = 'hub'
+      useSessionStore().features = ['recent-logs']
+      lines = [started, old('00.100', 'Servers ready', null), old('10.000', 'before'), old('11.000', 'it broke', 'error')]
+      hubFetch.mockImplementation(async () => new Response(JSON.stringify({ lines })))
+    })
+    const clear = (w: Awaited<ReturnType<typeof setup>>) => w.findAll('.toolbar .ui-btn').find((b) => b.text() === 'Clear')!.trigger('click')
+
+    it('opens with them, and where shoes started, before the live ones', async () => {
+      const w = await setup()
+      expect(hubFetch.mock.lastCall![0]).toBe('/logs/recent')
+      expect(w.get('[data-test="log-started"]').text()).toContain('shoes started')
+      line('info', 'now')
+      await flushPromises()
+      expect(messages(w)).toEqual(['Servers ready', 'before', 'it broke', 'now'])
+    })
+
+    it('shows a line once that both have, though shoes prints it in ASCII', async () => {
+      lines.push(old('22.945', 'caf? opened'), old('22.950', 'and on'))
+      const w = await setup()
+      line('info', 'café opened')
+      line('info', 'and on')
+      await flushPromises()
+      expect(messages(w)).toEqual(['Servers ready', 'before', 'it broke', 'café opened', 'and on'])
+    })
+
+    it('filters them by level, but for what shoes wrote without one', async () => {
+      const w = await setup('/logs?level=error')
+      expect(messages(w)).toEqual(['Servers ready', 'it broke'])
+      await w.find('.search input').setValue('broke')
+      await flushPromises()
+      expect(messages(w)).toEqual(['it broke'])
+      expect(w.find('[data-test="log-started"]').exists()).toBe(false)
+    })
+
+    it('clears them, and keeps them away when the stream opens again', async () => {
+      const w = await setup()
+      await clear(w)
+      expect(w.find('.empty').text()).toContain('Cleared')
+      const c = channel('info')
+      c.status.value = 'reconnecting'
+      await flushPromises()
+      lines.push(old('30.000', 'shoes: no', null))
+      c.status.value = 'open'
+      await flushPromises()
+      expect(messages(w)).toEqual(['shoes: no'])
+    })
+
+    it('goes on from them while the stream is away, then from where it opens', async () => {
+      vi.useFakeTimers()
+      const w = await setup()
+      const c = channel('info')
+      line('info', 'now')
+      await flushPromises()
+      c.status.value = 'reconnecting'
+      lines.push(old('22.944', 'now'), old('40.000', 'last words', null))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(messages(w).slice(-2)).toEqual(['now', 'last words'])
+      lines.push({ ...started, at: at('41.000') })
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(w.findAll('[data-test="log-started"]')).toHaveLength(2)
+      // It opens with nothing of its own.
+      c.state.value = []
+      c.status.value = 'open'
+      await vi.advanceTimersByTimeAsync(0)
+      expect(messages(w).slice(-2)).toEqual(['now', 'last words'])
+      const asked = hubFetch.mock.calls.length
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(hubFetch.mock.calls.length).toBe(asked)
+    })
+
+    it('tails as ever when the hub has no answer, or is too old to ask', async () => {
+      hubFetch.mockImplementation(async () => new Response('{}', { status: 500 }))
+      let w = await setup()
+      line('info', 'one')
+      await flushPromises()
+      expect(messages(w)).toEqual(['one'])
+      w.unmount()
+      hubFetch.mockClear()
+      useSessionStore().features = []
+      w = await setup()
+      expect(messages(w)).toEqual(['one'])
+      expect(hubFetch).not.toHaveBeenCalled()
+    })
+  })
 })

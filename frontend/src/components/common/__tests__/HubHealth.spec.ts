@@ -39,7 +39,7 @@ describe('HubHealth', () => {
     expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'config' })
   })
 
-  it('says it is back, and goes when the hub forgets', async () => {
+  it('says it is back, and goes when an older hub forgets', async () => {
     const w = show()
     noteHubHealth({ shoes: { state: 'ready', restarts: 1 } })
     await w.vm.$nextTick()
@@ -48,6 +48,70 @@ describe('HubHealth', () => {
     noteHubHealth({ shoes: { state: 'ready', restarts: 0 } })
     await w.vm.$nextTick()
     expect(w.text()).toBe('')
+  })
+
+  describe('the last stop', () => {
+    const exit = { at: Date.UTC(2026, 11, 16, 12) / 1000, code: 101, signal: null, message: 'panicked: no', last_day: 1 }
+    const stopped = (patch: object = {}) => noteHubHealth({ shoes: { state: 'ready', restarts: 0, last_exit: { ...exit, ...patch } } })
+    // What was dismissed outlives a test, so each has later stops than the one before.
+    beforeEach(() => void (exit.at += 60))
+
+    it('stays with when and why, and leads to Logs', async () => {
+      useSessionStore().features = ['recent-logs']
+      const w = show()
+      stopped()
+      await w.vm.$nextTick()
+      const line = w.get('[data-test="health-stopped"]')
+      expect(line.text()).toMatch(/shoes stopped by itself \(Dec 16, .+\) and is running again\./)
+      expect(line.text()).toContain('It exited with code 101. Connections open at the time were dropped.')
+      expect(w.get('[data-test="health-stopped-message"]').text()).toContain('panicked: no')
+      expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'logs' })
+      route.name = 'logs'
+      await w.vm.$nextTick()
+      expect(w.findComponent(RouterLinkStub).exists()).toBe(false)
+    })
+
+    it.each([
+      [{ code: null, signal: 9, message: null, last_day: 3 }, '3 times in the last 24 hours', 'killed from outside'],
+      [{ code: null, signal: 11 }, 'and is running again', 'Signal 11 ended it'],
+      [{ code: 0, message: null }, 'and is running again', 'exited without an error'],
+    ])('says what is known: %o', (patch, title, why) => {
+      stopped(patch)
+      const text = show().get('[data-test="health-stopped"]').text()
+      expect(text).toContain(title)
+      expect(text).toContain(why)
+    })
+
+    it('goes when dismissed, until the next stop, and gives focus to the heading', async () => {
+      const heading = document.body.appendChild(document.createElement('h1'))
+      heading.className = 'page-title'
+      const w = show()
+      stopped()
+      await w.vm.$nextTick()
+      await w.get('[data-test="health-dismiss"]').trigger('click')
+      expect(w.text()).toBe('')
+      expect(document.activeElement).toBe(heading)
+      heading.remove()
+      expect(localStorage.getItem('shoes-panel:dismissed-stop')).toBe(String(exit.at))
+      stopped({ at: exit.at + 1 })
+      await w.vm.$nextTick()
+      expect(w.find('[data-test="health-stopped"]').exists()).toBe(true)
+    })
+
+    it('is over after a day, and leaves the word to a shoes that is down now', async () => {
+      const w = show()
+      stopped({ last_day: 0 })
+      await w.vm.$nextTick()
+      expect(w.text()).toBe('')
+      noteHubHealth({ shoes: { ...DOWN, last_exit: exit } })
+      await w.vm.$nextTick()
+      expect(w.findAll('.health-line').map((l) => l.attributes('data-test'))).toEqual(['health-down'])
+    })
+
+    it('is not a start that took several tries', () => {
+      noteHubHealth({ shoes: { state: 'ready', restarts: 2, last_exit: null } })
+      expect(show().text()).toBe('')
+    })
   })
 
   it('shows a changed file beside a stopped shoes, and leaves it to the Config page there', async () => {

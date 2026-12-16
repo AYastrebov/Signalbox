@@ -5,7 +5,7 @@ import { groupReferences } from '../forms/exit-rules'
 import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
 import { mockCertificates, mockCertificateSummary, mockOutOfDate } from './certificates'
-import { mockConfigs } from './data'
+import { generateLogFrame, mockConfigs } from './data'
 import { provideMockDoors } from './doors'
 import { provideMockPeers } from './peers'
 import type {
@@ -23,6 +23,7 @@ import type {
   Revision,
   Quota,
   QuotaLimit,
+  RecentLine,
   RevisionSummary,
   ShoesStatus,
   Traffic,
@@ -48,7 +49,8 @@ import type {
 //                             (`drift-reject`, `drift-invalid`, ...)
 //   `# mock: invalid`         422 with a YAML problem
 //   `# mock: shoes-down`      /status: shoes keeps exiting
-//   `# mock: shoes-restarted` /status: shoes exited by itself and is back
+//   `# mock: shoes-restarted` /status: shoes panicked and is back
+//   `# mock: shoes-killed`    /status: the same by signal 9, three times today
 // A word in a certificate source's name, or in the path a listener names, sets its certificate's
 // state (mock/certificates.ts).
 //
@@ -340,11 +342,31 @@ function view(): ConfigView {
 const INSTANCE_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 function shoesStatus(): ShoesStatus {
-  const base = { pid: 4242, restarts: 0, version: '0.3.8', last_error: null }
+  const base = { pid: 4242, restarts: 0, version: '0.3.8', last_error: null, last_exit: null }
   if (hasMarker(state.customYaml, 'shoes-down')) {
     return { ...base, state: 'exited', pid: null, restarts: 4, last_error: 'Error: failed to bind 0.0.0.0:443: Address already in use (os error 98)' }
   }
-  return { ...base, state: 'ready', restarts: hasMarker(state.customYaml, 'shoes-restarted') ? 1 : 0 }
+  const exit = { at: LOADED_AT - 300, code: null, signal: null, message: null, last_day: 1 }
+  if (hasMarker(state.customYaml, 'shoes-killed')) return { ...base, state: 'ready', last_exit: { ...exit, signal: 9, last_day: 3 } }
+  if (!hasMarker(state.customYaml, 'shoes-restarted')) return { ...base, state: 'ready' }
+  const message = "thread 'main' (4242) panicked at src/tcp/tcp_server.rs:118:21: called `Option::unwrap()` on a `None` value"
+  return { ...base, state: 'ready', restarts: 1, last_exit: { ...exit, code: 101, message } }
+}
+
+const LOADED_AT = Math.floor(Date.now() / 1000)
+
+/** What shoes wrote before this page was opened: a start, then a line every few seconds. */
+let written: RecentLine[] | null = null
+function recentLines(): RecentLine[] {
+  written ??= [
+    { at: (LOADED_AT - 300) * 1000, kind: 'started', level: null, message: '' },
+    { at: (LOADED_AT - 300) * 1000 + 40, kind: 'line', level: null, message: 'Servers ready' },
+    ...Array.from({ length: 60 }, (_, i): RecentLine => {
+      const { level, message } = generateLogFrame()
+      return { at: (LOADED_AT - 290 + i * 4) * 1000 + i * 13, kind: 'line', level, message }
+    }),
+  ]
+  return written
 }
 
 function status() {
@@ -375,6 +397,7 @@ function status() {
       'mcp',
       'certificate-status',
       'log-level',
+      'recent-logs',
     ],
     certificates: mockCertificateSummary(mockCertificates(entriesView().rows)),
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
@@ -406,6 +429,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (!state.signedIn) return json(401, { message: 'Not signed in' })
 
   if (route === '/status' && method === 'GET') return json(200, status())
+  if (route === '/logs/recent' && method === 'GET') return json(200, { lines: recentLines() })
   if (route === '/certificates' && method === 'GET') return json(200, { certificates: mockCertificates(entriesView().rows) })
 
   // API tokens (spec 30), with the hub's answers: 201 with the token once,
