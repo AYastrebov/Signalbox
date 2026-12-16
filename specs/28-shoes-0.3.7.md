@@ -1,6 +1,6 @@
 # Spec 28 — shoes 0.3.7
 
-**Status:** stage A merged ([#89](https://github.com/AYastrebov/signalbox/pull/89), ships as 0.3.4); stage B merged ([#88](https://github.com/AYastrebov/signalbox/issues/88)): B1 to B11 done, in the next release · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
+**Status:** stage A merged ([#89](https://github.com/AYastrebov/signalbox/pull/89), released in 0.3.4); stage B merged ([#88](https://github.com/AYastrebov/signalbox/issues/88)): B1 to B11, released in 0.4.0 · **Priority:** P0 for stage A (it must land before any release that pins 0.3.7), P2 for stage B · **Difficulty:** L (stage A); stage B items are sized below · **Depends on:** [27](27-protocol-forms.md) (merged)
 
 The panel and the hub target shoes v0.3.7. What 0.3.7 accepts, with citations and the e2e run against the real binary: [research/shoes-0.3.7.md](research/shoes-0.3.7.md) (called "the research" below). Citations are `path:line` in shoes at tag `v0.3.7`. Never read shoes master for this spec.
 

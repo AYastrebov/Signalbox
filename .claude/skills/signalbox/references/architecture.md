@@ -30,7 +30,7 @@ frontend/src/
 │   └── main.css                     Theme tokens, resets, body texture, keyframes, page chrome
 │
 ├── router/
-│   └── index.ts                     11 lazy routes + global guard (hub: session; direct: vault)
+│   └── index.ts                     14 lazy routes, two redirects + global guard (hub: session; direct: vault)
 │
 ├── types/
 │   └── api.ts                       Controller types (shoes field names verbatim) + isGroup()
@@ -52,6 +52,8 @@ frontend/src/
 │   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate, share, clients/prepareClient/renameClient
 │   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort), keys `<page>:new` / `<page>:<id>`
 │   ├── useEntriesPage.ts            An entries page (Listeners, Exits, Routing, Certificates, Global): form, drafts, focus return (also after every review); review/apply/row actions/Adopt in useEntriesReview.ts
+│   ├── useReviewDialog.ts           State of one ReviewDialog: open, phase (checking, reloading, done), outcome, error; submit()
+│   ├── config-context.ts            The Config view's own useHubConfig(), provided to its panels
 │   ├── useNow.ts                    Refcounted reactive clock
 │   └── useTheme.ts                  Deprecated shim over useSettingsStore
 │
@@ -73,6 +75,10 @@ frontend/src/
 │   ├── focus-return.ts              Records a control that disables itself while it works, and puts focus back after its dialog
 │   ├── paths.ts                     The one resolver for entry paths (resolvePath, samePath, resolvedPath)
 │   ├── schema-walk.ts               JSON Schema walker: deref, expand (allOf/oneOf/if), propertiesOf, sortKeys
+│   ├── schema-completion.ts         The YAML editor's completion, from the schema (no CodeMirror here)
+│   ├── schema-markdown.ts, schema-parsers.ts   Small stand-ins for two modules of codemirror-json-schema (vite.config.ts swaps them in)
+│   ├── config-draft.ts              The editor's unsent text, kept per live revision
+│   ├── config-names.ts              Names a config defines, for the editor's completion
 │   ├── session-expiry.ts            confirmSignedOut() after a 401 or dropped socket (hub); concurrent calls share one check
 │   ├── safe-redirect.ts             safeRedirect(): the sign-in `redirect` query, only when it's a path in this app
 │   ├── api-error.ts                 ApiRequestError, isUnreachableError() (network error, 502/503/504)

@@ -35,7 +35,7 @@ A panel built for shoes' own model: listener → rule → group → exit, across
 ## Capabilities and Constraints
 
 - **Shipped:** dashboard (traffic, instance, route flow, top destinations), Connections (live table, filters, close), Exits (selector switching, latency tests), Routing (each listener's rules, live hits), Logs (live tail, level and search), Settings, hub sign-in; English and Russian.
-- **Shipped in hub mode:** the checked YAML editor with revisions, protocol forms, share links, WireGuard and AmneziaWG clients, users with expiry, usage and quotas, API tokens and MCP.
+- **Shipped in hub mode:** the checked YAML editor with revisions, protocol forms, share links, WireGuard and AmneziaWG clients, users with expiry, usage and quotas, API tokens and MCP, certificates' end dates, and lines above every page when the server needs attention (shoes stopped, a certificate about to expire, a hand-edited config, the hub not answering).
 - **Planned, in order:** sharing (a subscription per user), fleet (one hub for several servers).
 - **The hub's shoes build.** Hub mode runs the `panel` release of a fork: upstream master plus a short stack of changes (AmneziaWG and Phobos, traffic totals, ending one user's connections; see the roadmap). Direct mode works with upstream shoes, so features that need the fork are hub-only or detected.
 - **Terminology** follows shoes: listener (inbound), rule, group (Selector / URL test / Load balance), exit (outbound), chain, generation (config reload counter).

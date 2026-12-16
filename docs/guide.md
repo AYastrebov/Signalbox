@@ -13,9 +13,10 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Exits** | Every way traffic leaves the server, with how long each takes to answer and what goes through it now. See [below](#exits) |
 | **Routing** | Where each listener's traffic goes and the rules that decide it, with what goes by each now; rule groups, rule-set files and DNS groups. See [below](#routing) |
 | **Logs** | shoes' log as it comes, after up to 1,000 lines from before you opened the page, with a level, search and pause. A line marks where shoes started. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
-| **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
+| **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each and the day each one ends. See [below](#certificates) |
 | **Global** | Limits for the whole process, and whether selector choices survive a restart |
 | **Config** | What shoes runs, and YAML for what the forms don't cover. See [below](#editing-the-config) |
+| **Settings** | Your password; the theme, the language and how dates and sizes are shown; the address latency tests use; [API tokens and the MCP server](api.md) |
 
 A line above the page says when the server needs attention, and goes when it no longer does:
 
