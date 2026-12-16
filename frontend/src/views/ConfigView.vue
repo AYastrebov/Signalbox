@@ -2,8 +2,9 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
-import ConfigStatusStrip, { type CheckState } from '../components/config/ConfigStatusStrip.vue'
+import ConfigStatusStrip from '../components/config/ConfigStatusStrip.vue'
 import DriftBanner from '../components/config/DriftBanner.vue'
+import EditorStatus, { type CheckState } from '../components/config/EditorStatus.vue'
 import HistoryPanel from '../components/config/HistoryPanel.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import ProblemsPanel from '../components/config/ProblemsPanel.vue'
@@ -201,9 +202,8 @@ const starting = shallowRef(false)
 type HistoryHandle = { refresh(): Promise<void> }
 let historyPanel = null as HistoryHandle | null
 
-const applyBlock = computed<'drift' | 'phone' | 'checking' | 'unchanged' | null>(() => {
+const applyBlock = computed<'drift' | 'checking' | 'unchanged' | null>(() => {
   if (view.value?.drift) return 'drift'
-  if (phone.value) return 'phone'
   if (starting.value || checkState.value === 'checking') return 'checking'
   if (view.value && text.value === view.value.custom_yaml) return 'unchanged'
   return null
@@ -485,30 +485,7 @@ onBeforeUnmount(() => {
     </DataCard>
 
     <template v-else>
-      <ConfigStatusStrip
-        class="config-strip"
-        :live="view.live"
-        :check="checkState"
-        :problem-count="problems.length"
-        :draft="isDraft"
-        :notice="notice"
-      >
-        <template #actions>
-          <span class="apply-wrap" :title="applyReason">
-            <button
-              type="button"
-              class="ui-btn ui-btn--tinted"
-              :disabled="applyBlock !== null"
-              :aria-describedby="applyReason ? 'apply-reason' : undefined"
-              data-test="apply"
-              @click="startApply"
-            >
-              {{ starting ? t('config.apply.checking') : t('config.apply.button') }}
-            </button>
-            <small v-if="applyReason" id="apply-reason" class="apply-reason" data-test="apply-reason">{{ applyReason }}</small>
-          </span>
-        </template>
-      </ConfigStatusStrip>
+      <ConfigStatusStrip class="config-strip" :live="view.live" :notice="notice" />
 
       <DriftBanner v-if="view.drift" :live-id="liveId" :busy="driftBusy" :error="driftError" @resolve="resolveDriftWith" />
 
@@ -560,7 +537,7 @@ onBeforeUnmount(() => {
         >
           {{ t(`config.views.${id}`) }}
           <span v-if="id === 'custom' && problems.length" class="tab-count" data-test="tab-problems">{{ t('config.views.problems', { n: problems.length }, problems.length) }}</span>
-          <span v-else-if="id === 'custom' && isDraft" class="tab-count tab-count--draft">{{ t('config.strip.draft') }}</span>
+          <span v-else-if="id === 'custom' && isDraft && tab !== 'custom'" class="tab-count tab-count--draft">{{ t('config.strip.draft') }}</span>
         </button>
       </div>
 
@@ -591,6 +568,21 @@ onBeforeUnmount(() => {
         aria-labelledby="config-tab-custom"
         tabindex="-1"
       >
+        <EditorStatus :check="checkState" :problem-count="problems.length" :draft="isDraft">
+          <span v-if="!phone" class="apply-wrap" :title="applyReason">
+            <button
+              type="button"
+              class="ui-btn ui-btn--tinted"
+              :disabled="applyBlock !== null"
+              :aria-describedby="applyReason ? 'apply-reason' : undefined"
+              data-test="apply"
+              @click="startApply"
+            >
+              {{ starting ? t('config.apply.checking') : t('config.apply.button') }}
+            </button>
+            <small v-if="applyReason" id="apply-reason" class="apply-reason" data-test="apply-reason">{{ applyReason }}</small>
+          </span>
+        </EditorStatus>
         <p v-if="phone" class="config-note" data-test="phone-note">{{ t('config.phoneReadOnly') }}</p>
         <div class="config-grid">
           <DataCard class="editor-card" :title="t('config.editor.title')">

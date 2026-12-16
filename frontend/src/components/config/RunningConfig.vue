@@ -74,6 +74,9 @@ function label(entry: Record<string, unknown>): string | null {
   const address = entry.address
   if (typeof address === 'string' && address) return address
   if (typeof entry.device_name === 'string' && entry.device_name) return entry.device_name
+  // The Global page's two have no name; each goes by its card's title there.
+  if ('global_settings' in entry || 'global_limits' in entry) return t('config.running.limits')
+  if ('cache_file_path' in entry) return t('config.running.selectionCache')
   return null
 }
 

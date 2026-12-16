@@ -93,6 +93,10 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** The limits a row lists, each as "label value". */
+const limitsOf = (root: Pick<VueWrapper, 'findAll'>) =>
+  root.findAll('.global-line').map((line) => `${line.get('dt').text()} ${line.get('dd').text()}`)
+
 describe('GlobalView', () => {
   it('edits limits and writes bytes', async () => {
     const w = await mountView()
@@ -127,9 +131,9 @@ describe('GlobalView', () => {
     // The panel row now, with what it sets; no second form on offer.
     expect($(w, 'limits-add').exists()).toBe(false)
     const row = w.get('[data-test="limits"] [data-test="global-row"]')
-    expect(row.get('[data-test="global-source"]').text()).toBe('Panel')
-    expect(row.get('[data-test="global-summary"]').text()).toContain('Connections 1,000')
-    expect(row.get('[data-test="global-summary"]').text()).toContain('QUIC receive window 4 MiB')
+    // Its card says what it is, and only a row from elsewhere says where it's from.
+    expect(row.find('.global-head').exists()).toBe(false)
+    expect(limitsOf(row)).toEqual(['Connections 1,000', 'QUIC receive window 4 MiB', 'QUIC stream window 512 KiB'])
     // Edit in sight, the rest in the More menu; one of a kind, so no moves.
     expect(await rowMenu(row)).toEqual(['toggle', 'to-yaml', 'delete'])
     await row.get('[data-test="action-edit"]').trigger('click')
@@ -167,7 +171,7 @@ describe('GlobalView', () => {
     expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
     await confirmReview(w)
     expect(posted()).toEqual([{ global_settings: { rule_cache_dir: '/var/lib/shoes-admin/rule-cache', ntp: { server: 'time.cloudflare.com:123' } } }])
-    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toBe('NTP server time.cloudflare.com:123 · Rule cache folder /var/lib/shoes-admin/rule-cache')
+    expect(limitsOf(w)).toEqual(['NTP server time.cloudflare.com:123', 'Rule cache folder /var/lib/shoes-admin/rule-cache'])
   })
 
   it('the default DNS: no default, or a DNS group every listener without dns inherits (spec 28 B4)', async () => {
@@ -185,7 +189,7 @@ describe('GlobalView', () => {
     await settle()
     await confirmReview(w)
     expect(posted()).toEqual([{ global_settings: { default_dns: { servers: 'lan' } } }])
-    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toBe('Default DNS lan')
+    expect(limitsOf(w)).toEqual(['Default DNS lan'])
   })
 
   it('an empty limit removes the key', async () => {
@@ -241,7 +245,7 @@ describe('GlobalView', () => {
     const w = await mountView()
     const row = w.get('[data-test="limits"] [data-test="global-row"]')
     expect(row.get('[data-test="global-source"]').text()).toBe('YAML editor')
-    expect(row.get('[data-test="global-summary"]').text()).toContain('Multiplexed streams 4')
+    expect(limitsOf(row)).toEqual(['Multiplexed streams 4'])
     expect($(w, 'limits-add').exists()).toBe(false)
     expect(row.find('[data-test="action-edit"]').exists()).toBe(false)
     await row.get('[data-test="action-adopt"]').trigger('click')
@@ -252,8 +256,8 @@ describe('GlobalView', () => {
     await showChanges(w)
     expect(w.get('dialog[open] .diff-stub').text()).toContain('- global_settings:')
     await confirmReview(w)
-    expect(w.get('[data-test="limits"] [data-test="global-source"]').text()).toBe('Panel')
-    expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toContain('Multiplexed streams 4')
+    expect(w.find('[data-test="limits"] [data-test="global-source"]').exists()).toBe(false)
+    expect(limitsOf(w)).toEqual(['Multiplexed streams 4'])
     const adopted = JSON.parse(await (await mockHubFetch('/config')).text()).managed.map((m: { entry: Obj }) => m.entry)
     expect(adopted).toEqual([{ global_settings: { max_streams: 4 } }])
     expect(await history()).toContain('renaming global_limits to global_settings')
@@ -280,7 +284,7 @@ describe('GlobalView', () => {
     expect($(m, 'limits-add').exists()).toBe(false)
     expect($(m, 'cache-switch').exists()).toBe(false)
     expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/shoes/state/picks.json')
-    expect(main.get('[data-test="global-summary"]').text()).toContain('Connections 50')
+    expect(limitsOf(main)).toEqual(['Connections 50'])
   })
 
   // A panel row saved before shoes 0.3.7 is still written `global_limits`, which the hub now
@@ -301,7 +305,7 @@ describe('GlobalView', () => {
 
     it('opens in the form, unchanged, and saving writes global_settings', async () => {
       const w = await mountView()
-      expect(w.get('[data-test="limits"] [data-test="global-summary"]').text()).toContain('Connections 100')
+      expect(limitsOf(w)).toEqual(['Connections 100'])
       await w.get('[data-test="limits"] [data-test="action-edit"]').trigger('click')
       await settle()
       expect(valueOf(w, `${field('max_connections')} input`)).toBe('100')

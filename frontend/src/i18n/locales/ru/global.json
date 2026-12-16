@@ -25,7 +25,6 @@
       "reset": "Отменить"
     },
     "summary": {
-      "limit": "{label} {value}",
       "resolved": "{path} → {resolved}"
     },
     "draft": {

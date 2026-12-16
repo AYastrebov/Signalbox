@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One certificate source or PEM in the list: its name, kind and source, a one-line summary, and
+// One certificate source or PEM in the list: its name and kind, where it's from unless the panel has it, a one-line summary, and
 // the entries that use it, with the actions its source allows. Panel rows show Edit and put
 // the rest behind their More menu (row-menu.ts); YAML editor rows offer Adopt, and Reload shoes
 // beside it; main.yaml rows are read-only. Until when the certificate is valid comes from the hub
@@ -56,7 +56,7 @@ const choose = (a: CertificateAction) => emit('action', a)
       <button v-if="panel" type="button" class="certificate-name certificate-name--link touch-target" :disabled="busy" @click="emit('action', 'edit')">{{ item.label }}</button>
       <span v-else class="certificate-name">{{ item.label }}</span>
       <span class="group-chip group-kind" data-test="certificate-kind">{{ item.kindLabel }}</span>
-      <span class="group-chip" :data-source="row.source" data-test="certificate-source">{{ t(`listeners.source.${row.source}`) }}</span>
+      <span v-if="!panel" class="group-chip" :data-source="row.source" data-test="certificate-source">{{ t(`listeners.source.${row.source}`) }}</span>
       <span v-if="disabled" class="group-chip" data-test="certificate-disabled"><span class="off-shape" aria-hidden="true" />{{ t('listeners.disabled') }}</span>
     </div>
 
@@ -103,6 +103,10 @@ const choose = (a: CertificateAction) => emit('action', a)
   border-left: 3px solid transparent;
 }
 
+.group:last-child {
+  border-bottom: none;
+}
+
 .group--selected {
   border-left-color: var(--accent);
   background: var(--accent-glow);
@@ -146,10 +150,6 @@ const choose = (a: CertificateAction) => emit('action', a)
   border-radius: 999px;
   font-size: 0.7rem;
   color: var(--text-secondary);
-}
-
-.group-chip[data-source='panel'] {
-  border-color: var(--border-accent);
 }
 
 .group-kind {

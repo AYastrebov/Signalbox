@@ -20,6 +20,8 @@
       "contentsEmpty": "Nothing yet.",
       "off": "off, not written",
       "shared": "shared with users",
+      "limits": "Limits",
+      "selectionCache": "Selection cache",
       "customNone": "None"
     },
     "loading": "Loading the configuration…",
@@ -92,7 +94,6 @@
       "button": "Apply",
       "checking": "Checking…",
       "blockedDrift": "Resolve the changed file first.",
-      "blockedPhone": "Use a larger screen to apply.",
       "blockedChecking": "Wait for the check to finish.",
       "blockedUnchanged": "There are no changes to apply.",
       "checkError": "Couldn't run the check: {message}"

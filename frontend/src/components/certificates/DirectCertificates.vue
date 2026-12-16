@@ -48,6 +48,10 @@ const { t } = useI18n()
   border-bottom: 1px solid var(--border);
 }
 
+.direct-row:last-child {
+  border-bottom: none;
+}
+
 .direct-name {
   margin: 0;
   font-family: var(--font-mono);

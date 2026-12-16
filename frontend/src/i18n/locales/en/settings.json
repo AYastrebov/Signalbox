@@ -2,6 +2,7 @@
   "settings": {
     "title": "Settings",
     "subtitle": "Configure the panel and connected servers",
+    "subtitleHub": "Your sign-in, how the panel looks, and what else may use it",
     "toc": {
       "label": "Settings sections"
     },
@@ -21,8 +22,7 @@
       "mismatch": "Passwords don't match",
       "failed": "Could not change password",
       "changed": "Password changed. Other sessions were signed out.",
-      "change": "Change password",
-      "signOut": "Sign out"
+      "change": "Change password"
     },
     "tokens": {
       "title": "API tokens",
@@ -142,12 +142,13 @@
         "helper": "Binary (1024) or decimal (1000) base for data counters",
         "binary": "Binary (KiB, MiB…)",
         "decimal": "Decimal (KB, MB…)"
-      },
-      "probeUrl": {
-        "label": "Latency test URL",
-        "helper": "Fetched through each proxy by latency tests. URL-test groups use their own test URL. Clear it to restore the default.",
-        "invalid": "Enter an http:// or https:// URL."
       }
+    },
+    "latency": {
+      "title": "Latency tests",
+      "label": "Latency test URL",
+      "helper": "Fetched through each proxy by latency tests. URL-test groups use their own test URL. Clear it to restore the default.",
+      "invalid": "Enter an http:// or https:// URL."
     },
     "about": {
       "title": "About",

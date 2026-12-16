@@ -143,7 +143,8 @@ describe('CertificatesView', () => {
     const w = await mountView()
     expect(rowsIn(w, 'certificate-sources').map((r) => r.get('.certificate-name').text())).toEqual(['edge', 'le'])
     expect(rowsIn(w, 'pems').map((r) => r.get('.certificate-name').text())).toEqual(['root', 'ca'])
-    expect(rowsIn(w, 'pems').map((r) => r.get('[data-test="certificate-source"]').text())).toEqual(['main.yaml', 'Panel'])
+    // A row says where it's from only when that isn't the panel.
+    expect(rowsIn(w, 'pems').map((r) => r.findAll('[data-test="certificate-source"]').map((c) => c.text()))).toEqual([['main.yaml'], []])
     expect(rowNamed(w, 'edge').get('[data-test="certificate-kind"]').text()).toBe('Files')
     expect(rowNamed(w, 'le').get('[data-test="certificate-kind"]').text()).toBe('ACME')
     expect(rowNamed(w, 'ca').get('[data-test="certificate-kind"]').text()).toBe('PEM')
@@ -213,7 +214,7 @@ describe('CertificatesView', () => {
     await confirmReview(w)
     expect(posted()).toEqual([edge])
     expect(await history()).toContain('Add certificate edge')
-    expect(rowNamed(w, 'edge').get('[data-test="certificate-source"]').text()).toBe('Panel')
+    expect(rowNamed(w, 'edge').find('[data-test="certificate-source"]').exists()).toBe(false)
 
     await addStart(w, 'acme', 'le')
     // Staging first, as the help advises: production is one choice away.

@@ -39,23 +39,28 @@ export function limitText(field: LimitField, v: unknown): string {
   return t('units.size', { value: formatNumber(n, Number.isInteger(n) ? 0 : 2), unit: t(`units.${unit}`) })
 }
 
-/** A global settings entry's one-line summary (either name): the limits it sets, or that it keeps shoes' defaults. */
-export function limitsSummary(entry: Obj | null): string {
+/** One thing a global settings entry sets, in words. */
+export interface LimitLine {
+  label: string
+  value: string
+}
+
+/** What a global settings entry (either name) sets, in the form's order; nothing where it keeps shoes' defaults. */
+export function limitLines(entry: Obj | null): LimitLine[] {
   const value = globalSettingsOf(entry)
   const limits = isObj(value) ? value : {}
   const set = GLOBAL_LIMIT_FIELDS.filter((f) => limits[f.key] !== undefined && limits[f.key] !== null)
-  const parts = set.map((f) => t('global.summary.limit', { label: t(f.labelKey), value: limitText(f, limits[f.key]) }))
+  const lines = set.map((f) => ({ label: t(f.labelKey), value: limitText(f, limits[f.key]) }))
   // spec 28 B4: the default DNS, by its group's name (or system), else as custom.
   if (limits.default_dns !== undefined && limits.default_dns !== null) {
     const d = isObj(limits.default_dns) && Object.keys(limits.default_dns).length === 1 ? (limits.default_dns.servers ?? limits.default_dns.server) : undefined
-    parts.push(t('global.summary.limit', { label: t('forms.field.defaultDns'), value: typeof d === 'string' ? d : t('forms.route.dns.custom') }))
+    lines.push({ label: t('forms.field.defaultDns'), value: typeof d === 'string' ? d : t('forms.route.dns.custom') })
   }
   // spec 28 B3: the NTP server and the rule cache folder, as written.
   const ntp = isObj(limits.ntp) && typeof limits.ntp.server === 'string' ? limits.ntp.server : ''
-  if (ntp) parts.push(t('global.summary.limit', { label: t('forms.field.ntp'), value: ntp }))
-  if (typeof limits.rule_cache_dir === 'string' && limits.rule_cache_dir) parts.push(t('global.summary.limit', { label: t('forms.field.ruleCacheDir'), value: limits.rule_cache_dir }))
-  if (!parts.length) return t('global.limits.defaults')
-  return parts.join(' · ')
+  if (ntp) lines.push({ label: t('forms.field.ntp'), value: ntp })
+  if (typeof limits.rule_cache_dir === 'string' && limits.rule_cache_dir) lines.push({ label: t('forms.field.ruleCacheDir'), value: limits.rule_cache_dir })
+  return lines
 }
 
 /** A cache entry's file, with where a relative one resolves. */

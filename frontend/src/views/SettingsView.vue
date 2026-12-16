@@ -9,17 +9,20 @@ import { getAppMode } from '../lib/app-mode'
 import SettingsServers from '../components/settings/SettingsServers.vue'
 import SettingsAuth from '../components/settings/SettingsAuth.vue'
 import SettingsAppearance from '../components/settings/SettingsAppearance.vue'
+import SettingsLatency from '../components/settings/SettingsLatency.vue'
 import SettingsAbout from '../components/settings/SettingsAbout.vue'
 
 const { t } = useI18n()
 
+// The reader's own first, then what scripts and agents use.
 const allSections = [
   { id: 'account', label: () => t('settings.account.title') },
-  { id: 'tokens', label: () => t('settings.tokens.title') },
-  { id: 'mcp', label: () => t('settings.mcp.title') },
   { id: 'servers', label: () => t('settings.servers.title') },
   { id: 'auth', label: () => t('settings.auth.title') },
   { id: 'appearance', label: () => t('settings.appearance.title') },
+  { id: 'latency', label: () => t('settings.latency.title') },
+  { id: 'tokens', label: () => t('settings.tokens.title') },
+  { id: 'mcp', label: () => t('settings.mcp.title') },
   { id: 'about', label: () => t('settings.about.title') },
 ] as const
 
@@ -69,7 +72,7 @@ function scrollTo(id: string) {
   <div class="settings-view">
     <header class="page-header">
       <h1 class="page-title">{{ t('settings.title') }}</h1>
-      <p class="page-subtitle">{{ t('settings.subtitle') }}</p>
+      <p class="page-subtitle">{{ t(hub ? 'settings.subtitleHub' : 'settings.subtitle') }}</p>
     </header>
 
     <div class="settings-layout">
@@ -87,6 +90,7 @@ function scrollTo(id: string) {
           <SettingsServers v-else-if="s.id === 'servers'" />
           <SettingsAuth v-else-if="s.id === 'auth'" />
           <SettingsAppearance v-else-if="s.id === 'appearance'" />
+          <SettingsLatency v-else-if="s.id === 'latency'" />
           <SettingsAbout v-else-if="s.id === 'about'" />
         </section>
       </div>

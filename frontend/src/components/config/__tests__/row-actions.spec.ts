@@ -105,6 +105,7 @@ const global = (source: Source, editable: boolean): GlobalItem => ({
   label: editable ? 'Global limits' : 'Selection cache',
   named: true,
   summary: '',
+  lines: [],
   editable,
 })
 

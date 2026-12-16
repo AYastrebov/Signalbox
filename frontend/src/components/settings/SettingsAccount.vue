@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { shallowRef } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../common/DataCard.vue'
 import SettingsField from './SettingsField.vue'
@@ -12,7 +11,6 @@ const MIN_LENGTH = 12
 
 const { t } = useI18n()
 const session = useSessionStore()
-const router = useRouter()
 
 const current = shallowRef('')
 const next = shallowRef('')
@@ -55,12 +53,6 @@ async function submit() {
   } finally {
     busy.value = false
   }
-}
-
-async function signOut() {
-  // logout() never rejects and clears this tab's session even when the hub doesn't answer.
-  await session.logout()
-  await router.push({ name: 'login' })
 }
 </script>
 
@@ -109,12 +101,6 @@ async function signOut() {
           <button type="submit" class="ui-btn ui-btn--tinted" :disabled="busy">{{ t('settings.account.change') }}</button>
         </div>
       </form>
-
-      <div class="signout-row">
-        <button type="button" class="ui-btn" data-test="sign-out" @click="signOut">
-          {{ t('settings.account.signOut') }}
-        </button>
-      </div>
     </div>
   </DataCard>
 </template>
@@ -178,10 +164,5 @@ async function signOut() {
 .form-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.signout-row {
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
 }
 </style>

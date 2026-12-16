@@ -10,7 +10,7 @@ import SettingsField from './SettingsField.vue'
 
 const { t } = useI18n()
 const settings = useSettingsStore()
-const { theme, dateFormat, byteUnits, probeUrl, locale } = storeToRefs(settings)
+const { theme, dateFormat, byteUnits, locale } = storeToRefs(settings)
 
 // "Automatic (Русский)": the browser's pick, named in its own language.
 const autoName = computed(() => LOCALES.find((l) => l.code === browserLocale.value)?.name ?? '')
@@ -20,25 +20,11 @@ const saved = ref<Record<string, number | null>>({
   theme: null,
   dateFormat: null,
   byteUnits: null,
-  probeUrl: null,
 })
 
 function save(key: 'locale' | 'theme' | 'dateFormat' | 'byteUnits', action: () => void) {
   action()
   saved.value[key] = Date.now()
-}
-
-const probeDraft = ref(probeUrl.value)
-const probeError = ref<string | null>(null)
-function saveProbeUrl() {
-  if (probeDraft.value.trim() === probeUrl.value) return
-  if (!settings.setProbeUrl(probeDraft.value)) {
-    probeError.value = t('settings.appearance.probeUrl.invalid')
-    return
-  }
-  probeError.value = null
-  probeDraft.value = probeUrl.value
-  saved.value.probeUrl = Date.now()
 }
 </script>
 
@@ -111,26 +97,6 @@ function saveProbeUrl() {
           <option value="decimal">{{ t('settings.appearance.byteUnits.decimal') }}</option>
         </select>
       </SettingsField>
-
-      <SettingsField
-        :label="t('settings.appearance.probeUrl.label')"
-        for="probe-url"
-        :helper="t('settings.appearance.probeUrl.helper')"
-        :saved-at="saved.probeUrl"
-      >
-        <input
-          id="probe-url"
-          v-model="probeDraft"
-          type="url"
-          class="text-input"
-          spellcheck="false"
-          :aria-invalid="probeError ? 'true' : undefined"
-          aria-describedby="probe-url-error"
-          @change="saveProbeUrl"
-          @keydown.enter.prevent="saveProbeUrl"
-        />
-        <p v-if="probeError" id="probe-url-error" class="field-error" role="alert">{{ probeError }}</p>
-      </SettingsField>
     </div>
   </DataCard>
 </template>
@@ -143,34 +109,8 @@ function saveProbeUrl() {
   max-width: 320px;
 }
 
-/* Same look as the selects. */
-.text-input {
-  width: 100%;
-  max-width: 420px;
-  padding: 8px 12px;
-  min-height: 40px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-}
-
-.field-error {
-  margin: 6px 0 0;
-  font-size: 0.78rem;
-  color: var(--danger);
-}
-
 select {
   width: 100%;
   cursor: pointer;
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .text-input {
-    min-height: 44px;
-  }
 }
 </style>

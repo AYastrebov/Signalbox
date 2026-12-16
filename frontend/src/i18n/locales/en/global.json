@@ -25,7 +25,6 @@
       "reset": "Undo"
     },
     "summary": {
-      "limit": "{label} {value}",
       "resolved": "{path} → {resolved}"
     },
     "draft": {
