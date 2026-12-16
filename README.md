@@ -139,8 +139,8 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 | | Hub | Direct mode |
 |---|:---:|:---:|
-| Dashboard, connections, proxies, rules, logs | ✓ | ✓ |
-| Listeners, users, exits, routing, certificates, history | ✓ | – |
+| Dashboard, connections, exits (latency, switching), rules, logs | ✓ | ✓ |
+| Listeners, users, editing exits, routing, certificates, history | ✓ | – |
 | API and MCP | ✓ | – |
 | Sign-in | ✓ | optional passphrase |
 | Several servers | [planned](ROADMAP.md#next) | ✓ |

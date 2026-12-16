@@ -1,6 +1,6 @@
 # Spec 37 — Exits and Routing: one page for each thing
 
-**Status:** proposed · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
+**Status:** stage 1 in progress · **Issue:** [#226](https://github.com/AYastrebov/Signalbox/issues/226) · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
 
 "Measured" below means: on 2026-12-16, the panel at 83482cd against the mock hub in Chromium at 1360 px and 390 px, or shoes `panel-0.3.8-5` (a macOS build) with a config written for the question. Paths in shoes are under `src/` at that tag.
 
@@ -72,13 +72,13 @@ One list, in this order:
 | An exit that is | Shows as |
 |---|---|
 | one server | one line: its name, protocol and address, latency, traffic now |
-| a round robin, URL test or selector | its name, type, the member in use and traffic now; its members under it |
+| a round robin, URL test or selector | its name, type and traffic now; its members under it |
 
-A member's line has its name (or protocol and address when it has none), its protocol, latency, share of the group's traffic, and Test. A selector's members are the switch, as now. A chain is a member with its hops on the line, so the Chains section goes. A member that is an exit itself links to its row.
+A member's line has its name (or protocol and address when it has none), its protocol, latency, share of the group's traffic, and Test. The member in use is marked there. A selector's members are the switch, as now. A chain is a member with its hops on the line, so the Chains section goes. A member that is an exit itself links to its row.
 
 The buttons stand at the right on a wide screen, as on Listeners: **Test**, **Edit**, **More**. A row that isn't used by anything says so; "Used by" is links (below).
 
-**Test all** in the card's header tests every server and chain once, on the address in Settings, through the limit of 8 at a time there is now. A URL test is also tested on its own address, as its Test does. "Not tested" stands where the dash was.
+**Test all** in the card's header tests every server and chain once, on the address in Settings, through the limit of 8 at a time there is now. A URL test is also tested on its own address, as its Test does, and a group inside another is tested as that member. "Not tested" stands where the dash was.
 
 **Going:** the **Show built-in exits** switch. **This server** already gathers `DIRECT` and every listener's default route, and "Blocked" is not a way out.
 
@@ -87,7 +87,7 @@ A selector says whether its choice survives a restart, from the config: "Kept af
 ### Putting the two sources together
 
 - A group joins its entry by name: shoes allows each name once.
-- A member joins by position. shoes keeps the order (measured), and it is the only way to tell what `client-5-2` is. If the counts differ, the members show by their live names alone.
+- A member joins by position. shoes keeps the order (measured), and it is the only way to tell what `client-5-2` is. The number is the entry's place after shoes sorts the file: the PEMs, one for each certificate path that no PEM has, everything else in order, the client groups, the listeners (`convert_cert_paths`, `config/pem.rs`; measured). `entryPositions` counts the same way. If the counts differ, the members show by their live names alone.
 - A disabled exit isn't in shoes: its row has no live part and no Test.
 - A group the controller has and the config doesn't (an apply under way, a file changed by hand) shows as live only.
 - With the controller down, the rows stay, without latency or traffic. The line above every page already says that shoes has stopped.
@@ -130,7 +130,7 @@ A listener shared with users is already folded into one (`rulesOnce`); it's trac
 
 ## Links that arrive
 
-An entries page takes `?edit=<row id>` and opens that row's form, as its Edit button does, drafts included. The address then goes back to the plain one, so a reload or Back doesn't open it again. An id that's gone, or a row that isn't the panel's, shows the list with that row in view.
+An entries page takes `?edit=<row id>` and opens that row's form, as its Edit button does, drafts included. The address then goes back to the plain one, so a reload or Back doesn't open it again. An id that's gone shows the list.
 
 "Used by", **Change** and a rule's group use it, on Listeners, Exits, Routing and Certificates. An entry from the YAML editor still leads to Config, and one from `main.yaml` isn't a link.
 
@@ -145,17 +145,17 @@ Each ships on its own. Between them, Rules stays in Activity and Routing in Adva
 
 ## Acceptance criteria
 
-- [ ] A one-server exit is one row, and no server is listed outside the group that holds it.
-- [ ] Switching a selector, testing a member, a group and everything, and every action on today's Exits page work from the one page.
+- [x] A one-server exit is one row, and no server is listed outside the group that holds it.
+- [x] Switching a selector, testing a member, a group and everything, and every action on today's Exits page work from the one page.
 - [ ] Neither route loads the forms, the validator or the YAML editor before a form, an Add dialog or a review opens. `check:bundle` holds it.
 - [ ] The listener in problem 5 shows four rules: its three, and one for the target that has its own.
 - [ ] Each live rule of a listener that uses a rule group names the group, checked against real shoes: a group alone, after rules of the listener's own, and under TLS and WebSocket.
 - [ ] When the running rules and the config disagree, no group is named.
 - [ ] An exit, a rule group or a DNS group that only the global DNS, a DNS server, a download or another group uses doesn't say "Not used".
-- [ ] "Used by listener reality" opens reality's form. Back returns to the page it came from.
+- [x] "Used by listener reality" opens reality's form. Back returns to the page it came from.
 - [ ] `/proxies#proxy-auto` lands on `auto` on Exits, and `/rules` on Routing.
 - [ ] Direct mode with upstream shoes shows both pages, with no button that needs the hub.
-- [ ] With the controller down, Exits lists the config's exits. With `GET entries` failing, it lists the live ones and says what failed.
+- [x] With the controller down, Exits lists the config's exits. With `GET entries` failing, it lists the live ones and says what failed.
 - [ ] Everything works at 375 px in English and Russian, with 44 px targets and by keyboard.
 
 ## Implementation steps
@@ -177,9 +177,11 @@ Each ships on its own. Between them, Rules stays in Activity and Routing in Adva
 3. `RoutingView.vue`: the Listeners card and the hits in rule groups; `AddRoutingDialog` by card. `RulesView.vue` goes.
 4. The router, the sidebar, the texts, the docs, as in stage 1.
 
-## Decisions to make
+## Decisions
 
-| # | Question | Proposed |
+As proposed, on 2026-12-16.
+
+| # | Question | Decision |
 |---|---|---|
 | 1 | What are the pages called | **Exits and Routing**, in direct mode too. "Proxies" is the controller's word, and on this panel everything is a proxy |
 | 2 | Where do they stand | **In Activity**, where Proxies and Rules are now. Switching an exit is an everyday thing, and it would be behind Advanced otherwise. The other choice is beside Listeners and Users, but the phone's bar has no room for two more |

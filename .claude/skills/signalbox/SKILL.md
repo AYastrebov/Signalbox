@@ -33,8 +33,8 @@ the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
 controller through the hub's proxy. In hub mode it also edits shoes' config: the
 YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 (`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)
-and the Exits page (`/exits`, stage 3: client groups, inline clients, routing a
-listener through an exit or a chain of exits) and the Routing page (`/routing`,
+and the Exits page (`/exits`, stage 3 and spec 37: client groups with their live latency, traffic and
+switch, inline clients; direct mode has its live part) and the Routing page (`/routing`,
 stage 4: rule groups, rule-set groups, DNS groups, Reload shoes) and the Certificates
 page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker)
 and the Global page (`/global`, stage 4: the limits and the selection cache).
@@ -59,7 +59,7 @@ frontend/src/
 │   ├── dashboard/           TrafficCard, TrafficChart, InstanceCard, RouteFlow*, TopDestinationsCard
 │   ├── forms/               EntryForm and its parts (spec 27, lazy only)
 │   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
-│   ├── exits/               Exits page parts: list, rows, add dialog, exit-info
+│   ├── exits/               Exits page parts: exit-rows (config and controller joined), list, rows, add dialog, exit-info
 │   ├── routing/             Routing page parts: list, rows, add dialog, routing-info
 │   ├── certificates/        Certificates page parts: list, rows, add dialog, certificate-info
 │   ├── global/              Global page parts: GlobalRow, CacheSwitch, global-info

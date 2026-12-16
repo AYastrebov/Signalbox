@@ -237,32 +237,34 @@ radius, no shadow (the phone menus' panel); 44 px items on touch, the accent
 ring inset on the focused item. The entries rows build their items with
 `components/config/row-menu.ts` `rowMenuItems(t, { off, moves?, reload? })`.
 
-## Proxies and Rules Components
+## Exits and Rules Components
 
-`ProxiesView` wires `useProxies()` (state, `select`, `test`, `testGroup`) to
-`GroupCard`s and `ExitCard`s, plus live load from `/connections` via
-`utils/proxyLoad.ts`. Each card has `id="proxy-<name>"` for deep links, and
-the view scrolls to the route hash once the data is in.
+`ExitsView` (spec 37) makes its rows with `exit-rows.ts` and passes what the
+controller says, for every row, as one `ExitsLive`. A row's anchor is
+`proxy-<name>`, and so is a member's where no exit has that name; the view
+scrolls to the route hash once the data is in. In **ExitList**, **This server** and the
+exits come first, then the servers written into a rule.
 
-- **GroupCard:** a type badge, UDP, and for URL tests the health as text
-  plus a shape. A one-line note explains the group type (for Selector:
-  new connections only, `cache_file_path`). It shows a per-group error from a
-  refused switch or a refused group test. Members are `MemberRow`s.
-- **MemberRow:** in a Selector the name is a `<button aria-pressed>` (the
+- **ExitRow:** one server on one line, or a group with its type, a note on how
+  it picks (a selector's says whether the choice is kept), health for a URL
+  test, and its members below. The live part (latency, traffic) is missing
+  where shoes doesn't run the exit, the buttons that edit where the panel
+  doesn't own it. It shows a refused switch or group test. Used by is
+  `useUseRef()` (`config/entry-link.ts`), which links to the entry's form.
+- **ExitMember:** in a Selector the name is a `<button aria-pressed>` (the
   current one does nothing, and all are disabled while a switch for the
-  group is pending). In URL-test and load-balance groups it's plain
-  text. Then a protocol badge, a `DelayBadge`, a `DelaySparkline`, the share
-  of the group's live rate, and Test.
+  group is pending); elsewhere it's plain text. Then its protocol and address
+  or a chain's hops, a `DelayBadge`, a `DelaySparkline`, the share of the
+  group's live rate, and Test. One that is an exit links to its row.
 - **DelayBadge:** text plus a shape per state. Fast/medium/slow is a dot or a
-  square, *timeout* a dash, *failed* a ring, unprobed a dashed ring.
-- **ExitCard:** relay hops as a breadcrumb; REJECT has no Test.
-  DIRECT/REJECT sit behind "Show built-ins".
+  square, *timeout* a dash, *failed* a ring, not tested a dashed ring. A thing
+  the controller knows by several names takes the newest (`newestDelay`).
 - **RulesSection:** a fixed-layout table (same columns in every section),
   stacked rows below 600 px. A rule with open connections shows a small accent
   dot before its hit count in the Now column; there's no row stripe (the
   Impeccable detector flags edge bars as a side-tab anti-pattern).
 - **RuleTargetChip:** the kind in text (group / exit / direct / blocked);
-  REJECT is hatched and red. Groups and exits link to `/proxies#proxy-<name>`.
+  REJECT is hatched and red. Groups and exits link to `/exits#proxy-<name>`.
 
 ## Forms and Listeners Components (spec 27)
 
@@ -275,7 +277,7 @@ They load lazily with the `/listeners`, `/exits`, `/routing`, `/certificates` an
 - **Widgets:** **AddressField** (single, list, ranges, Unix path), **GenerateButton** (calls the hub generator; guarded against double clicks; `kind="amnezia-params"` emits `block`, the rest `generated`), **PublicKey** (derives the Reality or WireGuard public key through `generate/reality-public-key` or `wireguard-public-key`), **RouteChoice** (`rules`: direct, block, a rule group, through an exit, through a chain of exits in **ChainEditor**, or YAML; the exit and chain values come from `routeThroughExit` and `routeThroughChain`, and the hop checks from `routeProblems`; on a WireGuard listener, the guard of `forms/guard.ts` is a choice of its own, kept when the routing changes; `dns`: system, a DNS group or YAML), **CertificateField** (reference mode suggests `form.pems`; a `client_ca_certs` list does too), **IdentityChoice** (the `identity` widget on a TLS target's or `quic_settings`' `certificate_source`, which FieldGroup renders in place of it and of `cert`/`key`: Certificate source or Certificate and key, the other mode held in memory, never both written and never one of the pair; an entry with both opens in a third mode, Both, flagged and left as it is; with no identity it opens on the source picker when `form.certificateSources` has one), **OtherFields** (unknown keys as YAML), **ViewYaml**.
 - **Row actions (every entries page):** a panel row shows its primary action (Edit) and an **ActionMenu** with the rest from `rowMenuItems` (Enable/Disable, Move up/down on Listeners and Exits, Reload shoes on rule-set files and PEM files, Edit as YAML, Delete); a YAML editor row shows Adopt, plus Reload shoes where it applies, and a `main.yaml` row only Reload shoes. The state stays visible in the row (source, Disabled, **EntryRowDraft**'s Resume and Discard, Used by). A review opened from the menu returns focus to the row's menu button. Specs drive it with `chooseRowAction(row, 'delete')` and `rowMenu(row)` from `views/__tests__/review-focus.ts`.
 - **Listeners page:** **ListenerList**/**ListenerRow** (what it is at the left: the name, a source badge unless it's the panel's, layers from `listener-info.ts`, connection count; what can be done at the right: Clients or Show link, Share with users unless `narrow`, Edit and More; it wraps to two lines by itself), **AddListenerDialog** (the four `recommended` presets with their hints; under More protocols the other presets, a server's `.conf` in **ConfImport**, an empty protocol and TUN; the routing choice only when a rule group or an exit exists; spec 35), **AdoptDialog** (custom-text diff and the comment warning). The form, the review dialog, the 412 handling and the drafts come from `useEntriesPage` (review and apply in `useEntriesReview`), shared with the Exits page. A row's buttons focus themselves before they emit (`press`), since Safari doesn't focus a button it clicks and a dialog returns focus to the focused one.
-- **Exits page:** **ExitList**/**ExitRow** (type and source badges, a line per member, the live pick linked to `/proxies#proxy-<name>`, "used by" links to Listeners or the editor), **AddExitDialog** (one server over `CLIENT_PROTOCOLS`, one from a client's `.conf` in **ConfImport**, or a group of existing exits with `groupPrefill`). `ExitsView` reuses **AdoptDialog** and puts its in-use warnings in **ReviewDialog**'s `notes` slot.
+- **Exits page:** the rows above, and **AddExitDialog** (one server over `CLIENT_PROTOCOLS`, one from a client's `.conf` in **ConfImport**, or a group of existing exits with `groupPrefill`). `ExitsView` reuses **AdoptDialog** and puts its in-use warnings in **ReviewDialog**'s `notes` slot.
 - **Routing page:** **RoutingList**/**RoutingRow** (kind and source badges, `routing-info.ts` `summary`, "used by" from `usedBy(rows, kind, name)`; no Up/Down, since groups are named, not placed), **AddRoutingDialog** (Rules: a `rule_group` with one rule; Rule-set files: a `rule_source_group` with one source; or a DNS group, blank or from `DNS_PRESETS`; the name follows the choice until typed; `start` opens it on the kind of the section whose Add opened it). A rule-set group row offers **Reload shoes** from any source: `askReload(title)` from `useEntriesPage`, which opens **ReviewDialog** with `mode="reload"` (no diff, no message; the reload's outcome wording; it stays on the outcome after a 200). `RoutingView` reuses **ExitWarning** for groups in use and passes the form `ruleGroups`, `dnsGroups`, `tuns` (Maps without the edited row) and `session.dirs`.
 - **Certificates page:** **CertificateList**/**CertificateRow** (kind and source badges, `certificate-info.ts` `summary`, "used by", an ACME row's Logs link, Reload shoes on a PEM file), **CertificateValidity** (until when, the last failed renewal, names and issuer; a shape and words carry the state), **DirectCertificates** (read-only: those a listener names by path or holds as text), **AddCertificateDialog** (Files, ACME or PEM; the name free among its kind). The forms: **CertificateSourceForm** (type switch with memory; ACME: directory select Let's Encrypt / staging (a new source's default) / Other, contacts as emails written `mailto:`, HTTP-01 prefilled `0.0.0.0:80` or TLS-ALPN-01, `state_dir` following a new source's name and swapped for a free one while an existing source's domains or directory differ from what it opened with, **AcmeTerms** fetching `generate('acme-terms')` (not for a source that opens with terms: those show ticked until Check again or a directory change) and writing `terms_of_service` only once ticked, with the hub's error and a paste field on failure; known terms not ticked, a mismatch or an unticked paste block Save as its own problem, unknown terms only warn), **PemForm** (`path` or `data`, the other kept in memory; a relative path shows where it resolves under `dirs.config`; `data` folds to what it holds behind Show, and View YAML hides it). The TLS container's `default_tls_target` is a **TargetCard** with `fallback` (no server name).
 - **Global page:** **GlobalRow** (one singleton: its noun, source badge and summary; Edit and a More menu (Disable, Edit as YAML, Delete) on the panel's limits, Adopt on a YAML editor row, read-only from `main.yaml`), **CacheSwitch** (a `role="switch"` button, the file with where a relative one resolves under `dirs.config`, the restart note, the path under More options with `cacheFileRules`; it only emits `on`, `off` and `path`, and `GlobalView` reviews each). The limits form is **LimitsForm** in `components/forms/` (a FieldGroup over `global_settings`, reading an entry written `global_limits` too and writing `global_settings`; every key a **LimitField**: a size's unit starts from the value, MiB for a whole number of MiB, else KiB, and switching it keeps the size; 0 stays as typed and the field rules refuse it for a cap).
@@ -296,7 +298,7 @@ Buttons come from global classes in `assets/main.css`, not per-component CSS:
 
 | Class | Use |
 |---|---|
-| `.ui-btn` | Secondary (default): Cancel, Pause, Test connection, Show built-ins |
+| `.ui-btn` | Secondary (default): Cancel, Pause, Test connection |
 | `.ui-btn--tinted` | The main action in a card or form: Save, Add, Change password |
 | `.ui-btn--solid` | Sign-in and onboarding submits only |
 | `.ui-btn--danger` | Opens a destructive confirmation: Close all… |
@@ -307,8 +309,8 @@ Buttons come from global classes in `assets/main.css`, not per-component CSS:
 `aria-pressed="true"` on a `.ui-btn` gives the on-state of a toggle. Height is
 40 px (32 small) on desktop and 44 px under `(max-width: 768px), (pointer:
 coarse)`. A component may keep a class on the button for **placement only**
-(MemberRow's `.test` grid area, ExitCard's absolute `.test`). Containers on a
-surface set `--btn-bg` (DataCard, GroupCard, ExitCard and ConfirmDestructive
+(ExitMember's `.test` grid area). Containers on a
+surface set `--btn-bg` (DataCard and ConfirmDestructive
 use `--bg-elevated`; ServerForm's elevated panel uses `--bg-surface`).
 
 Still local, by design: segmented toggles (`net-btn`, `metric-btn`), icon
