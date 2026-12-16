@@ -19,6 +19,10 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 ## Next
 
+### Exits and Routing, one page each · [37](specs/37-exits-and-routing.md)
+
+Proxies and Exits show the same exits, and Rules and Routing the same rules: one half live, the other from the config. They become two pages, where an exit is switched, tested and edited in one place, and a rule group shows what its rules catch.
+
 ### Sharing · spec to write
 
 One link per user that keeps itself up to date: a subscription the client app refreshes, and a page with the person's links, configs and QR codes, for AmneziaWG too.

@@ -221,7 +221,7 @@ A save with nothing changed makes no review on any entries page: the form closes
 
 From the same review, smaller or wider than these flows:
 
-- Proxies and Exits as one page, Rules and Routing as one page.
+- Proxies and Exits as one page, Rules and Routing as one page. *Now [spec 37](37-exits-and-routing.md).*
 - A line on the Dashboard that says whether the server is working: shoes running, listeners up, the last apply.
 - The source tag only on rows that aren't the panel's. *Done on the Listeners page.*
 - Rule conditions in words. *Done.*
