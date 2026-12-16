@@ -2578,6 +2578,114 @@
         ]
       }
     },
+    "/api/v1/settings/log-level": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "operationId": "get_log_level",
+        "responses": {
+          "200": {
+            "description": "How much shoes logs, and where that comes from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLevelSetting"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "status"
+        ],
+        "operationId": "put_log_level",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogLevelChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed at once, without ending a connection, unless `pending` says it waits for shoes' next start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLevelSetting"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a level a released shoes has messages of",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scope doesn't allow it, or a cross-origin request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/settings/mcp": {
       "get": {
         "tags": [
@@ -3964,14 +4072,9 @@
           "renews_at",
           "failure",
           "retry_at",
-          "blocks",
           "listeners"
         ],
         "properties": {
-          "blocks": {
-            "type": "boolean",
-            "description": "Outside its dates, shoes refuses every change and doesn't start."
-          },
           "entry": {
             "oneOf": [
               {
@@ -4186,9 +4289,17 @@
         "required": [
           "ok",
           "problems",
-          "impact"
+          "impact",
+          "certificates"
         ],
         "properties": {
+          "certificates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Certificate"
+            },
+            "description": "The certificates the change is about that are outside their dates.\nshoes takes them, but nobody can connect by a listener that uses one."
+          },
           "impact": {
             "oneOf": [
               {
@@ -4859,6 +4970,63 @@
           },
           "traffic": {
             "$ref": "#/components/schemas/Traffic"
+          }
+        }
+      },
+      "LogLevel": {
+        "type": "string",
+        "description": "The levels a released shoes has messages of.",
+        "enum": [
+          "error",
+          "warning",
+          "info"
+        ]
+      },
+      "LogLevelChoice": {
+        "type": "object",
+        "required": [
+          "level"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/LogLevel"
+          }
+        }
+      },
+      "LogLevelFrom": {
+        "type": "string",
+        "description": "Where the level comes from.",
+        "enum": [
+          "panel",
+          "environment",
+          "default"
+        ]
+      },
+      "LogLevelSetting": {
+        "type": "object",
+        "required": [
+          "level",
+          "from",
+          "pending"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/LogLevelFrom"
+          },
+          "level": {
+            "type": "string",
+            "description": "What shoes writes now, in its words, so `silent`, `debug` and `trace`\nare possible too. While it doesn't answer, what it starts with."
+          },
+          "pending": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogLevel",
+                "description": "The level chosen here, when this shoes can't change its own while it\nruns: it takes effect when shoes next starts."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6053,13 +6221,9 @@
           "kind",
           "state",
           "not_after",
-          "blocks",
           "reason"
         ],
         "properties": {
-          "blocks": {
-            "type": "boolean"
-          },
           "kind": {
             "$ref": "#/components/schemas/CertificateKind"
           },

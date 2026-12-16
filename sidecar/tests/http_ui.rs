@@ -41,6 +41,7 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         fake.clone(),
         vec![OsString::from("ready")],
         std::env::temp_dir(),
+        None,
     );
     let pipeline = Pipeline::start(
         PipelineDeps {

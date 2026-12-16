@@ -33,6 +33,7 @@ const FEATURES: &[&str] = &[
     "api-tokens",
     "mcp",
     "certificate-status",
+    "log-level",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,

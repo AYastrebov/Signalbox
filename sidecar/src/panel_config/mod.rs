@@ -14,6 +14,7 @@ mod remote;
 pub mod render;
 pub mod store;
 
+use crate::certificates::Certificate;
 use serde::{Deserialize, Serialize};
 
 use managed::ManagedEntry;
@@ -175,12 +176,15 @@ pub struct ConfigView {
     pub schema_version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct CheckResult {
     pub ok: bool,
     pub problems: Vec<Problem>,
     #[schema(required = true)]
     pub impact: Option<Impact>,
+    /// The certificates the change is about that are outside their dates.
+    /// shoes takes them, but nobody can connect by a listener that uses one.
+    pub certificates: Vec<Certificate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

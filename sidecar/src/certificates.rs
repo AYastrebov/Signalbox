@@ -142,8 +142,6 @@ pub struct Certificate {
     /// ACME: when shoes tries again, if it's waiting to.
     #[schema(required = true)]
     pub retry_at: Option<i64>,
-    /// Outside its dates, shoes refuses every change and doesn't start.
-    pub blocks: bool,
     /// The listeners that use it.
     pub listeners: Vec<CertificateEntry>,
 }
@@ -163,7 +161,6 @@ pub struct WorstCertificate {
     pub state: CertificateState,
     #[schema(required = true)]
     pub not_after: Option<i64>,
-    pub blocks: bool,
     /// Why the last renewal failed, in shoes' words. `null` for a read-only
     /// token.
     #[schema(required = true)]
@@ -491,7 +488,6 @@ fn find(rows: &[EntryRow]) -> Vec<Found> {
             }),
         };
         let mut found = Found::new(kind, place, Some(CertificateEntry::of(row, name)));
-        found.certificate.blocks = kind == CertificateKind::Files;
         found.keys = text(&row.entry, "key")
             .map(str::to_owned)
             .into_iter()
@@ -530,10 +526,6 @@ fn find(rows: &[EntryRow]) -> Vec<Found> {
                         }
                     };
                     let found = &mut out[i];
-                    // With both as text shoes makes no source of them, so
-                    // nothing looks at the dates.
-                    found.certificate.blocks |=
-                        key.is_some() || matches!(found.place, Place::File(_));
                     found.keys.extend(key.map(str::to_owned));
                     Some(found)
                 }
@@ -590,7 +582,6 @@ impl Found {
                 renews_at: None,
                 failure: None,
                 retry_at: None,
-                blocks: false,
                 listeners: Vec::new(),
             },
             place,
@@ -605,6 +596,48 @@ impl Found {
     }
 }
 
+/// Those of `after` that are outside their dates and that the change from
+/// `before` is about: it adds or changes the certificate's entry, or a
+/// listener that uses it. shoes takes them and refuses the handshakes.
+pub async fn out_of_date(
+    before: &[EntryRow],
+    after: &[EntryRow],
+    config_dir: &Path,
+) -> anyhow::Result<Vec<Certificate>> {
+    let on = |r: &&EntryRow| r.enabled != Some(false);
+    let changed: Vec<(Source, u32)> = after
+        .iter()
+        .filter(on)
+        .filter(|r| !before.iter().filter(on).any(|b| b.entry == r.entry))
+        .map(|r| (r.source, r.index))
+        .collect();
+    let mut found = find(after);
+    found.retain(|f| {
+        let c = &f.certificate;
+        let mut entries = c.entry.iter().chain(&c.listeners);
+        entries.any(|e| changed.contains(&(e.source, e.index)))
+    });
+    let dir = config_dir.to_owned();
+    let found = tokio::task::spawn_blocking(move || {
+        let now = now_secs();
+        for f in &mut found {
+            f.read(&dir, now);
+        }
+        found
+    })
+    .await?;
+    Ok(found
+        .into_iter()
+        .map(|f| f.certificate)
+        .filter(|c| {
+            matches!(
+                c.state,
+                CertificateState::Expired | CertificateState::NotYet
+            )
+        })
+        .collect())
+}
+
 fn summarize(list: &[Certificate]) -> CertificateSummary {
     let count = |state| list.iter().filter(|c| c.state == state).count();
     let worst = list
@@ -612,7 +645,7 @@ fn summarize(list: &[Certificate]) -> CertificateSummary {
         .filter(|c| matches!(c.state, CertificateState::Expired | CertificateState::Soon))
         .min_by_key(|c| {
             let expired = c.state == CertificateState::Expired;
-            (!expired, !(expired && c.blocks), c.not_after)
+            (!expired, c.not_after)
         });
     CertificateSummary {
         expired: count(CertificateState::Expired),
@@ -627,7 +660,6 @@ fn summarize(list: &[Certificate]) -> CertificateSummary {
             kind: c.kind,
             state: c.state,
             not_after: c.not_after,
-            blocks: c.blocks,
             reason: c.failure.as_ref().map(|f| f.reason.clone()),
         }),
     }
@@ -942,7 +974,7 @@ mod tests {
                     .iter()
                     .filter_map(|l| l.name.as_deref())
                     .collect();
-                (c.kind, name, c.state, c.blocks, used.join(","))
+                (c.kind, name, c.state, used.join(","))
             })
             .collect();
         use CertificateKind as K;
@@ -950,11 +982,11 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (K::Files, Some("web"), S::Ok, true, "quic,deep".into()),
-                (K::Files, Some("unused"), S::Missing, true, "".into()),
-                (K::Path, None, S::Ok, true, "one,two".into()),
-                (K::Inline, None, S::Ok, false, "text".into()),
-                (K::Pem, Some("named"), S::Ok, true, "deep".into()),
+                (K::Files, Some("web"), S::Ok, "quic,deep".into()),
+                (K::Files, Some("unused"), S::Missing, "".into()),
+                (K::Path, None, S::Ok, "one,two".into()),
+                (K::Inline, None, S::Ok, "text".into()),
+                (K::Pem, Some("named"), S::Ok, "deep".into()),
             ]
         );
         assert_eq!(got[3].path, None);
@@ -997,7 +1029,6 @@ mod tests {
         let waiting = &look(&rows, dir.path(), START)[0];
         assert_eq!(waiting.state, CertificateState::Waiting);
         assert_eq!(waiting.names, ["a.example"]);
-        assert!(!waiting.blocks);
 
         std::fs::create_dir(dir.path().join("acme")).unwrap();
         let file = dir.path().join("acme/state.json");
@@ -1087,31 +1118,82 @@ mod tests {
         assert!(!of("/cé.pem", "/k.key", dates, 110), "the state says that");
     }
 
+    #[tokio::test]
+    async fn out_of_date_is_told_of_what_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (good, _) = certificate(&["a.example"], 36_500);
+        let (old, _) = certificate(&["old.example"], 1);
+        std::fs::write(dir.path().join("good.pem"), good).unwrap();
+        std::fs::write(dir.path().join("old.pem"), old).unwrap();
+        let at = |index: u32, mut row: EntryRow| {
+            row.index = index;
+            row
+        };
+        let source = |cert: &str| json!({ "certificate_source": "web", "type": "files", "cert": cert, "key": "k.key" });
+        let source = |cert: &str| at(0, row("certificate_source", source(cert)));
+        let uses = |i, name: &str| at(i, tls(name, json!({ "certificate_source": "web" })));
+        let names = async |before: &[EntryRow], after: &[EntryRow]| -> Vec<String> {
+            let found = out_of_date(before, after, dir.path()).await.unwrap();
+            found.into_iter().flat_map(|c| c.names).collect()
+        };
+        let none: [String; 0] = [];
+
+        // The certificate, and a listener that uses it.
+        assert_eq!(names(&[], &[source("old.pem")]).await, ["old.example"]);
+        assert_eq!(
+            names(&[source("good.pem")], &[source("old.pem")]).await,
+            ["old.example"]
+        );
+        let before = [source("old.pem"), uses(1, "one")];
+        let added = [source("old.pem"), uses(1, "one"), uses(2, "two")];
+        assert_eq!(names(&before, &added).await, ["old.example"]);
+        // Not where it already is, or where another entry changes.
+        let other = at(
+            2,
+            row(
+                "server",
+                json!({ "name": "plain", "protocol": { "type": "socks" } }),
+            ),
+        );
+        assert_eq!(
+            names(&before, &[source("old.pem"), uses(1, "one"), other]).await,
+            none
+        );
+        assert_eq!(names(&before, &[source("old.pem")]).await, none);
+        // Nor one that's fine, or turned off.
+        assert_eq!(
+            names(&[], &[source("good.pem"), uses(1, "one")]).await,
+            none
+        );
+        let mut off = [source("old.pem")];
+        off[0].enabled = Some(false);
+        assert_eq!(names(&[], &off).await, none);
+    }
+
     #[test]
     fn the_worst_comes_first() {
-        let of = |kind, state, end: i64, blocks| {
+        let of = |kind, state, end: i64| {
             let mut found = Found::new(kind, Place::Text(String::new()), None);
             found.certificate.state = state;
             found.certificate.not_after = Some(end);
-            found.certificate.blocks = blocks;
             found.certificate.names = vec![format!("{end}.example")];
             found.certificate
         };
         use CertificateKind::{Acme, Files};
         use CertificateState::{Expired, Missing, Ok, Soon};
         let mut list = vec![
-            of(Files, Ok, 1, true),
-            of(Files, Missing, 2, true),
-            of(Files, Soon, 9, true),
-            of(Files, Soon, 8, true),
+            of(Files, Ok, 1),
+            of(Files, Missing, 2),
+            of(Files, Soon, 9),
+            of(Files, Soon, 8),
         ];
         let worst = |list: &[Certificate]| summarize(list).worst.and_then(|w| w.name);
         assert_eq!(worst(&list[..2]), None);
         assert_eq!(worst(&list).as_deref(), Some("8.example"));
-        list.push(of(Acme, Expired, 5, false));
-        assert_eq!(worst(&list).as_deref(), Some("5.example"));
-        list.push(of(Files, Expired, 6, true));
+        list.push(of(Files, Expired, 6));
         assert_eq!(worst(&list).as_deref(), Some("6.example"));
+        list.push(of(Acme, Expired, 5));
+        assert_eq!(worst(&list).as_deref(), Some("5.example"));
         let s = summarize(&list);
         assert_eq!((s.expired, s.soon), (2, 2));
     }
