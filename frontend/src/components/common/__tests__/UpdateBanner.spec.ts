@@ -7,7 +7,7 @@ const router = vi.hoisted(() => ({ resolve: vi.fn((to: string) => ({ href: `/pan
 vi.mock('vue-router', () => ({ useRouter: () => router }))
 
 import UpdateBanner from '../UpdateBanner.vue'
-import { offerReload, resetAppUpdate } from '../../../lib/app-update'
+import { chunkFailed, offerReload, resetAppUpdate } from '../../../lib/app-update'
 
 beforeEach(() => {
   mode.value = 'hub'
@@ -59,5 +59,27 @@ describe('UpdateBanner', () => {
     offerReload()
     await flushPromises()
     expect(w.text()).toContain('The panel was updated.')
+  })
+
+  it("Try again asks whether the server is back before it reloads, so the panel isn't lost", async () => {
+    const location = { reload: vi.fn(), assign: vi.fn(), origin: 'http://hub' }
+    vi.stubGlobal('location', location)
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    const w = mount(UpdateBanner)
+    await chunkFailed('/users')
+    await flushPromises()
+    expect(w.get('[data-test="load-failed"]').text()).toContain("didn't load: the server didn't answer")
+    expect(w.find('[data-test="update-banner"]').exists()).toBe(false)
+    await w.get('[data-test="load-retry"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain("still doesn't answer")
+    expect(location.assign).not.toHaveBeenCalled()
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 200 }))
+    await w.get('[data-test="load-retry"]').trigger('click')
+    await flushPromises()
+    expect(location.assign).toHaveBeenCalledWith('/panel/users')
+    await w.get('[data-test="load-dismiss"]').trigger('click')
+    expect(w.find('[data-test="load-failed"]').exists()).toBe(false)
   })
 })

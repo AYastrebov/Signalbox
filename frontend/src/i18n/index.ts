@@ -49,10 +49,13 @@ function loadFile(code: LocaleCode, area: string): Promise<void> {
   const source = sources[`./locales/${key}.json`]
   // A locale without the file falls back to English, key by key.
   if (!source) return Promise.resolve()
-  // `.catch` after `.then`: a chunk gone after an upgrade resolves to undefined
-  // (lib/app-update.ts), and reading it must drop the entry as a failed load does.
+  // A chunk that didn't load resolves to undefined (lib/app-update.ts): an error the router
+  // knows as one, which drops the entry as a failed load does.
   const done = source()
-    .then((m) => i18n.global.mergeLocaleMessage(code, m.default as MessageSchema))
+    .then((m: { default: Record<string, unknown> } | undefined) => {
+      if (!m) throw new Error(`Couldn't load the strings of ${key}`)
+      i18n.global.mergeLocaleMessage(code, m.default as MessageSchema)
+    })
     .catch((e: unknown) => {
       files.delete(key)
       throw e

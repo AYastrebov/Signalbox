@@ -9,21 +9,19 @@ vi.mock('../../lib/app-mode', async (orig) => ({
   ...(await orig<typeof import('../../lib/app-mode')>()),
   getAppMode: () => mode.value,
 }))
-vi.mock('../../composables/useApi', () => ({
-  useApi: () => ({
-    fetchVersion: () => new Promise(() => {}),
-    fetchConfigs: () => new Promise(() => {}),
-  }),
-}))
+const api = vi.hoisted(() => ({ fetchVersion: vi.fn(), fetchConfigs: vi.fn() }))
+vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
+const connectionsStatus = shallowRef('connecting')
 vi.mock('../../composables/streams', () => {
   const stream = () => ({ state: shallowRef(null), status: shallowRef('connecting') })
-  return { TRAFFIC_HISTORY: 60, useTraffic: stream, useMemory: stream, useConnections: stream }
+  return { TRAFFIC_HISTORY: 60, useTraffic: stream, useMemory: stream, useConnections: () => ({ state: shallowRef(null), status: connectionsStatus }) }
 })
 vi.mock('../../composables/useInbounds', () => ({
   useInbounds: () => ({ inbounds: shallowRef([]), loaded: shallowRef(true), error: shallowRef(null) }),
 }))
 
 import DashboardView from '../DashboardView.vue'
+import { forgetHubHealth, noteHubUnreachable } from '../../lib/hub-health'
 import { useServerStore } from '../../stores/server'
 import { useSessionStore } from '../../stores/session'
 import RouteFlowCard from '../../components/dashboard/RouteFlowCard.vue'
@@ -39,6 +37,9 @@ describe('DashboardView controller label', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.stubEnv('VITE_MOCK', 'false')
+    connectionsStatus.value = 'connecting'
+    api.fetchVersion.mockReset().mockReturnValue(new Promise(() => {}))
+    api.fetchConfigs.mockReset().mockReturnValue(new Promise(() => {}))
   })
   afterEach(async () => {
     vi.unstubAllEnvs()
@@ -69,5 +70,28 @@ describe('DashboardView controller label', () => {
     expect(mountDashboard().findComponent(RouteFlowCard).props('noListeners')).toBe(false)
     useSessionStore().features = ['forms-listeners']
     expect(mountDashboard().findComponent(RouteFlowCard).props('noListeners')).toBe(true)
+  })
+
+  it('says what it could not load, and loads it when the controller is back', async () => {
+    mode.value = 'direct'
+    api.fetchVersion.mockRejectedValue(new Error("the controller didn't answer"))
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe("Couldn't read from shoes: the controller didn't answer")
+    api.fetchVersion.mockResolvedValue({ version: 'shoes 9.9.9', meta: true })
+    api.fetchConfigs.mockResolvedValue({})
+    connectionsStatus.value = 'open'
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('9.9.9')
+  })
+
+  it("leaves it to the line above the page while the hub doesn't answer", async () => {
+    api.fetchVersion.mockRejectedValue(new Error("the hub didn't answer"))
+    noteHubUnreachable()
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    forgetHubHealth()
   })
 })

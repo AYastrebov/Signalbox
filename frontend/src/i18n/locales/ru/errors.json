@@ -25,6 +25,10 @@
     },
     "panelLocked": "Панель заблокирована",
     "invalidCiphertext": "Повреждённый шифротекст",
-    "defaultServerName": "Сервер по умолчанию"
+    "defaultServerName": "Сервер по умолчанию",
+    "noAnswer": {
+      "hub": "хаб не ответил",
+      "controller": "контроллер не ответил"
+    }
   }
 }

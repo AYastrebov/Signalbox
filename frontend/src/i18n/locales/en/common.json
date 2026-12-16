@@ -18,7 +18,17 @@
       "reload": "Reload",
       "later": "Later"
     },
+    "loadFailed": {
+      "text": "This part of the panel didn't load: the server didn't answer.",
+      "still": "The server still doesn't answer. Try again in a moment.",
+      "retry": "Try again",
+      "trying": "Trying…"
+    },
     "health": {
+      "away": {
+        "title": "The hub doesn't answer.",
+        "hint": "Check your connection, then that shoes-admin is running on the server. Until it answers, this page may be out of date and no change can be made."
+      },
       "down": {
         "title": "shoes has stopped, so nothing can connect.",
         "hint": "The hub keeps trying to start it. If it doesn't come back, fix what shoes reports, or restore an earlier revision in Config."

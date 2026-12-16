@@ -396,7 +396,7 @@ const members = computed(() => {
 }
 
 .exit-used-label {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .exit-use-name,
@@ -409,6 +409,8 @@ const members = computed(() => {
   text-decoration: none;
 }
 
+/* Inside a sentence, colour alone doesn't tell a link from the words around it. */
+.exit-note .exit-link,
 .exit-link:hover {
   text-decoration: underline;
 }

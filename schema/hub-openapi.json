@@ -495,6 +495,57 @@
         ]
       }
     },
+    "/api/v1/config/drift": {
+      "get": {
+        "tags": [
+          "config"
+        ],
+        "summary": "What a hand edit of `panel.shoes.yaml` changed, to look at before\nimporting or overwriting it.",
+        "operationId": "get_drift",
+        "responses": {
+          "200": {
+            "description": "The file as the panel wrote it, and as it is on disk. A read token gets secrets masked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file is as the panel wrote it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/config/drift/import": {
       "post": {
         "tags": [
@@ -4506,6 +4557,22 @@
             "$ref": "#/components/schemas/TokenRow"
           },
           "token": {
+            "type": "string"
+          }
+        }
+      },
+      "DriftView": {
+        "type": "object",
+        "description": "What a hand edit changed: the file as the panel last wrote it, and as it\nis on disk.",
+        "required": [
+          "written",
+          "on_disk"
+        ],
+        "properties": {
+          "on_disk": {
+            "type": "string"
+          },
+          "written": {
             "type": "string"
           }
         }

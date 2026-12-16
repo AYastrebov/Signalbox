@@ -7,6 +7,9 @@ import type { CertificateSummary, ConfigStatus, LastExit, ShoesStatus } from '..
 
 const shoes = shallowRef<Partial<ShoesStatus> | null>(null)
 
+/** The hub didn't answer, and hasn't since: `/status` is asked often until it does. */
+export const hubUnreachable = shallowRef(false)
+
 /** panel.shoes.yaml on disk isn't the file the hub wrote: every apply is refused until that's settled. */
 export const fileDrifted = shallowRef(false)
 
@@ -58,14 +61,22 @@ export const shoesError = computed(() => (shoesTrouble.value === 'down' ? (shoes
 export const certificateTrouble = shallowRef<(NonNullable<CertificateSummary['worst']> & { others: number }) | null>(null)
 
 export function noteHubHealth(status: { shoes?: Partial<ShoesStatus>; config?: Pick<ConfigStatus, 'drift'>; certificates?: CertificateSummary | null }): void {
+  hubUnreachable.value = false
   shoes.value = status.shoes ?? null
   const c = status.certificates
   certificateTrouble.value = c?.worst ? { ...c.worst, others: c.expired + c.soon - 1 } : null
   fileDrifted.value = status.config?.drift ?? false
 }
 
-/** The hub didn't answer, or nobody is signed in: what it said before may not hold any more. */
+/** A request to the hub got no answer. */
+export function noteHubUnreachable(): void {
+  forgetHubHealth()
+  hubUnreachable.value = true
+}
+
+/** The hub couldn't say, or nobody is signed in: what it said before may not hold any more. */
 export function forgetHubHealth(): void {
+  hubUnreachable.value = false
   shoes.value = null
   fileDrifted.value = false
   certificateTrouble.value = null

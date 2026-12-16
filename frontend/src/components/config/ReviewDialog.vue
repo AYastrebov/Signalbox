@@ -42,13 +42,15 @@ const props = withDefaults(
      * sentence, which the operator ticks before Apply enables. The notes stay beside a refusal.
      */
     acknowledge?: string | null
+    /** Why shoes refuses the change, when the hub's check said so: there's nothing to apply. */
+    refusal?: string[]
     /**
      * An entries page's change in words (spec 35): shown first, with the diff and the message
      * behind "Show changes". The Config page and History pass none: there the diff is the change.
      */
     summary?: ChangeSummary | null
   }>(),
-  { certificates: () => [], phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null, summary: null },
+  { refusal: () => [], certificates: () => [], phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null, summary: null },
 )
 
 const emit = defineEmits<{
@@ -126,6 +128,7 @@ const dialog = shallowRef<HTMLDialogElement | null>(null)
 const heading = shallowRef<HTMLElement | null>(null)
 const message = shallowRef('')
 const acknowledged = shallowRef(false)
+const confirmable = computed(() => props.mode !== 'diff' && !props.refusal.length)
 const copyState = shallowRef<'idle' | 'copied' | 'failed'>('idle')
 
 const busy = computed(() => props.phase === 'checking' || props.phase === 'reloading')
@@ -229,7 +232,7 @@ async function copyMine() {
 }
 
 function confirm() {
-  if (props.acknowledge && !acknowledged.value) return
+  if (!confirmable.value || (props.acknowledge && !acknowledged.value)) return
   emit('confirm', message.value.trim())
 }
 </script>
@@ -294,6 +297,10 @@ function confirm() {
           <p v-for="text in certificateTexts" :key="text">{{ text }}</p>
         </div>
         <slot name="notes" />
+        <!-- An entry in use: the warning in the notes has said it, with what to change first. -->
+        <div v-if="refusal.length && !acknowledge" class="review-note review-note--error" data-test="refusal">
+          <p v-for="text in refusal" :key="text" class="review-refusal">{{ t('config.review.refused', { message: text }) }}</p>
+        </div>
 
         <!-- Folded, the diff and its editor load when asked for. -->
         <component :is="folded ? 'details' : 'div'" :class="folded ? 'review-fold' : 'review-plain'" :open="folded ? changesOpen : undefined" data-test="changes" @toggle="changesOpen = ($event.target as HTMLDetailsElement).open">
@@ -336,7 +343,7 @@ function confirm() {
           <p v-if="downloadsText" data-test="impact-downloads">{{ downloadsText }}</p>
         </div>
 
-        <label v-if="mode === 'apply'" class="review-message">
+        <label v-if="mode === 'apply' && confirmable" class="review-message">
           <span>{{ t('config.review.messageLabel') }}</span>
           <input v-model="message" type="text" maxlength="200" autocomplete="off" :disabled="busy" data-test="message" />
           <small>{{ t('config.review.messageHint') }}</small>
@@ -351,14 +358,14 @@ function confirm() {
         <!-- The footer stays in view while the diff scrolls (as the outcome's does), so Apply and what
              gates it are never a hunt on a phone. -->
         <div class="review-actions review-actions--sticky">
-          <label v-if="acknowledge && mode !== 'diff'" class="review-ack" data-test="acknowledge">
+          <label v-if="acknowledge && confirmable" class="review-ack" data-test="acknowledge">
             <input v-model="acknowledged" type="checkbox" :disabled="busy" />
             <span>{{ acknowledge }}</span>
           </label>
           <button type="button" class="ui-btn" :disabled="busy" data-test="cancel" @click="emit('close')">
-            {{ mode === 'diff' ? t('config.review.close') : t('config.review.cancel') }}
+            {{ !confirmable ? t('config.review.close') : t('config.review.cancel') }}
           </button>
-          <button v-if="mode !== 'diff'" type="button" class="ui-btn ui-btn--tinted" :disabled="busy || (!!acknowledge && !acknowledged)" data-test="confirm" @click="confirm">
+          <button v-if="confirmable" type="button" class="ui-btn ui-btn--tinted" :disabled="busy || (!!acknowledge && !acknowledged)" data-test="confirm" @click="confirm">
             {{ busy ? phaseText : mode === 'restore' ? t('config.review.confirmRestore') : mode === 'reload' ? t('config.review.confirmReload') : t('config.review.confirmApply') }}
           </button>
         </div>
@@ -445,6 +452,11 @@ function confirm() {
 
 .review-note--error {
   color: var(--danger);
+}
+
+.review-refusal {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .review-summary {

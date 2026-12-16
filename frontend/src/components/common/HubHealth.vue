@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { certificateTrouble, dismissStop, fileDrifted, lastStop, shoesError, shoesTrouble } from '../../lib/hub-health'
+import { certificateTrouble, dismissStop, fileDrifted, hubUnreachable, lastStop, shoesError, shoesTrouble } from '../../lib/hub-health'
 import { useSessionStore } from '../../stores/session'
 import { formatMoment } from '../../utils/format'
 import { daysUntil } from '../certificates/validity'
@@ -17,7 +17,7 @@ const onConfig = computed(() => route.name === 'config')
 const toConfig = computed(() => !onConfig.value && session.features.includes('config-apply'))
 
 interface Line {
-  key: 'down' | 'restarted' | 'stopped' | 'drift' | 'certificate'
+  key: 'away' | 'down' | 'restarted' | 'stopped' | 'drift' | 'certificate'
   tone: 'danger' | 'warning'
   link: boolean
   /** Where the link goes, when that isn't Config. */
@@ -27,6 +27,8 @@ interface Line {
 }
 const OPEN = { config: 'common.health.config', certificates: 'common.health.certificate.open', logs: 'common.health.logs' } as const
 const lines = computed<Line[]>(() => {
+  // Nothing else is known while the hub doesn't answer.
+  if (hubUnreachable.value) return [said('away', 'danger', false)]
   const out: Line[] = []
   // The Config page has its own banner for this, with the two ways out.
   const drift = fileDrifted.value && !onConfig.value
@@ -40,7 +42,7 @@ const lines = computed<Line[]>(() => {
   return out
 })
 
-function said(key: 'down' | 'restarted' | 'drift', tone: Line['tone'], link: boolean): Line {
+function said(key: 'away' | 'down' | 'restarted' | 'drift', tone: Line['tone'], link: boolean): Line {
   return { key, tone, link, title: t(`common.health.${key}.title`), hint: t(`common.health.${key}.hint`) }
 }
 

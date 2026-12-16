@@ -998,8 +998,10 @@ async fn remote_rule_source_with_real_shoes() {
         return;
     };
     let bin = PathBuf::from(bin);
-    let dir = tempfile::tempdir().unwrap();
-    let main = dir.path().join("main.yaml");
+    let tmp = tempfile::tempdir().unwrap();
+    // shoes refuses a cache folder behind a symlink, as macOS's /var is.
+    let dir = tmp.path().canonicalize().unwrap();
+    let main = dir.join("main.yaml");
     std::fs::write(
         &main,
         format!(
@@ -1008,9 +1010,9 @@ async fn remote_rule_source_with_real_shoes() {
         ),
     )
     .unwrap();
-    let panel = dir.path().join("panel.shoes.yaml");
+    let panel = dir.join("panel.shoes.yaml");
     std::fs::write(&panel, "[]\n").unwrap();
-    let cache = dir.path().join("rule-cache");
+    let cache = dir.join("rule-cache");
 
     let sup = Supervisor::start_with_timing(
         bin.clone(),
@@ -1019,7 +1021,7 @@ async fn remote_rule_source_with_real_shoes() {
             main.into_os_string(),
             panel.clone().into_os_string(),
         ],
-        dir.path().to_path_buf(),
+        dir.clone(),
         SupervisorTiming::production(),
     );
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -1032,7 +1034,7 @@ async fn remote_rule_source_with_real_shoes() {
             db: Db::open_in_memory().unwrap(),
             supervisor: sup.clone(),
             shoes_bin: bin,
-            config_dir: dir.path().to_path_buf(),
+            config_dir: dir.clone(),
         },
         PipelineTiming::production(Duration::ZERO),
     )

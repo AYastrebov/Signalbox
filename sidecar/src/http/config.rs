@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::apply_response::{
-    Audit, BODY_LIMIT, applied, bad_request, finish, if_match, invalid, json_body, no_store,
+    Audit, BODY_LIMIT, applied, bad_request, finish, if_match, invalid, json_body, no_store, scrub,
     scrub_revision, scrub_summary,
 };
 use super::openapi::{ErrorBody, InvalidBody, StaleBody};
@@ -17,7 +17,9 @@ use crate::error::ApiError;
 use crate::panel_config::pipeline::{ApplyRequest, DriftResolution, Urgency};
 use crate::panel_config::render::validate_custom;
 use crate::panel_config::store;
-use crate::panel_config::{ApplyResult, CheckResult, ConfigView, Revision, RevisionSummary};
+use crate::panel_config::{
+    ApplyResult, CheckResult, ConfigView, DriftView, Revision, RevisionSummary,
+};
 use crate::service::config as service_config;
 use crate::service::{entries, reads};
 use utoipa_axum::router::OpenApiRouter;
@@ -35,6 +37,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_revisions))
         .routes(routes!(get_revision))
         .routes(routes!(restore))
+        .routes(routes!(get_drift))
         .routes(routes!(drift_import))
         .routes(routes!(drift_overwrite))
         .routes(routes!(reload))
@@ -268,6 +271,31 @@ async fn restore(
     let expected_live = if_match(&headers)?;
     let res = service_config::restore(state.hub(), &actor.audit_name(), id, expected_live).await?;
     Ok(applied(res))
+}
+
+/// What a hand edit of `panel.shoes.yaml` changed, to look at before
+/// importing or overwriting it.
+#[utoipa::path(
+    get,
+    path = "/config/drift",
+    tag = "config",
+    responses(
+        (status = 200, description = "The file as the panel wrote it, and as it is on disk. A read token gets secrets masked.", body = DriftView),
+        (status = 409, description = "The file is as the panel wrote it", body = ErrorBody),
+        (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
+    ),
+    security(("session" = []), ("token" = ["read"]))
+)]
+async fn get_drift(a: Reads, State(state): State<AppState>) -> Result<Response, ApiError> {
+    let Some(mut view) = state.pipeline.drift().await? else {
+        return Err(crate::service::Error::NoDrift.into());
+    };
+    // A hand edit may have copied it from main.yaml.
+    view.on_disk = scrub(&view.on_disk, &state.config.controller_secret);
+    if !a.sees_secrets() {
+        reads::mask_drift(&mut view);
+    }
+    Ok(no_store(Json(view).into_response()))
 }
 
 async fn resolve(

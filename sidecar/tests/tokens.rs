@@ -141,9 +141,14 @@ async fn a_read_token_reads_with_secrets_masked() {
     let (read, _) = make(&c, &s, "ci", "read").await;
     let (admin, _) = make(&c, &s, "root", "admin").await;
     let rev_uri = leak(format!("/abc123/api/v1/config/revisions/{rev}"));
+    // A hand edit, for `config/drift`.
+    let panel = c._dir.path().join("panel.shoes.yaml");
+    let on_disk = std::fs::read_to_string(&panel).unwrap();
+    std::fs::write(&panel, format!("{on_disk}# edited\n")).unwrap();
     for uri in [
         ENTRIES,
         "/abc123/api/v1/config",
+        "/abc123/api/v1/config/drift",
         "/abc123/api/v1/config/revisions",
         rev_uri,
     ] {

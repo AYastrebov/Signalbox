@@ -4,6 +4,8 @@ const mock = vi.hoisted(() => ({ mockHubFetch: vi.fn() }))
 vi.mock('../../mock/hub', () => mock)
 
 import { hubFetch } from '../hub-api'
+import { isUnreachableError } from '../api-error'
+import { forgetHubHealth, hubUnreachable } from '../hub-health'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -33,5 +35,18 @@ describe('hubFetch', () => {
     await hubFetch('/status')
     expect(mock.mockHubFetch).toHaveBeenCalledTimes(1)
     expect(real).toHaveBeenCalledTimes(2)
+  })
+
+  it("says the hub didn't answer in its own words, and lets an abort through", async () => {
+    vi.stubEnv('VITE_MOCK', 'false')
+    forgetHubHealth()
+    const fetchMock = vi.fn().mockRejectedValueOnce(new DOMException('stopped', 'AbortError')).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(hubFetch('/entries')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(hubUnreachable.value).toBe(false)
+    const error = await hubFetch('/entries').catch((e: unknown) => e)
+    expect((error as Error).message).toBe("the hub didn't answer")
+    expect(isUnreachableError(error)).toBe(true)
+    expect(hubUnreachable.value).toBe(true)
   })
 })

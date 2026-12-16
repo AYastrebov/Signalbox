@@ -176,6 +176,14 @@ pub struct ConfigView {
     pub schema_version: String,
 }
 
+/// What a hand edit changed: the file as the panel last wrote it, and as it
+/// is on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct DriftView {
+    pub written: String,
+    pub on_disk: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct CheckResult {
     pub ok: bool,

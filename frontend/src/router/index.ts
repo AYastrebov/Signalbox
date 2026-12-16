@@ -6,7 +6,7 @@ import { useSessionStore } from '../stores/session'
 import { safeRedirect } from '../lib/safe-redirect'
 import { getRuntimeApiUrl } from '../lib/runtime-config'
 import { loadAreas, t, type LazyArea } from '../i18n'
-import { isChunkLoadError, offerReload } from '../lib/app-update'
+import { chunkFailed, forgetLoadFailure, isChunkLoadError } from '../lib/app-update'
 
 // The pages that edit shoes' config load their strings with their view, in parallel, and the route
 // renders once both are in. The Routing, Certificates and Global pages use the Listeners and Exits
@@ -195,11 +195,15 @@ router.beforeEach(async (to) => {
 })
 
 // A lazy view whose chunk is gone (the hub or the image was upgraded under this tab): the
-// navigation stops where it was and the shell offers a reload that opens the page asked for.
+// navigation stops where it was and the shell offers a reload that opens the page asked for, or,
+// when the server doesn't answer, says so.
 // Registering a handler silences vue-router's own logging, so anything else is logged here.
 router.onError((error, to) => {
-  if (isChunkLoadError(error)) offerReload(to.fullPath)
+  if (isChunkLoadError(error)) void chunkFailed(to.fullPath)
   else console.error(error)
+})
+router.afterEach((_to, _from, failure) => {
+  if (!failure) forgetLoadFailure()
 })
 
 export default router

@@ -694,6 +694,20 @@ describe('RoutingView: apply results and changes to a group in use', () => {
     expect(w.get('.review-dialog [data-test="confirm"]').attributes('disabled')).toBeUndefined()
   })
 
+  it("offers no Apply when the hub's check already refuses the delete", async () => {
+    await hubWrite('/entries', 'POST', { entry: strict })
+    await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
+    const problems = [{ source: 'shoes', message: 'unknown rule group strict', line: null }]
+    hub.fetch.mockImplementation(async (p: string, i?: RequestInit) =>
+      p === '/entries/check' ? new Response(JSON.stringify({ ok: false, problems, impact: null, certificates: [] }), { status: 200 }) : mockHubFetch(p, i),
+    )
+    const w = await mountView()
+    await chooseRowAction(rowNamed(w, 'strict'), 'delete')
+    await settle()
+    expect(w.get('dialog.review-dialog[open]').text()).toContain('shoes refuses this change while these entries name it')
+    expect(w.find('.review-dialog [data-test="confirm"]').exists()).toBe(false)
+  })
+
   it("keeps the entries that use a group beside shoes' refusal, on the page too", async () => {
     await hubWrite('/entries', 'POST', { entry: strict })
     await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })

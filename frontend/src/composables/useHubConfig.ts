@@ -1,11 +1,13 @@
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 import { hubFetch } from '../lib/hub-api'
+import { useHubReturn } from './useHubReturn'
 import { expectJson, settle as settleResponse } from '../lib/hub-apply'
 import type { ApplyResponse } from '../lib/hub-apply'
 import type {
   CheckResult,
   ConfigView,
+  DriftView,
   Revision,
   RevisionSummary,
 } from '../types/hub'
@@ -28,6 +30,8 @@ export function useHubConfig(): {
   error: Ref<string | null>
   load(): Promise<void>
   noteDrift(drift: boolean): void
+  /** The file as the panel wrote it and as it is on disk. */
+  drift(): Promise<DriftView>
   check(customYaml: string): Promise<CheckResult>
   apply(customYaml: string, message?: string): Promise<ApplyResponse>
   revisions(before?: number): Promise<RevisionSummary[]>
@@ -57,6 +61,8 @@ export function useHubConfig(): {
       loading.value = false
     }
   }
+
+  useHubReturn(computed(() => error.value && !view.value), load)
 
   /**
    * `/status` says the file drifted, or no longer does. Only the flag changes: taking the ETag
@@ -104,6 +110,8 @@ export function useHubConfig(): {
     return settle(await hubFetch(`/config/revisions/${id}/restore`, { method: 'POST', headers: ifMatch() }))
   }
 
+  const drift = async (): Promise<DriftView> => expectJson(await hubFetch('/config/drift'))
+
   async function resolveDrift(how: 'import' | 'overwrite'): Promise<ApplyResponse> {
     return settle(await hubFetch(`/config/drift/${how}`, { method: 'POST' }))
   }
@@ -123,5 +131,5 @@ export function useHubConfig(): {
     return schemaCache
   }
 
-  return { view, etag, loading, error, load, noteDrift, check, apply, revisions, revision, restore, resolveDrift, reload, schema }
+  return { view, etag, loading, error, load, noteDrift, drift, check, apply, revisions, revision, restore, resolveDrift, reload, schema }
 }

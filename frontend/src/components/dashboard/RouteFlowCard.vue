@@ -24,8 +24,9 @@ const { t } = useI18n()
 const metric = shallowRef<FlowMetric>('rate')
 // The diagram's nodes sit 22 viewBox units apart and shrink with the card, so
 // no hit area there can be 44 px without overlapping its neighbour. Touch
-// screens of any width get the ranked lists, whose rows are 48 px.
-const narrow = useMediaQuery('(max-width: 768px), (pointer: coarse)')
+// screens of any width get the ranked lists, whose rows are 48 px. So do windows where the card,
+// beside the sidebar, would shrink the diagram's labels under 10 px.
+const narrow = useMediaQuery('(max-width: 1024px), (pointer: coarse)')
 const graph = computed(() => buildFlow(props.connections, props.rates, props.inbounds, props.relays))
 const empty = computed(() => graph.value.listeners.length === 0)
 

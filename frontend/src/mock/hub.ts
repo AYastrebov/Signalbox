@@ -525,6 +525,10 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
       return found ? json(200, found) : json(404, { message: 'Not found' })
     }
   }
+  if (route === '/config/drift' && method === 'GET') {
+    if (!state.drift) return json(409, { message: 'No drift' })
+    return json(200, { written: rendered(liveManaged(), state.customYaml), on_disk: rendered(liveManaged(), diskText()) })
+  }
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')
   if (route === '/config/drift/overwrite' && method === 'POST') return resolveDrift('overwrite')
   if (route === '/config/schema' && method === 'GET') {

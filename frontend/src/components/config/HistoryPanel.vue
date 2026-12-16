@@ -6,6 +6,7 @@ import { injectHubConfig } from '../../composables/config-context'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import { useNow } from '../../composables/useNow'
 import { useReviewDialog } from '../../composables/useReviewDialog'
+import { useHubReturn } from '../../composables/useHubReturn'
 import { activeControl, focusBack } from '../../lib/focus-return'
 import { useSessionStore } from '../../stores/session'
 import { useSettingsStore } from '../../stores/settings'
@@ -77,6 +78,7 @@ async function loadOlder() {
 }
 
 onMounted(loadFirst)
+useHubReturn(error, loadFirst)
 onBeforeUnmount(() => {
   gone = true
 })

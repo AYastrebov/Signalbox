@@ -43,18 +43,19 @@ impl LoginLimiter {
         }
     }
 
-    /// Atomically reserve an attempt: records it and returns true when under
-    /// the limit, false (recording nothing) when limited. The entry stays on a
-    /// wrong password; success calls `clear`.
-    pub fn try_acquire(&self, ip: IpAddr, now: Instant) -> bool {
+    /// Atomically reserve an attempt: records it when under the limit; when
+    /// limited, records nothing and errs with how long until there's room. The
+    /// entry stays on a wrong password; success calls `clear`.
+    pub fn try_acquire(&self, ip: IpAddr, now: Instant) -> Result<(), Duration> {
         let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         let q = map.entry(ip).or_default();
         Self::prune(q, now);
         if q.len() >= MAX_FAILURES {
-            return false;
+            let oldest = q.front().copied().unwrap_or(now);
+            return Err(WINDOW.saturating_sub(now.duration_since(oldest)));
         }
         q.push_back(now);
-        true
+        Ok(())
     }
 
     /// Forget one IP's failures (after a successful sign-in).
@@ -62,6 +63,10 @@ impl LoginLimiter {
         let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         map.remove(&ip);
     }
+}
+
+fn limited(wait: Duration) -> ApiError {
+    ApiError::TooManyRequests(wait.as_secs().max(1))
 }
 
 fn token_from_headers(headers: &HeaderMap) -> Option<String> {
@@ -156,9 +161,10 @@ async fn login(
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
     let ip = peer.ip();
-    if !state.login_limiter.try_acquire(ip, Instant::now()) {
-        return Err(ApiError::TooManyRequests);
-    }
+    state
+        .login_limiter
+        .try_acquire(ip, Instant::now())
+        .map_err(limited)?;
     let now = accounts::now_secs();
     let verified = accounts::verify_login(&state.db, &body.username, &body.password).await?;
     // The session is only created if the password is still the one just
@@ -290,9 +296,10 @@ async fn change_password(
     let body = json_body(body)?;
     // Wrong current passwords count against the same per-IP limit as logins.
     let ip = peer.ip();
-    if !state.login_limiter.try_acquire(ip, Instant::now()) {
-        return Err(ApiError::TooManyRequests);
-    }
+    state
+        .login_limiter
+        .try_acquire(ip, Instant::now())
+        .map_err(limited)?;
     let Some(login) = accounts::verify_login(&state.db, &session.username, &body.current).await?
     else {
         accounts::audit(
@@ -427,17 +434,24 @@ mod tests {
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
         let t0 = Instant::now();
         for i in 0..5 {
-            assert!(l.try_acquire(ip, t0 + Duration::from_secs(i * 60)));
+            assert!(l.try_acquire(ip, t0 + Duration::from_secs(i * 60)).is_ok());
         }
-        assert!(!l.try_acquire(ip, t0 + Duration::from_secs(600)));
+        assert!(l.try_acquire(ip, t0 + Duration::from_secs(600)).is_err());
+        assert_eq!(
+            l.try_acquire(ip, t0 + Duration::from_secs(600)),
+            Err(WINDOW - Duration::from_secs(600))
+        );
         // The oldest attempt ages out at t0 + 15 min, freeing one slot.
-        assert!(!l.try_acquire(ip, t0 + WINDOW - Duration::from_secs(1)));
-        assert!(l.try_acquire(ip, t0 + WINDOW));
-        assert!(!l.try_acquire(ip, t0 + WINDOW));
-        assert!(l.try_acquire("10.0.0.2".parse().unwrap(), t0));
+        assert!(
+            l.try_acquire(ip, t0 + WINDOW - Duration::from_secs(1))
+                .is_err()
+        );
+        assert!(l.try_acquire(ip, t0 + WINDOW).is_ok());
+        assert!(l.try_acquire(ip, t0 + WINDOW).is_err());
+        assert!(l.try_acquire("10.0.0.2".parse().unwrap(), t0).is_ok());
         // A success clears the IP.
         l.clear(ip);
-        assert!(l.try_acquire(ip, t0 + WINDOW));
+        assert!(l.try_acquire(ip, t0 + WINDOW).is_ok());
     }
 
     #[test]

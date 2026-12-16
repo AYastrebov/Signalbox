@@ -82,9 +82,15 @@ async fn wrong_password_401_then_429_after_five() {
     }
     let r = post(LOGIN, bad).send(&c.app).await;
     assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = r.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((800..=900).contains(&wait), "{wait}");
     assert_eq!(
         text(r).await,
-        r#"{"message":"Too many attempts, try again later"}"#
+        r#"{"message":"Too many attempts, try again in 15 minutes"}"#
     );
     // The right password is refused too while limited, but other IPs are fine.
     let r = post(LOGIN, &good_login()).send(&c.app).await;
@@ -171,9 +177,15 @@ async fn wrong_current_password_is_rate_limited() {
     }
     let r = post(PASSWORD, body).cookie(&a).send(&c.app).await;
     assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = r.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((800..=900).contains(&wait), "{wait}");
     assert_eq!(
         text(r).await,
-        r#"{"message":"Too many attempts, try again later"}"#
+        r#"{"message":"Too many attempts, try again in 15 minutes"}"#
     );
     // The right current password is refused too while limited.
     let good = format!(r#"{{"current":"{PW}","new":"a-brand-new-password"}}"#);

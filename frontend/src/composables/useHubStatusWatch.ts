@@ -1,15 +1,15 @@
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { fetchHubStatus } from '../lib/hub-api'
-import { ApiRequestError } from '../lib/api-error'
+import { ApiRequestError, isUnreachableError } from '../lib/api-error'
 import { noteHubStatus } from '../lib/app-update'
-import { forgetHubHealth, healthAsks, shoesTrouble } from '../lib/hub-health'
+import { forgetHubHealth, healthAsks, hubUnreachable, shoesTrouble } from '../lib/hub-health'
 import { confirmSignedOut } from '../lib/session-expiry'
 import { useSessionStore } from '../stores/session'
 import { useStreamHealth } from './useStream'
 
 /** How often a visible, signed-in tab re-reads `/status`. The hub answers it from memory. */
 export const STATUS_POLL_MS = 15_000
-/** The same while shoes is down: whoever watches wants to see it come back. */
+/** The same while shoes is down or the hub doesn't answer: whoever watches wants to see it come back. */
 export const DOWN_POLL_MS = 3_000
 
 /**
@@ -40,7 +40,8 @@ export function useHubStatusWatch(): void {
     try {
       noteHubStatus(await fetchHubStatus())
     } catch (e) {
-      forgetHubHealth()
+      // No answer at all is noted where the request is made (lib/hub-api.ts).
+      if (!isUnreachableError(e)) forgetHubHealth()
       if (e instanceof ApiRequestError && e.status === 401) void confirmSignedOut()
     } finally {
       inFlight = false
@@ -62,7 +63,7 @@ export function useHubStatusWatch(): void {
   document.addEventListener('visibilitychange', onVisibility)
 
   watch(
-    [on, () => shoesTrouble.value === 'down'],
+    [on, () => hubUnreachable.value || shoesTrouble.value === 'down'],
     ([isOn, down]) => {
       stop()
       if (isOn) timer = setInterval(() => void check(), down ? DOWN_POLL_MS : STATUS_POLL_MS)

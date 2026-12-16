@@ -25,6 +25,10 @@
     },
     "panelLocked": "Panel is locked",
     "invalidCiphertext": "Invalid ciphertext",
-    "defaultServerName": "Default Server"
+    "defaultServerName": "Default Server",
+    "noAnswer": {
+      "hub": "the hub didn't answer",
+      "controller": "the controller didn't answer"
+    }
   }
 }

@@ -162,8 +162,12 @@ describe('mock hub config', () => {
 
   it('drift import and overwrite apply; without drift they are 409 No drift', async () => {
     expect((await call('/config/drift/import', { method: 'POST' })).body).toEqual({ message: 'No drift' })
+    expect((await call('/config/drift')).status).toBe(409)
     await put('# mock: drift\n', '"0"')
     await call('/config')
+    const changed = await call('/config/drift')
+    expect(changed.body.on_disk).toContain('# imported from disk')
+    expect(changed.body.written).not.toContain('# imported from disk')
     // Overwrite applies the live text again, as the hub does: a new revision.
     const overwrite = await call('/config/drift/overwrite', { method: 'POST' })
     expect(overwrite.status).toBe(200)

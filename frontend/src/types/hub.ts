@@ -19,6 +19,8 @@ export type ImpactKind = Hub.ImpactKind
  * B11). Absent from a hub older than the field.
  */
 export type Impact = Hub.Impact
+/** A hand edit of panel.shoes.yaml: the file as the panel wrote it, and as it is on disk. */
+export type DriftView = Hub.DriftView
 export type RevisionSummary = Hub.RevisionSummary
 export type CheckResult = Hub.CheckResult
 export type ApplyResult = Hub.ApplyResult
