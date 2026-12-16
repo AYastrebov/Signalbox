@@ -14,7 +14,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | API and MCP | API tokens, an OpenAPI document, and an MCP server for AI agents | [30](specs/30-panel-api.md), [34](specs/34-mcp-code-mode.md) |
 | AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
-| Shorter flows | A start dialog with four recommended presets and a short form for each, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
+| Shorter flows | A start dialog with four recommended presets and a short form for each, which an existing listener opens in too, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
 | Server health | Until when certificates are valid, with warnings above every page, and one that expired stops only its own listeners. When and why shoes last stopped. Logs opens with earlier lines, and changes what shoes writes without a restart | [36](specs/36-server-health.md) |
 
 ## Next

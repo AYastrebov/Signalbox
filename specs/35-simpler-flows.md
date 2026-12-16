@@ -29,7 +29,7 @@ Counted: the first listener takes 8 clicks and 5 decisions; the first person giv
 - **One link per user that updates itself** (a subscription, a page of their own). That's the Sharing milestone in the [roadmap](../ROADMAP.md); this spec only shortens the way to what exists.
 - **New protocols, presets or hub routes.**
 - **A wizard.** No steps with Back and Next: the start dialog, a form and a review stay what they are, each shorter.
-- **Editing gets the short form.** An existing listener opens in the full form, as today. See [Decisions](#decisions-to-make).
+- **Editing gets the short form.** *It did later: see [After the stages](#after-the-stages).*
 
 ## Anti-goals
 
@@ -158,6 +158,15 @@ This is the dialog `ShareDialog` already was, with `choices`, not a new `AccessD
 
 Each shipped on its own, and none needed a change to the hub.
 
+### After the stages
+
+A look at every section of the panel with real use in mind (December 2026) changed two things here:
+
+- **An existing listener opens in the short form too.** Its fields are read off the entry (`quickFor`), not off a guess at the preset it came from: the name and the port, the site or the certificate when it has exactly one, and the routing, which people change most. What the form doesn't show it names ("Also set: Private key, Short IDs, Vision, User ID."), five at most and never a value (`besides`). One on several addresses, a port range or a Unix socket has no short form, and one with a draft opens in full, since the draft may have changed a field the short form doesn't show. *Measured at 1,360 px: a VLESS + Reality listener's form is 739 px tall, from 2,370.*
+- **The rows have their buttons in view.** A listener's link and its sharing were in the More menu; they are buttons on its row (`ListenerRow`), and the source tag is only on rows that aren't the panel's. A user's row says why **Send access** is unavailable, and marks the last week of someone's access.
+
+A save with nothing changed makes no review on any entries page: the form closes, and the status line says so.
+
 ## Acceptance criteria
 
 - [x] A new server's start dialog shows four presets with hints and one closed disclosure; routing isn't asked there.
@@ -204,7 +213,7 @@ Each shipped on its own, and none needed a change to the hub.
 | # | Question | Proposed |
 |---|---|---|
 | 1 | Which presets are recommended | The four above: one that needs nothing, one VPN, one over UDP, one simple. Trojan and TUIC need a certificate and add nothing a newcomer would choose them for |
-| 2 | Does editing get the short form | No. An existing listener may hold anything, and telling whether it still has its preset's shape is a guess. Revisit when someone asks |
+| 2 | Does editing get the short form | No, at first: an existing listener may hold anything, and telling whether it still has its preset's shape is a guess. Now yes, without the guess: see [After the stages](#after-the-stages) |
 | 3 | Is a new listener shared with users from the start | Not in this spec. The status line offers it one click after applying; sharing by default would change what a preset makes and what its own link does |
 | 4 | Does the message for History stay in view | No: under **Show changes**. Without one, the hub names the revision after the change, as it does now |
 
@@ -214,6 +223,6 @@ From the same review, smaller or wider than these flows:
 
 - Proxies and Exits as one page, Rules and Routing as one page.
 - A line on the Dashboard that says whether the server is working: shoes running, listeners up, the last apply.
-- The source tag only on rows that aren't the panel's.
-- Rule conditions in words.
+- The source tag only on rows that aren't the panel's. *Done on the Listeners page.*
+- Rule conditions in words. *Done.*
 - Type sizes under 11 px on phone cards, History's 11.8 px YAML, square tags beside pills, three sizes of dialog title.
