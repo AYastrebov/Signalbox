@@ -11,6 +11,7 @@ use super::openapi::ErrorBody;
 use super::{AppState, Reads};
 use crate::certificates::CertificateSummary;
 use crate::panel_config::ConfigStatus;
+use crate::service::apply::scrub;
 use crate::supervisor::ShoesStatus;
 
 /// Capabilities the panel gates on.
@@ -34,6 +35,7 @@ const FEATURES: &[&str] = &[
     "mcp",
     "certificate-status",
     "log-level",
+    "recent-logs",
 ];
 
 /// The hub's directories, for the forms' defaults (an ACME `state_dir`,
@@ -66,18 +68,26 @@ struct HubStatus {
     path = "/status",
     tag = "status",
     responses(
-        (status = 200, description = "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` is `null`.", body = HubStatus),
+        (status = 200, description = "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` and `last_exit.message` are `null`.", body = HubStatus),
         (status = 401, description = "Not signed in, or a bad token", body = ErrorBody)
     ),
     security(("session" = []), ("token" = ["read"]))
 )]
 pub(super) async fn status(a: Reads, State(state): State<AppState>) -> Response {
     let mut shoes = state.supervisor.status();
+    let secret = &state.config.controller_secret;
+    let said = shoes.last_exit.as_mut().map(|e| &mut e.message);
+    for text in [Some(&mut shoes.last_error), said].into_iter().flatten() {
+        *text = text.take().map(|t| scrub(&t, secret));
+    }
     let mut certificates = state.certificates.summary();
     if !a.sees_secrets() {
         // shoes quotes values in its messages, and one mistyped in a file by
         // hand isn't a secret the hub knows to scrub.
         shoes.last_error = None;
+        if let Some(exit) = shoes.last_exit.as_mut() {
+            exit.message = None;
+        }
         if let Some(worst) = certificates.as_mut().and_then(|c| c.worst.as_mut()) {
             worst.reason = None;
         }

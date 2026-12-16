@@ -63,6 +63,7 @@ async fn status_reports_supervisor_state() {
             "mcp",
             "certificate-status",
             "log-level",
+            "recent-logs",
         ])
     );
     for dir in ["config", "data"] {
@@ -106,16 +107,17 @@ async fn a_read_token_gets_no_text_of_shoes() {
     let mut c = ctx(false).await;
     let t = login(&c).await;
     let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-shoes.sh");
+    let secret = c.state.config.controller_secret.clone();
     let crashing = Supervisor::start_with_timing(
         fake.into(),
-        vec!["crash".into()],
+        vec!["panic".into(), secret.clone().into()],
         c._dir.path().to_path_buf(),
         SupervisorTiming::scaled(std::time::Duration::from_millis(50)),
     );
     let mut state = c.state.clone();
     state.supervisor = crashing.clone();
     c.app = router(state, Assets::Dir(c._dir.path().to_path_buf()));
-    while crashing.status().last_error.is_none() {
+    while crashing.status().last_exit.is_none() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     for (scope, sees) in [("read", false), ("admin", true)] {
@@ -124,8 +126,21 @@ async fn a_read_token_gets_no_text_of_shoes() {
         let v: serde_json::Value = serde_json::from_str(&text(r.send(&c.app).await).await).unwrap();
         let bearer = format!("Bearer {}", v["token"].as_str().unwrap());
         let r = get(STATUS).header("authorization", &bearer);
-        let v: serde_json::Value = serde_json::from_str(&text(r.send(&c.app).await).await).unwrap();
-        assert_eq!(v["shoes"]["last_error"].is_string(), sees, "{scope}: {v}");
+        let body = text(r.send(&c.app).await).await;
+        assert!(!body.contains(&secret), "{scope}: {body}");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        // It may be running again, which clears `last_error`.
+        assert!(sees || v["shoes"]["last_error"].is_null(), "{scope}: {v}");
+        let exit = &v["shoes"]["last_exit"];
+        assert_eq!(exit["code"], 101, "{scope}: {v}");
+        assert_eq!(exit["message"].is_string(), sees, "{scope}: {v}");
+
+        let r = get("/abc123/api/v1/logs/recent").header("authorization", &bearer);
+        let r = r.send(&c.app).await;
+        assert_eq!(r.status(), if sees { 200 } else { 403 });
+        let body = text(r).await;
+        assert_eq!(body.contains("fake panic"), sees, "{scope}: {body}");
+        assert!(!body.contains(&secret), "{scope}: {body}");
     }
     crashing.shutdown().await;
     c.shutdown().await;

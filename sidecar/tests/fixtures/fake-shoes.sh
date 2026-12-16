@@ -33,6 +33,17 @@ case "$mode" in
     # `exec` keeps one process, so SIGTERM reaches the sleeper directly.
     exec sleep 100000
     ;;
+  panic)
+    # Ready, then gone by a panic, as Rust tells it, quoting $2.
+    echo "Servers ready"
+    echo "[2026-12-15T16:47:27.432 ERROR shoes::tcp] before it" >&2
+    sleep 0.1
+    echo "" >&2
+    echo "thread 'main' (4242) panicked at src/fake.rs:1:2:" >&2
+    echo "fake panic${2:+ $2}" >&2
+    echo "note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace" >&2
+    exit 101
+    ;;
   pwd)
     # Where the supervisor started it.
     echo "cwd=$(pwd -P)"

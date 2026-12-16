@@ -1,9 +1,10 @@
 //! Runs stock shoes as a child process, tracks its state from its output and
 //! restarts it with backoff.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -19,8 +20,8 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
 use crate::log_level::{LogLevel, rust_log};
+use crate::shoes_output::{LastExit, LastWords, RecentLine, Ring, Stops};
 
-const RING_CAPACITY: usize = 200;
 const EVENT_CAPACITY: usize = 64;
 /// The longest output line kept; the rest of a longer line is dropped.
 pub const MAX_LINE: usize = 64 * 1024;
@@ -193,6 +194,9 @@ pub struct ShoesStatus {
     pub version: Option<String>,
     #[schema(required = true)]
     pub last_error: Option<String>,
+    /// The last time shoes stopped by itself, kept until the hub restarts.
+    #[schema(required = true)]
+    pub last_exit: Option<LastExit>,
 }
 
 /// Restart delay after `attempt` consecutive failed runs: 1, 2, 5, 10, 30, 30...
@@ -244,10 +248,11 @@ impl SupervisorTiming {
 
 struct Shared {
     status: Mutex<ShoesStatus>,
-    lines: Mutex<VecDeque<String>>,
-    /// Latest stderr line of the current run. shoes logs everything (INFO
+    lines: Mutex<Ring>,
+    /// The last words of the current run. shoes logs everything (INFO
     /// included) to stderr, so this only becomes `last_error` on exit.
-    last_stderr: Mutex<Option<String>>,
+    last_words: Mutex<LastWords>,
+    stops: Mutex<Stops>,
     /// What the next child gets as `RUST_LOG`; `None`: what the hub has.
     log_level: Mutex<Option<LogLevel>>,
     /// See [`Supervisor::failed_renewals`].
@@ -277,9 +282,11 @@ impl Shared {
                 restarts: 0,
                 version: None,
                 last_error: None,
+                last_exit: None,
             }),
-            lines: Mutex::new(VecDeque::with_capacity(RING_CAPACITY)),
-            last_stderr: Mutex::new(None),
+            lines: Mutex::default(),
+            last_words: Mutex::default(),
+            stops: Mutex::default(),
             log_level: Mutex::new(None),
             failed_renewals: Mutex::default(),
             stop: watch::channel(false).0,
@@ -378,7 +385,12 @@ impl Supervisor {
     }
 
     pub fn status(&self) -> ShoesStatus {
-        self.shared.status.lock().unwrap().clone()
+        let status = self.shared.status.lock().unwrap().clone();
+        let stops = self.shared.stops.lock().unwrap();
+        ShoesStatus {
+            last_exit: stops.last(crate::accounts::now_secs()),
+            ..status
+        }
     }
 
     /// The level every child from now on starts with. The running one isn't
@@ -392,7 +404,12 @@ impl Supervisor {
     }
 
     pub fn recent_lines(&self) -> Vec<String> {
-        self.shared.lines.lock().unwrap().iter().cloned().collect()
+        self.shared.lines.lock().unwrap().raw()
+    }
+
+    /// The same lines, read, with their times and where shoes started.
+    pub fn recent(&self) -> Vec<RecentLine> {
+        self.shared.lines.lock().unwrap().recent()
     }
 
     /// The last failure shoes logged for each certificate source, by name.
@@ -575,14 +592,6 @@ impl<R: AsyncBufRead + Unpin> LineReader<R> {
     }
 }
 
-fn push_line(shared: &Shared, line: &str) {
-    let mut ring = shared.lines.lock().unwrap();
-    if ring.len() == RING_CAPACITY {
-        ring.pop_front();
-    }
-    ring.push_back(line.to_string());
-}
-
 fn handle_line(shared: &Shared, line: &str, is_stderr: bool) {
     // Pass shoes' output through so it shows up in the container/service log.
     if is_stderr {
@@ -596,7 +605,8 @@ fn handle_line_to(shared: &Shared, line: &str, is_stderr: bool, out: &mut dyn Wr
     // Never panic here: println! would on EPIPE (SIGPIPE is ignored in Rust),
     // unwinding run_once and leaving shoes dead with no restart.
     let _ = writeln!(out, "{line}");
-    push_line(shared, line);
+    let now = crate::accounts::now_millis();
+    shared.lines.lock().unwrap().line(now, line);
     let event = parse_line(line);
     if let Some(note) = unprompted(shared, &event) {
         let _ = writeln!(out, "{note}");
@@ -664,12 +674,17 @@ fn update_status(shared: &Shared, line: &str, event: &OutputEvent, is_stderr: bo
             }
             status.last_error = None;
         }
-        OutputEvent::RejectedRetained(_)
-        | OutputEvent::RejectedRestored(_)
-        | OutputEvent::ActivationFailed(_) => status.last_error = Some(line.to_string()),
+        OutputEvent::RejectedRetained(_) | OutputEvent::RejectedRestored(_) => {
+            status.last_error = Some(line.to_string())
+        }
+        OutputEvent::ActivationFailed(_) => {
+            status.last_error = Some(line.to_string());
+            // shoes exits after this one.
+            shared.last_words.lock().unwrap().note(line);
+        }
         OutputEvent::RenewalFailed { .. } | OutputEvent::Other => {
             if is_stderr {
-                *shared.last_stderr.lock().unwrap() = Some(line.to_string());
+                shared.last_words.lock().unwrap().note(line);
             }
         }
     }
@@ -723,7 +738,7 @@ async fn run_loop(
             let mut s = shared.status.lock().unwrap();
             s.state = ShoesState::Starting;
         }
-        *shared.last_stderr.lock().unwrap() = None;
+        shared.last_words.lock().unwrap().take();
         let event = match run_once(&shared, &bin, &args, &cwd, &mut stop, timing).await {
             Ok(end) => {
                 // A stop that shutdown or restart_now asked for isn't an
@@ -731,12 +746,20 @@ async fn run_loop(
                 let restarted = end
                     .pid
                     .is_some_and(|p| shared.restart_pid.load(Ordering::SeqCst) == p);
-                let line = shared.last_stderr.lock().unwrap().take();
+                let words = shared.last_words.lock().unwrap().take();
                 if !(end.stopped || restarted) {
+                    let mut status = shared.status.lock().unwrap();
+                    // One that never got ready is a failed start: the stop
+                    // it follows, if any, is the one to tell of.
+                    if status.state == ShoesState::Ready {
+                        let now = crate::accounts::now_secs();
+                        let mut stops = shared.stops.lock().unwrap();
+                        stops.note(now, end.code, end.signal, words.clone());
+                    }
                     // The child exited: its last stderr line is the best
                     // clue why.
-                    if let Some(line) = line {
-                        shared.status.lock().unwrap().last_error = Some(line);
+                    if words.is_some() {
+                        status.last_error = words;
                     }
                 }
                 SupervisorEvent::Exited { code: end.code }
@@ -788,6 +811,7 @@ async fn run_loop(
 struct RunEnd {
     /// The exit code, `None` when a signal ended the child.
     code: Option<i32>,
+    signal: Option<i32>,
     pid: Option<u32>,
     /// Shutdown stopped it.
     stopped: bool,
@@ -832,6 +856,8 @@ async fn run_once(
         shared.skip_backoff.store(false, Ordering::SeqCst);
         shared.restart_pid.store(0, Ordering::SeqCst);
     }
+    let now = crate::accounts::now_millis();
+    shared.lines.lock().unwrap().started(now);
     if let Some(pid) = pid {
         shared.emit(SupervisorEvent::Spawned { pid });
     }
@@ -844,7 +870,7 @@ async fn run_once(
     tokio::pin!(reset);
     let mut reset_fired = false;
     let mut exited = false;
-    let mut code = None;
+    let (mut code, mut signal) = (None, None);
     let mut stopping = false;
     // Armed once shutdown sends SIGTERM, then once the child exits.
     let far = Instant::now() + Duration::from_secs(365 * 24 * 3600);
@@ -875,7 +901,9 @@ async fn run_once(
             },
             status = child.wait(), if !exited => {
                 exited = true;
-                code = status.ok().and_then(|s| s.code());
+                if let Ok(status) = status {
+                    (code, signal) = (status.code(), status.signal());
+                }
                 drain_until.as_mut().reset(Instant::now() + DRAIN_AFTER_EXIT);
             }
             _ = &mut drain_until, if exited => {
@@ -894,6 +922,7 @@ async fn run_once(
     group.disarm();
     Ok(RunEnd {
         code,
+        signal,
         pid,
         stopped: stopping,
     })
@@ -977,7 +1006,7 @@ mod tests {
         assert_eq!(failed.len(), 2);
         assert!(failed["web"].reason.contains("dns"));
         // Still shoes' last words, should it exit now.
-        assert!(shared.last_stderr.lock().unwrap().is_some());
+        assert!(shared.last_words.lock().unwrap().take().is_some());
         assert_eq!(shared.status.lock().unwrap().last_error, None);
     }
 
@@ -1004,7 +1033,13 @@ mod tests {
         handle_line_to(&shared, "Servers ready", false, &mut BrokenPipe);
         assert_eq!(shared.status.lock().unwrap().state, ShoesState::Ready);
         assert_eq!(
-            shared.lines.lock().unwrap().back().map(String::as_str),
+            shared
+                .lines
+                .lock()
+                .unwrap()
+                .raw()
+                .last()
+                .map(String::as_str),
             Some("Servers ready")
         );
     }
@@ -1064,7 +1099,13 @@ mod tests {
         );
         // Still in the ring, for the panel's log view.
         assert_eq!(
-            shared.lines.lock().unwrap().back().map(String::as_str),
+            shared
+                .lines
+                .lock()
+                .unwrap()
+                .raw()
+                .last()
+                .map(String::as_str),
             Some(restored)
         );
     }

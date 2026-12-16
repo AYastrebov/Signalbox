@@ -17,6 +17,7 @@ pub mod secrets;
 pub mod service;
 pub mod settings;
 pub mod share;
+pub mod shoes_output;
 pub mod supervisor;
 pub mod tokens;
 pub mod usage;

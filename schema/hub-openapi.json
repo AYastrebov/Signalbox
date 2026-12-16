@@ -2551,6 +2551,56 @@
         ]
       }
     },
+    "/api/v1/logs/recent": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "operationId": "recent",
+        "responses": {
+          "200": {
+            "description": "The last lines shoes wrote, 1,000 or 1 MB at most, and where it started. They're gone once the hub restarts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentLogs"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or a bad token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A read-only token: shoes quotes values from its configuration, secrets included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ]
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": [
@@ -2792,7 +2842,7 @@
         "operationId": "status",
         "responses": {
           "200": {
-            "description": "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` is `null`.",
+            "description": "The hub, shoes and the live revision. A read-only token gets none of shoes' own messages: `last_error` and `last_exit.message` are `null`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4923,6 +4973,62 @@
           }
         }
       },
+      "LastExit": {
+        "type": "object",
+        "description": "The last time shoes stopped by itself after it had been running. A stop\nthe hub asked for isn't one, nor is a failed start.",
+        "required": [
+          "at",
+          "code",
+          "signal",
+          "message",
+          "last_day"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When, in Unix seconds."
+          },
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The exit code; `null` when a signal ended it."
+          },
+          "last_day": {
+            "type": "integer",
+            "description": "How many such stops there were in the last 24 hours, up to now.",
+            "minimum": 0
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What shoes said about it. `null` when it ended without an error or was\ntold to, since its last line is then about something else."
+          },
+          "signal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The signal that ended it. 9 comes from outside, often from a system\nthat ran out of memory."
+          }
+        }
+      },
+      "LineLevel": {
+        "type": "string",
+        "enum": [
+          "error",
+          "warning",
+          "info",
+          "debug",
+          "trace"
+        ]
+      },
       "Link": {
         "type": "object",
         "required": [
@@ -5347,6 +5453,63 @@
           "monthly"
         ]
       },
+      "RecentKind": {
+        "type": "string",
+        "enum": [
+          "line",
+          "started"
+        ]
+      },
+      "RecentLine": {
+        "type": "object",
+        "description": "One line of shoes' output, or the mark of a start.",
+        "required": [
+          "at",
+          "kind",
+          "level",
+          "message"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it came in, in Unix milliseconds."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecentKind"
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LineLevel",
+                "description": "`null` for what shoes wrote past its logger, like `Servers ready`, a\npanic or the error it exits with."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Without the time, level and module its logger puts in front. Empty for\na start."
+          }
+        }
+      },
+      "RecentLogs": {
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentLine"
+            },
+            "description": "Oldest first."
+          }
+        }
+      },
       "RenameClientBody": {
         "type": "object",
         "required": [
@@ -5658,13 +5821,25 @@
           "pid",
           "restarts",
           "version",
-          "last_error"
+          "last_error",
+          "last_exit"
         ],
         "properties": {
           "last_error": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "last_exit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastExit",
+                "description": "The last time shoes stopped by itself, kept until the hub restarts."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "pid": {
