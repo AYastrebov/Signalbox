@@ -27,8 +27,8 @@ use super::render::{
 };
 use super::store::{self, NewRevision};
 use super::{
-    ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, ImpactKind, Outcome, Problem,
-    ProblemSource, SCHEMA_VERSION, UsersApply, UsersState,
+    ApplyOutcome, ApplyResult, CheckResult, ConfigStatus, ConfigView, DriftView, ImpactKind,
+    Outcome, Problem, ProblemSource, SCHEMA_VERSION, UsersApply, UsersState,
 };
 use crate::db::Db;
 use crate::supervisor::{ApplyWindow, ShoesState, Supervisor, SupervisorEvent};
@@ -438,6 +438,22 @@ impl Pipeline {
             drift,
             schema_version: SCHEMA_VERSION.to_string(),
         })
+    }
+
+    /// The file as the panel last wrote it beside the one on disk, for an
+    /// operator who has to choose. `None` when nothing drifted.
+    pub async fn drift(&self) -> anyhow::Result<Option<DriftView>> {
+        let inner = &self.inner;
+        let live = store::live_revision(&inner.deps.db).await?;
+        let generation = inner.disk.generation();
+        let on_disk = read_or_empty(&inner.path(PANEL_FILE)).await?;
+        let hash = rendered_hash(&on_disk);
+        inner.disk.offer(generation, Some(hash.clone()));
+        if inner.disk.expected().is_none_or(|h| h == hash) {
+            return Ok(None);
+        }
+        let written = live.map_or_else(|| render("", ""), |r| r.rendered_yaml);
+        Ok(Some(DriftView { written, on_disk }))
     }
 
     /// The live revision and its outcome, and whether the disk drifted.

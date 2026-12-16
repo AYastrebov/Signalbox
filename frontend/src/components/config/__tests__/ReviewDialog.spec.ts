@@ -415,6 +415,20 @@ describe('ReviewDialog: a change to an entry in use', () => {
     expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeDefined()
   })
 
+  it('has nothing to apply when shoes refuses the change', async () => {
+    const w = mountInUse({ refusal: ['unknown client group strict'] })
+    await flushPromises()
+    // The warning says why already; without one, shoes' own words do.
+    expect(w.find('[data-test="refusal"]').exists()).toBe(false)
+    expect(w.find('[data-test="acknowledge"]').exists()).toBe(false)
+    expect(w.find('[data-test="confirm"]').exists()).toBe(false)
+    expect(w.find('[data-test="message"]').exists()).toBe(false)
+    expect(w.get('[data-test="cancel"]').text()).toBe('Close')
+    expect(w.find('[data-test="used-by"]').exists()).toBe(true)
+    await w.setProps({ acknowledge: null })
+    expect(w.get('[data-test="refusal"]').text()).toBe('shoes refuses this change: unknown client group strict')
+  })
+
   it('keeps the checkbox in the pinned footer beside Apply, and the outcome’s Close pinned too', async () => {
     // On a phone the diff and the notes run past the first screen; the footer stays in view.
     const w = mountInUse()

@@ -197,6 +197,32 @@ async fn drift_is_423() {
     assert_eq!(text(r).await, r#"{"message":"No drift"}"#);
 }
 
+/// What the hand edit changed, to look at before choosing.
+#[tokio::test]
+async fn drift_shows_both_files() {
+    const DRIFT: &str = "/abc123/api/v1/config/drift";
+    let c = ctx(false).await;
+    let t = login(&c).await;
+    let r = get(DRIFT).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    put_cfg(&c, &t, &socks(1080), "\"0\"").await;
+    let r = get(DRIFT).cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    assert_eq!(text(r).await, r#"{"message":"No drift"}"#);
+
+    let path = c._dir.path().join("panel.shoes.yaml");
+    let written = std::fs::read_to_string(&path).unwrap();
+    // The controller's secret, copied from main.yaml, doesn't reach the browser.
+    let edit = format!("# {}\n{}", common::SECRET, socks(1081));
+    std::fs::write(&path, edit).unwrap();
+    let r = get(DRIFT).cookie(&t).send(&c.app).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let v = json_of(r).await;
+    assert_eq!(v["written"], written);
+    assert_eq!(v["on_disk"], format!("# ••••••\n{}", socks(1081)));
+}
+
 /// R27: Import checks and applies the hand edit, so an invalid one is 422
 /// and leaves the drift for Overwrite.
 #[tokio::test]

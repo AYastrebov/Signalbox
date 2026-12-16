@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Connection } from '../../types/api'
 import type { Rate } from '../../utils/rates'
-import { topDestinations } from '../../utils/flow'
+import { topDestinations, type Destination } from '../../utils/flow'
 import { useSettingsStore } from '../../stores/settings'
 import { formatNumber, formatRate } from '../../utils/format'
 import DataCard from '../common/DataCard.vue'
@@ -14,6 +14,11 @@ const { t } = useI18n()
 const settings = useSettingsStore()
 
 const top = computed(() => topDestinations(props.connections, props.rates, 8))
+function way(d: Destination): string {
+  if (d.exit === 'DIRECT') return d.others ? t('dashboard.top.directMore', { n: d.others }, d.others) : t('dashboard.top.direct')
+  const exit = d.exit || '—'
+  return d.others ? t('dashboard.top.viaMore', { exit, n: d.others }, d.others) : t('dashboard.top.via', { exit })
+}
 const max = computed(() => Math.max(...top.value.map((d) => d.rate), 0))
 </script>
 
@@ -28,7 +33,7 @@ const max = computed(() => Math.max(...top.value.map((d) => d.rate), 0))
             <span class="rate">{{ formatRate(d.rate, settings.byteUnits) }}</span>
           </span>
           <span class="meta">
-            <span class="exit">{{ d.exit === 'DIRECT' ? t('dashboard.top.direct') : t('dashboard.top.via', { exit: d.exit || '—' }) }}</span>
+            <span class="exit">{{ way(d) }}</span>
             <span class="count">{{ t('dashboard.flow.conn', { n: formatNumber(d.count) }) }}</span>
           </span>
           <span class="bar" aria-hidden="true">

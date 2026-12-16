@@ -87,6 +87,7 @@ const {
   dismissStatus,
   pending,
   impact,
+  refusal,
   certificates: outOfDate,
   adoptInfo,
   busy,
@@ -513,6 +514,7 @@ const showList = computed(() => desk.value || !editing.value)
       :next="pending?.next ?? ''"
       :summary="pending?.summary ?? null"
       :impact="impact"
+      :refusal="refusal"
       :certificates="outOfDate"
       mode="apply"
       :phase="review.phase.value"

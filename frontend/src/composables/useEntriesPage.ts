@@ -23,6 +23,7 @@ import { useEntriesReview, type EntryAction, type EntryItem } from './useEntries
 import { entryDraftKeys, useEntryDraft } from './useEntryDraft'
 import { useHubConfig } from './useHubConfig'
 import { useHubEntries } from './useHubEntries'
+import { useHubReturn } from './useHubReturn'
 import { useReviewDialog } from './useReviewDialog'
 
 export type { EntryAction, EntryItem, Found, Pending } from './useEntriesReview'
@@ -117,12 +118,23 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     if (opts.enabled === false) return
     await Promise.all([
       reloadAll(),
-      config.schema().then(
-        (s) => (schema.value = s),
-        (e: unknown) => (schemaError.value = e instanceof Error ? e.message : String(e)),
-      ),
+      loadSchema(),
     ])
   })
+
+  /** The schema alone, when it was what didn't load. */
+  const loadSchema = () =>
+    config.schema().then(
+      (s) => {
+        schema.value = s
+        schemaError.value = null
+      },
+      (e: unknown) => (schemaError.value = e instanceof Error ? e.message : String(e)),
+    )
+  // An open form keeps the revision it was made on, so its save still says when someone got there first.
+  useHubReturn(computed(() => opts.enabled !== false && !editing.value && (entries.error.value || schemaError.value)), () =>
+    Promise.all([reloadAll(), schema.value ? null : loadSchema()]),
+  )
 
   // ── The list ──
   /** Every row from every source, of every kind: names, ports and positions are shared. */

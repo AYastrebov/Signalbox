@@ -1,5 +1,6 @@
 import { onScopeDispose, readonly, shallowRef } from 'vue'
 import { hubFetch } from '../lib/hub-api'
+import { useHubReturn } from './useHubReturn'
 import { errorFrom, expectJson } from '../lib/hub-apply'
 import type { BulkChange, QuotaLimit, User, UserList } from '../types/hub'
 
@@ -52,6 +53,7 @@ export function useHubUsers() {
     clearTimeout(timer)
   })
   void load()
+  useHubReturn(error, load)
 
   async function send(method: string, path: string, body?: object): Promise<Response> {
     const res = await hubFetch(path, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method })

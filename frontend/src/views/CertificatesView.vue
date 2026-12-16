@@ -33,6 +33,7 @@ import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
 import { useSessionStore } from '../stores/session'
 import { certificates, certificatesFailed, loadCertificates } from '../lib/certificates'
+import { useHubReturn } from '../composables/useHubReturn'
 import { certificateTrouble } from '../lib/hub-health'
 import type { EntryRow } from '../types/hub'
 
@@ -77,6 +78,7 @@ const {
   dismissStatus,
   pending,
   impact,
+  refusal,
   certificates: outOfDate,
   adoptInfo,
   busy,
@@ -106,6 +108,7 @@ const dated = computed(() => session.features.includes('certificate-status'))
 // look gives the same key.
 const troubleKey = computed(() => JSON.stringify(certificateTrouble.value))
 watch([() => entries.view.value, troubleKey, dated], ([view]) => view && dated.value && void loadCertificates(), { immediate: true })
+useHubReturn(certificatesFailed, loadCertificates)
 const entryKey = (e: { source: string; id: number | null; index: number }) => (e.source === 'panel' ? `panel:${e.id}` : `${e.source}:${e.index}`)
 const byEntry = computed(() => new Map(dated.value ? certificates.value.flatMap((c) => (c.entry ? [[entryKey(c.entry), c] as const] : [])) : []))
 
@@ -363,6 +366,7 @@ const showList = computed(() => desk.value || !editing.value)
       :next="pending?.next ?? ''"
       :summary="pending?.summary ?? null"
       :impact="impact"
+      :refusal="refusal"
       :certificates="outOfDate"
       :acknowledge="pending?.kind === 'form' ? null : (reviewWarning?.ack ?? null)"
       :mode="pending?.reload ? 'reload' : 'apply'"

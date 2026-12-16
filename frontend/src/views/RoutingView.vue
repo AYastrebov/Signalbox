@@ -92,6 +92,7 @@ const {
   dismissStatus,
   pending,
   impact,
+  refusal,
   adoptInfo,
   busy,
   confirm,
@@ -421,6 +422,7 @@ const showList = computed(() => desk.value || !editing.value)
       :next="pending?.next ?? ''"
       :summary="pending?.summary ?? null"
       :impact="impact"
+      :refusal="refusal"
       :acknowledge="pending?.kind === 'form' ? null : (reviewWarning?.ack ?? null)"
       :mode="pending?.reload ? 'reload' : 'apply'"
       :phase="review.phase.value"

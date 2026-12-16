@@ -12,7 +12,7 @@ vi.mock('../useStream', () => ({ useStreamHealth: () => ({ health }) }))
 
 import { DOWN_POLL_MS, STATUS_POLL_MS, useHubStatusWatch } from '../useHubStatusWatch'
 import { resetAppUpdate, updateOffered } from '../../lib/app-update'
-import { askHubHealth, fileDrifted, forgetHubHealth, shoesTrouble } from '../../lib/hub-health'
+import { askHubHealth, fileDrifted, forgetHubHealth, hubUnreachable, shoesTrouble } from '../../lib/hub-health'
 import { useSessionStore } from '../../stores/session'
 
 function json(status: number, body?: unknown): Response {
@@ -125,9 +125,11 @@ describe('the hub status poll', () => {
     fetchMock.mockResolvedValueOnce(json(502, { message: 'restarting' }))
     await tick()
     expect(expiry.confirmSignedOut).not.toHaveBeenCalled()
+    expect(hubUnreachable.value).toBe(true)
     fetchMock.mockResolvedValueOnce(json(401, { message: 'Not signed in' }))
     await tick()
     expect(expiry.confirmSignedOut).toHaveBeenCalledOnce()
+    expect(hubUnreachable.value).toBe(false)
     expect(updateOffered.value).toBe(false)
   })
 
@@ -200,7 +202,10 @@ describe("the server's health", () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await tick(DOWN_POLL_MS)
     expect(shoesTrouble.value).toBeNull()
-    await tick()
+    expect(hubUnreachable.value).toBe(true)
+    // Asked as often as while shoes is down.
+    await tick(DOWN_POLL_MS)
+    expect(hubUnreachable.value).toBe(false)
     expect(shoesTrouble.value).toBe('down')
     session.username = null
     await flushPromises()

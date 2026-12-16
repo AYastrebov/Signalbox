@@ -7,7 +7,7 @@ const route = reactive({ name: 'listeners' })
 vi.mock('vue-router', async (original) => ({ ...(await original<object>()), useRoute: () => route }))
 
 import HubHealth from '../HubHealth.vue'
-import { forgetHubHealth, noteHubHealth } from '../../../lib/hub-health'
+import { forgetHubHealth, noteHubHealth, noteHubUnreachable } from '../../../lib/hub-health'
 import { useSessionStore } from '../../../stores/session'
 
 const show = () => mount(HubHealth, { global: { stubs: { RouterLink: RouterLinkStub } } })
@@ -37,6 +37,18 @@ describe('HubHealth', () => {
     expect(error.text()).toContain('Address already in use')
     expect(error.attributes('aria-live')).toBe('off')
     expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'config' })
+  })
+
+  it("says only that the hub doesn't answer while it doesn't", async () => {
+    const w = show()
+    noteHubHealth({ shoes: DOWN, config: { drift: true } })
+    noteHubUnreachable()
+    await w.vm.$nextTick()
+    expect(w.findAll('.health-line')).toHaveLength(1)
+    expect(w.get('[data-test="health-away"]').text()).toContain("The hub doesn't answer.")
+    noteHubHealth({ shoes: { state: 'ready', restarts: 0 } })
+    await w.vm.$nextTick()
+    expect(w.text()).toBe('')
   })
 
   it('says it is back, and goes when an older hub forgets', async () => {

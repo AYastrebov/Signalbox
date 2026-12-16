@@ -209,6 +209,8 @@ export interface Destination extends FlowStats {
   host: string
   /** The exit carrying most of this destination's traffic. */
   exit: string
+  /** How many other exits carry some of it now. */
+  others: number
 }
 
 /** Top destinations by bytes/s (raw host, not eTLD+1), each with its main exit. */
@@ -225,7 +227,7 @@ export function topDestinations(
     const rate = (r?.upRate ?? 0) + (r?.downRate ?? 0)
     let d = byHost.get(host)
     if (!d) {
-      d = { host, exit: '', exits: new Map(), ...emptyStats() }
+      d = { host, exit: '', others: 0, exits: new Map(), ...emptyStats() }
       byHost.set(host, d)
     }
     add(d, rate, c.upload + c.download)
@@ -244,6 +246,8 @@ export function topDestinations(
         [...exits.entries()].sort(
           (a, b) => b[1].rate - a[1].rate || b[1].bytes - a[1].bytes || a[0].localeCompare(b[0]),
         )[0]?.[0] ?? '',
+      // The same "now": with traffic moving, an exit that only idles isn't one.
+      others: Math.max(0, [...exits.values()].filter((e) => d.rate === 0 || e.rate > 0).length - 1),
     }))
     .sort((a, b) => b.rate - a.rate || b.bytes - a.bytes || a.host.localeCompare(b.host))
     .slice(0, limit)

@@ -90,10 +90,17 @@ export interface EntriesReviewContext {
 /** What the hub's check found, for the review. */
 export type Found = Pick<CheckResult, 'impact' | 'certificates'>
 
+/** What the hub's check said of a change shoes refuses. */
+export interface Refused {
+  refused: string[]
+}
+
 export function useEntriesReview(ctx: EntriesReviewContext) {
   const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, changeYaml, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
   const pending = shallowRef<Pending | null>(null)
   const found = shallowRef<Found | null>(null)
+  /** Why shoes would refuse the change the review shows: it can't be applied from there. */
+  const refusal = shallowRef<string[]>([])
   const impact = computed(() => found.value?.impact ?? null)
   const certificates = computed(() => found.value?.certificates ?? [])
   const adoptInfo = shallowRef<{ first: boolean; comments: boolean; rename: { before: string; after: string } | null; renamedKey: { before: string; after: string } | null }>({
@@ -124,11 +131,13 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
    */
   let opener: HTMLElement | null = null
 
-  function ask(p: Pending, checked: Found | null = null, from: HTMLElement | null = focused()) {
+  function ask(p: Pending, checked: Found | Refused | null = null, from: HTMLElement | null = focused()) {
     opener = from
     clearStatus()
     pending.value = p
-    found.value = checked
+    const no = checked && 'refused' in checked ? checked.refused : null
+    found.value = no ? null : (checked as Found | null)
+    refusal.value = no ?? []
     review.show()
   }
 
@@ -245,14 +254,14 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
 
   /**
    * What applying a toggle or a delete does to the running shoes: the hub's check of the row
-   * turned on (Enable) or off (Disable, and Delete, which renders the same file). Null when the
-   * check refuses or doesn't answer; the hub checks again when it applies.
+   * turned on (Enable) or off (Disable, and Delete, which renders the same file), or why shoes
+   * refuses it. Null when the check doesn't answer; the hub checks again when it applies.
    */
-  async function rowImpact(id: number, entry: Obj, enabled: boolean): Promise<Found | null> {
+  async function rowImpact(id: number, entry: Obj, enabled: boolean): Promise<Found | Refused | null> {
     starting.value = true
     try {
       const result = await entries.check(entry, id, enabled)
-      return result.ok ? result : null
+      return result.ok ? { impact: result.impact, certificates: result.certificates } : { refused: result.problems.map((p) => p.message) }
     } catch {
       return null
     } finally {
@@ -394,5 +403,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, unchanged, clearStatus, ask, sides, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, refusal, impact, certificates, adoptInfo, starting, busy, status, added, unchanged, clearStatus, ask, sides, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

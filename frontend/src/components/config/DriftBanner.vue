@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import DriftChanges from './DriftChanges.vue'
 
 defineProps<{
   /** The live revision the file would be overwritten with. */
@@ -43,6 +44,9 @@ function overwrite() {
       </p>
       <p class="drift-hint">{{ t('config.driftHint') }}</p>
     </div>
+
+    <!-- Before the choice: what it's between. -->
+    <DriftChanges />
 
     <div v-if="!confirming" class="drift-actions">
       <button type="button" class="ui-btn ui-btn--tinted" :disabled="busy" data-test="drift-import" @click="emit('resolve', 'import')">

@@ -13,7 +13,8 @@ pub enum ApiError {
     NotFound,
     /// JSON 404 for the API namespace: `{"message":"Not found"}`.
     ApiNotFound,
-    TooManyRequests,
+    /// Sign-in attempts; the seconds until the next one counts.
+    TooManyRequests(u64),
     /// 401 with `WWW-Authenticate: Bearer`: an `Authorization` header that
     /// names no token of this hub (spec 30).
     BadToken(String),
@@ -83,10 +84,17 @@ impl IntoResponse for ApiError {
                     .into_response();
             }
             ApiError::ApiNotFound => (StatusCode::NOT_FOUND, "Not found".to_string()),
-            ApiError::TooManyRequests => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many attempts, try again later".to_string(),
-            ),
+            ApiError::TooManyRequests(secs) => {
+                let minutes = secs.div_ceil(60).max(1);
+                let s = if minutes == 1 { "" } else { "s" };
+                let message = format!("Too many attempts, try again in {minutes} minute{s}");
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, secs.to_string())],
+                    Json(serde_json::json!({ "message": message })),
+                )
+                    .into_response();
+            }
             ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             ApiError::Upstream(m) => (StatusCode::BAD_GATEWAY, m),
             ApiError::GatewayTimeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
@@ -139,9 +147,12 @@ mod tests {
             parts(ApiError::ApiNotFound).await,
             (StatusCode::NOT_FOUND, r#"{"message":"Not found"}"#.into())
         );
-        let (s, b) = parts(ApiError::TooManyRequests).await;
+        let (s, b) = parts(ApiError::TooManyRequests(61)).await;
         assert_eq!(s, 429);
-        assert_eq!(b, r#"{"message":"Too many attempts, try again later"}"#);
+        assert_eq!(
+            b,
+            r#"{"message":"Too many attempts, try again in 2 minutes"}"#
+        );
         assert_eq!(parts(ApiError::BadRequest("b".into())).await.0, 400);
         let (s, b) = parts(ApiError::Conflict(serde_json::json!({"a": 1}))).await;
         assert_eq!((s.as_u16(), b.as_str()), (409, r#"{"a":1}"#));

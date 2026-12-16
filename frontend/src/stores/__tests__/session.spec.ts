@@ -118,6 +118,12 @@ describe('session store', () => {
     expect(s.username).toBe('admin')
   })
 
+  it('says how long to wait after too many attempts', async () => {
+    const s = useSessionStore()
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '899' } }))
+    await expect(s.login('admin', 'x')).rejects.toMatchObject({ message: 'Too many attempts. Try again in 15 minutes.', status: 429 })
+  })
+
   it('login surfaces the server message on 429', async () => {
     const s = useSessionStore()
     fetchMock.mockResolvedValueOnce(json(429, { message: 'Too many attempts, try again later' }))

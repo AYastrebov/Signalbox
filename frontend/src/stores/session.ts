@@ -5,6 +5,7 @@ import { ApiRequestError } from '../lib/api-error'
 import type { SessionState } from '../types/hub.generated'
 import { clearEntryDrafts } from '../composables/useEntryDraft'
 import { noteHubStatus } from '../lib/app-update'
+import { t } from '../i18n'
 import type { HubDirs } from '../types/hub'
 
 /** Plain fetch against the sidecar's /auth routes. Deliberately not `useApi`: its 401 handling would loop. */
@@ -14,6 +15,11 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
     headers: init.body ? { 'Content-Type': 'application/json' } : undefined,
   })
   if (!res.ok) {
+    const wait = res.status === 429 ? Number(res.headers.get('Retry-After')) : 0
+    if (wait > 0) {
+      const n = Math.ceil(wait / 60)
+      throw new ApiRequestError(t('auth.login.tooMany', { n }, n), 429)
+    }
     const body = await res.json().catch(() => null)
     throw new ApiRequestError(body?.message || `HTTP ${res.status}`, res.status)
   }

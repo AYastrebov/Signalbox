@@ -38,11 +38,12 @@ const title = computed(() => [parts.value.rule, ...parts.value.groups, exit.valu
 
 <style scoped>
 .crumbs {
-  display: inline-flex;
+  /* As wide as its line: the exit's share below is of that, not of the crumbs' own text. */
+  display: flex;
   align-items: baseline;
   gap: 6px;
+  width: 100%;
   min-width: 0;
-  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   font-family: var(--font-mono);

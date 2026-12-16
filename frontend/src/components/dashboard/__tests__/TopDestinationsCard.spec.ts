@@ -22,3 +22,12 @@ it('says where each destination leaves, the server itself included', async () =>
   await w.vm.$nextTick()
   expect(w.findAll('.exit').map((e) => e.text())).toEqual(['прямо с этого сервера', 'через nl'])
 })
+
+it("doesn't call a destination direct when part of it goes through exits", () => {
+  const to = (chains: string[], upload: number, host = 'a.com') => conn({ id: `${host}-${chains}`, chains, upload, metadata: { host } })
+  const w = mount(TopDestinationsCard, {
+    props: { connections: [to(['DIRECT'], 900), to(['nl'], 5), to(['nl'], 9, 'b.com'), to(['de'], 2, 'b.com'), to(['DIRECT'], 1, 'b.com')], rates: new Map() },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
+  expect(w.findAll('.exit').map((e) => e.text())).toEqual(['mostly straight from this server, and by 1 more exit', 'mostly via nl, and by 2 more exits'])
+})

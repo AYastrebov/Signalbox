@@ -7,7 +7,7 @@
 use super::Hub;
 use super::entries::EntryList;
 use crate::panel_config::managed::yaml_items;
-use crate::panel_config::{ConfigView, Revision, RevisionSummary, store};
+use crate::panel_config::{ConfigView, DriftView, Revision, RevisionSummary, store};
 use crate::secrets::{mask_entry, mask_yaml, scrub_values, secret_values};
 use crate::user_listeners;
 use crate::users;
@@ -56,6 +56,11 @@ pub fn mask_view(view: &mut ConfigView, secrets: &[String]) {
     if let Some(live) = &mut view.live {
         mask_summary(live, secrets);
     }
+}
+
+pub fn mask_drift(view: &mut DriftView) {
+    view.written = mask_yaml(&view.written);
+    view.on_disk = mask_yaml(&view.on_disk);
 }
 
 /// A past revision, masked; its own secrets are scrubbed from its message

@@ -2,6 +2,7 @@
   "dashboard": {
     "title": "Dashboard",
     "subtitle": "Live traffic and where it goes",
+    "loadError": "Couldn't read from shoes: {message}",
     "controllerMock": "mock",
     "controllerHub": "hub (local)",
     "traffic": {
@@ -82,7 +83,9 @@
       "title": "Top destinations",
       "empty": "No open connections.",
       "via": "via {exit}",
-      "direct": "straight from this server"
+      "direct": "straight from this server",
+      "directMore": "mostly straight from this server, and by {n} more exit | mostly straight from this server, and by {n} more exits",
+      "viaMore": "mostly via {exit}, and by {n} more exit | mostly via {exit}, and by {n} more exits"
     }
   }
 }

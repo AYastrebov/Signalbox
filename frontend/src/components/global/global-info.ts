@@ -29,10 +29,22 @@ export function startUnit(field: LimitField, value: unknown): SizeUnit {
   return field.default !== undefined ? unitFor(field.default) : 'mib'
 }
 
-/** One limit as a person reads it: `1,000`, `300s`, `4 MiB`. */
+const SPANS = [
+  ['units.days', 86_400],
+  ['units.hours', 3_600],
+  ['units.minutes', 60],
+] as const
+
+/** Seconds in the largest unit they're a whole number of: `1d`, `5m`, `90s`. */
+function spanText(seconds: number): string {
+  const [key, size] = SPANS.find(([, s]) => seconds >= s && seconds % s === 0) ?? (['units.seconds', 1] as const)
+  return t(key, { n: formatNumber(seconds / size) })
+}
+
+/** One limit as a person reads it: `1,000`, `5m`, `4 MiB`. */
 export function limitText(field: LimitField, v: unknown): string {
   if (typeof v !== 'number') return String(v)
-  if (field.unit === 'seconds') return t('units.seconds', { n: formatNumber(v) })
+  if (field.unit === 'seconds') return spanText(v)
   if (field.unit === 'count') return formatNumber(v)
   const unit = unitFor(v)
   const n = v / UNIT_BYTES[unit]

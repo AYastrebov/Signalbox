@@ -183,6 +183,15 @@ export interface CreatedToken {
   token: string
 }
 
+/**
+ * What a hand edit changed: the file as the panel last wrote it, and as it
+ * is on disk.
+ */
+export interface DriftView {
+  on_disk: string
+  written: string
+}
+
 export interface EntryCheckBody {
   /** With `id`, `false` checks the row turned off (the Disable review's impact). */
   enabled?: boolean | null

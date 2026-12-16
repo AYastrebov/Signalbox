@@ -13,8 +13,10 @@ import type {
   GroupDelayResult,
 } from '../types/api'
 import { mockFetch } from '../mock/server'
-import { ApiRequestError } from '../lib/api-error'
+import { ApiRequestError, NoAnswerError } from '../lib/api-error'
 import { getAppMode } from '../lib/app-mode'
+import { hubNoAnswer } from '../lib/hub-api'
+import { t } from '../i18n'
 import { confirmSignedOut } from '../lib/session-expiry'
 import { rulesOnce } from '../utils/user-listeners'
 import { testControllerConnection, type ConnectionTestResult } from '../lib/connection-test'
@@ -23,6 +25,12 @@ const useMock = import.meta.env.VITE_MOCK === 'true'
 
 function handleError(e: unknown) {
   if (e instanceof AuthLockedError) redirectToUnlock()
+}
+
+/** A failed `fetch` in words of ours; an abort passes through. */
+function noAnswer(e: unknown): unknown {
+  if (getAppMode() === 'hub') return hubNoAnswer(e)
+  return e instanceof TypeError ? new NoAnswerError(t('errors.noAnswer.controller'), e) : e
 }
 
 /**
@@ -39,6 +47,8 @@ async function request(path: string, serverId?: string, init: RequestInit = {}):
     res = await fetch(`${base}${path}`, {
       ...init,
       headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    }).catch((e: unknown) => {
+      throw noAnswer(e)
     })
   }
 

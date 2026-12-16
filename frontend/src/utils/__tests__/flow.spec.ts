@@ -119,6 +119,9 @@ describe('topDestinations', () => {
     expect(topDestinations([idleBig, busy], r)[0].exit).toBe('new-exit')
     // With no rate anywhere, bytes break the tie.
     expect(topDestinations([idleBig, busy], new Map())[0].exit).toBe('old-exit')
+    // An exit that only idles while another moves isn't counted.
+    expect(topDestinations([idleBig, busy], r)[0].others).toBe(0)
+    expect(topDestinations([idleBig, busy], new Map([...r, ['big', rate(1)]]))[0].others).toBe(1)
   })
 
   it('ranks hosts by rate with their main exit', () => {

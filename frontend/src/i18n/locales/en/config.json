@@ -139,7 +139,8 @@
       "certificate": {
         "expired": "The certificate for {name} expired on {day}. Devices can't connect with it until it's renewed.",
         "notYet": "The certificate for {name} isn't valid until {day}. Devices can't connect with it before then."
-      }
+      },
+      "refused": "shoes refuses this change: {message}"
     },
     "impact": {
       "none": "This change doesn't alter what shoes runs.",
@@ -184,6 +185,9 @@
     },
     "drift": "panel.shoes.yaml was changed outside the panel.",
     "driftHint": "Applying is paused until you choose which version to keep.",
+    "driftShow": "Show what changed",
+    "driftDiff": "On disk, against what the panel wrote",
+    "driftShowError": "Couldn't read the file on disk: {message}",
     "driftImport": "Check and apply the file on disk",
     "driftOverwrite": "Overwrite with revision {id}",
     "driftConfirm": "Replace the file on disk with revision {id}? The changes made outside the panel are lost.",

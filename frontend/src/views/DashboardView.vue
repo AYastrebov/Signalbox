@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, computed, onMounted } from 'vue'
+import { shallowRef, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Configs, VersionInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
@@ -7,6 +7,7 @@ import { useTraffic, useMemory, useConnections, TRAFFIC_HISTORY } from '../compo
 import { useServerStore } from '../stores/server'
 import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
+import { hubUnreachable } from '../lib/hub-health'
 import TrafficCard from '../components/dashboard/TrafficCard.vue'
 import InstanceCard from '../components/dashboard/InstanceCard.vue'
 import RouteFlowCard from '../components/dashboard/RouteFlowCard.vue'
@@ -52,15 +53,26 @@ const controller = computed(() => {
   }
 })
 
-onMounted(async () => {
+let run = 0
+async function load() {
+  const id = ++run
   try {
     const [v, c] = await Promise.all([fetchVersion(), fetchConfigs()])
+    if (id !== run) return
     version.value = v
     configs.value = c
+    loadError.value = null
   } catch (e) {
-    loadError.value = (e as Error).message
+    if (id === run) loadError.value = (e as Error).message
   }
+}
+void load()
+// The controller is back, perhaps another version with another config.
+watch(connectionsStatus, (s, old) => {
+  if (s === 'open' && old !== 'open') void load()
 })
+/** While the hub doesn't answer, the line above every page says it. */
+const error = computed(() => (hubUnreachable.value ? null : loadError.value || inboundsError.value))
 </script>
 
 <template>
@@ -70,9 +82,7 @@ onMounted(async () => {
       <p class="page-subtitle">{{ t('dashboard.subtitle') }}</p>
     </header>
 
-    <div v-if="loadError || inboundsError" class="error-banner">
-      {{ loadError || inboundsError }}
-    </div>
+    <p v-if="error" class="error-banner" role="alert">{{ t('dashboard.loadError', { message: error }) }}</p>
 
     <TrafficCard
       :traffic="traffic"
