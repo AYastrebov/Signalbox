@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/AYastrebov/signalbox/schema/shoes-config.panel-0.3.8-4.json",
+  "$id": "https://github.com/AYastrebov/signalbox/schema/shoes-config.panel-0.3.8-5.json",
   "title": "shoes config",
-  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes panel-0.3.8-4. Hints only; shoes check is authoritative.",
-  "x-shoes-version": "panel-0.3.8-4",
+  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes panel-0.3.8-5. Hints only; shoes check is authoritative.",
+  "x-shoes-version": "panel-0.3.8-5",
   "type": "array",
   "items": {
     "$ref": "#/$defs/entry"
