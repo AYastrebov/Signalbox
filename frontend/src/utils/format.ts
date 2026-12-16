@@ -61,6 +61,11 @@ export function formatDateTime(d: Date): string {
   return d.toLocaleString(currentLocale())
 }
 
+/** A day and a minute, for something recent enough to need no year, from Unix seconds. */
+export function formatMoment(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleString(currentLocale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
 /** A day in the active locale's own format, from Unix seconds. */
 export function formatDay(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(currentLocale(), { dateStyle: 'medium' })

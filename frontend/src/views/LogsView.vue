@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { LogEntry, LogLevel } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useLogTail } from '../composables/useLogTail'
+import { useRecentLogs } from '../composables/useRecentLogs'
 import { useNow } from '../composables/useNow'
 import { useSessionStore } from '../stores/session'
 import { LOG_HISTORY } from '../composables/streams'
@@ -44,10 +45,13 @@ function setQuery(patch: { level?: StreamLevel; q?: string }) {
   void router.replace({ query })
 }
 
-const { entries, status, error } = useLogTail(level)
+const { entries: live, status, error } = useLogTail(level)
+// The newest line when Clear was pressed: it hides that one and those before it.
+const cleared = shallowRef<LogEntry | null>(null)
+const entries = useRecentLogs({ enabled: computed(() => hub && session.features.includes('recent-logs')), level, live, status, cleared })
 
 // Pause freezes what's shown; lines keep arriving (and the buffer keeps
-// trimming) underneath. Clear hides everything up to the newest line now.
+// trimming) underneath.
 const paused = shallowRef(false)
 const frozen = shallowRef<readonly LogEntry[]>([])
 const clearedSeq = shallowRef(0)
@@ -65,7 +69,11 @@ function togglePause() {
 }
 
 function clear() {
-  clearedSeq.value = entries.value.at(-1)?.seq ?? clearedSeq.value
+  const newest = entries.value.at(-1)
+  if (!newest) return
+  cleared.value = newest
+  // A line from before the stream has no live one behind it to hide.
+  if (newest.seq > 0) clearedSeq.value = newest.seq
   if (paused.value) frozen.value = []
 }
 
@@ -75,7 +83,7 @@ const pending = computed(() => {
   return entries.value.filter((e) => e.seq > last).length
 })
 
-const buffer = computed(() => (paused.value ? frozen.value : entries.value).filter((e) => e.seq > clearedSeq.value))
+const buffer = computed(() => (paused.value ? frozen.value : entries.value).filter((e) => e.seq < 0 || e.seq > clearedSeq.value))
 const needle = computed(() => q.value.trim().toLowerCase())
 const shown = computed(() =>
   buffer.value.filter((e) => (!needle.value || matchesLog(e, needle.value)) && !(hideClientCloses.value && isClientClose(e))),
@@ -196,7 +204,7 @@ const statusText = computed(() => {
             <template #env><code>RUST_LOG=info</code></template>
           </i18n-t>
         </template>
-        <template v-else-if="buffer.length === 0 && clearedSeq && status === 'open'">{{ t('logs.cleared') }}</template>
+        <template v-else-if="buffer.length === 0 && cleared && status === 'open'">{{ t('logs.cleared') }}</template>
         <template v-else>{{ statusText }}</template>
       </div>
     </div>

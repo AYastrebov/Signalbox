@@ -1,4 +1,5 @@
 import type { LogEntry, LogFrame, LogLevel } from '../types/api'
+import type { RecentLine } from '../types/hub'
 
 export type StreamLevel = Exclude<LogLevel, 'silent'>
 
@@ -40,7 +41,49 @@ export function parseLogFrame(frame: LogFrame, seq: number): LogEntry {
 
 /** Case-insensitive search over the message and level; `needle` is already lowercased. */
 export function matchesLog(e: LogEntry, needle: string): boolean {
-  return !needle || e.message.toLowerCase().includes(needle) || e.level.includes(needle)
+  return !needle || e.message.toLowerCase().includes(needle) || !!e.level?.includes(needle)
+}
+
+/**
+ * The hub's lines as the list shows them, at `level` and above. Those without a level (a panic,
+ * `Servers ready`) and the marks of a start show at every level.
+ */
+export function recentEntries(lines: readonly RecentLine[], level: StreamLevel): LogEntry[] {
+  return lines
+    .map<LogEntry>((l, i) => ({
+      // Before every live line, which count up from 1.
+      seq: i - lines.length,
+      level: l.level,
+      time: new Date(l.at).toISOString(),
+      message: l.message,
+      ...(l.kind === 'started' ? { mark: 'started' as const } : {}),
+    }))
+    .filter((e) => !e.level || RANK[e.level] <= RANK[level])
+}
+
+/** How far the hub's clock reading may be from shoes' for the same line. */
+const SAME_LINE_MS = 5_000
+
+/** shoes' terminal output has `?` for every character that isn't printable ASCII. */
+const asPrinted = (message: string) => [...message].map((c) => (c >= ' ' && c <= '~' ? c : '?')).join('')
+
+/**
+ * Where a line is among the hub's: the same text, nearest in time, or -1. The stream cuts a long
+ * message and the hub doesn't, so `line` may be the beginning of it.
+ */
+export function findRecent(recent: readonly LogEntry[], line: LogEntry): number {
+  const time = Date.parse(line.time)
+  const printed = asPrinted(line.message)
+  let found = -1
+  let nearest = SAME_LINE_MS
+  recent.forEach((e, i) => {
+    const apart = Math.abs(Date.parse(e.time) - time)
+    if (apart >= nearest || e.level !== line.level || e.mark !== line.mark) return
+    if (e.message !== line.message && !(printed && e.message.startsWith(printed))) return
+    found = i
+    nearest = apart
+  })
+  return found
 }
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0')

@@ -39,7 +39,8 @@
     },
     "row": {
       "addrTitle": "Connections matching {q}",
-      "clientClose": "Client closed"
+      "clientClose": "Client closed",
+      "started": "shoes started"
     },
     "onlyClientCloses": "Every line here is a client hanging up. Hide client closes is on.",
     "level": {

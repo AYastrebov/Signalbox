@@ -166,11 +166,15 @@ export interface LogFrame {
 }
 
 export interface LogEntry {
+  /** Negative for a line from before the stream opened (hub, spec 36). */
   seq: number
-  level: LogFrame['level']
+  /** Null for what shoes wrote past its logger, like a panic, and for a mark. */
+  level: LogFrame['level'] | null
   /** RFC 3339 UTC. */
   time: string
   message: string
+  /** Not a line: shoes started here. */
+  mark?: 'started'
 }
 
 export interface ConnectionMetadata {

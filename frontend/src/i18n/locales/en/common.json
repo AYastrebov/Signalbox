@@ -27,12 +27,22 @@
         "title": "shoes stopped by itself and is running again.",
         "hint": "Connections open at the time were dropped. The shoes-admin log on the server says why."
       },
+      "stopped": {
+        "title": "shoes stopped by itself ({when}) and is running again. | shoes stopped by itself {n} times in the last 24 hours, most recently {when}. It's running again.",
+        "killed": "It was killed from outside, most often by the system when memory runs out.",
+        "signal": "Signal {signal} ended it.",
+        "code": "It exited with code {code}.",
+        "clean": "It exited without an error.",
+        "dropped": "Connections open at the time were dropped."
+      },
       "drift": {
         "title": "panel.shoes.yaml was changed outside the panel.",
         "hint": "No change made here can be applied until you choose which version to keep."
       },
       "says": "Its last message:",
       "config": "Open Config",
+      "logs": "Open Logs",
+      "dismiss": "Dismiss",
       "certificate": {
         "unnamed": "one of your listeners",
         "soon": {

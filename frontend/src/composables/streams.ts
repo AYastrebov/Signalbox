@@ -12,7 +12,7 @@ import { useStream, type StreamDef } from './useStream'
 
 /** Seconds of traffic history kept for the dashboard chart. */
 export const TRAFFIC_HISTORY = 120
-/** Log lines kept in memory. shoes sends no backlog: only lines after subscribe. */
+/** Log lines kept in memory. shoes sends no backlog: only lines after subscribe (useRecentLogs has the hub's). */
 export const LOG_HISTORY = 1000
 
 export interface TrafficState {

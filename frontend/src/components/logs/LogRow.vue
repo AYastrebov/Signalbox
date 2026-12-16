@@ -15,9 +15,13 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
 </script>
 
 <template>
-  <div class="row" :class="[entry.level, { wrap, 'client-close': clientClose }]">
+  <div v-if="entry.mark" class="row mark" data-test="log-started">
     <time class="time" :datetime="entry.time" :title="entry.time">{{ formatLogTime(entry.time, dateFormat) }}</time>
-    <span class="level">{{ LABEL[entry.level] }}</span>
+    <span class="mark-text">{{ t('logs.row.started') }}</span>
+  </div>
+  <div v-else class="row" :class="[entry.level, { wrap, 'client-close': clientClose }]">
+    <time class="time" :datetime="entry.time" :title="entry.time">{{ formatLogTime(entry.time, dateFormat) }}</time>
+    <span class="level">{{ entry.level ? LABEL[entry.level] : '' }}</span>
     <span class="message" :title="wrap ? undefined : entry.message"
       ><span v-if="clientClose" class="tag">{{ t('logs.row.clientClose') }}</span
       ><template v-for="(s, i) in segments" :key="i"
@@ -52,6 +56,18 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
 .time {
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+/* Where shoes started: the panel's words, not a line of the log. */
+.row.mark {
+  grid-template-columns: 12ch minmax(0, 1fr);
+  background: var(--bg-elevated);
+}
+
+.mark-text {
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-weight: 500;
 }
 
 /* Text first, colour second: the label carries the level on its own. */
@@ -136,6 +152,10 @@ const LABEL = { error: 'ERROR', warning: 'WARN', info: 'INFO', debug: 'DEBUG', t
     padding: 6px 14px;
     line-height: 1.5;
     height: auto;
+  }
+
+  .row.mark {
+    grid-template-columns: auto 1fr;
   }
 
   .message {
