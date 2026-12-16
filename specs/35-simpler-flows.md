@@ -1,6 +1,6 @@
 # Spec 35 — Shorter paths to a listener and to access
 
-**Status:** shipped in three stages (#202, #203, #204; tracking issue #200). Open: a pass with a screen reader · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
+**Status:** shipped in three stages, released in 0.4.3 (#202, #203, #204; tracking issue #200). Open: a pass with a screen reader · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [31](31-users.md), [32](32-amneziawg.md) (all merged). Changes the panel only: no hub route and no type changes.
 
 "Measured" below means: on 2026-12-14, the panel at d9ad897 against the mock hub, in Chromium at 1360 px and 390 px, English. The review that led here is the `/impeccable critique` of the same day (26 of 40 on Nielsen's heuristics); its first fixes, the navigation and the names, are in #199.
 

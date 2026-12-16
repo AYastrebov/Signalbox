@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.4] — 2026-12-16
+
 ### Added
 - **Connections says whose each connection is.** On a listener shared with users, the person's name stands before the address they come from, in the table, on the phone's cards and in a connection's details. The new **User** filter shows one person's connections, search finds people by name, and **Connections** beside a person on the Users page (in their **More** menu on a phone) opens what they have open now. `GET /users` gives a user's `position` on a listener where each has a path.
 - **Every page says when the server needs you.** A line at the top appears when shoes has stopped, with its last message while the hub keeps starting it again; when it stopped by itself and came back (next entry); and when `panel.shoes.yaml` was changed outside the panel, which only the Config page said. The Config page now shows that without a reload too. A restart you asked for shows nothing.
@@ -24,28 +26,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Users says why Send access is grey** (disabled, expired, over quota, or no listener of theirs running) and marks access that ends within a week with the days left.
 - **An expired certificate file stops only the listeners that use it** (shoes panel-0.3.8-5). Until now, one was enough for shoes to refuse every change, disabling a user included, and not to start again. The review says so when a change brings in a certificate that is out of date, and a check's answer lists them in `certificates`.
 - `GET status` gives a **read-only token** `null` for shoes' `last_error`. shoes quotes values from the configuration in its messages, so one could hold a mistyped password. Admin tokens and the panel still get it.
-- **Config** has three tabs. **Running config** shows what shoes runs: `panel.shoes.yaml`, with its passwords and keys hidden until **Show secrets**, and `main.yaml`, beside a list of what the file holds by the page that manages it. **Custom YAML** is the editor, which now says where everything else is when it's empty. **History** is the third. The page opens on the editor only when there's custom YAML or a draft.
-
-- **Proxies is now part of Exits**, in direct mode too. One page lists every way out once: what it is, its latency, the traffic through it now, what uses it, and the buttons to test, switch and edit it. An exit of one server is one line, where it was a group and a server on one page and an entry on another. A member without a name shows its protocol and address instead of `client-5-2`. **This server** is first, with the listeners whose traffic leaves straight from it; those no longer show up as exits named `client-<n>-1`. **Show built-in exits** is gone: it had nothing more to show. Exits stands under Activity, and old links to `/proxies` lead there.
+- **Config** has three tabs. **Running config** shows what shoes runs: `panel.shoes.yaml`, with its passwords and keys hidden until **Show secrets**, and `main.yaml`, beside a list of what the file holds by the page that manages it. **Custom YAML** is the editor, with the check and Apply beside it; it now says where everything else is when it's empty, and a phone, where it's read-only, no longer shows Apply. **History** is the third. The page opens on the editor only when there's custom YAML or a draft.
+- **Proxies is now part of Exits**, in direct mode too. One page lists every way out once: what it is, its latency, the traffic through it now, what uses it, and the buttons to test, switch and edit it. An exit of one server is one line, where it was a group and a server on one page and an entry on another. A member without a name shows its protocol and address instead of `client-5-2`. **This server** is first, with the listeners whose traffic leaves straight from it; those no longer show up as exits named `client-<n>-1`. **Show built-ins** is gone: it had nothing more to show. Exits stands under Activity, and old links to `/proxies` lead there.
 - **Rules is now part of Routing**, in direct mode too. The page starts with a line for each listener: where its traffic goes ("rule group main", "through hk", "This server"), what goes through it now, and **Change**, which opens its form. The line opens to its rules in the order they match, each once, under the rule group it comes from; rules used to repeat for every layer of a listener, with numbers that went on from the listener before. A target with rules of its own has them apart. Search covers conditions, targets, listeners and groups. Routing stands under Activity, and old links to `/rules` lead there.
 - **A rule group opens to its rules**, with what goes by each from every listener that uses it. A group that nothing uses says **Not used**. DNS groups have an **Add DNS group** of their own.
 - **Test all** on Exits measures every server, chain and group at once. Something never tested says so, and an exit that nothing uses says **Not used**.
 - **Used by** on Exits, Routing and Certificates opens the form of what it names. It led only to the page before, or nowhere for a rule group.
 - **Exits and Routing open faster**: the forms load when you open one, so each page downloads less than 50 KB in place of 360.
-
 - **The dashboard and Connections name an exit as the Exits page does.** An exit of one server is said once, `proxy → hk`, where it was `proxy → hk → hk-1`. A server without a name goes by its address instead of `client-9-2`; direct mode, which has no config to read, keeps shoes' name. A connection's raw JSON keeps it too.
 - **Connections' Route column has two lines**, the way out over the rule that chose it, so neither is cut to a few letters on a tablet.
 - **A dashboard with no listener running** says so and leads to Listeners, where you add one.
 - **Global lists each limit on its own line**, where twelve of them ran together in one.
-- **Config has Apply on the Custom YAML tab only**, with the check beside it. It stood over Running config and History too, where there's nothing to apply, and on phones, where the config is read-only.
 - **Settings starts with your own:** the account and how the panel looks, then the latency test URL in a section of its own, then API tokens and MCP. Sign out is in the sidebar (on a phone, under **More**), no longer here as well.
 - **Deleting or disabling an entry that others use has no Apply** when shoes' check already refused it. The review says what to change first; it used to ask you to confirm something that couldn't work.
 - Too many sign-in attempts: the message says in how many minutes to try again, and the answer has `Retry-After`.
 - Global says a limit in days, hours or minutes where it's a whole number of them: the drain time after a reload is `1d`, not `86,400s`.
 - The dashboard's route flow becomes lists up to 1024 px wide, where the diagram's labels were too small to read.
 - Certificates and Global no longer mark rows with **Panel**. A row says where it's from only when that's the YAML editor or `main.yaml`, as on the other pages.
-
-- **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
+- **Rules are in words** on the Routing and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
 
 ### Fixed
 - **With the hub down, the panel said it had been updated** and offered a reload, which lost the panel. It offers that for a new version only. Otherwise it says that part of the panel didn't load, and **Try again** asks whether the server is back before it reloads.
@@ -56,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A listener without a name** could show another one's connections, or none. shoes numbers such listeners after sorting the config, and the panel counted them in the order written.
 - **An exit that only the default DNS or a rule-set download uses** had no Used by, and deleting it gave no warning before shoes refused.
 - **Save with nothing changed** opened a review with nothing in it and offered to apply it. Every page with forms now closes the form and says there was nothing to save.
-- **Dashboard, Connections and Rules** still showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server** too, with one entry in the Exit filter, and This server on Exits opens those connections. A connection's raw JSON keeps shoes' name.
+- **The dashboard and Connections** showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server**, with one entry in the Exit filter, and This server on Exits opens those connections. A connection's raw JSON keeps shoes' name.
 - In Russian on a phone, the buttons above Users and Certificates wrapped or ran to their edges.
 - The Connections table cut off listeners' names, totals and, in Russian, ages. The name is now above its protocol, and download above upload.
 - History's **Changes** (formerly **View**) and **Compare with live** showed only the custom YAML, so a change made on the Listeners or another page looked empty. They now diff the whole `panel.shoes.yaml`, secrets hidden, and Changes compares with the revision before.
@@ -384,7 +382,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/signalbox/compare/v0.4.3...HEAD
+[unreleased]: https://github.com/AYastrebov/signalbox/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/AYastrebov/signalbox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/AYastrebov/signalbox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/AYastrebov/signalbox/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/AYastrebov/signalbox/compare/v0.4.0...v0.4.1
