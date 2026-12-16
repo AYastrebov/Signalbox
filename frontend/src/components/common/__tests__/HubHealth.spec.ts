@@ -71,7 +71,7 @@ describe('HubHealth', () => {
   })
 
   describe('certificates', () => {
-    const soon = { name: 'proxy.example.com', kind: 'files', state: 'soon', not_after: Date.now() / 1000 + 6.5 * 86_400, blocks: true, reason: null } as const
+    const soon = { name: 'proxy.example.com', kind: 'files', state: 'soon', not_after: Date.now() / 1000 + 6.5 * 86_400, reason: null } as const
     beforeEach(() => void (useSessionStore().features = ['config-apply', 'forms-certificates']))
 
     it('warns before one expires, with a way to the page', async () => {
@@ -91,25 +91,25 @@ describe('HubHealth', () => {
       expect(w.text()).toBe('')
     })
 
-    it('says what an expired one blocks, before a changed file, and how many more there are', async () => {
+    it('says that nobody can connect with an expired one, before a changed file, and how many more there are', async () => {
       const w = show()
       noteHubHealth({ config: { drift: true }, certificates: { expired: 2, soon: 1, worst: { ...soon, state: 'expired' } } })
       await w.vm.$nextTick()
       const lines = w.findAll('.health-line')
       expect(lines.map((l) => l.attributes('data-test'))).toEqual(['health-certificate', 'health-drift'])
       expect(lines[0].text()).toContain('has expired')
-      expect(lines[0].text()).toContain('no change can be applied')
+      expect(lines[0].text()).toContain('Nobody can connect by the listeners that use it')
       expect(lines[0].text()).toContain('2 more certificates')
       expect(lines[0].classes()).toContain('health-line--danger')
     })
 
-    it("gives ACME's reason, and does not say an expired ACME certificate blocks changes", async () => {
+    it("gives ACME's reason, and leaves the renewing to shoes", async () => {
       const w = show()
-      const worst = { ...soon, kind: 'acme', state: 'expired', blocks: false, name: null, reason: 'no DNS' } as const
+      const worst = { ...soon, kind: 'acme', state: 'expired', name: null, reason: 'no DNS' } as const
       noteHubHealth({ certificates: { expired: 1, soon: 0, worst } })
       await w.vm.$nextTick()
       expect(w.text()).toContain('one of your listeners')
-      expect(w.text()).not.toContain('no change can be applied')
+      expect(w.text()).toContain('until shoes gets a new one')
       const reason = w.get('[data-test="health-certificate-reason"]')
       expect(reason.text()).toContain('no DNS')
       expect(reason.attributes('aria-live')).toBe('off')

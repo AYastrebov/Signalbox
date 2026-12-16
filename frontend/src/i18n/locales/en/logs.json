@@ -5,7 +5,7 @@
     "processNote": "shoes' default log level is {current}, so {level} lines only arrive from targets {rustLog} raises on their own (like {example}).",
     "processFixHub": "To raise every target, set {env} in shoes-admin's environment and restart it; shoes inherits it.",
     "processFixDirect": "To raise every target, start shoes with {env}.",
-    "chatty": "{level} is chatty: on a busy server the {n}-line buffer covers seconds, and shoes drops lines a slow subscriber can't keep up with.",
+    "chatty": "{level} is chatty: on a busy server the {n}-line buffer covers seconds, and shoes drops lines a slow subscriber can't keep up with. Released builds of shoes have no {level} messages.",
     "noMatch": "No lines in the buffer match “{q}”.",
     "quiet": {
       "title": "No log lines in the last {n} s.",
@@ -41,6 +41,25 @@
       "addrTitle": "Connections matching {q}",
       "clientClose": "Client closed"
     },
-    "onlyClientCloses": "Every line here is a client hanging up. Hide client closes is on."
+    "onlyClientCloses": "Every line here is a client hanging up. Hide client closes is on.",
+    "level": {
+      "writes": {
+        "silent": "shoes writes almost nothing to its log.",
+        "error": "shoes writes errors only.",
+        "warning": "shoes writes warnings and errors.",
+        "info": "shoes writes info and above.",
+        "other": "shoes writes {level} and above."
+      },
+      "pending": {
+        "error": "It switches to errors only when it next starts.",
+        "warning": "It adds warnings when it next starts.",
+        "info": "It adds info when it next starts."
+      },
+      "to": {
+        "info": "Write info too",
+        "error": "Errors only"
+      },
+      "failed": "The level wasn't changed: {message}"
+    }
   }
 }

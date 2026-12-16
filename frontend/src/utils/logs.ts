@@ -5,6 +5,9 @@ export type StreamLevel = Exclude<LogLevel, 'silent'>
 /** Most severe first, as shoes ranks them: a subscription gets its level and everything above. */
 export const LOG_LEVELS: readonly StreamLevel[] = ['error', 'warning', 'info', 'debug', 'trace']
 
+/** Those a released shoes has messages of: `debug` and `trace` are compiled out. */
+export const RELEASED_LEVELS: readonly StreamLevel[] = ['error', 'warning', 'info']
+
 /** How long an open log stream may stay silent before the Logs view explains why. */
 export const QUIET_AFTER_MS = 30_000
 

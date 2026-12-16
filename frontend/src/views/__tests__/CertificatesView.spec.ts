@@ -504,6 +504,19 @@ describe('CertificatesView: an edited row\'s draft', () => {
       expect($(w, 'certificate-validity').exists()).toBe(false)
     })
 
+    it('says in the review that nobody can connect with an expired one', async () => {
+      await hubWrite('/entries', 'POST', { entry: { ...edge, certificate_source: 'expired' } })
+      const w = await mountView()
+      await chooseRowAction(rowNamed(w, 'expired'), 'toggle')
+      await settle()
+      expect(w.find('.review-dialog [data-test="confirm"]').exists()).toBe(true)
+      expect($(w, 'review-certificates').exists()).toBe(false)
+      await confirmReview(w)
+      await chooseRowAction(rowNamed(w, 'expired'), 'toggle')
+      await settle()
+      expect($(w, 'review-certificates').text()).toContain("Devices can't connect with it until it's renewed.")
+    })
+
     it('asks nothing of an older hub', async () => {
       await hubWrite('/entries', 'POST', { entry: direct })
       const w = await mountView()

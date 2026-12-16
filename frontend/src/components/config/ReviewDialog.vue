@@ -6,7 +6,8 @@ import type { ReviewPhase } from '../../composables/useReviewDialog'
 import { FAILED_OUTCOMES, outcomeKey as keyOf, outcomeText as applyOutcomeText, shoesMessage } from '../../lib/apply-outcome'
 import { copyText } from '../../lib/clipboard'
 import { settingNames, type ChangeSummary } from '../../forms/change-summary'
-import type { Impact } from '../../types/hub'
+import type { Certificate, Impact } from '../../types/hub'
+import { formatDay } from '../../utils/format'
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +17,8 @@ const props = withDefaults(
     /** The candidate: the editor's text, or the revision being restored or compared. */
     next: string
     impact: Impact | null
+    /** The certificates the change is about that are outside their dates: shoes takes them, and nobody can connect (spec 36). */
+    certificates?: Certificate[]
     /** `reload`: shoes reloads the live file (no diff, no message, no revision). */
     mode: 'apply' | 'restore' | 'diff' | 'reload'
     phase?: ReviewPhase
@@ -45,7 +48,7 @@ const props = withDefaults(
      */
     summary?: ChangeSummary | null
   }>(),
-  { phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null, summary: null },
+  { certificates: () => [], phase: 'idle', outcome: null, error: null, errorKind: null, revisionId: null, title: null, file: 'custom', acknowledge: null, summary: null },
 )
 
 const emit = defineEmits<{
@@ -145,6 +148,14 @@ const impactText = computed(() => {
 const downloadsText = computed(() => (props.impact?.downloads ? t('config.impact.downloads') : ''))
 const droppedText = computed(() =>
   props.impact?.dropped.length ? t('config.impact.dropped', { list: props.impact.dropped.join(', ') }) : '',
+)
+
+const certificateTexts = computed(() =>
+  props.certificates.map((c) => {
+    const early = c.state === 'not_yet'
+    const name = c.names[0] ?? c.entry?.name ?? c.path ?? t('common.health.certificate.unnamed')
+    return t(`config.review.certificate.${early ? 'notYet' : 'expired'}`, { name, day: formatDay((early ? c.not_before : c.not_after) ?? 0) })
+  }),
 )
 
 /** Which sentence a finished request gets, or null while the dialog is still asking. */
@@ -279,6 +290,9 @@ function confirm() {
           <p>{{ impactText }}</p>
           <p v-if="droppedText">{{ droppedText }}</p>
           <p v-if="downloadsText" data-test="impact-downloads">{{ downloadsText }}</p>
+        </div>
+        <div v-if="certificateTexts.length" class="review-impact" data-test="review-certificates">
+          <p v-for="text in certificateTexts" :key="text">{{ text }}</p>
         </div>
         <slot name="notes" />
 

@@ -24,7 +24,7 @@ import { useHubConfig } from './useHubConfig'
 import { useHubEntries } from './useHubEntries'
 import { useReviewDialog } from './useReviewDialog'
 
-export type { EntryAction, EntryItem, Pending } from './useEntriesReview'
+export type { EntryAction, EntryItem, Found, Pending } from './useEntriesReview'
 
 type Obj = Record<string, unknown>
 

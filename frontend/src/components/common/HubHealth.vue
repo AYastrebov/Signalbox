@@ -50,7 +50,7 @@ const certificate = computed<Line | null>(() => {
   const n = daysUntil(c.not_after ?? 0)
   const how = c.kind === 'acme' ? 'acme' : c.kind === 'files' || c.kind === 'path' ? 'files' : 'other'
   const title = expired ? t('common.health.certificate.expired.title', { name }) : n ? t('common.health.certificate.soon.title', { name, n }, n) : t('common.health.certificate.soon.today', { name })
-  const hint = t(expired ? `common.health.certificate.expired.${c.blocks ? 'blocks' : how === 'acme' ? 'acme' : 'other'}` : `common.health.certificate.soon.${how}`)
+  const hint = t(`common.health.certificate.${expired ? 'expired' : 'soon'}.${how}`)
   const others = c.others > 0 ? ` ${t('common.health.certificate.others', { n: c.others }, c.others)}` : ''
   return {
     key: 'certificate',

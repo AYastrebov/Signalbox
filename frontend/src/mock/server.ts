@@ -150,10 +150,9 @@ export class MockWebSocket {
 
         if (kind === 'logs') {
           // Like shoes: the subscription's level, capped by what the process logs.
-          const max = Math.min(
-            LOG_LEVEL_RANK[parsed.searchParams.get('level') || 'info'] ?? 2,
-            LOG_LEVEL_RANK[mockConfigs['log-level']],
-          )
+          // Read for each line: the hub can change it under an open stream (spec 36).
+          const asked = LOG_LEVEL_RANK[parsed.searchParams.get('level') || 'info'] ?? 2
+          const max = () => Math.min(asked, LOG_LEVEL_RANK[mockConfigs['log-level']])
           // VITE_MOCK_LOG_RATE=50 load-tests follow-tail: that many frames a
           // second (before the level filter), sent in 100 ms batches.
           const rate = Math.min(1000, Number(import.meta.env.VITE_MOCK_LOG_RATE) || 0)
@@ -163,7 +162,7 @@ export class MockWebSocket {
               () => {
                 for (let i = 0; i < batch; i++) {
                   const f = generateLogFrame()
-                  if (LOG_LEVEL_RANK[f.level] <= max) send(f)
+                  if (LOG_LEVEL_RANK[f.level] <= max()) send(f)
                 }
               },
               rate > 0 ? 100 : 900,

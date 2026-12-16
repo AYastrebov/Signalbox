@@ -27,7 +27,13 @@ vi.mock('../../composables/streams', () => ({
 const api = vi.hoisted(() => ({ fetchConfigs: vi.fn(async () => ({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'info' as LogLevel })) }))
 vi.mock('../../composables/useApi', () => ({ useApi: () => api }))
 
+const mode = vi.hoisted(() => ({ value: 'direct' }))
+vi.mock('../../lib/app-mode', () => ({ getAppMode: () => mode.value }))
+const hubFetch = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/hub-api', () => ({ hubFetch, fetchHubStatus: vi.fn() }))
+
 import LogsView from '../LogsView.vue'
+import { useSessionStore } from '../../stores/session'
 
 enableAutoUnmount(afterEach)
 
@@ -59,6 +65,8 @@ beforeEach(() => {
   channels.clear()
   subscribed.length = 0
   api.fetchConfigs.mockClear()
+  hubFetch.mockReset()
+  mode.value = 'direct'
 })
 
 afterEach(() => {
@@ -191,5 +199,83 @@ describe('LogsView', () => {
     line('info', 'four')
     await flushPromises()
     expect(messages(w)).toEqual(['four'])
+  })
+
+  it('offers every level in direct mode, and says which a released shoes lacks', async () => {
+    api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'trace' })
+    const w = await setup('/logs?level=debug')
+    expect(w.findAll('.level-btn').map((b) => b.text())).toEqual(['error', 'warning', 'info', 'debug', 'trace'])
+    expect(w.find('.note').text()).toContain('Released builds of shoes have no debug messages')
+    expect(hubFetch).not.toHaveBeenCalled()
+  })
+
+  describe('with a hub that can change the level', () => {
+    const answer = (setting: object, status = 200) => new Response(JSON.stringify(setting), { status })
+    beforeEach(() => {
+      mode.value = 'hub'
+      useSessionStore().features = ['log-level']
+      hubFetch.mockImplementation(async () => answer({ level: 'error', from: 'default', pending: null }))
+    })
+    const button = (w: Awaited<ReturnType<typeof setup>>) => w.get('[data-test="log-level-change"]')
+
+    it('says what shoes writes, and changes it there and back', async () => {
+      const w = await setup()
+      expect(w.get('[data-test="log-level"]').text()).toContain('shoes writes errors only.')
+      expect(w.text()).not.toContain('RUST_LOG')
+      expect(api.fetchConfigs).not.toHaveBeenCalled()
+
+      hubFetch.mockImplementation(async () => answer({ level: 'info', from: 'panel', pending: null }))
+      expect(button(w).text()).toBe('Write info too')
+      await button(w).trigger('click')
+      await flushPromises()
+      const [path, init] = hubFetch.mock.lastCall!
+      expect([path, init.method, JSON.parse(init.body)]).toEqual(['/settings/log-level', 'PUT', { level: 'info' }])
+      expect(w.get('[data-test="log-level"]').text()).toContain('shoes writes info and above.')
+      expect(button(w).text()).toBe('Errors only')
+      await button(w).trigger('click')
+      expect(JSON.parse(hubFetch.mock.lastCall![1].body)).toEqual({ level: 'error' })
+    })
+
+    it('has no levels a released shoes lacks, in the address either', async () => {
+      const w = await setup('/logs?level=trace')
+      expect(w.findAll('.level-btn').map((b) => b.text())).toEqual(['error', 'warning', 'info'])
+      expect(subscribed).toEqual(['info'])
+    })
+
+    it('says when the change waits for the next start, and takes it back', async () => {
+      hubFetch.mockImplementation(async () => answer({ level: 'error', from: 'panel', pending: 'info' }))
+      const w = await setup()
+      expect(w.get('[data-test="log-level"]').text()).toContain('shoes writes errors only. It adds info when it next starts.')
+      expect(button(w).text()).toBe('Errors only')
+    })
+
+    it('keeps what it said when a change fails, with the reason', async () => {
+      const w = await setup()
+      hubFetch.mockImplementation(async () => answer({ message: 'database is locked' }, 500))
+      await button(w).trigger('click')
+      await flushPromises()
+      expect(w.get('[data-test="log-level-error"]').text()).toContain('database is locked')
+      expect(w.get('[data-test="log-level"]').text()).toContain('shoes writes errors only.')
+    })
+
+    it('asks again once shoes is back', async () => {
+      const w = await setup()
+      const status = channel('info').status
+      status.value = 'reconnecting'
+      await flushPromises()
+      hubFetch.mockImplementation(async () => answer({ level: 'info', from: 'panel', pending: null }))
+      status.value = 'open'
+      await flushPromises()
+      expect(w.get('[data-test="log-level"]').text()).toContain('shoes writes info and above.')
+    })
+
+    it('explains RUST_LOG as before with a hub that cannot', async () => {
+      useSessionStore().features = []
+      api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'error' })
+      const w = await setup()
+      expect(w.find('[data-test="log-level"]').exists()).toBe(false)
+      expect(w.find('.note').text()).toContain("in shoes-admin's environment")
+      expect(hubFetch).not.toHaveBeenCalled()
+    })
   })
 })

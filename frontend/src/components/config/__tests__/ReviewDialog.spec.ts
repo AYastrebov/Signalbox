@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import type { ApplyResponse } from '../../../composables/useHubConfig'
-import type { ApplyResult, Impact } from '../../../types/hub'
+import type { ApplyResult, Certificate, Impact } from '../../../types/hub'
 
 // CodeMirror can't lay out in jsdom: a stub marks where the diff goes.
 vi.mock('../DiffView.vue', async () => {
@@ -75,6 +75,15 @@ describe('ReviewDialog on an entries page (spec 35)', () => {
     await w.get('[data-test="message"]').setValue('open 443')
     await w.get('[data-test="confirm"]').trigger('click')
     expect(w.emitted('confirm')).toEqual([['open 443']])
+  })
+
+  it('warns of a certificate outside its dates, though shoes takes it', async () => {
+    const c = { kind: 'files', state: 'expired', entry: null, path: '/etc/a.pem', names: ['proxy.example.com'], not_before: 1_796_083_200, not_after: 1_797_000_000, listeners: [] } as unknown as Certificate
+    const w = await mountDialog({ file: 'panel', impact, certificates: [c, { ...c, state: 'not_yet', names: [] }] })
+    const texts = w.findAll('[data-test="review-certificates"] p').map((p) => p.text())
+    expect(texts[0]).toMatch(/^The certificate for proxy\.example\.com expired on .*2026\. Devices can't connect/)
+    expect(texts[1]).toMatch(/^The certificate for \/etc\/a\.pem isn't valid until .*2026\./)
+    expect(w.get('[data-test="confirm"]').attributes('disabled')).toBeUndefined()
   })
 
   it('applies without the fold ever opened, and folds again the next time it opens', async () => {

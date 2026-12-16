@@ -4,7 +4,8 @@ import { withCurrentKeys } from '../forms/entry-kinds'
 import { groupReferences } from '../forms/exit-rules'
 import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
-import { mockCertificates, mockCertificateSummary } from './certificates'
+import { mockCertificates, mockCertificateSummary, mockOutOfDate } from './certificates'
+import { mockConfigs } from './data'
 import { provideMockDoors } from './doors'
 import { provideMockPeers } from './peers'
 import type {
@@ -15,6 +16,8 @@ import type {
   ConfigView,
   EntriesView,
   EntryRow,
+  LogLevel,
+  LogLevelSetting,
   ManagedEntry,
   Problem,
   Revision,
@@ -82,6 +85,8 @@ interface HubState {
   /** API tokens (spec 30), as the hub lists them. */
   tokens: Array<{ id: number; name: string; scope: 'read' | 'admin'; created_at: number; last_used_at: number | null }>
   mcpEnabled: boolean
+  /** The level chosen on Logs (spec 36); null until one is. */
+  logLevel: LogLevel | null
   users: MockUser[]
   /** When the last change of users has been applied, in ms. */
   usersApplied: number
@@ -140,6 +145,7 @@ function fresh(): HubState {
     driftPending: false,
     tokens: [],
     mcpEnabled: false,
+    logLevel: null,
     users: [],
     usersApplied: 0,
     clients: {},
@@ -368,6 +374,7 @@ function status() {
       'api-tokens',
       'mcp',
       'certificate-status',
+      'log-level',
     ],
     certificates: mockCertificateSummary(mockCertificates(entriesView().rows)),
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
@@ -408,6 +415,12 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
     state.mcpEnabled = body<{ enabled?: boolean }>(init).enabled === true
     return json(200, { enabled: state.mcpEnabled, path: '/mock/mcp' })
   }
+  if (route === '/settings/log-level' && method === 'PUT') {
+    const { level } = body<{ level?: LogLevel }>(init)
+    if (!level || !['error', 'warning', 'info'].includes(level)) return json(400, { message: 'Invalid request: unknown level' })
+    state.logLevel = level
+  }
+  if (route === '/settings/log-level' && (method === 'GET' || method === 'PUT')) return json(200, logLevel())
   if (route === '/tokens' && method === 'GET') return json(200, { tokens: state.tokens })
   if (route === '/tokens' && method === 'POST') {
     const b = body<{ name?: string; scope?: string }>(init)
@@ -451,6 +464,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
       ok: problems.length === 0,
       problems,
       impact: problems.length ? null : impact(liveManaged(), yaml),
+      certificates: problems.length ? [] : mockOutOfDate(entriesView().rows, entriesView(liveManaged(), yaml).rows),
     })
   }
   if (route === '/config/reload' && method === 'POST') return reload(init)
@@ -725,8 +739,15 @@ function entryRow(source: EntryRow['source'], index: number, entry: Record<strin
   }
 }
 
-function entriesView(): EntriesView {
-  const rows: EntryRow[] = liveManaged().map((r, i) => ({
+/** shoes writes errors until told otherwise; the mock controller's /logs and /configs go by it too. */
+function logLevel(): LogLevelSetting {
+  const level = state.logLevel ?? 'error'
+  mockConfigs['log-level'] = level
+  return { level, from: state.logLevel ? 'panel' : 'default', pending: null }
+}
+
+function entriesView(managed = liveManaged(), custom = state.customYaml): EntriesView {
+  const rows: EntryRow[] = managed.map((r, i) => ({
     ...entryRow('panel', i, r.entry),
     id: r.id,
     enabled: r.enabled,
@@ -734,7 +755,7 @@ function entriesView(): EntriesView {
     ...(r.users ? { users: state.users.filter((u) => !u.disabled && has(u, r)).length } : {}),
     ...(r.user_ports ? { user_ports: r.user_ports } : {}),
   }))
-  customItems(state.customYaml).forEach((item, i) => rows.push(entryRow('custom', i, item.entry)))
+  customItems(custom).forEach((item, i) => rows.push(entryRow('custom', i, item.entry)))
   customItems(MAIN_YAML).forEach((item, i) => rows.push(entryRow('main', i, item.entry)))
   return { live: state.liveId, rows }
 }
@@ -1358,6 +1379,7 @@ function checkEntry(init: RequestInit): Response {
     ok: problems.length === 0,
     problems,
     impact: problems.length ? null : impact(rows, state.customYaml),
+    certificates: problems.length ? [] : mockOutOfDate(entriesView().rows, entriesView(rows).rows),
   }
   return json(200, result)
 }

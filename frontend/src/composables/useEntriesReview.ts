@@ -8,7 +8,7 @@ import { changedPaths, type ChangeSummary } from '../forms/change-summary'
 import { itemHasComments, customItems, cutItem } from '../forms/custom-items'
 import { ENTRY_DEFS, asWritten, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
-import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
+import type { CheckResult, EntryRow, ManagedEntry } from '../types/hub'
 import type { ApplyResponse, useHubConfig } from './useHubConfig'
 import type { useHubEntries } from './useHubEntries'
 import type { useReviewDialog } from './useReviewDialog'
@@ -84,10 +84,15 @@ export interface EntriesReviewContext {
   saved(e: Editing): void
 }
 
+/** What the hub's check found, for the review. */
+export type Found = Pick<CheckResult, 'impact' | 'certificates'>
+
 export function useEntriesReview(ctx: EntriesReviewContext) {
   const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
   const pending = shallowRef<Pending | null>(null)
-  const impact = shallowRef<Impact | null>(null)
+  const found = shallowRef<Found | null>(null)
+  const impact = computed(() => found.value?.impact ?? null)
+  const certificates = computed(() => found.value?.certificates ?? [])
   const adoptInfo = shallowRef<{ first: boolean; comments: boolean; rename: { before: string; after: string } | null; renamedKey: { before: string; after: string } | null }>({
     first: false,
     comments: false,
@@ -113,11 +118,11 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
    */
   let opener: HTMLElement | null = null
 
-  function ask(p: Pending, withImpact: Impact | null = null, from: HTMLElement | null = focused()) {
+  function ask(p: Pending, checked: Found | null = null, from: HTMLElement | null = focused()) {
     opener = from
     clearStatus()
     pending.value = p
-    impact.value = withImpact
+    found.value = checked
     review.show()
   }
 
@@ -173,14 +178,14 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     const from = focused()
     starting.value = true
     refused.value = []
-    let found: Impact | null = null
+    let checked: Found | null = null
     try {
       const result = await entries.check(entry, e.id ?? undefined)
       if (!result.ok) {
         refused.value = result.problems.map((p) => p.message)
         return
       }
-      found = result.impact
+      checked = result
     } catch {
       // No impact to show; the hub checks again when it applies.
     } finally {
@@ -211,7 +216,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         run: (message) => (e.id === null ? entries.add(entry, { message: message || undefined }) : entries.replace(e.id, entry, { message: message || undefined })),
         done: finish,
       },
-      found,
+      checked,
       from,
     )
   }
@@ -221,11 +226,11 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
    * turned on (Enable) or off (Disable, and Delete, which renders the same file). Null when the
    * check refuses or doesn't answer; the hub checks again when it applies.
    */
-  async function rowImpact(id: number, entry: Obj, enabled: boolean): Promise<Impact | null> {
+  async function rowImpact(id: number, entry: Obj, enabled: boolean): Promise<Found | null> {
     starting.value = true
     try {
       const result = await entries.check(entry, id, enabled)
-      return result.ok ? result.impact : null
+      return result.ok ? result : null
     } catch {
       return null
     } finally {
@@ -252,7 +257,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         const after = before.map((m) => (m.id === id ? { ...m, enabled, entry } : m))
         // Recorded first: the row's buttons disable themselves while the hub checks.
         const from = focused()
-        const found = await rowImpact(id, entry, enabled)
+        const checked = await rowImpact(id, entry, enabled)
         return ask(
           {
             kind: 'row',
@@ -261,7 +266,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
             next: preview(after),
             run: (message) => entries.replace(id, entry, { enabled, message: message || undefined }),
           },
-          found,
+          checked,
           from,
         )
       }
@@ -281,7 +286,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
       }
       case 'delete': {
         const from = focused()
-        const found = await rowImpact(id, withCurrentKeys(r.entry), false)
+        const checked = await rowImpact(id, withCurrentKeys(r.entry), false)
         return ask(
           {
             kind: 'row',
@@ -293,7 +298,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
               if (editing.value?.id === id) closeForm()
             },
           },
-          found,
+          checked,
           from,
         )
       }
@@ -364,5 +369,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, adoptInfo, starting, busy, status, added, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

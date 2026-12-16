@@ -10,7 +10,7 @@ import { activeControl, focusBack } from '../../lib/focus-return'
 import { useSessionStore } from '../../stores/session'
 import { useSettingsStore } from '../../stores/settings'
 import { formatSince } from '../../utils/format'
-import type { Impact, ManagedEntry, Revision, RevisionSummary } from '../../types/hub'
+import type { Certificate, Impact, ManagedEntry, Revision, RevisionSummary } from '../../types/hub'
 
 const PAGE_SIZE = 25
 
@@ -149,6 +149,7 @@ const target = shallowRef<Revision | null>(null)
 const base = shallowRef('')
 /** What restoring `target` does to shoes, from a check run when the dialog opens. */
 const restoreImpact = shallowRef<Impact | null>(null)
+const restoreCertificates = shallowRef<Certificate[]>([])
 let checkGeneration = 0
 
 /**
@@ -197,6 +198,7 @@ async function openDialog(id: number, as: Mode) {
   base.value = pair.base
   mode.value = as
   restoreImpact.value = null
+  restoreCertificates.value = []
   review.show()
   if (as === 'restore') void checkRestore(pair.rev)
 }
@@ -209,6 +211,7 @@ async function checkRestore(rev: Revision) {
     const result = await api.check(rev.custom_yaml)
     if (gone || mine !== checkGeneration || target.value !== rev) return
     restoreImpact.value = result.impact
+    restoreCertificates.value = result.certificates
   } catch {
     // No impact to show (a newer check, or the hub didn't answer). The restore itself is checked again by the hub.
   } finally {
@@ -355,6 +358,7 @@ defineExpose({ refresh: loadFirst })
       :base="base"
       :next="target?.rendered_yaml ?? ''"
       :impact="mode === 'restore' ? restoreImpact : null"
+      :certificates="restoreCertificates"
       :mode="mode === 'changes' ? 'diff' : mode"
       :title="dialogTitle"
       file="panel"

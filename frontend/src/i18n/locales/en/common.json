@@ -44,7 +44,7 @@
         },
         "expired": {
           "title": "The certificate for {name} has expired.",
-          "blocks": "Put a renewed one in its place. Until then no change can be applied, people can't be cut off, and shoes won't start again if it stops.",
+          "files": "Nobody can connect by the listeners that use it until you put a renewed one in its place.",
           "acme": "Listeners refuse connections that need it until shoes gets a new one.",
           "other": "Devices that check it won't connect until you replace it."
         },

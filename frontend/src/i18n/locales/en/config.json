@@ -134,7 +134,11 @@
         "done": "Done"
       },
       "problemLine": "Line {n}: {message}",
-      "inUseAck": "I understand {n} entry uses {name}. | I understand {n} entries use {name}."
+      "inUseAck": "I understand {n} entry uses {name}. | I understand {n} entries use {name}.",
+      "certificate": {
+        "expired": "The certificate for {name} expired on {day}. Devices can't connect with it until it's renewed.",
+        "notYet": "The certificate for {name} isn't valid until {day}. Devices can't connect with it before then."
+      }
     },
     "impact": {
       "none": "This change doesn't alter what shoes runs.",

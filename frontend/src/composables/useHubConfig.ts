@@ -75,7 +75,7 @@ export function useHubConfig(): {
     if (mine.signal.aborted) throw new DOMException('Superseded by a newer check', 'AbortError')
     if (res.status === 422) {
       const body = await res.json().catch(() => null)
-      return { ok: false, problems: body?.problems ?? [], impact: null }
+      return { ok: false, problems: body?.problems ?? [], impact: null, certificates: [] }
     }
     const result = await expectJson<CheckResult>(res)
     if (mine.signal.aborted) throw new DOMException('Superseded by a newer check', 'AbortError')
