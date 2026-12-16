@@ -15,12 +15,9 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
 | Shorter flows | A start dialog with four recommended presets and a short form for each, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
+| Server health | Until when certificates are valid, with warnings above every page, and one that expired stops only its own listeners. When and why shoes last stopped. Logs opens with earlier lines, and changes what shoes writes without a restart | [36](specs/36-server-health.md) |
 
 ## Next
-
-### Server health · [36](specs/36-server-health.md)
-
-When certificates expire, why shoes last stopped, and a log level you can change from the panel. Built: the expiry dates and warnings, an expired certificate that stops only its own listeners, and the log level (stages 1 and 2). Left: why shoes last stopped, and Logs opening with what came before (stage 3).
 
 ### Sharing · spec to write
 

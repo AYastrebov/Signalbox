@@ -12,7 +12,7 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Connections** | Every open connection with its route, rates and age. A route reads from the rule that matched to where the traffic leaves: **Everything → This server** is a listener with no rules of its own. On a listener shared with users, the person's name stands before the address they come from, and **User** shows one person's connections. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
 | **Proxies** | Where traffic leaves the server. **This server** gathers every listener whose traffic goes straight out; below it are the exits you added on the Exits page. Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic. With no exits there is nothing to configure here: add one on the Exits page first |
 | **Rules** | Each listener's rules in the order they match, in words, with live hits. **This server** means traffic leaves straight from it |
-| **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
+| **Logs** | shoes' log as it comes, after up to 1,000 lines from before you opened the page, with a level, search and pause. A line marks where shoes started. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
 | **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
@@ -22,7 +22,7 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 A line above the page says when the server needs attention, and goes when it no longer does:
 
 - **shoes has stopped.** The hub keeps starting it again, at most 30 seconds apart, and the line shows the last thing shoes said. Usually that's a port something else took, or a file it can't read. Applying a change also starts shoes, so fix the listener it names, or restore an earlier revision in Config.
-- **shoes stopped by itself and is running again.** Shown for a minute after it comes back. What it said before is in the hub's log on the server: `docker compose logs shoes-admin`, or `journalctl -u shoes-admin`.
+- **shoes stopped by itself and is running again.** It says when, how and how many times in the last 24 hours, and stays for a day or until you press **Dismiss** in this browser. Signal 9 means something killed shoes, most often the system when memory ran out. **Open Logs** shows what shoes wrote before it stopped. The hub forgets both when it restarts; older lines are in its log on the server: `docker compose logs shoes-admin`, or `journalctl -u shoes-admin`.
 - **panel.shoes.yaml was changed outside the panel.** See [Editing the config](#editing-the-config).
 
 ## Listeners

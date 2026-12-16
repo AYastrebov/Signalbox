@@ -1,6 +1,6 @@
 # Spec 36 — Server health: certificates, stops and the log
 
-**Status:** in progress: stages 1 and 2 built, stage 3 to do; the [decisions](#decisions) are made · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
+**Status:** built, all three stages · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
 
 "Measured" below means: on 2026-12-15, with the hub at 85ca3e7 and shoes `panel-0.3.8-4` (a macOS build; the log level on the release's own Linux binary). Paths in shoes are under `src/` at that tag.
 
@@ -126,9 +126,9 @@ The page doesn't promise much for `info`: certificates issued and rotated, WireG
 
 ## Stage 3: why it stopped, and what came before
 
-- **The last stop is kept.** `shoes.last_exit` in `GET status`: when, the exit code or the signal, the message, and how many times in the last 24 hours. Only stops nobody asked for count. It stays in memory until the hub restarts. The message is the last line that says something: after a Rust panic the last line is only a hint about `RUST_BACKTRACE`.
+- **The last stop is kept.** `shoes.last_exit` in `GET status`: when, the exit code or the signal, the message, and how many times in the last 24 hours. Only stops nobody asked for count, and only of a shoes that had been running: a start that fails isn't a stop, so a port something else took doesn't add one each try. It stays in memory until the hub restarts. The message is the last line that says something: after a Rust panic the last line is only a hint about `RUST_BACKTRACE`. There is none for exit 0 or a signal that tells a process to go (9 and 15 among them): the last line is then about something else. A read-only token gets `last_exit` without it.
 - **The line above the pages** keeps "shoes stopped by itself and is running again" for a day or until it's dismissed in that browser, with when and why. For signal 9 it adds that the system killed it, often because memory ran out. With several stops in a day it says how many.
-- **Logs opens with what the hub has.** `GET logs/recent` gives the lines the hub keeps, each with the time it came in, for a session or an admin token: raw lines can hold what shoes quotes. The page shows them above the live ones, with a mark where shoes started. The hub keeps 1,000 lines or 1 MB instead of 200 lines. Feature flag `recent-logs`.
+- **Logs opens with what the hub has.** `GET logs/recent` gives the lines the hub keeps, each with the time it came in, for a session or an admin token: raw lines can hold what shoes quotes. A line is `{ at, kind, level, message }`, and a start is one of `kind` `started`. The page shows them above the live ones, with a mark where shoes started, and each line once though both have it. While shoes' own stream is away the page asks every 5 s, so it also says why shoes can't start. The hub keeps 1,000 lines or 1 MB instead of 200 lines. Feature flag `recent-logs`.
 
 ## Stages
 
@@ -136,7 +136,7 @@ The page doesn't promise much for `info`: certificates issued and rotated, WireG
 |---|---|---|
 | 1 (built) | Certificates: expiry in the API, on the page and above every page | – |
 | 2 (built) | An expired certificate takes down only its listener; the log level switch | `panel-0.3.8-5` |
-| 3 | The last stop kept, and recent lines on Logs | – |
+| 3 (built) | The last stop kept, and recent lines on Logs | – |
 
 Each is a PR of its own (stage 2 also one in the fork for each change).
 
@@ -147,13 +147,13 @@ Each is a PR of its own (stage 2 also one in the fork for each change).
 - [x] A listener that names its certificate by path appears on Certificates and links to the listener.
 - [x] With an expired certificate on one listener: adding another listener applies, disabling a user cuts them off, and shoes starts after a kill. Checked with real shoes.
 - [x] A renewed file goes live within a minute, without an apply, and the warning goes after the next look.
-- [ ] No key material is in any answer, log line or error, with an ACME `state.json` and a file holding a certificate and its key as fixtures.
-- [ ] A read-only token gets no text of shoes' from `GET status`, and gets no `logs/recent`.
+- [x] No key material is in any answer, log line or error, with an ACME `state.json` and a file holding a certificate and its key as fixtures.
+- [x] A read-only token gets no text of shoes' from `GET status`, and gets no `logs/recent`.
 - [x] Changing the log level keeps open connections open, and the level survives a restart of shoes and of the hub.
-- [ ] After a crash, the line says when and why shoes stopped, an hour later too. An apply that restarts shoes adds no stop.
-- [ ] Logs shows what shoes wrote before the page was opened.
-- [ ] Direct mode still works with upstream shoes, and an older hub shows none of this.
-- [ ] Everything works at 375 px in English and Russian, with 44 px targets.
+- [x] After a crash, the line says when and why shoes stopped, an hour later too. An apply that restarts shoes adds no stop.
+- [x] Logs shows what shoes wrote before the page was opened.
+- [x] Direct mode still works with upstream shoes (checked with 0.3.8), and an older hub shows none of this.
+- [x] Everything works at 375 px in English and Russian, with 44 px targets.
 
 ## Implementation steps
 

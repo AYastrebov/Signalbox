@@ -47,6 +47,7 @@ frontend/src/
 │   ├── useExitNames.ts              From /proxies, loaded the same way: Relay nodes (a group's chain members) and the names of listeners' default routes
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
+│   ├── useRecentLogs.ts             Hub: GET logs/recent before the live lines, without repeats; polled while the stream is away
 │   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
 │   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate, share, clients/prepareClient/renameClient
 │   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort), keys `<page>:new` / `<page>:<id>`
@@ -64,7 +65,7 @@ frontend/src/
 │   ├── app-mode.ts                  getAppMode() 'hub' | 'direct', appBasePath(), hubApiBase()
 │   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status, noted in hub-health.ts
-│   ├── hub-health.ts                shoesTrouble, shoesError, fileDrifted, certificateTrouble: the lines above every page
+│   ├── hub-health.ts                shoesTrouble, shoesError, lastStop + dismissStop, fileDrifted, certificateTrouble: the lines above every page
 │   ├── certificates.ts              GET certificates: until when each is valid (the Certificates page, the form's picker)
 │   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
 │   ├── apply-outcome.ts             An apply's wording ("Applied revision N. shoes confirmed it."), for ReviewDialog and EntryApplyStatus
@@ -116,7 +117,7 @@ frontend/src/
 │
 ├── utils/
 │   ├── format.ts                    formatBytes, formatRate, formatDuration, formatSince
-│   ├── logs.ts                      parseLogFrame, LOG_LEVELS + belowProcessLevel, matchesLog, formatLogTime, linkify (IP/host → /connections?q=)
+│   ├── logs.ts                      parseLogFrame, LOG_LEVELS + belowProcessLevel, matchesLog, formatLogTime, linkify (IP/host → /connections?q=), recentEntries + findRecent (the hub's earlier lines)
 │   ├── rates.ts                     deriveRates/sumRates: per-connection rates from snapshots
 │   ├── connection-users.ts          userFinder: a connection's user by seat (id, path position) or tunnel address
 │   ├── ip.ts                        parseIp, parseCidr, contains
@@ -183,7 +184,7 @@ frontend/src/
     ├── ConnectionsView.vue          Live connection table
     ├── ProxiesView.vue              Groups and exits; #proxy-<name> anchors
     ├── RulesView.vue                Rules per listener
-    ├── LogsView.vue                 Live log tail: ?level=&q=, pause, clear, quiet-stream and process-level hints
+    ├── LogsView.vue                 Live log tail: ?level=&q=, pause, clear, quiet-stream and process-level hints; opens with the hub's earlier lines
     ├── ConfigView.vue               Hub config (spec 26): running config, custom YAML editor, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
     ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
@@ -316,6 +317,7 @@ Pipeline, in the order data flows:
 | `POST entries` · `PUT entries/{id}` · `DELETE entries/{id}` · `POST entries/{id}/move` · `POST entries/adopt` · `POST entries/{id}/to-yaml` | the apply responses of `PUT config`: 200 applied or unchanged, 202 unconfirmed, 409 rejected or failed-restored, 412 stale `If-Match` (checked first), 422 invalid (an entry no form edits, a position out of range, a duplicate name or an entry sent with `global_limits`, the old name of `global_settings`; a second `global_settings` (counting `global_limits`) or `cache_file_path` in any source ("… is already defined by …; shoes allows one"), a disabled row sent to `to-yaml`, an item Adopt can't take), 423 locked by drift; 404 unknown row id |
 | `GET certificates` (spec 36; via `lib/certificates.ts`) | 200 `{ certificates }`: kind, state, dates, names, issuer, its own entry or the path, the listeners using it, the last failed renewal and next try; never a file's content |
 | `GET`, `PUT settings/log-level` `{ level }` (spec 36; via `LogLevelLine`) | 200 `{ level, from, pending }`: what shoes writes now, who set it (`panel`, `environment` or `default`), and the chosen level while it waits for shoes' next start (a shoes of the operator's own that can't change it); 400 another level |
+| `GET logs/recent` (spec 36; via `useRecentLogs`) | 200 `{ lines }`, oldest first: `{ at, kind, level, message }`, `at` in ms, `kind` `line` or `started` (shoes started here, no message), `level` null for what shoes wrote past its logger; 403 for a read token |
 | `GET wireguard-clients` · `POST` `{ entry, name, public_key? }` · `PUT` `{ public_key, name }` (spec 32; no `If-Match`) | 200 every WireGuard listener's clients · 200 `{ entry, public_key }`, the entry with the new peer, nothing applied · 204 renamed; 422 the hub's reason, 404 no such client |
 | `POST wireguard-clients/import` `{ clients: [{ public_key, name, private_key? }] }` (no `If-Match`) | 204, remembered for a listener about to be added; 422 the hub's reason |
 | `GET users` · `POST` · `PUT users/{id}` `{ name, note?, enabled?, expires_at?, access?, quota? }` (`access`: panel row ids, or `null` or left out for every shared listener; `quota`: `{ bytes, reset? }`, or `null` or left out for none) · `DELETE users/{id}` · `POST users/{id}/rotate` (spec 31, via `useHubUsers`; no `If-Match`) | 200 `{ apply, listeners, users }` · 201 or 200 the user · 204 · 200 with new keys; 422 the hub's reason, 404 no such user. Applied a moment later: `apply.state` is `pending`, `done` or `failed` |
@@ -330,7 +332,7 @@ Entry kinds (shoes 0.3.7): `server`, `tun`, `client_group`, `rule_source_group`,
 
 `lib/hub-apply.ts` turns the apply responses into `ApplyResponse`. A 412 keeps the form open with the operator's values and refreshes the list (`useHubEntries` queues its writes).
 
-**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners`, `forms-adopt`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-certificates` and `forms-global` and `dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' }`, every route above (`config/reload` too) with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality and WireGuard public keys; `acme-terms` answers a fixed Let's Encrypt terms URL for any https URL and a 502 for `https://unreachable.example`, and for `https://bad-terms.example` the hub's refusal of terms that aren't an https URL). `mock/certificates.ts` answers `/certificates` and `/status`' count: a word in a source's name or a listener's path (`soon`, `expired`, `not-yet`, `waiting`, `missing`, `unreadable`, `invalid`, `failing`) sets its state. `settings/log-level` changes what the mock controller's `/logs` and `/configs` go by. Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
+**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners`, `forms-adopt`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-certificates` and `forms-global` and `dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' }`, every route above (`config/reload` too) with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality and WireGuard public keys; `acme-terms` answers a fixed Let's Encrypt terms URL for any https URL and a 502 for `https://unreachable.example`, and for `https://bad-terms.example` the hub's refusal of terms that aren't an https URL). `mock/certificates.ts` answers `/certificates` and `/status`' count: a word in a source's name or a listener's path (`soon`, `expired`, `not-yet`, `waiting`, `missing`, `unreadable`, `invalid`, `failing`) sets its state. `settings/log-level` changes what the mock controller's `/logs` and `/configs` go by. `logs/recent` has a start and a few minutes of lines; `# mock: shoes-restarted` and `# mock: shoes-killed` give `/status` a last stop (a panic; signal 9, three times). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
 
 ## Type System
 
