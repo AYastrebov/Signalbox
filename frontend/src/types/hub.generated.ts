@@ -321,6 +321,31 @@ export interface InvalidBody {
   problems: Problem[]
 }
 
+/**
+ * The last time shoes stopped by itself after it had been running. A stop
+ * the hub asked for isn't one, nor is a failed start.
+ */
+export interface LastExit {
+  /** When, in Unix seconds. */
+  at: number
+  /** The exit code; `null` when a signal ended it. */
+  code: number | null
+  /** How many such stops there were in the last 24 hours, up to now. */
+  last_day: number
+  /**
+   * What shoes said about it. `null` when it ended without an error or was
+   * told to, since its last line is then about something else.
+   */
+  message: string | null
+  /**
+   * The signal that ended it. 9 comes from outside, often from a system
+   * that ran out of memory.
+   */
+  signal: number | null
+}
+
+export type LineLevel = 'error' | 'warning' | 'info' | 'debug' | 'trace'
+
 export interface Link {
   /** Parameters the builder chose rather than read from the entry. */
   assumed: string[]
@@ -470,6 +495,26 @@ export interface QuotaLimit {
  */
 export type QuotaReset = 'daily' | 'weekly' | 'monthly'
 
+export type RecentKind = 'line' | 'started'
+
+/** One line of shoes' output, or the mark of a start. */
+export interface RecentLine {
+  /** When it came in, in Unix milliseconds. */
+  at: number
+  kind: RecentKind
+  level: LineLevel | null
+  /**
+   * Without the time, level and module its logger puts in front. Empty for
+   * a start.
+   */
+  message: string
+}
+
+export interface RecentLogs {
+  /** Oldest first. */
+  lines: RecentLine[]
+}
+
 export interface RenameClientBody {
   name: string
   public_key: string
@@ -567,6 +612,7 @@ export type ShoesState = 'starting' | 'ready' | 'exited'
 
 export interface ShoesStatus {
   last_error: string | null
+  last_exit: LastExit | null
   pid: number | null
   restarts: number
   state: ShoesState

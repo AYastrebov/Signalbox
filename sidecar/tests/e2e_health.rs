@@ -1,7 +1,7 @@
-//! What spec 36's stage 2 changed in shoes, through the hub: a certificate
-//! that expired stops only its own listener, and the log level changes while
-//! connections go on. Needs `SHOES_BIN` (the pinned release); without it the
-//! test skips.
+//! Spec 36 with a real shoes. Stage 2, through the hub: a certificate that
+//! expired stops only its own listener, and the log level changes while
+//! connections go on. Stage 3: how shoes stopped, and what it wrote before.
+//! Needs `SHOES_BIN` (the pinned release); without it the test skips.
 mod common;
 
 use std::net::SocketAddr;
@@ -162,6 +162,26 @@ async fn an_expired_certificate_and_the_log_level() {
     echoes(&mut through(socks, target).await).await;
     let v = send(&c, &t, get(LEVEL)).await;
     assert_eq!((&v["level"], &v["pending"]), (&json!("info"), &Value::Null));
+
+    // How it stopped is told once it runs again, with what it wrote before.
+    let v = send(&c, &t, get("/abc123/api/v1/status")).await;
+    let exit = &v["shoes"]["last_exit"];
+    assert_eq!((&exit["signal"], &exit["last_day"]), (&json!(9), &json!(1)));
+    let v = send(&c, &t, get("/abc123/api/v1/logs/recent")).await;
+    let lines = v["lines"].as_array().unwrap();
+    let starts: Vec<_> = (0..lines.len())
+        .filter(|i| lines[*i]["kind"] == "started")
+        .collect();
+    assert_eq!(starts.len(), 2, "{v}");
+    // The expired certificate, as shoes' logger has it, before the stop.
+    assert!(
+        lines[..starts[1]].iter().any(|l| l["level"] == "error"
+            && l["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Certificate source")),
+        "{v}"
+    );
 
     // A renewed certificate is taken without an apply, and said to be.
     let rotated = "rotated";

@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::kill;
+use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use shoes_admin::supervisor::{
     OutputEvent, ShoesState, Supervisor, SupervisorEvent, SupervisorTiming,
@@ -706,4 +706,59 @@ async fn dropping_the_last_handle_stops_shoes() {
     assert!(!gone(pid), "a clone still holds it");
     drop(other);
     wait_gone(pid).await;
+}
+
+/// How shoes stopped is kept when it runs again, with the panic itself rather
+/// than the hint printed after it. A failed start isn't a stop.
+#[tokio::test]
+async fn the_last_stop_outlives_the_restart() {
+    let sup = start("panic", 50);
+    wait_for(&sup, "a second start", |s| s.status().restarts >= 1).await;
+    let exit = sup.status().last_exit.expect("a stop");
+    assert_eq!((exit.code, exit.signal), (Some(101), None));
+    assert!(exit.last_day >= 1);
+    let said = "thread 'main' (4242) panicked at src/fake.rs:1:2: fake panic";
+    assert_eq!(exit.message.as_deref(), Some(said));
+    wait_for(&sup, "a second stop", |s| {
+        s.status().last_exit.is_some_and(|e| e.last_day >= 2)
+    })
+    .await;
+    sup.shutdown().await;
+
+    let sup = start("crash", 50);
+    wait_for(&sup, "two failed starts", |s| s.status().restarts >= 2).await;
+    assert_eq!(sup.status().last_exit, None);
+    sup.shutdown().await;
+}
+
+/// One killed from outside had no say, and one the hub stopped isn't a stop.
+#[tokio::test]
+async fn a_kill_is_a_stop_and_a_restart_is_not() {
+    let sup = start("readyinfo", 50);
+    let info = |s: &Supervisor| s.recent_lines().iter().any(|l| l.contains("listening on"));
+    wait_for(&sup, "trailing INFO line", info).await;
+    let old = sup.status().pid;
+    sup.restart_now();
+    let again = |s: &Supervisor| s.status().state == ShoesState::Ready && s.status().pid != old;
+    wait_for(&sup, "a restart", again).await;
+    assert_eq!(sup.status().last_exit, None);
+
+    let pid = sup.status().pid.expect("pid");
+    kill(Pid::from_raw(pid as i32), Signal::SIGKILL).unwrap();
+    wait_for(&sup, "a stop", |s| s.status().last_exit.is_some()).await;
+    let exit = sup.status().last_exit.unwrap();
+    assert_eq!(
+        (exit.code, exit.signal, exit.message),
+        (None, Some(9), None)
+    );
+    wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
+
+    // Each start is marked between the lines.
+    use shoes_admin::shoes_output::RecentKind::Started;
+    let recent = sup.recent();
+    assert_eq!(recent[0].kind, Started);
+    assert_eq!(recent.iter().filter(|l| l.kind == Started).count(), 3);
+    assert!(recent.iter().all(|l| l.at > 1_700_000_000_000));
+    sup.shutdown().await;
+    assert_eq!(sup.status().last_exit.unwrap().last_day, 1);
 }

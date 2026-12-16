@@ -8,6 +8,7 @@ mod clients;
 mod config;
 mod entries;
 mod generate;
+mod logs;
 mod mcp;
 mod openapi;
 mod proxy;
@@ -136,6 +137,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .merge(entries::routes())
         .merge(clients::routes())
         .merge(certificates::routes())
+        .merge(logs::routes())
         .merge(users::routes())
         .merge(generate::routes())
         .merge(tokens::routes())
