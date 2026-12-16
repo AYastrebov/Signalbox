@@ -168,7 +168,7 @@ frontend/src/
 │   │                                TargetsSection/TargetCard, AddressField, GenerateButton, PublicKey,
 │   │                                CertificateField, OtherFields, ViewYaml, context.ts (problems, touched)
 │   ├── auth/                        ModeChooser, PassphraseSetup, ServerSetup, UnlockForm
-│   ├── settings/                    SettingsServers/Auth/Account/Appearance/About, ServerForm,
+│   ├── settings/                    SettingsServers/Auth/Account/Appearance/Latency/Tokens/Mcp/About, ServerForm,
 │   │                                SettingsField, ConfirmDestructive
 │   └── sidebar/
 │       └── SidebarNav.vue           BrandMark, nav items, theme cycle, lock button,
