@@ -109,7 +109,7 @@ Every page warns from 14 days before a certificate expires, or in the last quart
 The **Config** page shows what shoes runs and edits the part of its config that you write by hand. It has three tabs:
 
 - **Running config:** the two files shoes loads, read-only. `main.yaml` holds the controller entry, is written by `init`, and its secret is hidden. `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages, followed by your custom YAML; its passwords and keys stay hidden until **Show secrets**. Beside it, **In this file** lists the entries by the page that manages them. Don't edit either file by hand.
-- **Custom YAML:** a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. It is empty until you write something, since everything the forms make lives in their pages. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides.
+- **Custom YAML:** a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. It is empty until you write something, since everything the forms make lives in their pages. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides. **Apply** is above the editor. On a phone the config is read-only.
 - **History:** every change, described below.
 
 The page opens on Custom YAML when you have some (or an unsaved draft), and on Running config otherwise.

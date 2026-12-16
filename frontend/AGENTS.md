@@ -116,14 +116,14 @@ src/
 │   │                        (TLS/QUIC identity), CertificateField, AddressField, GenerateButton, PublicKey,
 │   │                        OtherFields, ViewYaml
 │   ├── config/              YamlEditor, ReviewDialog, DiffView, HistoryPanel, ProblemsPanel, DriftBanner, RunningConfig, MainYamlPanel,
-│   │                        ConfigStatusStrip; EntryStaleBanner, EntryApplyStatus, EntryRowDraft, row-menu, entry-link (every entries page)
+│   │                        ConfigStatusStrip (the live revision, above every tab), EditorStatus (the check, the draft and Apply, on Custom YAML); EntryStaleBanner, EntryApplyStatus, EntryRowDraft, row-menu, entry-link (every entries page)
 │   ├── listeners/           ListenerList, ListenerRow, AddListenerDialog, AdoptDialog, listener-info (spec 27; the start dialog as spec 35 shortened it); ShareDialog and ShareQr (spec 29, a lazy chunk of their own); ClientsDialog (spec 32, lazy); ListenerUsersDialog and UserPortsFields (spec 31)
 │   ├── users/               UserRow, UserDialog, expiry; UsageDialog, UsageChart, UsageAmount, usage-range; QuotaInput, QuotaMeter, quota; BulkBar, BulkDialog (spec 31)
 │   ├── exits/               exit-rows (the config's exits joined with the controller's), ExitList, ExitRow, ExitMember, DelayBadge, DelaySparkline, ExitWarning, AddExitDialog, exit-info (specs 27 and 37)
 │   ├── routing/             listener-routes (the config's listeners joined with the rules that run), ListenerRoutes, ListenerRouteRow, RuleLines, RuleTargetChip (spec 37); RoutingList, RoutingRow, AddRoutingDialog, routing-info (spec 27, stage 4)
 │   ├── certificates/        CertificateList, CertificateRow, DirectCertificates (named in a listener), CertificateValidity, AddCertificateDialog, certificate-info (spec 27, stage 4), validity (spec 36)
 │   ├── global/              GlobalRow, CacheSwitch, global-info (spec 27, stage 4)
-│   ├── settings/            Servers, Auth, Account (hub), Tokens (hub, `api-tokens`: spec 30's API tokens through `lib/hub-tokens.ts`; a new token lives only in the component until Done), Mcp (hub, `mcp`: the MCP switch, its endpoint and a client config with a placeholder, never a token), Appearance, About + form pieces
+│   ├── settings/            Servers, Auth, Account (hub), Tokens (hub, `api-tokens`: spec 30's API tokens through `lib/hub-tokens.ts`; a new token lives only in the component until Done), Mcp (hub, `mcp`: the MCP switch, its endpoint and a client config with a placeholder, never a token), Appearance, Latency (the test URL), About + form pieces. `SettingsView` has their order
 │   └── sidebar/             SidebarNav (navigation, theme toggle, lock / sign out), NavIcon (its icons)
 ├── forms/                   Protocol forms' logic (spec 27): registry/ (the overlay on the JSON Schema:
 │                            fields, widgets, wrap rules; server/ and client/ protocols; routing.ts, certificates.ts and global.ts for stage 4's kinds), rules.ts (cross-field

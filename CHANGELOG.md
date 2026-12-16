@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The dashboard and Connections name an exit as the Exits page does.** An exit of one server is said once, `proxy → hk`, where it was `proxy → hk → hk-1`. A server without a name goes by its address instead of `client-9-2`; direct mode, which has no config to read, keeps shoes' name. A connection's raw JSON keeps it too.
 - **Connections' Route column has two lines**, the way out over the rule that chose it, so neither is cut to a few letters on a tablet.
 - **A dashboard with no listener running** says so and leads to Listeners, where you add one.
+- **Global lists each limit on its own line**, where twelve of them ran together in one.
+- **Config has Apply on the Custom YAML tab only**, with the check beside it. It stood over Running config and History too, where there's nothing to apply, and on phones, where the config is read-only.
+- **Settings starts with your own:** the account and how the panel looks, then the latency test URL in a section of its own, then API tokens and MCP. Sign out is in the sidebar (on a phone, under **More**), no longer here as well.
+- Certificates and Global no longer mark rows with **Panel**. A row says where it's from only when that's the YAML editor or `main.yaml`, as on the other pages.
 
 - **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
 
@@ -42,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An exit that only the default DNS or a rule-set download uses** had no Used by, and deleting it gave no warning before shoes refused.
 - **Save with nothing changed** opened a review with nothing in it and offered to apply it. Every page with forms now closes the form and says there was nothing to save.
 - **Dashboard, Connections and Rules** still showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server** too, with one entry in the Exit filter, and This server on Exits opens those connections. A connection's raw JSON keeps shoes' name.
+- In Russian on a phone, the buttons above Users and Certificates wrapped or ran to their edges.
 - The Connections table cut off listeners' names, totals and, in Russian, ages. The name is now above its protocol, and download above upload.
 - History's **Changes** (formerly **View**) and **Compare with live** showed only the custom YAML, so a change made on the Listeners or another page looked empty. They now diff the whole `panel.shoes.yaml`, secrets hidden, and Changes compares with the revision before.
 
