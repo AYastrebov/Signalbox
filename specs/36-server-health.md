@@ -1,6 +1,6 @@
 # Spec 36 — Server health: certificates, stops and the log
 
-**Status:** in progress: stage 1 built, stages 2 and 3 to do; the [decisions](#decisions) are made · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
+**Status:** in progress: stages 1 and 2 built, stage 3 to do; the [decisions](#decisions) are made · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
 
 "Measured" below means: on 2026-12-15, with the hub at 85ca3e7 and shoes `panel-0.3.8-4` (a macOS build; the log level on the release's own Linux binary). Paths in shoes are under `src/` at that tag.
 
@@ -104,7 +104,9 @@ Today `Source::new` fails for a files source that's outside its dates. Instead i
 
 Only the dates get this. A missing file, a broken PEM or a key that doesn't match stays an error.
 
-The hub makes up for the check it loses: when an apply would add or change a listener whose certificate is already expired, the review says so.
+The hub makes up for the check it loses: when an apply would add or change a listener whose certificate is already expired, the review says so. It also says so for a certificate source or PEM the change adds or alters, for a certificate that isn't valid yet, and in the YAML editor: a check's answer lists them in `certificates`.
+
+Stage 1's `blocks` (an expired certificate that stops every change) goes again: it was never released, and with this shoes nothing does.
 
 ### F2: the log level without a restart
 
@@ -114,7 +116,7 @@ The hub makes up for the check it loses: when an apply would add or change a lis
 
 - **`GET` and `PUT settings/log-level`**, with `{ "level": "error" | "warning" | "info" }`. `PUT` takes a session or an admin token and is audited. `GET` also says where the level comes from: set here, `RUST_LOG`, or shoes' default. Feature flag `log-level`.
 - The level is stored in `hub_settings`. The hub sends it to the running shoes, and starts every later shoes with it as `RUST_LOG`. Until someone sets a level here, `RUST_LOG` from the environment works as it does now.
-- With a shoes that answers 501 (an operator's own `--shoes-bin`), the level is stored and the answer says it takes effect when shoes next starts. The hub doesn't restart shoes for it.
+- With a shoes that answers 501 (an operator's own `--shoes-bin`), the level is stored and the answer's `pending` says it takes effect when shoes next starts. The hub doesn't restart shoes for it.
 
 **On the Logs page** the level buttons stay what they are, a filter. Under them, one line says what shoes writes, with the button that changes it: "shoes writes errors only. **Write info too**", and later "shoes writes info and above. **Errors only**". It replaces the `RUST_LOG` instructions in hub mode.
 
@@ -133,7 +135,7 @@ The page doesn't promise much for `info`: certificates issued and rotated, WireG
 | Stage | What | Needs |
 |---|---|---|
 | 1 (built) | Certificates: expiry in the API, on the page and above every page | – |
-| 2 | An expired certificate takes down only its listener; the log level switch | `panel-0.3.8-5` |
+| 2 (built) | An expired certificate takes down only its listener; the log level switch | `panel-0.3.8-5` |
 | 3 | The last stop kept, and recent lines on Logs | – |
 
 Each is a PR of its own (stage 2 also one in the fork for each change).
@@ -143,11 +145,11 @@ Each is a PR of its own (stage 2 also one in the fork for each change).
 - [x] A certificate with 13 days left shows a warning above every page and its date on Certificates. One with 15 days left shows only the date.
 - [x] An ACME certificate inside its normal renewal time shows no warning. One whose renewals fail shows the reason shoes gave and when it tries next.
 - [x] A listener that names its certificate by path appears on Certificates and links to the listener.
-- [ ] With an expired certificate on one listener: adding another listener applies, disabling a user cuts them off, and shoes starts after a kill. Checked with real shoes.
+- [x] With an expired certificate on one listener: adding another listener applies, disabling a user cuts them off, and shoes starts after a kill. Checked with real shoes.
 - [x] A renewed file goes live within a minute, without an apply, and the warning goes after the next look.
 - [ ] No key material is in any answer, log line or error, with an ACME `state.json` and a file holding a certificate and its key as fixtures.
 - [ ] A read-only token gets no text of shoes' from `GET status`, and gets no `logs/recent`.
-- [ ] Changing the log level keeps open connections open, and the level survives a restart of shoes and of the hub.
+- [x] Changing the log level keeps open connections open, and the level survives a restart of shoes and of the hub.
 - [ ] After a crash, the line says when and why shoes stopped, an hour later too. An apply that restarts shoes adds no stop.
 - [ ] Logs shows what shoes wrote before the page was opened.
 - [ ] Direct mode still works with upstream shoes, and an older hub shows none of this.

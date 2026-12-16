@@ -10,7 +10,7 @@ Settings → **API tokens** makes a token for a script or an agent, shown once. 
 curl -H "Authorization: Bearer shp_…" https://hub.example:8443/<panel-path>/api/v1/status
 ```
 
-For monitoring, `api/v1/status` has shoes' state and how many certificates expired or will soon, and `api/v1/certificates` each certificate with its dates and last failed renewal. A read-only token is enough for both.
+For monitoring, `api/v1/status` has shoes' state and how many certificates expired or will soon, and `api/v1/certificates` each certificate with its dates and last failed renewal. A read-only token is enough for both. To see more of what shoes does, an admin token can `PUT` `{"level": "info"}` to `api/v1/settings/log-level` (and `error` to go back); no connection drops.
 
 `api/v1/openapi.json` describes every route of the hub's API (OpenAPI 3.1); load it into any OpenAPI viewer or client generator.
 
