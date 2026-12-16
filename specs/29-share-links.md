@@ -78,7 +78,7 @@ Answer:
 
 ## Panel
 
-- **Share** in a panel row's More menu (`row-menu.ts`), on the Listeners page, for server entries, when the hub offers `share-links`. Disabled rows show it `aria-disabled` with "Enable the listener first".
+- **Share** on a panel row of the Listeners page (in its More menu until December 2026, spec 35), for server entries, when the hub offers `share-links`. A disabled row has it in the menu (`row-menu.ts`), `aria-disabled` with "Enable the listener first".
 - `ShareDialog.vue` (lazy, with the Listeners route): the address and port fields, the self-signed switch where it applies, then one block per link: its label, the QR code, the link in a read-only field with **Copy**, and a line naming what was assumed. The links are fetched when the dialog opens and again when a field changes (debounced); they live only in the dialog's state and are dropped when it closes.
 - **The QR code** is drawn in the browser as inline SVG, so the link never leaves the page. Its module colours are fixed dark-on-light in both themes (scanners need the contrast), on a light plate with a quiet zone of four modules. `role="img"` with an `aria-label` that names the listener, never the link.
 - The link field is masked like other secrets until **Show**, since a shoulder-surfed link is a leaked credential; the QR is shown at once, since showing it is the point.
@@ -126,5 +126,5 @@ Answer:
 **The owner's (answered 2026-11-10, taking the recommendations):**
 
 1. **The QR encoder** is a small dependency loaded only with the dialog, not a hand-written one.
-2. **Share lives** in the row's More menu only.
+2. **Share lives** in the row's More menu only. *Since December 2026 it's a button on the row: the menu hid what a listener is for (spec 35, "After the stages").*
 3. **The link text** is masked until Show; the QR is shown at once.

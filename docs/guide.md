@@ -27,7 +27,7 @@ A line above the page says when the server needs attention, and goes when it no 
 
 ## Listeners
 
-The page lists every listener shoes runs, whether it came from the panel, the YAML editor or `main.yaml`.
+The page lists every listener shoes runs. One that isn't the panel's own says where it's from: the YAML editor or `main.yaml`.
 
 **Add listener** offers four presets first, with a line on what each is for and what it needs: VLESS + Reality + Vision, AmneziaWG, Hysteria2 and Shadowsocks 2022. A preset generates its keys, UUIDs and passwords, takes a free port, and opens a short form: the name, the port, and the one thing that's yours to decide (the site a Reality listener imitates, a certificate, an AmneziaWG server's first client). **All settings** shows every field, and **Fewer settings** goes back.
 
@@ -43,9 +43,13 @@ Two things a preset can't do for you:
 - Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate. Fill in the flagged field.
 - The Reality preset borrows `www.google.com` as its target. Choose a site of your own.
 
-The dialog asks where the listener's traffic goes only when there's a rule group or an exit to send it through. In the full form, **Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
+The dialog asks where the listener's traffic goes only when there's a rule group or an exit to send it through.
 
-**Show link and QR code…** gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
+**Edit** opens the same short form on a listener you have, with its **Routing**, and a line that names what else is set. **All settings** shows the rest. A listener on several addresses, a port range or a Unix socket opens with every field, and so does one with unsaved changes.
+
+**Routing** is everything direct, block everything, a rule group, or rules of the listener's own. **DNS** is the system resolver, a DNS group, or YAML.
+
+**Show link and QR code…** on a listener's row gives a QR code and a link per credential, in the formats client apps import (VLESS, Trojan, AnyTLS, Shadowsocks, Hysteria2, TUIC, SOCKS5, HTTP). Give it the address clients reach your server by.
 
 **WireGuard and AmneziaWG** listeners have **Clients** instead: add a device by name, and the hub makes its keys and shows its config as a QR code or a `.conf` file. The **AmneziaWG** switch generates the values that hide the tunnel from networks that block WireGuard. **Addresses clients can't reach** keeps clients off the server's localhost and private networks.
 
@@ -53,11 +57,13 @@ Saving goes through the same review, check and apply as the Config page. Here th
 
 ## Users
 
-A **user** is a person with access of their own. On the **Users** page, **Share a listener…** opens a listener to everyone on the page (so does **Share with users…** in a listener's More menu); the **Shared listeners** line names the ones that are, and each name opens its sharing. Adding someone shows their config or link as a QR code, and **Send access** on their row shows it again, for each listener they can use. You can set the last day of their access and a quota, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
+A **user** is a person with access of their own. On the **Users** page, **Share a listener…** opens a listener to everyone on the page (so does **Share with users…** on a listener's row, or in its More menu on a small screen); the **Shared listeners** line names the ones that are, and each name opens its sharing. Adding someone shows their config or link as a QR code, and **Send access** on their row shows it again, for each listener they can use. Where that button is grey, the row says why. You can set the last day of their access (the row marks its last week) and a quota, choose which listeners they may use, disable them, delete them, or give them new keys and passwords, and the others stay connected (except on Hysteria2, TUIC and other QUIC listeners, where each such change briefly disconnects everyone).
 
 - **A WireGuard or AmneziaWG listener** takes users as clients, all on its one port, each config for one device. The clients it has can become users, and keep the configs they have.
 - **A WebSocket listener**, with or without TLS, can keep its one port and give each user a secret path and a password of their own. Links you gave out before stop working while it's shared.
 - **Any other listener** is copied for each user, with a password and a port of their own. You choose the range of ports, and open it in the server's firewall. While the listener is shared it doesn't run itself, so links you gave out before stop working.
+
+**Finding someone:** with six people or more there's a search, by name and note.
 
 **Usage:** each person's row shows what they downloaded and uploaded in the last 30 days. Open it for the last day, week or year, and for how much went through each listener. The hub keeps a year of it.
 
