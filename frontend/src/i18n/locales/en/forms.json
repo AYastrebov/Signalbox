@@ -910,7 +910,9 @@
       "siteHelp": "Reality borrows this site's handshake, so anyone who isn't your client sees that site. www.google.com works to start with; choose a site of your own.",
       "all": "All settings",
       "allNote": "Keys, IDs and passwords are already generated.",
-      "fewer": "Fewer settings"
+      "fewer": "Fewer settings",
+      "besides": "Also set: {list}.",
+      "besidesMore": "Also set: {list} and {n} more."
     },
     "docs": "Docs",
     "docsFor": "{protocol} documentation",

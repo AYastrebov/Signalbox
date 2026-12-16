@@ -6,9 +6,10 @@
 // and the name check, shown inline as the operator types; `submit()` (exposed) marks the form
 // submitted, so they're announced, and returns them. Saving and drafts belong to the page.
 //
-// A listener that came from a preset (`quick`) opens in the short form, QuickFields, until the
-// operator asks for all settings (`full`) or a problem sits on a field the short form doesn't
-// show (specs/35-simpler-flows.md). Both forms edit the same entry.
+// A listener with a short form (`quick`: a preset's, or `quickFor` one that's already there) opens
+// in it, QuickFields, until the operator asks for all settings (`full`) or a problem sits on a
+// field the short form doesn't show (specs/35-simpler-flows.md). Both forms edit the same entry,
+// and the short one names the settings of an existing listener that it doesn't show.
 //
 // Remount it (`:key`) for each entry the page opens: the problems the entry opened with and
 // the session memories (what a protocol switch added, each type's last body, each address
@@ -20,7 +21,8 @@ import { computed, nextTick, shallowRef, watch, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isObj, siblingsOf, withKey, type Obj } from '../../forms/field-shape'
 import { readHosts } from '../../forms/hosts'
-import { quickFits } from '../../forms/quick'
+import { besides, quickFits } from '../../forms/quick'
+import { settingKey, settingNames } from '../../forms/change-summary'
 import { clientGroupRules, nameRules, takenNameRules } from '../../forms/exit-rules'
 import { acmeRules, certSourceRules, pemRules } from '../../forms/certificate-rules'
 import { globalSettingsRules } from '../../forms/global-rules'
@@ -106,13 +108,13 @@ const props = defineProps<{
   ruleCacheDir?: string | null
   /** A listener shared with users (spec 31): it needs no clients of its own. */
   shared?: boolean
-  /** A listener from a preset: what its short form asks beyond the name and the port (spec 35). */
+  /** What the listener's short form asks beyond the name and the port (spec 35); none has no short form. */
   quick?: readonly QuickField[] | null
 }>()
 /** Every field rather than the short form. The page holds it, so a remount keeps the operator's choice. */
 const full = defineModel<boolean>('full', { default: false })
 const emit = defineEmits<{ 'update:modelValue': [Record<string, unknown>]; problems: [FieldProblem[]] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const root = props.schema as Schema
 const ctx = provideForm(root, props.side, {
@@ -147,6 +149,18 @@ const limits = computed(() => props.kind === 'global_settings')
 /** The entry still has the shape the short form reads: the full form may have changed it. */
 const canQuick = computed(() => !!props.quick && (props.kind ?? 'server') === 'server' && quickFits(entry.value, props.quick))
 const quickOn = computed(() => canQuick.value && !full.value)
+/** How many settings the short form names beside its own. */
+const BESIDES_MAX = 5
+const fieldLabel = (key: string) => (te(settingKey(key)) ? t(settingKey(key)) : null)
+/** What else the entry sets: a new one's keys were just made, one that's already there may hold anything. */
+const quickNote = computed(() => {
+  if (!quickOn.value) return ''
+  if (props.fresh) return t('forms.quick.allNote')
+  const names = settingNames(besides(entry.value, props.quick!), fieldLabel)
+  if (!names.length) return ''
+  const list = names.slice(0, BESIDES_MAX).join(', ')
+  return names.length > BESIDES_MAX ? t('forms.quick.besidesMore', { list, n: names.length - BESIDES_MAX }) : t('forms.quick.besides', { list })
+})
 const groupType = computed(() => (typeof entry.value.type === 'string' ? entry.value.type : 'round-robin'))
 // A group shows its own type's fields; another type's sit in Other fields, where their problem shows.
 const groupFields = computed(() => {
@@ -445,7 +459,7 @@ defineExpose({ submit })
       <QuickFields :value="entry" :quick="quick!" :fields="fields" :parts="parts" :used-ports="usedPorts" @update="update" />
       <div class="entry-switch">
         <button type="button" class="ui-btn ui-btn--small" data-form-switch data-test="form-all" @click="showAll(true)">{{ t('forms.quick.all') }}</button>
-        <span class="entry-switch-note">{{ t('forms.quick.allNote') }}</span>
+        <span v-if="quickNote" class="entry-switch-note" data-test="form-besides">{{ quickNote }}</span>
       </div>
     </template>
     <template v-else>
@@ -531,6 +545,8 @@ defineExpose({ submit })
 }
 
 .entry-switch-note {
+  flex: 1 1 12rem;
+  min-width: 0;
   font-size: 0.8rem;
   color: var(--text-secondary);
 }

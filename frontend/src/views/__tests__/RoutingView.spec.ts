@@ -335,6 +335,8 @@ describe('RoutingView', () => {
     const row = w.findAll('[data-test="listener-row"]').find((r) => r.text().includes('edge'))!
     await row.get('[data-test="action-edit"]').trigger('click')
     await settle()
+    await w.get('[data-test="form-all"]').trigger('click')
+    await settle()
     const rules = w.get('[data-route="rules"]')
     expect((rules.get('[data-route-mode]').element as HTMLSelectElement).value).toBe('group')
     expect(rules.get('[data-route-group]').findAll('option').map((o) => o.attributes('value'))).toEqual(['strict'])

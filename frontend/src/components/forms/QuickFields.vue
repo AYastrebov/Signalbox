@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// A preset's short form (specs/35-simpler-flows.md, "The short form"): the name, the port and what
-// the preset leaves for the operator to decide. Each field is the full form's own control or
+// A listener's short form (specs/35-simpler-flows.md, "The short form"): the name, the port and what
+// its preset leaves for the operator to decide, or for one that's already there what they most
+// often change. Each field is the full form's own control or
 // claims the same problem paths, so EntryForm's rules flag them here as they do there; a problem
 // on anything this doesn't show is unclaimed, and EntryForm opens the full form for it.
 import { computed, watchEffect } from 'vue'
@@ -12,6 +13,7 @@ import { expand, propertiesOf, type Schema } from '../../lib/schema-walk'
 import { pathOf, useForm, useProblems } from './context'
 import FieldShell from './FieldShell.vue'
 import IdentityChoice from './IdentityChoice.vue'
+import RouteChoice from './RouteChoice.vue'
 import SchemaField from './SchemaField.vue'
 import WireguardPeers from './WireguardPeers.vue'
 
@@ -52,6 +54,10 @@ const portUsed = computed(() => {
 const site = computed(() => realitySite(props.value) ?? '')
 const REALITY = ['protocol', 'reality_targets']
 const siteProblems = useProblems(() => (has('reality-site') ? [pathOf(REALITY), pathOf([...REALITY, site.value]), pathOf([...REALITY, site.value, 'dest'])] : []))
+
+// ── The routing ──
+const rulesKey = computed(() => (Object.hasOwn(props.value, 'rule') && !Object.hasOwn(props.value, 'rules') ? 'rule' : 'rules'))
+const rulesSpec = computed(() => props.fields.find((f) => f.key === 'rules')!)
 
 // ── The certificate ──
 const quicSettings = computed<Obj>(() => (isObj(props.value.quic_settings) ? props.value.quic_settings : {}))
@@ -150,6 +156,19 @@ const setProtocol = (key: string, v: unknown) => emit('update', withKey(props.va
       :segments="['protocol', 'peers']"
       :interface-addresses="protocol.addresses"
       @update="setProtocol('peers', $event)"
+    />
+
+    <RouteChoice
+      v-if="has('routing')"
+      kind="rules"
+      :spec="rulesSpec"
+      :field-key="rulesKey"
+      :value="value[rulesKey]"
+      :schemas="propertiesOf(parts).get(rulesKey) ?? propertiesOf(parts).get('rules') ?? []"
+      :siblings="value"
+      :segments="[rulesKey]"
+      :explicit="protocol.type === 'wireguard'"
+      @update="emit('update', withKey(value, rulesKey, $event))"
     />
   </div>
 </template>

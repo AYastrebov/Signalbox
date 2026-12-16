@@ -106,9 +106,10 @@ export interface PresetContext {
 /**
  * What a preset's short form asks beyond the name and the port (spec 35, forms/quick.ts): the
  * site a Reality listener imitates, the certificate of a QUIC listener or of a TLS one, a
- * WireGuard listener's first client.
+ * WireGuard listener's first client. A listener that's already there has its routing too
+ * (`quickFor`); the start dialog asks a new one's.
  */
-export type QuickField = 'reality-site' | 'quic-identity' | 'tls-identity' | 'wireguard-peers'
+export type QuickField = 'reality-site' | 'quic-identity' | 'tls-identity' | 'wireguard-peers' | 'routing'
 
 /** A named starting point that fills several layers of an entry at once. */
 export interface Preset {

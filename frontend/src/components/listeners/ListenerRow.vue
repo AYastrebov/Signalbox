@@ -1,7 +1,10 @@
 <script setup lang="ts">
-// One listener in the list: its controller name, source, protocol layers, address and live
-// connections, with the actions its source allows. Panel rows show Edit and put the rest behind
-// their More menu (row-menu.ts); a WireGuard listener has Clients instead of Share (spec 32); YAML editor rows offer Adopt; main.yaml rows are read-only.
+// One listener in the list: its controller name, protocol layers, address and live connections,
+// with the actions its source allows beside them, or under them where the list is narrow. What a
+// listener is for comes first, as buttons: its link, or a WireGuard one's Clients (spec 32), and
+// sharing it with users (spec 31). Edit follows, and the rest is behind More (row-menu.ts). YAML
+// editor rows offer Adopt and main.yaml rows are read-only: those say their source, and the
+// panel's own, which most are, don't.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu from '../common/ActionMenu.vue'
@@ -31,7 +34,7 @@ export interface ListenerItem {
 
 export type ListenerAction = 'edit' | 'toggle' | 'up' | 'down' | 'delete' | 'toYaml' | 'adopt' | 'resumeDraft' | 'discardDraft' | 'share' | 'clients' | 'users'
 
-const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean; /** The hub keeps WireGuard clients (`wireguard-clients`). */ clients?: boolean; /** The hub has users (`users`): a row can be shared with them. */ users?: boolean }>()
+const props = defineProps<{ item: ListenerItem; selected: boolean; adoptable: boolean; busy: boolean; /** The hub makes share links (`share-links`): a server row offers Share. */ shareable?: boolean; /** The hub keeps WireGuard clients (`wireguard-clients`). */ clients?: boolean; /** The hub has users (`users`): a row can be shared with them. */ users?: boolean; /** No room for every button: Share with users goes in the menu, and so does a WireGuard listener's Users, next to Clients. */ narrow?: boolean }>()
 const emit = defineEmits<{ action: [ListenerAction] }>()
 const { t } = useI18n()
 
@@ -43,56 +46,88 @@ const clients = computed(() => !!props.clients && isWireguardListener(row.value.
 const ports = computed(() => row.value.user_ports)
 const share = computed(() => !!props.shareable && row.value.kind === 'server' && !clients.value && !ports.value && !hasPaths(row.value))
 const users = computed(() => (!props.users || !panel.value ? null : row.value.users !== undefined ? 'shared' : sharedBy(row.value.entry) ? 'unshared' : null))
-const menu = computed(() => listenerMenuItems(t, { off: disabled.value, moves: { up: props.item.canUp, down: props.item.canDown }, share: share.value, users: users.value }))
+// A disabled listener has no one to hand it to: what it offers then stays in the menu, with the reason.
+const shareButton = computed(() => share.value && !disabled.value)
+const usersButton = computed(() => !!users.value && !disabled.value && !(props.narrow && (users.value === 'unshared' || clients.value)))
+const menu = computed(() =>
+  listenerMenuItems(t, {
+    off: disabled.value,
+    moves: { up: props.item.canUp, down: props.item.canDown },
+    share: share.value && !shareButton.value,
+    users: users.value,
+    usersShown: usersButton.value,
+  }),
+)
+/** Focused first: Safari doesn't focus a button it clicks, and what opens returns focus to the focused one. */
+function press(action: ListenerAction, e: MouseEvent) {
+  ;(e.currentTarget as HTMLElement).focus()
+  emit('action', action)
+}
 const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
 </script>
 
 <template>
   <li class="listener" :class="{ 'listener--selected': selected, 'listener--off': disabled }" :aria-current="selected ? 'true' : undefined" data-test="listener-row">
-    <div class="listener-head">
-      <button v-if="panel" type="button" class="listener-name listener-name--link touch-target" :disabled="busy" @click="emit('action', 'edit')">
-        {{ item.label }}
-      </button>
-      <span v-else class="listener-name">{{ row.entry ? item.label : t('listeners.unreadable') }}</span>
-      <span class="listener-source" :data-source="row.source" data-test="listener-source">{{ t(`listeners.source.${row.source}`) }}</span>
-      <span v-if="disabled" class="listener-off" data-test="listener-disabled"><span class="off-shape" aria-hidden="true" />{{ t('listeners.disabled') }}</span>
+    <div class="listener-about">
+      <div class="listener-head">
+        <button v-if="panel" type="button" class="listener-name listener-name--link touch-target" :disabled="busy" @click="press('edit', $event)">
+          {{ item.label }}
+        </button>
+        <span v-else class="listener-name">{{ row.entry ? item.label : t('listeners.unreadable') }}</span>
+        <span v-if="!panel" class="listener-source" :data-source="row.source" data-test="listener-source">{{ t(`listeners.source.${row.source}`) }}</span>
+        <span v-if="disabled" class="listener-off" data-test="listener-disabled"><span class="off-shape" aria-hidden="true" />{{ t('listeners.disabled') }}</span>
+      </div>
+      <!-- An unnamed listener's name is already its address and layers. -->
+      <p v-if="item.layers || item.address || row.users !== undefined" class="listener-meta">
+        <span v-if="item.layers && item.named" class="listener-layers" data-test="listener-layers">{{ item.layers }}</span>
+        <span v-if="ports" class="listener-address" data-test="listener-ports">{{ t('listeners.users.portRange', { ...ports }) }}</span>
+        <span v-else-if="item.address && item.named" class="listener-address">{{ item.address }}</span>
+        <span v-if="!disabled && row.kind === 'server'" class="listener-conns">{{ t('listeners.connections', { n: item.connections }, item.connections) }}</span>
+        <span v-if="row.users !== undefined" class="listener-users" data-test="listener-users">{{ t('listeners.users.count', { n: row.users }, row.users) }}</span>
+      </p>
+      <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     </div>
-    <!-- An unnamed listener's name is already its address and layers. -->
-    <p v-if="item.layers || item.address || row.users !== undefined" class="listener-meta">
-      <span v-if="item.layers && item.named" class="listener-layers" data-test="listener-layers">{{ item.layers }}</span>
-      <span v-if="ports" class="listener-address" data-test="listener-ports">{{ t('listeners.users.portRange', { ...ports }) }}</span>
-      <span v-else-if="item.address && item.named" class="listener-address">{{ item.address }}</span>
-      <span v-if="!disabled && row.kind === 'server'" class="listener-conns">{{ t('listeners.connections', { n: item.connections }, item.connections) }}</span>
-      <span v-if="row.users !== undefined" class="listener-users" data-test="listener-users">{{ t('listeners.users.count', { n: row.users }, row.users) }}</span>
-    </p>
 
-    <EntryRowDraft v-if="panel && item.draft" :label="item.label" :busy="busy" @resume="emit('action', 'resumeDraft')" @discard="emit('action', 'discardDraft')" />
     <div v-if="panel" class="listener-actions" role="group" :aria-label="t('listeners.actions.label', { name: item.label })">
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="emit('action', 'edit')">{{ t('listeners.actions.edit') }}</button>
-      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="emit('action', 'clients')">{{ t('listeners.actions.clients') }}</button>
+      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="press('clients', $event)">{{ t('listeners.actions.clients') }}</button>
+      <button v-if="shareButton" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="press('share', $event)">{{ t('listeners.actions.share') }}</button>
+      <button v-if="usersButton" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-users" @click="press('users', $event)">{{ users === 'shared' ? t('listeners.actions.users') : t('listeners.actions.shareUsers') }}</button>
+      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-edit" @click="press('edit', $event)">{{ t('listeners.actions.edit') }}</button>
       <ActionMenu :name="item.label" :items="menu" :disabled="busy" @select="choose" />
     </div>
     <div v-else-if="row.source === 'custom' && adoptable && (row.kind === 'server' || row.kind === 'tun') && row.entry" class="listener-actions">
-      <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="emit('action', 'adopt')">{{ t('listeners.actions.adopt') }}</button>
       <!-- A YAML editor listener runs as written, so it can be shared without adopting it (spec 29). -->
-      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="emit('action', 'clients')">{{ t('listeners.actions.clients') }}</button>
-      <button v-if="share" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="emit('action', 'share')">
-        {{ t('listeners.actions.share') }}
-      </button>
+      <button v-if="clients" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-clients" @click="press('clients', $event)">{{ t('listeners.actions.clients') }}</button>
+      <button v-if="share" type="button" class="ui-btn ui-btn--small" :disabled="busy" data-test="action-share" @click="press('share', $event)">{{ t('listeners.actions.share') }}</button>
+      <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="busy" data-test="action-adopt" @click="press('adopt', $event)">{{ t('listeners.actions.adopt') }}</button>
     </div>
     <p v-else-if="row.source === 'main'" class="listener-hint">{{ t('listeners.readOnly') }}</p>
   </li>
 </template>
 
 <style scoped>
+/* One line where there's room for what it is and what can be done with it, else two. */
 .listener {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   min-width: 0;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
   border-left: 3px solid transparent;
+}
+
+.listener:last-child {
+  border-bottom: none;
+}
+
+.listener-about {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
 .listener--selected {
@@ -139,10 +174,6 @@ const choose = (a: ListenerMenuAction) => emit('action', a as ListenerAction)
   border-radius: 999px;
   font-size: 0.7rem;
   color: var(--text-secondary);
-}
-
-.listener-source[data-source='panel'] {
-  border-color: var(--border-accent);
 }
 
 .off-shape {

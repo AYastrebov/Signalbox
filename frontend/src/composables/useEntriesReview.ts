@@ -107,9 +107,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
   const status = shallowRef<ApplyResponse | null>(null)
   /** The kind of the entry the last apply added and shoes confirmed: the page offers its next step beside the status (spec 35). */
   const added = shallowRef<EntryKind | null>(null)
+  /** A save that had nothing to save: the page says so where an apply's outcome would be. */
+  const unchanged = shallowRef<string | null>(null)
   const clearStatus = () => {
     status.value = null
     added.value = null
+    unchanged.value = null
   }
   /**
    * The control that opened the review, for focus to return to when it closes. A form's Save
@@ -175,6 +178,16 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     if (form.value.submit().length) return
     const entry = sorted(formValue.value, e.kind)
     const name = editedName.value ?? (e.id === null ? '' : labelOf(e.key))
+    // Both in the schema's order, so a list whose items only order their keys otherwise is the same.
+    const changed = e.original ? changedPaths(sorted(e.original, e.kind), entry) : []
+    if (e.original && !changed.length) {
+      // No review: there is nothing to look at, and applying it would only make an empty revision.
+      ctx.saved(e)
+      closeForm()
+      clearStatus()
+      unchanged.value = name
+      return
+    }
     const from = focused()
     starting.value = true
     refused.value = []
@@ -208,7 +221,7 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         next: preview(after),
         summary:
           e.id !== null
-            ? { changed: changedPaths(e.original, entry) }
+            ? { changed }
             : e.kind === 'server'
               ? { added: { what: layers(entry), where: addressText(entry) } }
               : undefined,
@@ -369,5 +382,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, unchanged, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

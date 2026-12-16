@@ -226,7 +226,8 @@
       "changesTitle": "Revision {id}: what changed"
     },
     "applyStatus": {
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "unchanged": "No changes to save in {name}."
     }
   }
 }

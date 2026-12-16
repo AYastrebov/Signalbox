@@ -5,18 +5,19 @@
 // the page, so the change is heard, and the review's focus return is left as it is.
 // A page may say more about an apply that worked (`message`, in place of the revision line) and
 // offer what comes next in the default slot (spec 35: a new listener's link and QR code).
+// A save with nothing to save ends here too (`unchanged`), in place of a review of nothing.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ApplyResponse } from '../../composables/useHubConfig'
 import { FAILED_OUTCOMES, outcomeKey, outcomeText } from '../../lib/apply-outcome'
 
-const props = defineProps<{ outcome: ApplyResponse | null; /** Said in place of the outcome's own sentence, for an apply that worked. */ message?: string | null }>()
+const props = defineProps<{ outcome: ApplyResponse | null; /** Said in place of the outcome's own sentence, for an apply that worked. */ message?: string | null; /** The entry that was saved as it was. */ unchanged?: string | null }>()
 const emit = defineEmits<{ dismiss: [] }>()
 const { t } = useI18n()
 
 const failed = computed(() => !!props.outcome && FAILED_OUTCOMES.has(outcomeKey(props.outcome)))
 const unconfirmed = computed(() => !!props.outcome && outcomeKey(props.outcome) === 'unconfirmed')
-const text = computed(() => (!props.outcome ? '' : props.message && !failed.value && !unconfirmed.value ? props.message : outcomeText(props.outcome)))
+const text = computed(() => (!props.outcome ? (props.unchanged ? t('config.applyStatus.unchanged', { name: props.unchanged }) : '') : props.message && !failed.value && !unconfirmed.value ? props.message : outcomeText(props.outcome)))
 </script>
 
 <template>

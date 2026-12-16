@@ -1,19 +1,22 @@
 <script setup lang="ts">
-// One user in the list: their state, the last day of access, the quota, the note, one button for
-// their configs and links (specs/35-simpler-flows.md: one, however many listeners are shared),
-// what they have open now (the Connections page), and what can be done with them.
-import { computed } from 'vue'
+// One user in the list: who they are (their state, the last day of access, the note), what they
+// moved and how much of their quota that is, and what can be done with them: one button for their
+// configs and links (specs/35-simpler-flows.md: one, however many listeners are shared), Edit,
+// what they have open now (the Connections page) and the rest. Side by side in a wide list, under
+// one another on a phone; the list is the container the layout asks about (UsersView `.users`).
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ActionMenu, { type ActionMenuItem } from '../common/ActionMenu.vue'
 import { detailsOf } from '../../composables/useHubUsers'
 import { useMediaQuery } from '../../composables/useMediaQuery'
+import { useNow } from '../../composables/useNow'
 import { useSettingsStore } from '../../stores/settings'
 import type { SharedListener, User, UserUsage } from '../../types/hub'
 import { formatBytes } from '../../utils/format'
 import UsageAmount from './UsageAmount.vue'
 import UsageChart from './UsageChart.vue'
 import QuotaMeter from './QuotaMeter.vue'
-import { expiryDay } from './expiry'
+import { daysLeft, ENDING_DAYS, expiryDay } from './expiry'
 
 export type UserAction = 'connections' | 'edit' | 'toggle' | 'restart' | 'rotate' | 'delete'
 
@@ -40,18 +43,42 @@ const usageNamed = computed(() => {
   return t('users.usage.named', { name, down: formatBytes(download, settings.byteUnits), up: formatBytes(upload, settings.byteUnits) })
 })
 
+const now = useNow(60_000)
+/** Days of access left, in its last week: then the row says so, marked. */
+const ending = computed(() => {
+  const at = props.user.expires_at
+  if (at === null || props.user.disabled === 'expired') return null
+  const left = Math.max(0, daysLeft(at, now.value))
+  return left <= ENDING_DAYS ? left : null
+})
 const ends = computed(() => {
   const at = props.user.expires_at
   if (at === null) return ''
   const day = expiryDay(at, locale.value)
-  return props.user.disabled === 'expired' ? t('users.ended', { day }) : t('users.until', { day })
+  if (props.user.disabled === 'expired') return t('users.ended', { day })
+  if (ending.value === null) return t('users.until', { day })
+  return ending.value ? t('users.ending', { day, n: ending.value }, ending.value) : t('users.endsToday')
 })
 const state = computed(() => t({ expired: 'users.expired', quota: 'users.overQuota', admin: 'users.disabled' }[props.user.disabled ?? 'admin']))
-/** Their configs (WireGuard) and links: none to show without a private key, none that works while they or every listener is off. */
+/** Their configs (WireGuard) and links: none to show without a private key. `off` says why none works now, while they or every listener is off. */
 const access = computed(() => {
   const there = props.user.listeners.filter((l) => l.has_config)
-  return there.length ? { off: !props.user.enabled || !there.some((l) => props.running.has(l.id)) } : null
+  if (!there.length) return null
+  const { disabled, quota, enabled } = props.user
+  const off = !enabled
+    ? disabled === 'expired'
+      ? t('users.noAccess.expired')
+      : disabled !== 'quota'
+        ? t('users.noAccess.disabled')
+        : quota?.resets_at
+          ? t('users.noAccess.quotaUntil')
+          : t('users.noAccess.quota')
+    : there.some((l) => props.running.has(l.id))
+      ? ''
+      : t('users.noAccess.listeners')
+  return { off }
 })
+const whyId = `${useId()}-why`
 /** Where they may connect, when that isn't everywhere. */
 const narrowed = computed(() => {
   const access = props.user.access
@@ -74,43 +101,48 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
 
 <template>
   <li class="user" :class="{ 'user--off': !user.enabled }" data-test="user-row">
-    <div class="user-head">
-      <label v-if="selecting" class="user-pick">
-        <input v-model="selected" type="checkbox" data-test="user-select" />
-        <span class="user-name">{{ user.name }}</span>
-      </label>
-      <span v-else class="user-name">{{ user.name }}</span>
-      <span v-if="!user.enabled" class="user-state" data-test="user-state">
-        <span class="off-shape" aria-hidden="true" />{{ state }}
-      </span>
-      <span v-if="ends" class="user-until" data-test="user-until">{{ ends }}</span>
+    <div class="user-who">
+      <div class="user-head">
+        <label v-if="selecting" class="user-pick">
+          <input v-model="selected" type="checkbox" data-test="user-select" />
+          <span class="user-name">{{ user.name }}</span>
+        </label>
+        <span v-else class="user-name">{{ user.name }}</span>
+        <span v-if="!user.enabled" class="user-state" data-test="user-state">
+          <span class="off-shape" aria-hidden="true" />{{ state }}
+        </span>
+        <span v-if="ends" class="user-until" :class="{ 'user-until--soon': ending !== null }" data-test="user-until"><span v-if="ending !== null" class="soon-shape" aria-hidden="true" />{{ ends }}</span>
+      </div>
+      <p v-if="user.note" class="user-note" data-test="user-note">{{ user.note }}</p>
+      <p v-if="narrowed" class="user-hint" data-test="user-access">{{ narrowed }}</p>
+      <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
+      <p v-if="access?.off && !selecting" :id="whyId" class="user-hint" data-test="user-no-access">{{ access.off }}</p>
     </div>
-    <p v-if="user.note" class="user-note" data-test="user-note">{{ user.note }}</p>
-    <p v-if="narrowed" class="user-hint" data-test="user-access">{{ narrowed }}</p>
-    <QuotaMeter v-if="user.quota" :quota="user.quota" />
-    <button v-if="usage !== undefined" type="button" class="user-usage" :aria-label="usageNamed" data-test="user-usage" @click="emit('usage')">
-      <template v-if="usage">
-        <UsageChart small :points="usage.points" />
-        <UsageAmount :traffic="usage.total" />
-        <span>{{ t('users.usage.period30') }}</span>
-      </template>
-      <span v-else>{{ t('users.usage.none') }}</span>
-    </button>
-    <p v-if="noConfig.length" class="user-hint">{{ t('users.noConfig') }}</p>
+    <div v-if="user.quota || usage !== undefined" class="user-traffic">
+      <button v-if="usage !== undefined" type="button" class="user-usage" :aria-label="usageNamed" data-test="user-usage" @click="emit('usage')">
+        <template v-if="usage">
+          <UsageChart small :points="usage.points" />
+          <UsageAmount :traffic="usage.total" />
+          <span>{{ t('users.usage.period30') }}</span>
+        </template>
+        <span v-else>{{ t('users.usage.none') }}</span>
+      </button>
+      <QuotaMeter v-if="user.quota" :quota="user.quota" />
+    </div>
     <div v-if="!selecting" class="user-actions" role="group" :aria-label="t('users.actions.label', { name: user.name })">
+      <!-- Greyed, it still takes focus, so its reason is heard as well as seen. -->
       <button
         v-if="access"
         type="button"
         class="ui-btn ui-btn--small ui-btn--tinted"
-        :disabled="busy || access.off"
+        :disabled="busy"
+        :aria-disabled="access.off ? 'true' : undefined"
+        :aria-describedby="access.off ? whyId : undefined"
         :aria-label="t('users.actions.accessNamed', { name: user.name })"
         data-test="user-show"
-        @click="emit('show')"
+        @click="access.off || emit('show')"
       >
         {{ t('users.actions.access') }}
-      </button>
-      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('users.actions.editNamed', { name: user.name })" data-test="user-edit" @click="emit('action', 'edit')">
-        {{ t('users.actions.edit') }}
       </button>
       <RouterLink
         v-if="user.enabled && !narrow"
@@ -121,6 +153,9 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
       >
         {{ t('users.actions.connections') }}
       </RouterLink>
+      <button type="button" class="ui-btn ui-btn--small" :disabled="busy" :aria-label="t('users.actions.editNamed', { name: user.name })" data-test="user-edit" @click="emit('action', 'edit')">
+        {{ t('users.actions.edit') }}
+      </button>
       <ActionMenu :name="user.name" :items="menu" :disabled="busy" @select="emit('action', $event)" />
     </div>
   </li>
@@ -128,12 +163,26 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
 
 <style scoped>
 .user {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 20px;
   min-width: 0;
   padding: 14px 0;
   border-bottom: 1px solid var(--border);
+}
+
+.user-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.user-traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .user:first-child {
@@ -200,6 +249,22 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
   color: var(--text-secondary);
 }
 
+/* Ending soon: a shape and other words as well as the colour. */
+.user-until--soon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+}
+
+.soon-shape {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
 .user-note,
 .user-hint {
   margin: 0;
@@ -221,7 +286,7 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
   align-self: flex-start;
   gap: 4px 12px;
   min-height: 32px;
-  max-width: 100%;
+  max-width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 2px 8px;
   border: none;
@@ -246,10 +311,53 @@ const menu = computed<ActionMenuItem<UserAction>[]>(() => [
   gap: 6px;
 }
 
+/* The buttons beside the rest, at the same edge in every row. */
+@container users (min-width: 34rem) {
+  .user {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 12px 0;
+  }
+
+  .user-who,
+  .user-traffic {
+    grid-column: 1;
+  }
+
+  .user-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
+  }
+}
+
+/* Who, what they moved, what to do: one line. */
+@container users (min-width: 56rem) {
+  .user {
+    /* The buttons' widths differ, and what they moved still starts at one line in every row. */
+    grid-template-columns: 26% minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .user-traffic {
+    grid-column: 2;
+  }
+
+  .user-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
 @media (max-width: 768px), (pointer: coarse) {
   .user-pick,
   .user-usage {
     min-height: 44px;
+  }
+
+  /* The target is 44 px high and the line it's on isn't. */
+  .user-usage {
+    margin-block: -6px;
   }
 }
 </style>

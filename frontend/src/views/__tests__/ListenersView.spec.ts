@@ -30,6 +30,11 @@ enableAutoUnmount(afterEach)
 type W = VueWrapper
 const $ = (w: W, test: string) => w.find(`[data-test="${test}"]`)
 const rowsOf = (w: W) => w.findAll('[data-test="listener-row"]')
+/** Where a row comes from: one of the panel's own, which most are, doesn't say. */
+const sourceOf = (r: ReturnType<typeof rowsOf>[number]) => {
+  const said = r.find('[data-test="listener-source"]')
+  return said.exists() ? said.text() : 'Panel'
+}
 const rowNamed = (w: W, name: string) => rowsOf(w).find((r) => r.find('.listener-name').text() === name)!
 
 /** A write from someone else, straight to the mock hub. */
@@ -99,6 +104,8 @@ describe('ListenersView', () => {
     expect($(w, 'new-configs').exists()).toBe(false)
     await w.get('dialog.review-dialog[open]').trigger('cancel')
     await settle()
+    await $(w, 'form-all').trigger('click')
+    await settle()
     await w.find('[data-field="protocol.mtu"] input').setValue('1300')
     await $(w, 'form-save').trigger('click')
     await settle()
@@ -130,7 +137,7 @@ describe('ListenersView', () => {
     const w = await mountView()
     const rows = rowsOf(w)
     // Render order: main.yaml, panel, YAML editor.
-    expect(rows.map((r) => r.get('[data-test="listener-source"]').text())).toEqual(['main.yaml', 'Panel', 'YAML editor'])
+    expect(rows.map((r) => sourceOf(r))).toEqual(['main.yaml', 'Panel', 'YAML editor'])
     expect(rowNamed(w, 'edge').get('[data-test="listener-layers"]').text()).toBe('VLESS · Reality · Vision')
     expect(rowNamed(w, 'edge').text()).toContain('2 connections')
     expect(rows[0].text()).toContain('Read-only')
@@ -168,7 +175,7 @@ describe('ListenersView', () => {
     await confirmReview(w)
     expect($(w, 'listener-form').exists()).toBe(false)
     const row = rowNamed(w, 'socks5')
-    expect(row.get('[data-test="listener-source"]').text()).toBe('Panel')
+    expect(sourceOf(row)).toBe('Panel')
     const sent = hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' && i?.method === 'POST')
     const entry = JSON.parse(sent[0][1].body).entry
     // Sorted in schema order, on the first free port, direct (no rules).
@@ -205,13 +212,88 @@ describe('ListenersView', () => {
     await settle()
     await addFromPreset(w, 'socks5')
     expect($(w, 'quick-fields').exists()).toBe(true)
-    // An existing listener has every field.
+    // A listener that's already there opens short too, with its routing, and names what else it sets.
     await $(w, 'form-discard').trigger('click')
     await settle()
     await rowNamed(w, 'vless-reality').get('[data-test="action-edit"]').trigger('click')
     await settle()
+    expect((w.get('[data-test="quick-site"]').element as HTMLInputElement).value).toBe('www.example.org')
+    expect(w.find('[data-test="quick-fields"] [data-route="rules"]').exists()).toBe(true)
+    expect($(w, 'form-besides').text()).toBe('Also set: Private key, Short IDs, Vision, User ID.')
+    // All settings is the choice for this one only.
+    await $(w, 'form-all').trigger('click')
+    await settle()
+    expect(w.find('[data-field="protocol.type"]').exists()).toBe(true)
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    await rowNamed(w, 'vless-reality').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect($(w, 'quick-fields').exists()).toBe(true)
+  })
+
+  it('opens every field of a listener with no short form, and of one with a draft', async () => {
+    await hubWrite('/entries', 'POST', { entry: { ...socks('many', 1001), address: ['0.0.0.0:1001', '0.0.0.0:1002'] } })
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1003) })
+    const w = await mountView()
+    const open = async (name: string) => {
+      await rowNamed(w, name).get('[data-test="action-edit"]').trigger('click')
+      await settle()
+    }
+    await open('many')
     expect($(w, 'quick-fields').exists()).toBe(false)
     expect($(w, 'form-fewer').exists()).toBe(false)
+    await open('edge')
+    expect($(w, 'quick-fields').exists()).toBe(true)
+    expect($(w, 'form-besides').text()).toBe('Also set: Username, Password.')
+    // What a draft changed may be on a field the short form doesn't show.
+    await w.get('[data-field="name"] input').setValue('edge-2')
+    await $(w, 'form-close').trigger('click')
+    await settle()
+    await open('edge')
+    expect($(w, 'form-draft').exists()).toBe(true)
+    expect($(w, 'quick-fields').exists()).toBe(false)
+    await $(w, 'form-fewer').trigger('click')
+    await settle()
+    expect($(w, 'quick-fields').exists()).toBe(true)
+  })
+
+  it('changes the routing from the short form', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
+    const w = await mountView()
+    await rowNamed(w, 'edge').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    await w.get('[data-test="quick-fields"] [data-route-mode]').setValue('block')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.get('.review-dialog [data-test="summary"]').text()).toBe('Changes: Routing.')
+    await confirmReview(w)
+    const put = hub.fetch.mock.calls.find(([p, i]) => p === '/entries/1' && i?.method === 'PUT')!
+    expect(JSON.parse(put[1].body).entry).toEqual({ ...socks('edge', 1001), rules: 'block-all' })
+  })
+
+  it('has nothing to review when a save changes nothing', async () => {
+    // Keys in another order than the schema's: written again, it would be the same entry.
+    const peer = { allowed_ips: ['10.77.0.2/32'], public_key: btoa('0123456789abcdef0123456789abcde2') }
+    const protocol = { peers: [peer], type: 'wireguard', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.77.0.1/24'] }
+    await hubWrite('/entries', 'POST', { entry: { rules: ['allow-all-direct'], protocol, address: '0.0.0.0:51820', name: 'awg' } })
+    const w = await mountView()
+    const edit = () => rowNamed(w, 'awg').get('[data-test="action-edit"]')
+    await edit().trigger('click')
+    await settle()
+    await w.get('[data-field="name"] input').setValue('awg-2')
+    await w.get('[data-field="name"] input').setValue('awg')
+    await $(w, 'form-save').trigger('click')
+    await settle()
+    expect(w.find('dialog.review-dialog[open]').exists()).toBe(false)
+    expect($(w, 'listener-form').exists()).toBe(false)
+    expect($(w, 'apply-status-text').text()).toBe('No changes to save in awg.')
+    expect(document.activeElement).toBe(edit().element)
+    expect(hub.fetch.mock.calls.some(([p]) => p === '/entries/check')).toBe(false)
+    expect(useEntryDraft('1', 'admin').load()).toBeNull()
+    // It goes when the next form opens.
+    await edit().trigger('click')
+    await settle()
+    expect($(w, 'apply-status-text').text()).toBe('')
   })
 
   it('a listener form reads the global default DNS from whichever source holds the settings (spec 28 B4)', async () => {
@@ -299,7 +381,7 @@ describe('ListenersView', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Move b')
     await confirmReview(w)
-    const panel = () => rowsOf(w).filter((r) => r.get('[data-test="listener-source"]').text() === 'Panel').map((r) => r.get('.listener-name').text())
+    const panel = () => rowsOf(w).filter((r) => sourceOf(r) === 'Panel').map((r) => r.get('.listener-name').text())
     expect(panel()).toEqual(['b', 'a'])
 
     await chooseRowAction(rowNamed(w, 'a'), 'delete')
@@ -331,7 +413,7 @@ describe('ListenersView', () => {
     await settle()
     await confirmReview(w)
     const row = rowNamed(w, 'tun')
-    expect(row.get('[data-test="listener-source"]').text()).toBe('Panel')
+    expect(sourceOf(row)).toBe('Panel')
     const view = (await (await mockHubFetch('/entries')).json()) as EntriesView
     expect(view.rows.find((r) => r.name === 'tun')?.kind).toBe('tun')
     // It opens in the TUN form again.
@@ -342,7 +424,7 @@ describe('ListenersView', () => {
 
   it('adopts with the custom diff and the comments note, then sends it back with Edit as YAML', async () => {
     const w = await mountView()
-    const custom = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')!
+    const custom = rowsOf(w).find((r) => sourceOf(r) === 'YAML editor')!
     await custom.get('[data-test="action-adopt"]').trigger('click')
     await settle()
     const dialog = w.get('.review-dialog')
@@ -360,9 +442,9 @@ describe('ListenersView', () => {
     expect(after).not.toContain('# Custom entries')
     expect(after).toContain('# managed: 1')
     await confirmReview(w)
-    const adopted = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'Panel')!
+    const adopted = rowsOf(w).find((r) => sourceOf(r) === 'Panel')!
     expect(adopted.text()).toContain('Shadowsocks')
-    expect(rowsOf(w).some((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')).toBe(false)
+    expect(rowsOf(w).some((r) => sourceOf(r) === 'YAML editor')).toBe(false)
     // Unnamed: its form opens, to give it a name.
     expect($(w, 'listener-form').exists()).toBe(true)
     await $(w, 'form-close').trigger('click')
@@ -372,14 +454,14 @@ describe('ListenersView', () => {
     await settle()
     expect(w.find('.review-title').text()).toContain('to the YAML editor')
     await confirmReview(w)
-    expect(rowsOf(w).map((r) => r.get('[data-test="listener-source"]').text())).toEqual(['YAML editor'])
+    expect(rowsOf(w).map((r) => sourceOf(r))).toEqual(['YAML editor'])
   })
 
   it('opens the adopt dialog, and a row review after it', async () => {
     await hubWrite('/entries', 'POST', { entry: socks('edge', 1001) })
     const w = await mountView()
     const isOpen = () => w.findAll('dialog.review-dialog').filter((d) => (d.element as HTMLDialogElement).open).map((d) => d.find('.review-title').text())
-    const custom = rowsOf(w).find((r) => r.get('[data-test="listener-source"]').text() === 'YAML editor')!
+    const custom = rowsOf(w).find((r) => sourceOf(r) === 'YAML editor')!
     await custom.get('[data-test="action-adopt"]').trigger('click')
     await settle()
     expect(isOpen()).toEqual([expect.stringContaining('Adopt')])
@@ -681,7 +763,7 @@ describe('ListenersView: stale saves and focus after review', () => {
     await settle()
     expect(w.find('.review-title').text()).toBe('Move b')
     await confirmReview(w)
-    const panel = rowsOf(w).filter((r) => r.get('[data-test="listener-source"]').text() === 'Panel').map((r) => r.get('.listener-name').text())
+    const panel = rowsOf(w).filter((r) => sourceOf(r) === 'Panel').map((r) => r.get('.listener-name').text())
     expect(panel).toEqual(['b', 'a'])
     // The same row, now first: its Move up is unavailable, and focus is on its menu button.
     expect(document.activeElement).toBe(rowNamed(w, 'b').get('[data-test="row-menu"]').element)
@@ -816,6 +898,61 @@ describe('ListenersView: apply results', () => {
   })
 })
 
+describe('ListenersView: sharing with users from the row', () => {
+  const FEATURES = ['forms-listeners', 'share-links', 'users', 'wireguard-clients']
+  const wide = (matches: boolean) => vi.stubGlobal('matchMedia', () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }))
+  const buttons = (w: W, name: string) => rowNamed(w, name).findAll('.listener-actions > button').map((b) => b.attributes('data-test'))
+  const awg = {
+    name: 'awg',
+    address: '0.0.0.0:51820',
+    protocol: { type: 'wireguard', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.77.0.1/24'], peers: [] },
+    rules: ['allow-all-direct'],
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is a button in a wide list, and in the menu in a narrow one or beside the form', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    wide(true)
+    const w = await mountView(FEATURES)
+    expect(buttons(w, 'a')).toEqual(['action-share', 'action-users', 'action-edit'])
+    expect(rowNamed(w, 'a').get('[data-test="action-users"]').text()).toBe('Share with users…')
+    expect(await rowMenu(rowNamed(w, 'a'))).not.toContain('users')
+    await rowNamed(w, 'a').get('[data-test="action-users"]').trigger('click')
+    await settle()
+    expect(w.get('.lu-title').text()).toBe('Share a with users')
+    expect(document.activeElement).not.toBe(document.body)
+    await w.get('.lu-actions .ui-btn').trigger('click')
+    await rowNamed(w, 'a').get('[data-test="action-edit"]').trigger('click')
+    await settle()
+    expect(buttons(w, 'a')).toEqual(['action-share', 'action-edit'])
+    expect(await rowMenu(rowNamed(w, 'a'))).toContain('users')
+    w.unmount()
+
+    wide(false)
+    const phone = await mountView(FEATURES)
+    expect(buttons(phone, 'a')).toEqual(['action-share', 'action-edit'])
+    expect(await rowMenu(rowNamed(phone, 'a'))).toContain('users')
+  })
+
+  it('is Users… on one that is shared, beside Clients only where there is room', async () => {
+    await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
+    await hubWrite('/entries', 'POST', { entry: awg })
+    await hubWrite('/entries/1/users', 'POST', { shared: true, ports: { first: 21000, last: 21009 } })
+    await hubWrite('/entries/2/users', 'POST', { shared: true })
+    wide(true)
+    const w = await mountView(FEATURES)
+    expect(buttons(w, 'a')).toEqual(['action-users', 'action-edit'])
+    expect(rowNamed(w, 'a').get('[data-test="action-users"]').text()).toBe('Users…')
+    expect(buttons(w, 'awg')).toEqual(['action-clients', 'action-users', 'action-edit'])
+    w.unmount()
+    wide(false)
+    const phone = await mountView(FEATURES)
+    expect(buttons(phone, 'a')).toEqual(['action-users', 'action-edit'])
+    expect(buttons(phone, 'awg')).toEqual(['action-clients', 'action-edit'])
+    expect(await rowMenu(rowNamed(phone, 'awg'))).toContain('users')
+  })
+})
+
 describe('ListenersView: an edited row\'s draft', () => {
   it('shows in the list after a reload, with Resume and Discard', async () => {
     await hubWrite('/entries', 'POST', { entry: { name: 'edge', address: '0.0.0.0:1080', protocol: { type: 'socks' } } })
@@ -828,7 +965,7 @@ describe('ListenersView: share', () => {
   const FEATURES = ['forms-listeners', 'forms-adopt', 'share-links']
   const dialog = (w: W) => w.find('.share-dialog')
   async function openShare(w: W, name: string) {
-    await chooseRowAction(rowNamed(w, name), 'share')
+    await rowNamed(w, name).get('[data-test="action-share"]').trigger('click')
     // The dialog's chunk loads on the first Share.
     for (let i = 0; i < 4; i++) await settle()
     await vi.dynamicImportSettled()
@@ -848,9 +985,17 @@ describe('ListenersView: share', () => {
   it('offers Share only when the hub makes links, and not for a disabled listener', async () => {
     await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
     const without = await mountView()
+    expect(rowNamed(without, 'a').find('[data-test="action-share"]').exists()).toBe(false)
     expect(await rowMenu(rowNamed(without, 'a'))).not.toContain('share')
     without.unmount()
 
+    // A button on the row, so it isn't in the menu as well.
+    const on = await mountView(FEATURES)
+    expect(rowNamed(on, 'a').get('[data-test="action-share"]').text()).toBe('Show link and QR code…')
+    expect(await rowMenu(rowNamed(on, 'a'))).toEqual(['toggle', '(up)', '(down)', 'to-yaml', 'delete'])
+    on.unmount()
+
+    // Disabled, it's in the menu, with the reason.
     await hubWrite('/entries/1', 'PUT', { entry: socks('a', 20001), enabled: false })
     const w = await mountView(FEATURES)
     expect(await rowMenu(rowNamed(w, 'a'))).toEqual(['toggle', '(up)', '(down)', '(share)', '(to-yaml)', 'delete'])
@@ -895,11 +1040,11 @@ describe('ListenersView: share', () => {
     expect(localStorage.getItem('shoes-panel:share-host')).toBe('vpn.example.com')
     expect(JSON.stringify({ ...localStorage })).not.toContain('socks://')
 
-    // Close: the links are dropped and focus is back on the row's menu button.
+    // Close: the links are dropped and focus is back on the row's button.
     await dialog(w).get('[data-test="share-close"]').trigger('click')
     await settle()
     expect(dialog(w).find('[data-test="share-link"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(rowNamed(w, 'a').get('[data-test="row-menu"]').element)
+    expect(document.activeElement).toBe(rowNamed(w, 'a').get('[data-test="action-share"]').element)
 
     // Opened again: the remembered address, fetched at once, masked again.
     await openShare(w, 'a')
@@ -936,7 +1081,7 @@ describe('ListenersView: share', () => {
     await hubWrite('/config', 'PUT', { custom_yaml: custom, message: 'hand-written' })
     const w = await mountView(FEATURES)
     const row = rowNamed(w, 'edge')
-    expect(row.get('[data-test="listener-source"]').text()).toBe('YAML editor')
+    expect(sourceOf(row)).toBe('YAML editor')
     // Beside Adopt, since the row has no More menu.
     expect(row.find('[data-test="action-adopt"]').exists()).toBe(true)
     await row.get('[data-test="action-share"]').trigger('click')
@@ -1010,7 +1155,8 @@ describe('ListenersView: WireGuard clients', () => {
     await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
     const w = await mountView(FEATURES)
     expect(rowNamed(w, 'a').find('[data-test="action-clients"]').exists()).toBe(false)
-    expect(await rowMenu(rowNamed(w, 'a'))).toContain('share')
+    expect(rowNamed(w, 'a').find('[data-test="action-share"]').exists()).toBe(true)
+    expect(rowNamed(w, 'awg').find('[data-test="action-share"]').exists()).toBe(false)
     expect(await rowMenu(rowNamed(w, 'awg'))).not.toContain('share')
     await openClients(w)
     expect(dialog(w).get('#clients-title').text()).toBe('Clients of awg')

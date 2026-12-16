@@ -9,13 +9,28 @@
     "notRunning": "The latest change isn't running yet: {message}",
     "pending": "Applying the change…",
     "empty": "No users yet.",
+    "search": {
+      "label": "Search users",
+      "placeholder": "Name or note",
+      "count": "{shown} of {n} shown",
+      "none": "No user matches “{q}”."
+    },
     "startLink": "Add a listener",
     "disabled": "Disabled",
     "expired": "Expired",
     "overQuota": "Over quota",
     "until": "Until {day}",
+    "ending": "Until {day}, {n} day left | Until {day}, {n} days left",
+    "endsToday": "Until today",
     "ended": "Ended {day}",
     "noConfig": "No config to show: the hub doesn't have their key. New keys and passwords makes a config.",
+    "noAccess": {
+      "disabled": "Enable them to send access.",
+      "expired": "Give them a later last day to send access.",
+      "quota": "Give them more quota to send access.",
+      "quotaUntil": "Give them more quota to send access, or wait until it starts again.",
+      "listeners": "Their listeners are disabled: enable one to send access."
+    },
     "actions": {
       "label": "{name} actions",
       "edit": "Edit",
