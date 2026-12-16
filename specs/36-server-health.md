@@ -1,6 +1,6 @@
 # Spec 36 — Server health: certificates, stops and the log
 
-**Status:** built, all three stages · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
+**Status:** all three stages built, released in 0.4.4 · **Issue:** #214 · **Priority:** P1 · **Difficulty:** L, in three stages · **Depends on:** [25](25-sidecar-foundation.md), [26](26-apply-pipeline.md), [31](31-users.md) (all merged), and #212, which shows the lines above every page
 
 "Measured" below means: on 2026-12-15, with the hub at 85ca3e7 and shoes `panel-0.3.8-4` (a macOS build; the log level on the release's own Linux binary). Paths in shoes are under `src/` at that tag.
 
