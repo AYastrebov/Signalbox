@@ -6,7 +6,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 | Area | What it does | Design |
 |---|---|---|
-| Monitoring | Dashboard with traffic and the route flow, connections, proxies, rules, logs | – |
+| Monitoring | Dashboard with traffic and the route flow, connections, logs | – |
 | The hub | `shoes-admin` supervises shoes, serves the panel with sign-in and keeps the controller's secret. Docker Compose or `install.sh` | [24](specs/24-deep-integration.md), [25](specs/25-sidecar-foundation.md) |
 | Safe changes | Every change is checked by shoes, reviewed as a diff, applied, confirmed and rolled back if it fails. History with restore, and a YAML editor | [26](specs/26-apply-pipeline.md) |
 | Forms | Every server protocol of shoes but `sudoku_mask`, exits and chains, routing, DNS, certificates and global settings | [27](specs/27-protocol-forms.md), [28](specs/28-shoes-0.3.7.md) |
@@ -15,13 +15,10 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
 | Shorter flows | A start dialog with four recommended presets and a short form for each, which an existing listener opens in too, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
+| Exits and Routing | One page for every way out, with its latency, traffic and switch, and one for where each listener's traffic goes, with its rules and their groups | [37](specs/37-exits-and-routing.md) |
 | Server health | Until when certificates are valid, with warnings above every page, and one that expired stops only its own listeners. When and why shoes last stopped. Logs opens with earlier lines, and changes what shoes writes without a restart | [36](specs/36-server-health.md) |
 
 ## Next
-
-### Exits and Routing, one page each · [37](specs/37-exits-and-routing.md)
-
-Exits has taken in Proxies: an exit is switched, tested and edited in one place. Left: Rules and Routing, which show the same rules, one live and the other from the config. On one page, a rule group shows what its rules catch.
 
 ### Sharing · spec to write
 
