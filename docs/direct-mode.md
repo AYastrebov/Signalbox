@@ -1,6 +1,6 @@
 # Direct mode
 
-Signalbox can also run without its hub: the browser talks straight to the controller of one or more shoes servers you already run. There is no sign-in and no configuring; you get the dashboard, connections, proxies, rules and logs. The controller's secret is kept in the browser, encrypted with a passphrase if you choose one.
+Signalbox can also run without its hub: the browser talks straight to the controller of one or more shoes servers you already run. There is no sign-in and no configuring; you get the dashboard, connections, exits, each listener's rules and logs. The controller's secret is kept in the browser, encrypted with a passphrase if you choose one.
 
 ## Run with Docker
 

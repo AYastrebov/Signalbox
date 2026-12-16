@@ -35,7 +35,7 @@ YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 (`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)
 and the Exits page (`/exits`, stage 3 and spec 37: client groups with their live latency, traffic and
 switch, inline clients; direct mode has its live part) and the Routing page (`/routing`,
-stage 4: rule groups, rule-set groups, DNS groups, Reload shoes) and the Certificates
+stage 4 and spec 37: where each listener's traffic goes with the rules that run, which direct mode has too; rule groups, rule-set groups, DNS groups, Reload shoes) and the Certificates
 page (`/certificates`, stage 4: files and ACME sources, PEMs, the TLS/QUIC identity picker)
 and the Global page (`/global`, stage 4: the limits and the selection cache).
 The Users page (`/users`, spec 31) manages the people a listener is shared with. Project rules live
@@ -60,7 +60,7 @@ frontend/src/
 │   ├── forms/               EntryForm and its parts (spec 27, lazy only)
 │   ├── listeners/           Listeners page parts: list, rows, add and adopt dialogs
 │   ├── exits/               Exits page parts: exit-rows (config and controller joined), list, rows, add dialog, exit-info
-│   ├── routing/             Routing page parts: list, rows, add dialog, routing-info
+│   ├── routing/             Routing page parts: listener-routes (config and rules joined) and its rows, the groups' list, rows, add dialog, routing-info
 │   ├── certificates/        Certificates page parts: list, rows, add dialog, certificate-info
 │   ├── global/              Global page parts: GlobalRow, CacheSwitch, global-info
 │   ├── settings/            Settings sections
@@ -255,7 +255,7 @@ import { shallowRef, onMounted } from 'vue'
 import type { Rule } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useConnections } from '../composables/streams'
-import RulesCard from '../components/rules/RulesCard.vue'
+import RulesCard from '../components/<feature>/RulesCard.vue'
 
 const { fetchRules } = useApi()
 const { state: connections, connected } = useConnections()

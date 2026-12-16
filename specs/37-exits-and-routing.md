@@ -1,6 +1,6 @@
 # Spec 37 — Exits and Routing: one page for each thing
 
-**Status:** stage 1 done, stage 2 next · **Issue:** [#226](https://github.com/AYastrebov/Signalbox/issues/226) · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
+**Status:** done, not yet on a real hub, in Safari or with a screen reader · **Issue:** [#226](https://github.com/AYastrebov/Signalbox/issues/226) · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
 
 "Measured" below means: on 2026-12-16, the panel at 83482cd against the mock hub in Chromium at 1360 px and 390 px, or shoes `panel-0.3.8-5` (a macOS build) with a config written for the question. Paths in shoes are under `src/` at that tag.
 
@@ -106,7 +106,7 @@ One line for each listener, closed:
 
 > **reality** · rule group main · 14 open · 2.1 MiB/s · **Change**
 
-The middle is the listener's routing in the form's words: This server, Blocked, through an exit or a chain, a rule group, or "3 rules of its own". **Change** opens the listener's form, whose short version has the routing. Opening the line shows its rules in the order they match, numbered from 1, in words, each with its target and its hits. A rule from a group is under the group's name, linked to it.
+The middle is the listener's routing in the form's words: This server, Blocked, through an exit or a chain, a rule group, or "3 rules of its own". One rule for everything says where it leads, however it's written, and a listener whose targets have rules of their own adds how many do. One turned off says "Disabled", and one the config has and shoes doesn't run "Not running". **Change** opens the listener's form, whose short version has the routing. Opening the line shows its rules in the order they match, numbered from 1, in words, each with its target and its hits. A target is a chip without its kind: This server and Blocked say so themselves, and the rest are exits. A rule from a group is under the group's name, linked to it.
 
 **Each rule shows once.** The copies shoes lists for the layers under a listener (`shoes.inherited`) fold into the rule they copy, and their hits add up. A target with rules of its own is a part of its own, "For own.example.com".
 
@@ -122,9 +122,15 @@ The cards are today's, with three changes:
 - "Used by" is links, and an unused group says so.
 - Each card's Add offers its own kinds: **Add rule group** has rules and rule-set files, **Add DNS group** has DNS.
 
+While the config can't be read, the page is the Listeners card alone: "No rule groups yet" would be a guess. The listeners then show as in direct mode. With shoes down, or its rules unread, they show the rules as the config has them, without traffic.
+
+A group's rules have hits only where they can all be told: the group is in use, and every listener that has it was traced.
+
 ### Tracing a rule to its group
 
-shoes' rules carry the listener and the layer, not the group. They can be traced all the same: shoes puts a group's rules in place of its name, one for one and in order (`ConfigSelection::replace`; measured, with a group alone and after a rule of the listener's own). So the panel writes out the listener's `rules` the same way, built-in groups included, and compares the two lists: the same length, and every target the same. If they agree, each live rule has its group and its number there. If they don't, the listener's rules show without groups.
+shoes' rules carry the listener and the layer, not the group. They can be traced all the same: shoes puts a group's rules in place of its name, one for one and in order (`ConfigSelection::replace`; measured, with a group alone and after a rule of the listener's own). So the panel writes out the listener's `rules` the same way, built-in groups included, and compares the two lists: the same length, and every target the same. If they agree, each live rule has its group and its number there. If they don't, the listener's rules show without groups, and it says that what runs isn't what the config has.
+
+The conditions aren't compared: shoes prints each in one form, whichever of several the file has. The panel writes a rule out in that form (`ruleExpression`, checked against what shoes printed for each), since a group's rules show from the config, and their hits are counted by what runs.
 
 A listener shared with users is already folded into one (`rulesOnce`); it's traced from the entry as written.
 
@@ -139,24 +145,24 @@ An entries page takes `?edit=<row id>` and opens that row's form, as its Edit bu
 | Stage | What | PR |
 |---|---|---|
 | 1 | Exits takes in Proxies; `?edit=`; forms that load late | [#227](https://github.com/AYastrebov/Signalbox/pull/227) |
-| 2 | Routing takes in Rules; rules traced to their groups | |
+| 2 | Routing takes in Rules; rules traced to their groups | [#228](https://github.com/AYastrebov/Signalbox/pull/228) |
 
-Each ships on its own. Between them, Rules stays in Activity and Routing in Advanced.
+Each shipped on its own.
 
 ## Acceptance criteria
 
 - [x] A one-server exit is one row, and no server is listed outside the group that holds it.
 - [x] Switching a selector, testing a member, a group and everything, and every action on today's Exits page work from the one page.
-- [ ] Neither route loads the forms, the validator or the YAML editor before a form, an Add dialog or a review opens. `check:bundle` holds it.
-- [ ] The listener in problem 5 shows four rules: its three, and one for the target that has its own.
-- [ ] Each live rule of a listener that uses a rule group names the group, checked against real shoes: a group alone, after rules of the listener's own, and under TLS and WebSocket.
-- [ ] When the running rules and the config disagree, no group is named.
-- [ ] An exit, a rule group or a DNS group that only the global DNS, a DNS server, a download or another group uses doesn't say "Not used".
+- [x] Neither route loads the forms, the validator or the YAML editor before a form, an Add dialog or a review opens. `check:bundle` holds it.
+- [x] The listener in problem 5 shows four rules: its three, and one for the target that has its own.
+- [x] Each live rule of a listener that uses a rule group names the group, checked against real shoes: a group alone, after rules of the listener's own, and under TLS and WebSocket.
+- [x] When the running rules and the config disagree, no group is named.
+- [x] An exit, a rule group or a DNS group that only the global DNS, a DNS server, a download or another group uses doesn't say "Not used".
 - [x] "Used by listener reality" opens reality's form. Back returns to the page it came from.
-- [ ] `/proxies#proxy-auto` lands on `auto` on Exits, and `/rules` on Routing.
-- [ ] Direct mode with upstream shoes shows both pages, with no button that needs the hub.
+- [x] `/proxies#proxy-auto` lands on `auto` on Exits, and `/rules` on Routing.
+- [x] Direct mode with upstream shoes shows both pages, with no button that needs the hub.
 - [x] With the controller down, Exits lists the config's exits. With `GET entries` failing, it lists the live ones and says what failed.
-- [ ] Everything works at 375 px in English and Russian, with 44 px targets and by keyboard.
+- [x] Everything works at 375 px in English and Russian, with 44 px targets and by keyboard.
 
 ## Implementation steps
 

@@ -11,9 +11,8 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Users** | People with access of their own. See [below](#users) |
 | **Connections** | Every open connection with its route, rates and age. A route reads from the rule that matched to where the traffic leaves: **Everything → This server** is a listener with no rules of its own. On a listener shared with users, the person's name stands before the address they come from, and **User** shows one person's connections. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
 | **Exits** | Every way traffic leaves the server, with how long each takes to answer and what goes through it now. See [below](#exits) |
-| **Rules** | Each listener's rules in the order they match, in words, with live hits. **This server** means traffic leaves straight from it |
+| **Routing** | Where each listener's traffic goes and the rules that decide it, with what goes by each now; rule groups, rule-set files and DNS groups. See [below](#routing) |
 | **Logs** | shoes' log as it comes, after up to 1,000 lines from before you opened the page, with a level, search and pause. A line marks where shoes started. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
-| **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
 | **Global** | Limits for the whole process, and whether selector choices survive a restart |
 | **Config** | What shoes runs, and YAML for what the forms don't cover. See [below](#editing-the-config) |
@@ -65,6 +64,21 @@ An exit is a way out of this server. **This server** comes first: traffic that l
 **Test** measures one exit or one member, and **Test all** everything on the page. **Used by** lists what sends traffic there; press a name to open its form. An exit that nothing names says **Not used**. Deleting or disabling one in use warns first, since shoes refuses a config that names a missing exit.
 
 At the end are the servers written into a listener's own rules, which belong to no exit. To change one, open the entry that uses it.
+
+## Routing
+
+The page starts with a line for each listener: where its traffic goes, and what goes through it now. **Change** opens the listener's form, which has its **Routing**.
+
+Open a line to see its rules in the order they match, each with where it sends the traffic and what goes by it now. shoes takes the first rule that matches, and blocks what no rule does. Rules from a rule group stand under the group's name; press it to open its form. Where one site of a listener has rules of its own, they follow under that site's name. The search finds listeners, conditions, exits and groups.
+
+If a listener says that what runs isn't what the config has, a change is being applied, or the file was changed by hand.
+
+Below are the groups:
+
+- **Rule groups** are rules that several listeners can share. A group opens to its rules, with what goes by each from every listener that uses it, so you can see whether a rule does anything. **Rule-set files** are lists of sites and addresses, on the server or downloaded, that rules can name. **Reload shoes** reads replaced files again.
+- **DNS groups** are the resolvers a listener or an exit can use, with presets for the common ones.
+
+**Used by** and **Not used** work as on Exits.
 
 ## Users
 
