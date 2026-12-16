@@ -69,7 +69,7 @@ if (ajvLeaked.length) {
   fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import the entry validator.`)
 }
 // These pages show what runs, and load their forms when one opens (spec 37, "Loading").
-const LATE_FORMS = ['src/views/ExitsView.vue']
+const LATE_FORMS = ['src/views/ExitsView.vue', 'src/views/RoutingView.vue']
 for (const page of LATE_FORMS) {
   if (!manifest[page]) fail(`${page} has no chunk of its own.`)
   const heavy = [...closureOf(page)].filter((key) => ['codemirror', 'ajv', 'registry', 'EntryForm'].includes(manifest[key].name))

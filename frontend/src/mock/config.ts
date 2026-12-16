@@ -4,6 +4,7 @@
 // (doors.ts). In direct mode there is no hub, and the controller keeps its own fixed setup.
 import { isPool, readChains, readMembers, unwrappedHop, type GroupMember } from '../forms/group-members'
 import { entryPositions } from '../components/listeners/listener-info'
+import { layersOf, ruleExpression } from '../utils/rule-origin'
 import type { GroupProxy, LeafProxy, RelayProxy } from '../types/api'
 import type { EntryRow } from '../types/hub'
 
@@ -21,6 +22,10 @@ export interface MockInbound {
 /** One rule as it runs: its condition as shoes prints it, and where it sends what matches. */
 export interface MockRule {
   inbound: string
+  /** The layer it runs in; a listener's own when there's none. */
+  scope?: string
+  /** A copy of a rule of the layer above. */
+  inherited?: boolean
   criteria: string
   expression: unknown
   proxy: string
@@ -76,7 +81,7 @@ const pick = (o: Obj, ...keys: string[]) => keys.map((k) => o[k]).find((v) => v 
 
 /**
  * Every client and group of `entries`, and each listener's rules written out, a rule group's in place
- * of its name. The rules of the layers under a listener aren't written, only the listener's own.
+ * of its name, then those of each layer under it: its own, or the rules above once more.
  */
 export function mockSetup(written: Obj[]): MockSetup {
   const entries = asCounted(written)
@@ -141,16 +146,23 @@ export function mockSetup(written: Obj[]): MockSetup {
     const type = tun ? 'tun' : innermost(entry.protocol)
     const name = typeof entry.name === 'string' ? entry.name : `${tun ? 'tun' : 'inbound'}-${at + 1}`
     out.inbounds.push({ name, type: INBOUND_TYPES[type] ?? type, network: QUIC.has(type) ? 'udp' : 'tcp', weight: [5, 3, 1, 2, 1][out.inbounds.length % 5] })
-    const own = asList(pick(entry, 'rules', 'rule')).flatMap((r) => (typeof r === 'string' ? (ruleGroups.get(r) ?? BUILT_IN[r] ?? []) : [r]))
-    if (!own.length) {
-      out.rules.push({ inbound: name, ...condition('0.0.0.0/0'), proxy: tun ? 'DIRECT' : `client-${at + 1}-1` })
-      return
-    }
-    for (const rule of own) {
-      if (!isObj(rule)) continue
-      const routes = readChains(pick(rule, 'client_chains', 'client_chain', 'client_proxies', 'client_proxy'), '').map(chain)
-      const proxy = rule.action === 'block' ? 'REJECT' : routes.length > 1 ? `routes[${routes.join(' | ')}]` : (routes[0] ?? 'DIRECT')
-      out.rules.push({ inbound: name, ...condition(pick(rule, 'masks', 'mask')), proxy })
+    const running = (rules: unknown) =>
+      asList(rules)
+        .flatMap((r) => (typeof r === 'string' ? (ruleGroups.get(r) ?? BUILT_IN[r] ?? []) : [r]))
+        .filter(isObj)
+        .map((rule) => {
+          const routes = readChains(pick(rule, 'client_chains', 'client_chain', 'client_proxies', 'client_proxy'), '').map(chain)
+          const proxy = rule.action === 'block' ? 'REJECT' : routes.length > 1 ? `routes[${routes.join(' | ')}]` : (routes[0] ?? 'DIRECT')
+          return { ...condition(rule), proxy }
+        })
+    const done: { scope: string; rules: ReturnType<typeof running> }[] = []
+    for (const [i, { scope, rules }] of layersOf(entry).entries()) {
+      const bare = !i && !asList(pick(entry, 'rules', 'rule')).length
+      const own = bare ? [{ ...condition({ masks: '0.0.0.0/0' }), proxy: tun ? 'DIRECT' : `client-${at + 1}-1` }] : running(rules)
+      const above = done.filter((d) => scope.startsWith(`${d.scope}/`)).sort((a, b) => b.scope.length - a.scope.length)[0]
+      const here = own.length ? own : (above?.rules ?? [])
+      done.push({ scope, rules: here })
+      for (const r of here) out.rules.push({ inbound: name, scope, ...(own.length ? {} : { inherited: true }), ...r })
     }
   })
   // A group carries UDP when a member does, a chain when its last hop does (dto.rs `supports_udp`).
@@ -179,15 +191,13 @@ const isTun = (e: Obj) => !('protocol' in e) && ('device_name' in e || 'device_f
 
 /** shoes' own rule groups. */
 const BUILT_IN: Record<string, Obj[]> = {
-  'allow-all-direct': [{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'direct' }],
-  'block-all': [{ masks: '0.0.0.0/0', action: 'block' }],
+  'allow-all-direct': [{ action: 'allow', client_chain: 'direct' }],
+  'block-all': [{ action: 'block' }],
 }
 
-/** A rule's condition as JSON, its address leaves wrapped. */
-function condition(masks: unknown): { expression: unknown; criteria: string } {
-  const plain = typeof masks === 'string' || (Array.isArray(masks) && masks.every((m) => typeof m === 'string'))
-  const expression = plain ? { masks } : masks === undefined ? { masks: '0.0.0.0/0' } : masks
-  return { expression, criteria: JSON.stringify(expression) }
+/** A rule's condition, as written and as shoes prints it. */
+function condition(rule: Obj): { expression: unknown; criteria: string } {
+  return { expression: pick(rule, 'masks', 'mask', 'conditions') ?? '0.0.0.0/0', criteria: ruleExpression(rule) }
 }
 
 /** Whether a connection matches, for the conditions the demo can tell: names, every address, networks. */

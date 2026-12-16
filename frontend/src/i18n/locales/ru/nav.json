@@ -2,7 +2,6 @@
   "nav": {
     "dashboard": "Обзор",
     "connections": "Соединения",
-    "rules": "Правила",
     "logs": "Журнал",
     "config": "Конфигурация",
     "listeners": "Входы",

@@ -156,7 +156,7 @@ export function unwrappedHop(m: GroupMember): unknown | undefined {
 /** `direct` is the controller's DIRECT (api_group, src/control/catalog.rs:113-115 at v0.3.7). */
 export const apiGroup = (name: string) => (name === 'direct' ? 'DIRECT' : name)
 
-const isPlainDirect = (c: Obj) => isObj(c.protocol) && c.protocol.type === 'direct' && !('address' in c) && !('bind_interface' in c)
+export const isPlainDirect = (c: Obj) => isObj(c.protocol) && c.protocol.type === 'direct' && !('address' in c) && !('bind_interface' in c)
 
 /**
  * A member's controller name (group_member_name, src/control/catalog.rs:142-156 at v0.3.7, with

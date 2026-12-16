@@ -6,12 +6,13 @@ enableAutoUnmount(afterEach)
 
 type Obj = Record<string, unknown>
 
-async function open(ruleGroups: string[] = [], dnsGroups: string[] = [], start?: 'rules' | 'dns') {
-  const w = mount(AddRoutingDialog, { props: { open: false, ruleGroups, dnsGroups, start }, attachTo: document.body })
+async function open(ruleGroups: string[] = [], dnsGroups: string[] = [], kind: 'rules' | 'dns' = 'rules') {
+  const w = mount(AddRoutingDialog, { props: { open: false, ruleGroups, dnsGroups, kind }, attachTo: document.body })
   await w.setProps({ open: true })
   await flushPromises()
   return w
 }
+const kinds = (w: W) => w.findAll('[name="add-routing-start"]').map((r) => r.attributes('value'))
 
 type W = Awaited<ReturnType<typeof open>>
 const created = (w: W) => (w.emitted('create') as [Obj, string][] | undefined)?.at(-1)
@@ -20,15 +21,20 @@ const name = (w: W) => (w.get('[data-test="add-name"]').element as HTMLInputElem
 describe('AddRoutingDialog', () => {
   it('starts a rule group as Rules with one rule to fill in', async () => {
     const w = await open(['rules'])
+    expect(w.get('.add-title').text()).toBe('Add a rule group')
+    // Its own kinds only: a DNS group is the other card's.
+    expect(kinds(w)).toEqual(['rules', 'files'])
+    expect(w.find('[data-test="preset-none"]').exists()).toBe(false)
     expect(name(w)).toBe('rules-2')
     await w.get('[data-test="add-name"]').setValue('ads')
     await w.get('.add-routing').trigger('submit')
     expect(created(w)).toEqual([{ rule_group: 'ads', rules: [{ masks: { domain_suffix: [''] }, action: 'allow' }] }, 'rule_group'])
   })
 
-  it('opens on the DNS type when the DNS groups card asks', async () => {
+  it('offers DNS alone when the DNS groups card asks', async () => {
     const w = await open(['rules'], ['dns'], 'dns')
-    expect((w.get('[data-test="start-dns"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.get('.add-title').text()).toBe('Add a DNS group')
+    expect(kinds(w)).toEqual([])
     expect(w.find('[data-test="preset-none"]').exists()).toBe(true)
     expect(name(w)).toBe('dns-2')
     await w.get('.add-routing').trigger('submit')
@@ -44,8 +50,7 @@ describe('AddRoutingDialog', () => {
   })
 
   it('offers the DNS presets, names the group after one, and keeps a typed name', async () => {
-    const w = await open([], ['cloudflare'])
-    await w.get('[data-test="start-dns"]').setValue(true)
+    const w = await open([], ['cloudflare'], 'dns')
     expect(w.findAll('[data-test^="preset-"]').map((p) => p.attributes('data-test'))).toEqual([
       'preset-none',
       'preset-cloudflare',
@@ -70,11 +75,17 @@ describe('AddRoutingDialog', () => {
   })
 
   it('starts a blank DNS group with one server to fill in', async () => {
-    const w = await open()
-    await w.get('[data-test="start-dns"]').setValue(true)
+    const w = await open([], [], 'dns')
     expect(name(w)).toBe('dns')
     await w.get('.add-routing').trigger('submit')
     expect(created(w)).toEqual([{ dns_group: 'dns', dns_servers: ['https:///dns-query'] }, 'dns_group'])
+  })
+
+  it('opens when it is mounted open, as the first Add mounts it', async () => {
+    const w = mount(AddRoutingDialog, { props: { open: true, ruleGroups: [], dnsGroups: [], kind: 'rules' }, attachTo: document.body })
+    await flushPromises()
+    expect((w.element as HTMLDialogElement).open).toBe(true)
+    expect(document.activeElement).toBe(w.get('.add-title').element)
   })
 
   it('needs a name, labels it, and closes on Cancel', async () => {

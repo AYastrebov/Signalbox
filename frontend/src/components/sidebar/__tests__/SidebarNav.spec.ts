@@ -27,7 +27,7 @@ describe('the sidebar', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'rules', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -62,23 +62,22 @@ describe('the sidebar', () => {
     const w = await mountNav('hub', ALL)
     expect(links(w)).toEqual([
       'Dashboard', 'Listeners', 'Users',
-      'Connections', 'Exits', 'Rules', 'Logs',
-      'Routing', 'Certificates', 'Global', 'Config',
+      'Connections', 'Exits', 'Routing', 'Logs',
+      'Certificates', 'Global', 'Config',
       'Settings',
     ])
     // Each group is exposed to assistive tech: a labelled group holding its links.
     const [activity, advanced] = w.findAll('[role="group"]')
     expect(w.get(`#${activity.attributes('aria-labelledby')}`).text()).toBe('Activity')
-    expect(links(activity)).toEqual(['Connections', 'Exits', 'Rules', 'Logs'])
+    expect(links(activity)).toEqual(['Connections', 'Exits', 'Routing', 'Logs'])
     expect(w.get(`#${advanced.attributes('aria-labelledby')}`).text()).toBe('Advanced')
-    expect(links(advanced)).toEqual(['Routing', 'Certificates', 'Global', 'Config'])
+    expect(links(advanced)).toEqual(['Certificates', 'Global', 'Config'])
     expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
   })
 
   it.each([
     ['Listeners', 'forms-listeners'],
     ['Users', 'users'],
-    ['Routing', 'forms-routing'],
     ['Certificates', 'forms-certificates'],
     ['Global', 'forms-global'],
     ['Config', 'config-apply'],
@@ -87,13 +86,13 @@ describe('the sidebar', () => {
     expect(links(await mountNav('hub', ALL.filter((f) => f !== feature)))).not.toContain(label)
   })
 
-  it('lists Exits whatever the hub’s forms offer: it shows what runs', async () => {
-    expect(links(await mountNav('hub', []))).toContain('Exits')
+  it('lists Exits and Routing whatever the hub’s forms offer: they show what runs', async () => {
+    expect(links(await mountNav('hub', []))).toEqual(expect.arrayContaining(['Exits', 'Routing']))
   })
 
   it('keeps direct mode one flat list, without headings', async () => {
     const w = await mountNav('direct', ALL)
-    expect(links(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Rules', 'Logs', 'Settings'])
+    expect(links(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Routing', 'Logs', 'Settings'])
     expect(w.find('.nav-group').exists()).toBe(false)
     expect(w.find('[role="group"]').exists()).toBe(false)
   })
@@ -125,10 +124,10 @@ describe('the sidebar', () => {
     })
 
     it('opens for a page inside it, and says so when closed over one', async () => {
-      const w = await mountNav('hub', ALL, '/routing')
+      const w = await mountNav('hub', ALL, '/certificates')
       const { button, items } = parts(w)
       expect(button.attributes('aria-expanded')).toBe('true')
-      expect(items.get('a.active').attributes('aria-label')).toBe('Routing')
+      expect(items.get('a.active').attributes('aria-label')).toBe('Certificates')
       expect(button.classes()).not.toContain('holds')
       await button.trigger('click')
       expect(visible(items)).toBe(false)
@@ -176,7 +175,7 @@ describe('the sidebar', () => {
       // The panel is the labelled group, with the live views.
       expect(panel.attributes('role')).toBe('group')
       expect(w.get(`#${panel.attributes('aria-labelledby')}`).text()).toBe('Activity')
-      expect(links(panel)).toEqual(['Connections', 'Exits', 'Rules', 'Logs'])
+      expect(links(panel)).toEqual(['Connections', 'Exits', 'Routing', 'Logs'])
 
       await button.trigger('click')
       expect(button.attributes('aria-expanded')).toBe('true')
@@ -211,10 +210,10 @@ describe('the sidebar', () => {
       const more = w.get('[data-test="nav-menu-more"]')
       expect(more.classes()).toContain('active')
       const panel = w.get(`#${more.attributes('aria-controls')}`)
-      expect(panel.findAll('a').map((a) => a.text())).toEqual(['Settings', 'Routing', 'Certificates', 'Global', 'Config'])
+      expect(panel.findAll('a').map((a) => a.text())).toEqual(['Settings', 'Certificates', 'Global', 'Config'])
       const group = panel.get('[role="group"]')
       expect(w.get(`#${group.attributes('aria-labelledby')}`).text()).toBe('Advanced')
-      expect(group.findAll('a')).toHaveLength(4)
+      expect(group.findAll('a')).toHaveLength(3)
       expect(panel.text()).toContain('Sign out')
       // The sidebar's switch for Advanced has no place in the bar.
       expect(w.find('[data-test="nav-group-advanced"]').exists()).toBe(false)
@@ -225,15 +224,15 @@ describe('the sidebar', () => {
     })
 
     it('names the Advanced page that is open on More', async () => {
-      const w = await mountNav('hub', ALL, '/routing')
+      const w = await mountNav('hub', ALL, '/certificates')
       const more = w.get('[data-test="nav-menu-more"]')
       expect(more.classes()).toContain('active')
-      expect(more.attributes('aria-label')).toBe('More: Routing is open')
+      expect(more.attributes('aria-label')).toBe('More: Certificates is open')
     })
 
     it('keeps the five views in the bar, as icons, without Listeners or Users', async () => {
       for (const w of [await mountNav('direct', ALL), await mountNav('hub', ['config-apply'])]) {
-        expect(bar(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Rules', 'Logs'])
+        expect(bar(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Routing', 'Logs'])
         expect(w.find('[data-test="nav-menu-activity"]').exists()).toBe(false)
         expect(w.get('.sidebar').classes()).not.toContain('labelled')
       }

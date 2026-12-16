@@ -109,11 +109,11 @@ const rules: MockRule[] = [
   rule('plain-ss', ANY, 'client-11-1'),
 ]
 
-const payloadOf = (r: MockRule) => `${r.inbound} (root): ${r.criteria}`
+const payloadOf = (r: MockRule) => `${r.inbound} (${r.scope ?? 'root'}): ${r.criteria}`
 
 export function mockRules(): Rule[] {
   sync()
-  return rules.map((r, index) => ({ index, type: 'Shoes', payload: payloadOf(r), proxy: r.proxy, size: -1, shoes: { inbound: r.inbound, scope: 'root' } }))
+  return rules.map((r, index) => ({ index, type: 'Shoes', payload: payloadOf(r), proxy: r.proxy, size: -1, shoes: { inbound: r.inbound, scope: r.scope ?? 'root', ...(r.inherited ? { inherited: true } : {}) } }))
 }
 
 // What the clients ask for; a listener's rules say where each goes.
@@ -224,7 +224,10 @@ function openConnection(ageSec = 0): Connection | null {
   const inbound = pickInbound()
   const route = pick(DESTINATIONS)
   const network = ['53', '123', '19302'].includes(route.port) ? 'udp' : inbound.network
-  const matched = rules.find((r) => r.inbound === inbound.name && matches(r.expression, { host: route.host, network }))
+  // A client ends in one of the innermost layers, and its rules decide.
+  const scopes = [...new Set(rules.filter((r) => r.inbound === inbound.name).map((r) => r.scope ?? 'root'))]
+  const scope = pick(scopes.filter((s) => !scopes.some((x) => x.startsWith(`${s}/`))))
+  const matched = rules.find((r) => r.inbound === inbound.name && (r.scope ?? 'root') === scope && matches(r.expression, { host: route.host, network }))
   if (!matched || matched.proxy === 'REJECT') return null
   const destination = route.port === '53' ? '1.1.1.1' : ''
   const host = route.host
