@@ -20,11 +20,13 @@ vi.mock('../../composables/streams', () => {
   return { TRAFFIC_HISTORY: 60, useTraffic: stream, useMemory: stream, useConnections: stream }
 })
 vi.mock('../../composables/useInbounds', () => ({
-  useInbounds: () => ({ inbounds: shallowRef([]), error: shallowRef(null) }),
+  useInbounds: () => ({ inbounds: shallowRef([]), loaded: shallowRef(true), error: shallowRef(null) }),
 }))
 
 import DashboardView from '../DashboardView.vue'
 import { useServerStore } from '../../stores/server'
+import { useSessionStore } from '../../stores/session'
+import RouteFlowCard from '../../components/dashboard/RouteFlowCard.vue'
 
 function mountDashboard() {
   const wrapper = mount(DashboardView, {
@@ -62,5 +64,10 @@ describe('DashboardView controller label', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('10.0.0.2:9090')
     expect(wrapper.text()).not.toContain('hub (local)')
+  })
+  it('sends a reader with no listeners to the page that adds one, where there is such a page', async () => {
+    expect(mountDashboard().findComponent(RouteFlowCard).props('noListeners')).toBe(false)
+    useSessionStore().features = ['forms-listeners']
+    expect(mountDashboard().findComponent(RouteFlowCard).props('noListeners')).toBe(true)
   })
 })

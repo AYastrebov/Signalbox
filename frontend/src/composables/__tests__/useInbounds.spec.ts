@@ -45,6 +45,21 @@ describe('useInbounds', () => {
     s.scope.stop()
   })
 
+  it('says it has an answer only once it has one', async () => {
+    api.fetchRules.mockRejectedValueOnce(new Error('offline'))
+    const s = setup()
+    await flushPromises()
+    expect(s.loaded.value).toBe(false)
+    api.fetchRules.mockResolvedValueOnce([])
+    s.generation.value = 1
+    await flushPromises()
+    expect(s.loaded.value).toBe(true)
+    store.activeServerId = 'b'
+    await nextTick()
+    expect(s.loaded.value).toBe(false)
+    s.scope.stop()
+  })
+
   it('clears on a server switch and reloads when the stream opens, even with no traffic', async () => {
     api.fetchRules.mockResolvedValueOnce(rules('old-listener'))
     const s = setup()

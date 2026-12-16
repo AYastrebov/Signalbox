@@ -44,6 +44,8 @@
       "metricCount": "connections",
       "waiting": "Waiting for the first snapshot…",
       "empty": "No listeners reported yet.",
+      "noListeners": "No listener is running. Add one, and its traffic shows here.",
+      "openListeners": "Open Listeners",
       "column": {
         "listener": "Listener",
         "group": "Group",

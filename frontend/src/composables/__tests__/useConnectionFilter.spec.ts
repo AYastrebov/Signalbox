@@ -94,7 +94,7 @@ describe('facets', () => {
 })
 
 describe('useConnectionFilter', () => {
-  async function setup(path: string) {
+  async function setup(path: string, nameOf?: (name: string) => string) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/connections', component: { render: () => null } }],
@@ -104,7 +104,7 @@ describe('useConnectionFilter', () => {
     const list = shallowRef<Connection[]>([a, b, c])
     const Host = defineComponent({
       setup() {
-        api = useConnectionFilter(list, () => rates)
+        api = useConnectionFilter(list, () => rates, nameOf)
         return () => h('div')
       },
     })
@@ -117,6 +117,19 @@ describe('useConnectionFilter', () => {
     const { api } = await setup('/connections?inbound=hy2')
     expect(api.filtered.value.map((x) => x.id)).toEqual(['b'])
     expect(api.active.value).toBe(true)
+  })
+
+  it("takes an exit's name on the controller for the one the list has", async () => {
+    const shown = a.chains[0]
+    const { api } = await setup('/connections?exit=client-9-2', (name) => (name === 'client-9-2' ? shown : name))
+    expect(api.filter.value.exit).toBe(shown)
+    expect(api.filtered.value.map((x) => x.id)).toContain('a')
+  })
+
+  it('finds an exit of one server by a link to it as a group', () => {
+    const one = conn({ chains: ['hk'] })
+    expect(matches(one, { ...DEFAULT_FILTER, group: 'hk' })).toBe(true)
+    expect(matches(one, { ...DEFAULT_FILTER, group: 'nl' })).toBe(false)
   })
 
   it('writes filter and sort changes back to the URL with replace', async () => {

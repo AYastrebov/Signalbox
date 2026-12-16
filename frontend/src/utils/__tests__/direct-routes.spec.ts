@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GroupProxy, Proxy, Rule } from '../../types/api'
-import { defaultDirects, directRoutes, exitLabel, rulesThroughDirect, throughDirect } from '../direct-routes'
-import { conn } from './fixtures'
+import { defaultDirects, directRoutes, exitLabel, rulesThroughDirect } from '../direct-routes'
 
 const leaf = (name: string, type = 'Direct'): Proxy => ({ name, type, udp: true, alive: true, history: [] })
 const group = (name: string, all: string[]): GroupProxy => ({ name, type: 'Selector', all, now: all[0], udp: true, alive: true, history: [] })
@@ -35,14 +34,6 @@ describe('directRoutes', () => {
 
 describe('a default route as DIRECT', () => {
   const defaults = new Set(['client-5-1'])
-
-  it('in connections, leaving every other one the same object', () => {
-    const [own, other] = [conn({ chains: ['client-5-1'] }), conn({ chains: ['client-7-1', 'pick'] })]
-    const out = throughDirect([own, other], defaults)
-    expect(out[0]).toEqual({ ...own, chains: ['DIRECT'] })
-    expect(out[1]).toBe(other)
-    expect(own.chains).toEqual(['client-5-1'])
-  })
 
   it('in rules', () => {
     expect(rulesThroughDirect([rule(0, 'ss', 'client-5-1'), rule(1, 'ss', 'nl')], defaults).map((r) => r.proxy)).toEqual(['DIRECT', 'nl'])

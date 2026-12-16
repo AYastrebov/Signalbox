@@ -3,6 +3,7 @@
 // panel-0.3.8-5). The hub lists its entries here and the controller reads them, like the users' doors
 // (doors.ts). In direct mode there is no hub, and the controller keeps its own fixed setup.
 import { isPool, readChains, readMembers, unwrappedHop, type GroupMember } from '../forms/group-members'
+import { clientsOf } from '../forms/entry-references'
 import { entryPositions } from '../components/listeners/listener-info'
 import { layersOf, ruleExpression } from '../utils/rule-origin'
 import type { GroupProxy, LeafProxy, RelayProxy } from '../types/api'
@@ -93,35 +94,15 @@ export function mockSetup(written: Obj[]): MockSetup {
   }
   // A listener's rules may use a group's, whose clients are named after the group's own entry.
   const names = new Map<unknown, string>()
-  entries.forEach((entry, at) => {
-    let ordinal = 0
-    const client = (v: unknown): void => {
-      if (!isObj(v)) return
-      if (isPool(v)) return asList(v.pool).forEach(client)
-      const c = v as Obj
-      if (isObj(c.protocol) && c.protocol.peer_client_chain) chains(c.protocol.peer_client_chain)
-      ordinal++
-      const plain = innermost(c.protocol) === 'direct' && !('address' in c) && !('bind_interface' in c)
-      const name = typeof c.name === 'string' ? c.name : plain ? 'DIRECT' : `client-${at + 1}-${ordinal}`
-      names.set(c, name)
-      if (name !== 'DIRECT') out.leaves.push(leaf(name, c))
-    }
-    const chains = (value: unknown) => readChains(value, '').forEach((m) => m.hops.forEach(client))
-    if ('client_group' in entry) readMembers(entry).forEach((m) => m.hops.forEach(client))
-    else {
-      const walk = (v: unknown): void => {
-        if (Array.isArray(v)) return v.forEach(walk)
-        if (!isObj(v)) return
-        for (const [k, x] of Object.entries(v)) {
-          if (k === 'client_chain' || k === 'client_chains') chains(x)
-          else walk(x)
-        }
-      }
-      walk(entry)
-      // With no rules of its own a listener gets shoes' default one, whose direct client has no name.
-      if (isServer(entry) && !asList(pick(entry, 'rules', 'rule')).length) out.leaves.push(leaf(`client-${at + 1}-1`, { protocol: { type: 'direct' } }))
-    }
-  })
+  entries.forEach((entry, at) =>
+    clientsOf(entry).forEach((c, i) => {
+      // One that shoes adds itself, such as a listener's default route, has nothing written.
+      const plain = !!c && innermost(c.protocol) === 'direct' && !('address' in c) && !('bind_interface' in c)
+      const name = typeof c?.name === 'string' ? c.name : plain ? 'DIRECT' : `client-${at + 1}-${i + 1}`
+      if (c) names.set(c, name)
+      if (name !== 'DIRECT') out.leaves.push(leaf(name, c ?? { protocol: { type: 'direct' } }))
+    }),
+  )
 
   const hop = (h: unknown): string => (typeof h === 'string' ? (h === 'direct' ? 'DIRECT' : h) : isPool(h) ? `pool[${asList(h.pool).map(hop).join(' | ')}]` : (names.get(h) ?? 'DIRECT'))
   const chain = (m: GroupMember) => (m.hops.length === 1 ? hop(m.hops[0]) : `chain[${m.hops.map(hop).join(' -> ')}]`)

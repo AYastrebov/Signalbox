@@ -16,6 +16,8 @@ const props = defineProps<{
   /** Chain members (Relay nodes) from /proxies; none when the page has no list. */
   relays?: FlowRelay[]
   loading: boolean
+  /** shoes runs no listener, and the Listeners page can add one. */
+  noListeners?: boolean
 }>()
 
 const { t } = useI18n()
@@ -53,6 +55,10 @@ const metrics = computed<{ value: FlowMetric; label: string }[]>(() => [
     </template>
 
     <p v-if="loading && empty" class="empty">{{ t('dashboard.flow.waiting') }}</p>
+    <div v-else-if="empty && noListeners" class="start" data-test="no-listeners">
+      <p class="empty">{{ t('dashboard.flow.noListeners') }}</p>
+      <RouterLink :to="{ name: 'listeners' }" class="ui-btn ui-btn--tinted">{{ t('dashboard.flow.openListeners') }}</RouterLink>
+    </div>
     <p v-else-if="empty" class="empty">{{ t('dashboard.flow.empty') }}</p>
     <RouteFlowList v-else-if="narrow" :graph="graph" :metric="metric" />
     <RouteFlow v-else :graph="graph" :metric="metric" />
@@ -93,6 +99,13 @@ const metrics = computed<{ value: FlowMetric; label: string }[]>(() => [
 .empty {
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
 }
 
 @media (max-width: 768px), (pointer: coarse) {

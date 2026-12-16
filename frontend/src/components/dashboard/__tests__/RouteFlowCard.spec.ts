@@ -23,6 +23,7 @@ async function setup() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: { render: () => null } },
+      { path: '/listeners', name: 'listeners', component: { render: () => null } },
       { path: '/connections', name: 'connections', component: { render: () => null } },
     ],
   })
@@ -43,6 +44,16 @@ beforeEach(() => setActivePinia(createPinia()))
 afterEach(() => vi.unstubAllGlobals())
 
 describe('RouteFlowCard', () => {
+  it('says that no listener runs and where to add one, or only that it knows of none', async () => {
+    const w = await setup()
+    await w.setProps({ connections: [], inbounds: [], noListeners: true })
+    expect(w.get('[data-test="no-listeners"]').text()).toContain('No listener is running.')
+    expect(w.get('[data-test="no-listeners"] a').attributes('href')).toBe('/listeners')
+    await w.setProps({ noListeners: false })
+    expect(w.find('[data-test="no-listeners"]').exists()).toBe(false)
+    expect(w.text()).toContain('No listeners reported yet.')
+  })
+
   it('draws the diagram for a mouse on a wide screen', async () => {
     stubMedia(false)
     const w = await setup()

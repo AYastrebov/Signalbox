@@ -187,7 +187,7 @@ describe('ConnectionsView', () => {
       conn({ id: 'y', chains: ['client-6-1'], rulePayload: everything('hy2'), metadata: { inboundName: 'hy2' } }),
     )
     await flushPromises()
-    expect(w.findAll('.cbody .crumbs').map((c) => c.text())).toEqual(['Everything→This server', 'Everything→This server'])
+    expect(w.findAll('.cbody .c-route [title]').map((c) => c.attributes('title'))).toEqual(['Everything → This server', 'Everything → This server'])
     const [, exits, rules] = w.findAll('.facet select')
     expect(exits.findAll('option').map((o) => o.text())).toEqual(['All', 'This server (2)'])
     expect(rules.findAll('option').map((o) => o.text())).toEqual(['All', 'hy2: Everything (1)', 'ss: Everything (1)'])
@@ -196,6 +196,20 @@ describe('ConnectionsView', () => {
     expect(w.get('.drawer .kv').text()).toContain('Everything')
     expect(w.get('.drawer .kv').text()).not.toContain('client-6-1')
     expect(w.get('.drawer .json').text()).toContain('client-6-1')
+  })
+
+  it('says an exit of one server once, over the rule that chose it, and knows it by its server in a link', async () => {
+    const leaf = (name: string) => ({ name, type: 'Trojan', udp: true, alive: true, history: [] })
+    api.fetchProxies.mockResolvedValue({ 'hk-1': leaf('hk-1'), hk: { ...leaf('hk'), type: 'LoadBalance', all: ['hk-1'] } })
+    const w = await setup('/connections?exit=hk-1')
+    push(conn({ id: 'h', chains: ['hk-1', 'hk', 'proxy'] }), b)
+    await flushPromises()
+    expect(w.findAll('.cbody')).toHaveLength(1)
+    const route = w.get('.cbody .c-route')
+    expect(route.get('.crumbs').text()).toBe('proxy→hk')
+    expect(route.get('[data-test="rule"]').text()).toBe('openai.com')
+    expect(route.get('[title]').attributes('title')).toBe('openai.com → proxy → hk')
+    api.fetchProxies.mockResolvedValue({})
   })
 })
 

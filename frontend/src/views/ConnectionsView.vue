@@ -15,7 +15,6 @@ import { useConnectionUsers } from '../composables/useConnectionUsers'
 import { useSettingsStore } from '../stores/settings'
 import { formatNumber, formatRate } from '../utils/format'
 import { withUsers } from '../utils/connection-users'
-import { throughDirect } from '../utils/direct-routes'
 import { useI18n } from 'vue-i18n'
 import ConnectionsToolbar from '../components/connections/ConnectionsToolbar.vue'
 import ConnectionsTable from '../components/connections/ConnectionsTable.vue'
@@ -46,13 +45,13 @@ const shownRates = computed(() => (paused.value && frozen.value ? frozen.value.r
 // un-mark the older ones.
 const newestGeneration = useLatestGeneration(frame)
 const latestGeneration = computed(() => newestGeneration.value ?? 0)
-// Everything but the drawer's raw JSON shows a listener's default route as DIRECT.
-const { defaults } = useExitNames(newestGeneration, status)
+// Everything but the drawer's raw JSON has the route in the operator's words.
+const { shown: routed, nameOf } = useExitNames(newestGeneration, status)
 const { find, names: userNames, loading: usersLoading, error: usersError } = useConnectionUsers(() => live.value)
-const named = (list: Connection[]) => throughDirect(withUsers(list, find.value), defaults.value)
+const named = (list: Connection[]) => routed(withUsers(list, find.value))
 const shownList = computed(() => named(shown.value))
 
-const { filter, filtered, facets, active, update, toggleSort, clear } = useConnectionFilter(shownList, shownRates)
+const { filter, filtered, facets, active, update, toggleSort, clear } = useConnectionFilter(shownList, shownRates, nameOf)
 
 function togglePause() {
   if (paused.value) {
