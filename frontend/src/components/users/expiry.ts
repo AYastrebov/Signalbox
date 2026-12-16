@@ -20,3 +20,12 @@ export function fromDateInput(value: string): number | null {
 export function expiryDay(expiresAt: number, locale: string): string {
   return lastDay(expiresAt).toLocaleDateString(locale, { dateStyle: 'medium' })
 }
+
+/** Access that ends within this many days is said to be ending. */
+export const ENDING_DAYS = 7
+
+/** Whole days from today to the last day of access, in the browser's time zone: 0 on that day. */
+export function daysLeft(expiresAt: number, now: number): number {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  return Math.round((day(lastDay(expiresAt)) - day(new Date(now))) / 86_400_000)
+}

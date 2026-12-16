@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PRESETS } from '../presets'
-import { defaultTlsTarget, quickFits, realitySite, singleAddress, withPort, withRealitySite } from '../quick'
+import { besides, defaultTlsTarget, quickFits, quickFor, realitySite, singleAddress, withPort, withRealitySite } from '../quick'
 
 type Obj = Record<string, any>
 
@@ -95,5 +95,41 @@ describe('every preset', () => {
     const recommended = PRESETS.filter((p) => p.recommended)
     expect(recommended.map((p) => p.id)).toEqual(['vless-reality-vision', 'amneziawg', 'hysteria2', 'ss2022'])
     expect(recommended.every((p) => p.hintKey)).toBe(true)
+  })
+})
+
+describe("a listener that's already there", () => {
+  const reality = () => fixture('vless-reality-vision')
+
+  it('is asked for its site or its certificate, and its routing', () => {
+    expect(quickFor(reality())).toEqual(['reality-site', 'routing'])
+    expect(quickFor(fixture('hysteria2'))).toEqual(['quic-identity', 'routing'])
+    expect(quickFor(fixture('trojan-tls'))).toEqual(['tls-identity', 'routing'])
+    expect(quickFor(fixture('socks5'))).toEqual(['routing'])
+    // Its clients have a dialog of their own.
+    expect(quickFor(fixture('amneziawg'))).toEqual(['routing'])
+    for (const p of PRESETS) expect(quickFits(fixture(p.id), quickFor(fixture(p.id))!)).toBe(true)
+  })
+
+  it('is asked only what it has one of', () => {
+    const two = reality()
+    two.protocol.reality_targets['b.example'] = { ...two.protocol.reality_targets['www.google.com'] }
+    expect(quickFor(two)).toEqual(['routing'])
+    const both = reality()
+    both.protocol.tls_targets = { 'b.example': { protocol: { type: 'socks' } } }
+    expect(quickFor(both)).toEqual(['routing'])
+    expect(quickFor({ address: ['0.0.0.0:1', '0.0.0.0:2'], protocol: { type: 'socks' } })).toBeNull()
+    expect(quickFor({ address: '0.0.0.0:1-9', protocol: { type: 'socks' } })).toBeNull()
+  })
+
+  it('names what it sets besides, by where it is and never the value', () => {
+    const keys = (entry: Obj) => besides(entry, quickFor(entry)!).map((p) => p[p.length - 1])
+    expect(keys(reality())).toEqual(['private_key', 'short_ids', 'vision', 'user_id'])
+    expect(keys({ ...fixture('hysteria2'), quic_settings: { cert: 'a', key: 'b', alpn_protocols: ['h3'] }, dns: 'home', rules: 'x' }).sort()).toEqual(['alpn_protocols', 'dns', 'password'])
+    expect(keys({ name: 'a', address: '0.0.0.0:1', transport: 'udp', protocol: { type: 'direct' } })).toEqual(['transport'])
+    // Two sites: the short form shows neither, so both are named.
+    const two = reality()
+    two.protocol.reality_targets['b.example'] = { dest: 'b.example:443' }
+    expect(besides(two, quickFor(two)!)).toContainEqual(['protocol', 'reality_targets', 'b.example', 'dest'])
   })
 })

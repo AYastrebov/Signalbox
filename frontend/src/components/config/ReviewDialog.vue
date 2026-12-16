@@ -5,7 +5,7 @@ import type { ApplyResponse } from '../../composables/useHubConfig'
 import type { ReviewPhase } from '../../composables/useReviewDialog'
 import { FAILED_OUTCOMES, outcomeKey as keyOf, outcomeText as applyOutcomeText, shoesMessage } from '../../lib/apply-outcome'
 import { copyText } from '../../lib/clipboard'
-import { settingNames, type ChangeSummary } from '../../forms/change-summary'
+import { settingKey, settingNames, type ChangeSummary } from '../../forms/change-summary'
 import type { Certificate, Impact } from '../../types/hub'
 import { formatDay } from '../../utils/format'
 
@@ -66,9 +66,8 @@ const { t, te } = useI18n()
 const folded = computed(() => props.file === 'panel' && props.mode === 'apply')
 const changesOpen = shallowRef(false)
 const SUMMARY_MAX = 5
-const camel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 /** A setting's name as its form labels it; null for a key no form has (a map's key, such as a server name). */
-const fieldLabel = (key: string) => (te(`forms.field.${camel(key)}`) ? t(`forms.field.${camel(key)}`) : null)
+const fieldLabel = (key: string) => (te(settingKey(key)) ? t(settingKey(key)) : null)
 const summaryText = computed(() => {
   const s = props.summary
   if (!s) return ''

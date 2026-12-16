@@ -7,7 +7,7 @@
 // connections) are here.
 //
 // This route is lazy, and with it the forms (ajv included).
-import { computed, defineAsyncComponent, nextTick, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
@@ -42,6 +42,7 @@ import { useConnections } from '../composables/streams'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useListenerSharing } from '../composables/useListenerSharing'
 import { useMediaQuery } from '../composables/useMediaQuery'
+import { quickFor } from '../forms/quick'
 import type { Generators } from '../forms/registry'
 import { clientsNeedingConfigs, isWireguardListener, withoutClient } from '../forms/wireguard-clients'
 import { isPolicyGroup } from '../forms/routing-rules'
@@ -82,6 +83,7 @@ const {
   review,
   status,
   added,
+  unchanged,
   dismissStatus,
   pending,
   impact,
@@ -315,14 +317,23 @@ const nextStep = computed(() => {
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 
-/** A preset's form shows every field, not its short form (spec 35): the operator's choice for this entry. */
+/** Every field, not the short form (spec 35): the operator's choice for the entry that's open. */
 const fullForm = shallowRef(false)
+/** What the open listener's short form asks: its preset's fields, or what `quickFor` reads off one that's already there. */
+const quick = computed(() => {
+  const e = editing.value
+  return e?.quick ?? (e?.kind === 'server' && e.original ? quickFor(e.original) : null)
+})
+// Each entry opens short, but for a draft: it may have changed what the short form doesn't show.
+watch([editing, draftRestored], () => (fullForm.value = draftRestored.value))
 
 function openNew(entry: Obj, from: AddedFrom) {
   addOpen.value = false
-  fullForm.value = false
   openEntry(entry, from, addButton.value)
 }
+
+/** The list has no room for a listener's every button in one line: below a desk's width, and beside the form. */
+const narrowList = computed(() => !desk.value || !!editing.value)
 
 const showList = computed(() => desk.value || !editing.value)
 </script>
@@ -338,7 +349,7 @@ const showList = computed(() => desk.value || !editing.value)
       </div>
     </header>
 
-    <EntryApplyStatus :outcome="status" :message="nextStep?.text" @dismiss="dismissStatus">
+    <EntryApplyStatus :outcome="status" :unchanged="unchanged" :message="nextStep?.text" @dismiss="dismissStatus">
       <!-- A slot only when there's something to offer, so the line has no empty row of buttons. -->
       <template v-if="nextStep && (nextStep.clients || nextStep.share || nextStep.users)" #default>
         <button v-if="nextStep.clients" type="button" class="ui-btn ui-btn--small ui-btn--tinted" data-test="next-clients" @click="onRowAction('clients', nextStep.item)">{{ t('listeners.added.clients') }}</button>
@@ -361,7 +372,7 @@ const showList = computed(() => desk.value || !editing.value)
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('listeners.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('listeners.draft.discard') }}</button>
         </div>
-        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :clients="hasClients" :users="hasUsers" :busy="busy || !schema" @action="onRowAction" />
+        <ListenerList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :tun-forms="tunForms" :shareable="shareable" :clients="hasClients" :users="hasUsers" :narrow="narrowList" :busy="busy || !schema" @action="onRowAction" />
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" :aria-labelledby="'listener-form-title'" data-test="listener-form">
@@ -390,7 +401,7 @@ const showList = computed(() => desk.value || !editing.value)
         <p v-if="editing.certificate" class="form-banner" data-test="form-certificate">{{ t('listeners.form.certificate') }}</p>
         <p v-if="editedRow && (editedRow.user_ports || hasPaths(editedRow))" class="form-banner" data-test="form-shared">{{ editedRow.user_ports ? t('listeners.form.shared') : t('listeners.form.sharedPaths') }}</p>
         <!-- The short form says the Reality note under its own field. -->
-        <p v-if="editing.noteKey && (fullForm || !editing.quick?.includes('reality-site'))" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
+        <p v-if="editing.noteKey && (fullForm || !quick?.includes('reality-site'))" class="form-banner" data-test="form-preset-note">{{ t(editing.noteKey) }}</p>
         <div v-if="editing.notes?.length" class="form-banner form-notes" data-test="form-import-notes">
           <p v-for="n in editing.notes" :key="n.key">{{ t(n.key, n.params ?? {}) }}</p>
         </div>
@@ -406,7 +417,7 @@ const showList = computed(() => desk.value || !editing.value)
           ref="form"
           v-model="formValue"
           v-model:full="fullForm"
-          :quick="editing.quick"
+          :quick="quick"
           :schema="schema"
           side="server"
           :existing-names="existingNames"

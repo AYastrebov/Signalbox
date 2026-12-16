@@ -45,6 +45,17 @@ function showUsage(user: User) {
   usageShown.value = user
 }
 
+// ── Search ──
+/** A list this long is searched; a shorter one is all in view. */
+const SEARCH_FROM = 6
+const search = shallowRef('')
+const searchable = computed(() => (list.value?.users.length ?? 0) >= SEARCH_FROM || search.value !== '')
+const shown = computed(() => {
+  const needle = search.value.trim().toLowerCase()
+  const users = list.value?.users ?? []
+  return needle ? users.filter((u) => u.name.toLowerCase().includes(needle) || u.note.toLowerCase().includes(needle)) : users
+})
+
 // ── Add and change ──
 const dialog = shallowRef<{ user: User | null } | null>(null)
 async function save(details: UserDetails) {
@@ -52,6 +63,8 @@ async function save(details: UserDetails) {
   if (user) return update(user.id, details)
   const added = await add(details)
   dialog.value = null
+  // A search would hide them.
+  search.value = ''
   // What they came to add someone for: their config or link.
   show(added)
 }
@@ -258,11 +271,19 @@ function confirmedSelected() {
           <button v-if="!selecting" type="button" class="ui-btn ui-btn--tinted ui-btn--small" data-test="users-add" @click="dialog = { user: null }">{{ t('users.add') }}</button>
         </div>
       </template>
-      <BulkBar v-if="selecting" v-model="selected" :users="list.users" :busy="bulkBusy" :done="bulkDone" @action="actOnSelected" />
+      <div v-if="searchable" class="users-search">
+        <label class="users-search-field">
+          <span class="visually-hidden">{{ t('users.search.label') }}</span>
+          <input v-model="search" type="search" :placeholder="t('users.search.placeholder')" autocomplete="off" spellcheck="false" data-test="users-search" />
+        </label>
+        <p class="users-search-count" role="status" data-test="users-search-count">{{ search.trim() ? t('users.search.count', { shown: shown.length, n: list.users.length }) : '' }}</p>
+      </div>
+      <BulkBar v-if="selecting" v-model="selected" :users="shown" :busy="bulkBusy" :done="bulkDone" @action="actOnSelected" />
       <p v-if="!list.users.length" class="users-empty" data-test="users-empty">{{ t('users.empty') }}</p>
+      <p v-else-if="!shown.length" class="users-empty" data-test="users-no-match">{{ t('users.search.none', { q: search.trim() }) }}</p>
       <ul v-else class="users" :aria-label="t('users.listLabel')">
         <UserRow
-          v-for="u in list.users"
+          v-for="u in shown"
           :key="u.id"
           :user="u"
           :listeners="list.listeners"
@@ -419,7 +440,52 @@ function confirmedSelected() {
   gap: 6px;
 }
 
+.users-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 16px;
+}
+
+.users-search-field {
+  flex: 0 1 20rem;
+  min-width: 0;
+}
+
+.users-search-field input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.users-search-count {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .users-search-field input {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .users-search-field {
+    flex-basis: 100%;
+  }
+}
+
+/* A row's layout follows the list's width (UserRow). */
 .users {
+  container: users / inline-size;
   display: flex;
   flex-direction: column;
   margin: 0;

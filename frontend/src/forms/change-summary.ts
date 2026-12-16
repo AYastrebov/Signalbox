@@ -26,6 +26,21 @@ export function changedPaths(before: unknown, after: unknown, at: string[] = [])
   return same(before, after) ? [] : [at]
 }
 
+/** Keys of a listener whose label in `forms.field.*` isn't their own name: the registry's `label`s. */
+const LABELS: Record<string, string> = {
+  vision: 'tlsVision',
+  addresses: 'wgAddresses',
+  amnezia: 'amneziaServer',
+  mtu: 'wgMtu',
+  mode: 'xhttpMode',
+  host: 'xhttpHost',
+  limits: 'xhttpLimits',
+  obfs: 'salamander',
+}
+
+/** Where a setting's label is: `user_id` at `forms.field.userId`. */
+export const settingKey = (key: string) => `forms.field.${Object.hasOwn(LABELS, key) ? LABELS[key] : key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())}`
+
 /**
  * Names for the settings at `paths`, each once and in order: a path is named by its innermost
  * key that `label` knows (a map's keys, such as a Reality target's server name, are skipped),

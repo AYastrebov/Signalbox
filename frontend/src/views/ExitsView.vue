@@ -69,6 +69,7 @@ const {
   dropConflictDraft,
   review,
   status,
+  unchanged,
   dismissStatus,
   pending,
   impact,
@@ -226,7 +227,7 @@ const showList = computed(() => desk.value || !editing.value)
       </div>
     </header>
 
-    <EntryApplyStatus :outcome="status" @dismiss="dismissStatus" />
+    <EntryApplyStatus :outcome="status" :unchanged="unchanged" @dismiss="dismissStatus" />
 
     <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('exits.loadError', { message: entries.error.value.message }) }}</p>
 

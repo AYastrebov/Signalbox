@@ -20,6 +20,11 @@ enableAutoUnmount(afterEach)
 type W = VueWrapper
 const rows = (w: W) => w.findAll('[data-test="user-row"]')
 const rowOf = (w: W, name: string) => rows(w).find((r) => r.get('.user-name').text() === name)!
+/** Why a person's Send access is greyed, as a screen reader gets it; null when it isn't. */
+const whyNot = (w: W, name: string) => {
+  const button = rowOf(w, name).get('[data-test="user-show"]')
+  return button.attributes('aria-disabled') === 'true' ? rowOf(w, name).get(`[id="${button.attributes('aria-describedby')}"]`).text() : null
+}
 const call = async (path: string, method = 'GET', body?: unknown, headers = {}) => mockHubFetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
 const now = async () => (await (await call('/users')).json()) as UserList
 const userNamed = async (name: string) => (await now()).users.find((u) => u.name === name)!
@@ -292,11 +297,95 @@ describe('UsersView', () => {
     await settle()
     expect(await userNamed('Anna')).toMatchObject({ enabled: false, disabled: 'admin', note: 'flat 4', expires_at: 4102444800 })
     expect(rowOf(w, 'Anna').get('[data-test="user-state"]').text()).toBe('Disabled')
-    expect(rowOf(w, 'Anna').get('[data-test="user-show"]').attributes('disabled')).toBeDefined()
+    expect(whyNot(w, 'Anna')).toBe('Enable them to send access.')
+    // Greyed, the button does nothing.
+    await rowOf(w, 'Anna').get('[data-test="user-show"]').trigger('click')
+    await settle()
+    expect(w.find('.share').exists()).toBe(false)
     await chooseRowAction(rowOf(w, 'Anna'), 'toggle')
     await settle()
     expect((await userNamed('Anna')).enabled).toBe(true)
     expect(rowOf(w, 'Anna').find('[data-test="user-state"]').exists()).toBe(false)
+    expect(whyNot(w, 'Anna')).toBeNull()
+  })
+
+  it('says why there is no access to send', async () => {
+    await shared('awg', 20)
+    await person('Anna')
+    const anna = await userNamed('Anna')
+    const quota = { bytes: 1, used: 2, reset: 'monthly' as const, resets_at: 4102444800 }
+    const off = (name: string, more: Partial<User>) => ({ ...anna, id: name, name, enabled: false, ...more })
+    const users = [off('Admin', { disabled: 'admin' }), off('Past', { disabled: 'expired', expires_at: 1 }), off('Over', { disabled: 'quota', quota }), off('Once', { disabled: 'quota', quota: { ...quota, resets_at: null } })]
+    hub.fetch.mockImplementation(async () => new Response(JSON.stringify({ apply: { state: 'done', message: null }, listeners: [{ id: anna.listeners[0].id, name: 'awg', enabled: true }], users })))
+    const w = await mountView()
+    expect(['Admin', 'Past', 'Over', 'Once'].map((n) => whyNot(w, n))).toEqual([
+      'Enable them to send access.',
+      'Give them a later last day to send access.',
+      'Give them more quota to send access, or wait until it starts again.',
+      'Give them more quota to send access.',
+    ])
+  })
+
+  it('marks access that ends within a week', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 16, 12) })
+    await shared('awg', 20)
+    const until = (day: string) => fromDateInput(day)
+    for (const [name, day] of [['Today', '2026-12-16'], ['One', '2026-12-17'], ['Week', '2026-12-23'], ['Later', '2026-12-24']]) await person(name, { expires_at: until(day) })
+    const w = await mountView()
+    const at = (name: string) => rowOf(w, name).get('[data-test="user-until"]')
+    expect(['Today', 'One', 'Week', 'Later'].map((n) => at(n).text())).toEqual(['Until today', 'Until Dec 17, 2026, 1 day left', 'Until Dec 23, 2026, 7 days left', 'Until Dec 24, 2026'])
+    // A shape beside the words, not the colour alone.
+    expect(['Today', 'One', 'Week', 'Later'].map((n) => at(n).find('.soon-shape').exists())).toEqual([true, true, true, false])
+  })
+
+  describe('a search', () => {
+    const names = (w: W) => rows(w).map((r) => r.get('.user-name').text())
+    const search = (w: W) => w.get('[data-test="users-search"]')
+    const people = async (n: number) => {
+      await shared('awg', 20)
+      for (const name of ['Anna', 'Boris', 'Clara', 'Dmitri', 'Elif', 'Farid'].slice(0, n)) await person(name, { note: name === 'Farid' ? 'Anna’s brother' : '' })
+    }
+
+    it('is there once the list is long', async () => {
+      await people(5)
+      const w = await mountView()
+      expect(w.find('[data-test="users-search"]').exists()).toBe(false)
+    })
+
+    it('finds by name and note, and says when nobody matches', async () => {
+      await people(6)
+      const w = await mountView()
+      expect(w.get('[data-test="users-search-count"]').text()).toBe('')
+      await search(w).setValue(' anna ')
+      expect(names(w)).toEqual(['Anna', 'Farid'])
+      expect(w.get('[data-test="users-search-count"]').text()).toBe('2 of 6 shown')
+      await search(w).setValue('zoe')
+      expect(rows(w)).toHaveLength(0)
+      expect(w.get('[data-test="users-no-match"]').text()).toBe('No user matches “zoe”.')
+      // Someone added is in view, whatever was searched for.
+      await w.get('[data-test="users-add"]').trigger('click')
+      await settle()
+      await fill(w, { 'user-name': 'Greta' })
+      expect(names(w)).toHaveLength(7)
+    })
+
+    it('selects among those found, and keeps who was selected before', async () => {
+      await people(6)
+      const w = await mountView()
+      await w.get('[data-test="users-select"]').trigger('click')
+      await rowOf(w, 'Boris').get('[data-test="user-select"]').setValue(true)
+      await search(w).setValue('anna')
+      const status = () => w.get('[data-test="bulk-status"]').text()
+      const all = () => w.get('[data-test="bulk-all"]')
+      expect((all().element as HTMLInputElement).checked).toBe(false)
+      await all().setValue(true)
+      expect(status()).toBe('3 selected')
+      expect((all().element as HTMLInputElement).checked).toBe(true)
+      await all().setValue(false)
+      expect(status()).toBe('1 selected')
+      await search(w).setValue('')
+      expect((rowOf(w, 'Boris').get('[data-test="user-select"]').element as HTMLInputElement).checked).toBe(true)
+    })
   })
 
   it('lets someone expired back in with a later date', async () => {
@@ -381,7 +470,7 @@ describe('UsersView', () => {
     const users = [anna, { ...anna, id: 'b', name: 'Bob', listeners: [{ ...l, has_config: false }] }]
     hub.fetch.mockImplementation(async () => new Response(JSON.stringify({ apply: { state: 'done', message: null }, listeners: [{ id: l.id, name: 'awg', enabled: false }], users })))
     const w = await mountView()
-    expect(rowOf(w, 'Anna').get('[data-test="user-show"]').attributes('disabled')).toBeDefined()
+    expect(whyNot(w, 'Anna')).toBe('Their listeners are disabled: enable one to send access.')
     expect(rowOf(w, 'Bob').find('[data-test="user-show"]').exists()).toBe(false)
     expect(rowOf(w, 'Bob').text()).toContain('the hub doesn’t have their key'.replace('’', "'"))
   })
@@ -510,7 +599,7 @@ describe('UsersView', () => {
       expect(w.get('.user-form').text()).toContain('midnight UTC')
       await fill(w, { 'user-name': 'Anna' })
       expect((await userNamed('Anna')).quota).toMatchObject({ bytes: 1.5 * GIB, reset: 'monthly' })
-      const day = new Date(Date.UTC(2027, 0, 1)).toLocaleDateString('en', { dateStyle: 'medium' })
+      const day = new Date(Date.UTC(2027, 0, 1)).toLocaleDateString('en', { month: 'short', day: 'numeric' })
       expect(rowOf(w, 'Anna').get('[data-test="user-quota"]').text()).toBe(`2.8 GiB of 1.5 GiB used, starts again ${day}`)
     })
 

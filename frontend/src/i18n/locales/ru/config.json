@@ -226,7 +226,8 @@
       "changesTitle": "Ревизия {id}: что изменилось"
     },
     "applyStatus": {
-      "dismiss": "Скрыть"
+      "dismiss": "Скрыть",
+      "unchanged": "Изменений нет, сохранять нечего: {name}."
     }
   }
 }
