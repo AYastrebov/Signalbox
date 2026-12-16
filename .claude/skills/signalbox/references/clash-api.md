@@ -107,7 +107,7 @@ Gotchas:
 
 - **The first frames of a new subscription can be zeros.** `/traffic` sends `up:0, down:0` (the totals are real) and `/memory` sends `inuse:0` until the 1 s sampler runs.
   - `streams.ts` drops the zero traffic frame and ignores `inuse: 0`.
-- **Logs have no backlog.** You only get lines written after you subscribe.
+- **Logs have no backlog.** You only get lines written after you subscribe. In hub mode the Logs page gets the earlier ones from the hub (`GET logs/recent`).
 - **Logs are gated by the process log level.** A `level=debug` subscription still only sees what shoes is logging: `.shoes-trace` / `.shoes-debug` marker files next to the binary, then `RUST_LOG`, else `error`. `GET /configs` reports the default directive as `log-level`: a default, not a ceiling (`RUST_LOG=shoes=debug` reports `silent` and still emits). `RUST_LOG` takes `warn`, not the controller's `warning`. Run shoes with `RUST_LOG=info` (or similar) for a useful log view. Released builds have no `debug` or `trace` messages (`release_max_level_info`). Under shoes-admin the Logs page changes the level (`settings/log-level`); until it's used, shoes inherits shoes-admin's `RUST_LOG`.
 - **Lines are broadcast, not stored.** shoes fans each line out over a 1024-line channel; a subscriber that falls behind skips the lines it lagged on, silently. Messages are cut at 2600 bytes.
 - A log `message` is the bare record text. There is no target or category prefix.
