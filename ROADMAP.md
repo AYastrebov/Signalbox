@@ -20,7 +20,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 
 ### Server health · [36](specs/36-server-health.md)
 
-When certificates expire, why shoes last stopped, and a log level you can change from the panel. Today one expired certificate blocks every change, taking back a person's access included; after this it takes down only its own listener. The expiry dates and warnings are built (stage 1); the rest needs two small changes to shoes first.
+When certificates expire, why shoes last stopped, and a log level you can change from the panel. Built: the expiry dates and warnings, an expired certificate that stops only its own listeners, and the log level (stages 1 and 2). Left: why shoes last stopped, and Logs opening with what came before (stage 3).
 
 ### Sharing · spec to write
 
@@ -56,3 +56,5 @@ The hub runs shoes from the `panel` branch of [a fork](https://github.com/AYastr
 | Traffic and last handshake per WireGuard peer (`shoesPeerTotals`) | AmneziaWG, users | in panel-0.3.8-2; not proposed yet |
 | Ending every tunnel of one listener from the controller (`DELETE /inbounds/NAME/connections`, [31](specs/31-users.md#stage-1b)) | Users | in panel-0.3.8-3; not proposed yet |
 | The same for one scope of it (`DELETE /inbounds/NAME/scopes/SCOPE/connections`, [31](specs/31-users.md#stage-4)) | Users | in panel-0.3.8-4; not proposed yet |
+| A certificate file that is out of date fails its own handshakes, not the whole config ([36](specs/36-server-health.md#f1-an-expired-certificate-file-isnt-an-invalid-config)) | Server health | in panel-0.3.8-5; not proposed yet |
+| The log level from the controller (`PATCH /configs`, [36](specs/36-server-health.md#f2-the-log-level-without-a-restart)) | Server health | in panel-0.3.8-5; not proposed yet |

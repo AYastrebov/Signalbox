@@ -56,7 +56,7 @@ Every error is JSON `{"message": "..."}`.
 | 401 | missing or wrong secret |
 | 403 | origin not allowed |
 | 404 | `Not found`: unknown path **and** wrong method on a known path (there is no 405) |
-| 501 | Mihomo controls shoes doesn't do: `PATCH/PUT /configs`, restart, upgrade, rule disable, cache flush, provider updates (`operation is not supported by Shoes`) |
+| 501 | Mihomo controls shoes doesn't do: `PUT /configs` (and `PATCH` in upstream shoes), restart, upgrade, rule disable, cache flush, provider updates (`operation is not supported by Shoes`) |
 | 503 | `delay test failed or unavailable`, controller not ready, probe capacity busy |
 | 504 | `Timeout` from a delay test |
 | 507 | connection snapshot over 32 MiB |
@@ -67,7 +67,8 @@ Every error is JSON `{"message": "..."}`.
 |---|---|---|
 | GET | `/` | `{"hello":"shoes"}` |
 | GET | `/version` | `{"version":"shoes 0.3.8","meta":false}` |
-| GET | `/configs` | `{"mode":"rule","mode-list":["rule"],"log-level":"error"}`. Read-only; `log-level` is the process default. |
+| GET | `/configs` | `{"mode":"rule","mode-list":["rule"],"log-level":"error"}`. `log-level` is the process default. |
+| PATCH | `/configs` | `{"log-level":"info"}`: 204, changed at once and until shoes exits; 400 for a level the build doesn't have or any other key. The fork's, since panel-0.3.8-5 (upstream answers 501); the hub uses it, the panel doesn't. |
 | GET | `/proxies` | `{"proxies": {name: Proxy}}`: every catalog node, including `DIRECT` and `REJECT` |
 | GET | `/proxies/:name` | `Proxy` |
 | PUT | `/proxies/:name` | body `{"name": member}` → 204. Selectors only (anything else is 400 `Must be a Selector`). Saved to `cache_file_path` before it takes effect; new flows only. |
@@ -107,7 +108,7 @@ Gotchas:
 - **The first frames of a new subscription can be zeros.** `/traffic` sends `up:0, down:0` (the totals are real) and `/memory` sends `inuse:0` until the 1 s sampler runs.
   - `streams.ts` drops the zero traffic frame and ignores `inuse: 0`.
 - **Logs have no backlog.** You only get lines written after you subscribe.
-- **Logs are gated by the process log level.** A `level=debug` subscription still only sees what shoes is logging: `.shoes-trace` / `.shoes-debug` marker files next to the binary, then `RUST_LOG`, else `error`. `GET /configs` reports the default directive as `log-level`: a default, not a ceiling (`RUST_LOG=shoes=debug` reports `silent` and still emits). `RUST_LOG` takes `warn`, not the controller's `warning`. Run shoes with `RUST_LOG=info` (or similar) for a useful log view; under shoes-admin, set it in shoes-admin's environment, which shoes inherits.
+- **Logs are gated by the process log level.** A `level=debug` subscription still only sees what shoes is logging: `.shoes-trace` / `.shoes-debug` marker files next to the binary, then `RUST_LOG`, else `error`. `GET /configs` reports the default directive as `log-level`: a default, not a ceiling (`RUST_LOG=shoes=debug` reports `silent` and still emits). `RUST_LOG` takes `warn`, not the controller's `warning`. Run shoes with `RUST_LOG=info` (or similar) for a useful log view. Released builds have no `debug` or `trace` messages (`release_max_level_info`). Under shoes-admin the Logs page changes the level (`settings/log-level`); until it's used, shoes inherits shoes-admin's `RUST_LOG`.
 - **Lines are broadcast, not stored.** shoes fans each line out over a 1024-line channel; a subscriber that falls behind skips the lines it lagged on, silently. Messages are cut at 2600 bytes.
 - A log `message` is the bare record text. There is no target or category prefix.
 

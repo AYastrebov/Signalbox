@@ -54,6 +54,6 @@ The rules that matter for the panel:
 - The controller speaks plain HTTP. If the panel is served over HTTPS, put the controller behind a TLS reverse proxy too, or the browser blocks it as mixed content.
 - REST calls send the secret as `Authorization: Bearer <secret>`. WebSocket streams send it as `?token=<secret>`, since browsers can't set headers on a WebSocket handshake.
 - The listener, secret and origins only change on a shoes restart. Everything else hot-reloads.
-- shoes logs at `error` by default, and the log stream only carries what shoes logs. Run it with `RUST_LOG=info` if you want a useful log view.
+- shoes logs at `error` by default, and the log stream only carries what shoes logs. Run it with `RUST_LOG=info` if you want a useful log view. Released builds have no `debug` or `trace` messages.
 
 The full controller reference (routes, CORS table, stream formats, differences from mihomo) is in [`.claude/skills/signalbox/references/clash-api.md`](../.claude/skills/signalbox/references/clash-api.md).

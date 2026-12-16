@@ -12,7 +12,7 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Connections** | Every open connection with its route, rates and age. A route reads from the rule that matched to where the traffic leaves: **Everything → This server** is a listener with no rules of its own. On a listener shared with users, the person's name stands before the address they come from, and **User** shows one person's connections. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
 | **Proxies** | Where traffic leaves the server. **This server** gathers every listener whose traffic goes straight out; below it are the exits you added on the Exits page. Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic. With no exits there is nothing to configure here: add one on the Exits page first |
 | **Rules** | Each listener's rules in the order they match, in words, with live hits. **This server** means traffic leaves straight from it |
-| **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections |
+| **Logs** | shoes' log as it comes, with a level, search and pause. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
 | **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
@@ -71,7 +71,7 @@ The **Certificates** page says until when each certificate is valid, who issued 
 
 Every page warns from 14 days before a certificate expires, or in the last quarter of its life if that's shorter. An ACME certificate is renewed well before that, so a warning for one means the renewals fail; the page shows shoes' reason and when it tries next. For a certificate from files, replace the files: shoes picks them up on its own, without a change here. If the new certificate and key don't belong together, shoes keeps the old pair and the page says so.
 
-**Don't let a certificate file expire.** shoes takes one for an invalid config: until it's renewed, no change can be applied, including turning a user off, and shoes doesn't start again if it stops. Listeners that are already running go on. Turning the listener off doesn't help, as that's a change too. An expired ACME certificate stops only the listeners that use it.
+**Once a certificate expires,** nobody can connect by the listeners that use it until a renewed one is in its place. Everything else goes on: other listeners run, and changes apply. If a change brings in a certificate that's out of date, its review says so.
 
 ## Editing the config
 

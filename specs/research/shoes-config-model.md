@@ -242,7 +242,7 @@ A plain string is never a group name or a path.
   - Giving only one of cert/key is an error (`certs/mod.rs:736-739`).
   - An unknown source is an error (`certs/mod.rs:731`).
   - `cert`/`key` values are resolved in this order (`certs/mod.rs:712-719`): a named PEM first, then a file path if the value looks like one, otherwise inline PEM text.
-- **File source**: `{certificate_source, type: files, cert, key}`. Hot-reloaded. Expired or misordered chains are rejected.
+- **File source**: `{certificate_source, type: files, cert, key}`. Hot-reloaded. Misordered chains are rejected, and expired ones too before panel-0.3.8-5: since then only their own handshakes fail ([spec 36](../36-server-health.md)).
 - **ACME** (`certs/mod.rs:67-87, 426-482`):
   - `domains`: 1–100 unique lowercase ASCII DNS names; no wildcards, no IPs.
   - `directory_url`: a valid URL.
