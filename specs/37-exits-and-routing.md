@@ -1,6 +1,6 @@
 # Spec 37 — Exits and Routing: one page for each thing
 
-**Status:** stage 1 in progress · **Issue:** [#226](https://github.com/AYastrebov/Signalbox/issues/226) · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
+**Status:** stage 1 done, stage 2 next · **Issue:** [#226](https://github.com/AYastrebov/Signalbox/issues/226) · **Priority:** P2 · **Difficulty:** L, in two stages · **Depends on:** [27](27-protocol-forms.md), [28](28-shoes-0.3.7.md), [35](35-simpler-flows.md) (all merged). Changes the panel only: no hub route, no type and no shoes change.
 
 "Measured" below means: on 2026-12-16, the panel at 83482cd against the mock hub in Chromium at 1360 px and 390 px, or shoes `panel-0.3.8-5` (a macOS build) with a config written for the question. Paths in shoes are under `src/` at that tag.
 
@@ -138,7 +138,7 @@ An entries page takes `?edit=<row id>` and opens that row's form, as its Edit bu
 
 | Stage | What | PR |
 |---|---|---|
-| 1 | Exits takes in Proxies; `?edit=`; forms that load late | |
+| 1 | Exits takes in Proxies; `?edit=`; forms that load late | [#227](https://github.com/AYastrebov/Signalbox/pull/227) |
 | 2 | Routing takes in Rules; rules traced to their groups | |
 
 Each ships on its own. Between them, Rules stays in Activity and Routing in Advanced.
