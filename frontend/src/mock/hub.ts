@@ -332,7 +332,7 @@ function view(): ConfigView {
     rendered_yaml: rendered(liveManaged(), state.customYaml),
     main_yaml: MAIN_YAML,
     drift: state.drift,
-    schema_version: 'panel-0.3.8-4',
+    schema_version: 'panel-0.3.8-5',
   }
 }
 
@@ -497,7 +497,7 @@ export async function mockHubFetch(path: string, init: RequestInit = {}): Promis
   if (route === '/config/drift/import' && method === 'POST') return resolveDrift('import')
   if (route === '/config/drift/overwrite' && method === 'POST') return resolveDrift('overwrite')
   if (route === '/config/schema' && method === 'GET') {
-    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-4.json')).default
+    const schema = (await import('../../../schema/shoes-config.panel-0.3.8-5.json')).default
     return json(200, schema)
   }
   const entries = /^\/entries(?:\/(check|adopt|share|\d+)(?:\/(move|to-yaml|share|users))?)?$/.exec(route)

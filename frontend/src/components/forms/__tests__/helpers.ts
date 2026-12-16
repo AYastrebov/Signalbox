@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import shoes from '../../../../../schema/shoes-config.panel-0.3.8-4.json'
+import shoes from '../../../../../schema/shoes-config.panel-0.3.8-5.json'
 
 export const schema = shoes as unknown as object
 

@@ -72,7 +72,7 @@ describe('mock hub config', () => {
     expect(res.body.main_yaml).toContain('••••••')
     expect(res.body.main_yaml).toBe('- clash_api_address: "127.0.0.1:19090"\n  secret: "••••••"\n')
     expect(res.body.live).toBeNull()
-    expect(res.body.schema_version).toBe('panel-0.3.8-4')
+    expect(res.body.schema_version).toBe('panel-0.3.8-5')
   })
 
   it('PUT without If-Match is 428, malformed is 400', async () => {
@@ -260,6 +260,6 @@ describe('mock hub schema', () => {
   it('serves the shoes config schema', async () => {
     const res = await call('/config/schema')
     expect(res.status).toBe(200)
-    expect(res.body['x-shoes-version']).toBe('panel-0.3.8-4')
+    expect(res.body['x-shoes-version']).toBe('panel-0.3.8-5')
   })
 })

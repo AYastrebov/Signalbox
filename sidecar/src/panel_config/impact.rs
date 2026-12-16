@@ -174,7 +174,7 @@ fn is_wireguard(entry: &MarkedYamlOwned) -> bool {
 /// What of a WireGuard listener a reload can't change while it runs: all but
 /// its peers, name, rules, DNS and sniffing (`EndpointRuntime::can_become` in
 /// src/wireguard/reload.rs at
-/// panel-0.3.8-4). `None` when it never survives one.
+/// panel-0.3.8-5). `None` when it never survives one.
 fn wireguard_device(entry: &MarkedYamlOwned) -> Option<String> {
     let p = get(entry, "protocol").filter(|_| is_wireguard(entry))?;
     let YamlDataOwned::Mapping(map) = &p.data else {

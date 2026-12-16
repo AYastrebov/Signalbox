@@ -768,7 +768,7 @@ async fn view_redacts_main_yaml() {
     assert!(!view.main_yaml.contains("\"s\""));
     assert!(view.main_yaml.contains("••••••"));
     assert!(!view.drift);
-    assert_eq!(view.schema_version, "panel-0.3.8-4");
+    assert_eq!(view.schema_version, "panel-0.3.8-5");
     let status = h.pipeline.status();
     assert_eq!(status.live_revision, Some(rev_id(&res)));
     assert_eq!(status.outcome, Some(Outcome::Applied));
