@@ -29,7 +29,13 @@ it('names the demo as shoes does', () => {
     ['auto', 'URLTest', ['eu', 'home', 'chain-10-3']],
     ['proxy', 'Selector', ['hk', 'asia', 'via-home', 'auto', 'DIRECT']],
   ])
-  expect(rules.map((r) => `${r.inbound}: ${r.criteria} > ${r.proxy}`)).toEqual([
+  // Each layer under a listener repeats its rules, unless it has its own.
+  expect(rules.filter((r) => r.inherited).map((r) => [r.inbound, r.scope])).toEqual([
+    ...Array(4).fill(['reality', 'root/reality/www.google.com']),
+    ['trojan', 'root/tls/cdn.example.com'],
+    ['trojan', 'root/tls/cdn.example.com/websocket/0'],
+  ])
+  expect(rules.filter((r) => !r.inherited).map((r) => `${r.inbound}${r.scope === 'root' ? '' : ` ${r.scope}`}: ${r.criteria} > ${r.proxy}`)).toEqual([
     'reality: {"masks":["openai.com","chatgpt.com"]} > auto',
     'reality: {"masks":["netflix.com","nflxvideo.net"]} > asia',
     'reality: {"masks":"10.0.0.0/8"} > REJECT',

@@ -40,6 +40,17 @@ describe('routing-info', () => {
     expect(names(usedBy(rows, 'dns_group', 'cf'))).toEqual(['all', 'boot', 'a', 't'])
   })
 
+  it('finds a DNS group only the default DNS or a download names', () => {
+    const rows = [
+      row('dns_group', { dns_group: 'cf', dns_servers: 'https://1.1.1.1/dns-query' }),
+      row('global_settings', { global_settings: { default_dns: { servers: ['cf'] } } }),
+      row('rule_source_group', { rule_source_group: 'ads', rules: [{ url: 'https://lists.example/ads.srs', download: { client_chain: 'direct', bootstrap_url: 'cf' } }] }),
+      row('rule_group', { rule_group: 'strict', rules: [{ masks: { url: 'https://lists.example/x.srs', download: { client_chain: 'direct', bootstrap_url: 'cf' } }, action: 'block' }] }),
+      row('global_settings', { global_settings: { max_connections: 5 } }),
+    ]
+    expect(usedBy(rows, 'dns_group', 'cf').map((r) => r.kind)).toEqual(['global_settings', 'rule_source_group', 'rule_group'])
+  })
+
   it('maps rule groups and rule-set groups by name in one map, leaving disabled panel rows out', () => {
     const rows = [
       row('rule_group', { rule_group: 'a', rules: [] }),

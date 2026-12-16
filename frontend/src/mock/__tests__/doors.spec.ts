@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest'
 import type { Rule } from '../../types/api'
 import type { UserList } from '../../types/hub'
 import { userFinder } from '../../utils/connection-users'
-import { underListeners } from '../../utils/user-listeners'
+import { rulesOnce, underListeners } from '../../utils/user-listeners'
 import { conn } from '../../utils/__tests__/fixtures'
 import { byDoors, rulesByDoors } from '../doors'
 import { mockHubFetch, resetMockHub } from '../hub'
@@ -33,7 +33,8 @@ it('gives the users of each kind of shared listener connections that are theirs'
   await share({ name: 'ports', address: '0.0.0.0:1080', protocol: { type: 'socks', username: 'u', password: 'p' } }, { ports: { first: 2000, last: 2009 } })
   await share({ name: 'paths', address: '0.0.0.0:8080', protocol: { type: 'websocket', targets: [{ matching_path: '/in', protocol: vless }] } }, {})
   await share({ name: 'awg', address: '0.0.0.0:51820', protocol: { type: 'wireguard', private_key: btoa('0123456789abcdef0123456789abcdef'), addresses: ['10.20.0.1/24'], peers: [] } }, {})
-  const on = (inboundName: string) => Array.from({ length: 12 }, (_, i) => conn({ id: `0000000${i.toString(16)}`, rulePayload: `${inboundName} (root): x`, metadata: { inboundName } }))
+  const layer: Record<string, string> = { paths: 'root/websocket/0', awg: 'wireguard' }
+  const on = (inboundName: string) => Array.from({ length: 12 }, (_, i) => conn({ id: `0000000${i.toString(16)}`, rulePayload: `${inboundName} (${layer[inboundName] ?? 'root'}): x`, metadata: { inboundName } }))
   // Nobody yet: only the WireGuard listener runs.
   expect(byDoors([...on('ports'), ...on('paths')])).toEqual([])
   expect(byDoors(on('awg'))).toHaveLength(12)
@@ -46,6 +47,9 @@ it('gives the users of each kind of shared listener connections that are theirs'
     expect(new Set(seen.map((c) => find(c)?.name))).toEqual(new Set(['Anna', 'Boris']))
   }
 
-  const rule = (inbound: string): Rule => ({ index: 0, type: 'Shoes', payload: `${inbound} (root): x`, proxy: 'DIRECT', size: -1, shoes: { inbound, scope: 'root' } })
-  expect(rulesByDoors([rule('paths'), rule('plain')]).map((r) => [r.index, r.shoes.scope])).toEqual([[0, 'root/websocket/0'], [1, 'root/websocket/1'], [2, 'root']])
+  const rule = (inbound: string, scope = 'root', inherited?: true): Rule => ({ index: 0, type: 'Shoes', payload: `${inbound} (${scope}): x`, proxy: 'DIRECT', size: -1, shoes: { inbound, scope, ...(inherited ? { inherited } : {}) } })
+  const rules = rulesByDoors([rule('paths'), rule('paths', 'root/websocket/0', true), rule('ports'), rule('awg', 'wireguard'), rule('plain')])
+  // The hub writes the rules out for each path; a listener with ports runs as its copies.
+  expect(rules.map((r) => [r.index, r.shoes.scope, r.shoes.inherited])).toEqual([[0, 'root', undefined], [1, 'root/websocket/0', undefined], [2, 'root/websocket/1', undefined], [3, 'root', undefined], [4, 'root', undefined], [5, 'wireguard', undefined], [6, 'root', undefined]])
+  expect(rulesOnce(rules).map((r) => `${r.shoes.inbound} ${r.payload}`)).toEqual(['paths paths (root/websocket/0): x', 'ports ports (root): x', 'awg awg (wireguard): x', 'plain plain (root): x'])
 })

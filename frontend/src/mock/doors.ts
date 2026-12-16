@@ -18,8 +18,9 @@ export function provideMockDoors(doors: () => Map<string, Door[]>): void {
   list = doors
 }
 
-const scope = ({ position }: Door) => (position === undefined ? 'root' : `root/websocket/${position}`)
-const through = (payload: string, door: Door) => payload.replace(/^\S+ \(root\)/, `${door.inbound} (${scope(door)})`)
+/** A layer of the listener, as it stands behind a door: the one target of its WebSocket is at their position. */
+const layer = (scope: string, { position }: Door) => (position === undefined ? scope : scope.replace('/websocket/0', `/websocket/${position}`))
+const through = (payload: string, door: Door) => payload.replace(/^\S+ \(([^)]*)\)/, (_, scope: string) => `${door.inbound} (${layer(scope, door)})`)
 
 /** A shared listener's connections come by its users' doors; without users it doesn't run. */
 export function byDoors(connections: Connection[]): Connection[] {
@@ -33,13 +34,31 @@ export function byDoors(connections: Connection[]): Connection[] {
   })
 }
 
-/** Each target of a WebSocket with users' paths has the listener's rules for itself. */
+/**
+ * The rules of a shared listener under the names it runs by: once for each user's copy, or once with
+ * a target for each user's path, whose rules the hub writes out. Without users it doesn't run.
+ */
 export function rulesByDoors(rules: Rule[]): Rule[] {
   const doors = list()
-  return rules
-    .flatMap((r) => {
-      const of = doors.get(r.shoes.inbound)?.filter((d) => d.position !== undefined)
-      return of?.length ? of.map((d) => ({ ...r, payload: through(r.payload, d), shoes: { inbound: d.inbound, scope: scope(d) } })) : [r]
-    })
-    .map((r, index) => ({ ...r, index }))
+  const out: Rule[] = []
+  const as = (r: Rule, door: Door): Rule => ({ ...r, payload: through(r.payload, door), shoes: { ...r.shoes, inbound: door.inbound, scope: layer(r.shoes.scope, door) } })
+  for (const inbound of new Set(rules.map((r) => r.shoes.inbound))) {
+    const own = rules.filter((r) => r.shoes.inbound === inbound)
+    const of = doors.get(inbound)
+    const paths = of?.some((d) => d.position !== undefined)
+    // A WireGuard listener's users are clients of the one listener.
+    if (!of || of.some((d) => d.address)) out.push(...own)
+    else if (!paths) for (const door of of) out.push(...own.map((r) => as(r, door)))
+    else {
+      const inside = (r: Rule) => r.shoes.scope.includes('/websocket/0')
+      out.push(...own.filter((r) => !inside(r)).map((r) => as(r, of[0])))
+      for (const door of of) {
+        for (const r of own.filter(inside).map((x) => as(x, door))) {
+          if (r.shoes.scope.endsWith(`/websocket/${door.position}`)) delete r.shoes.inherited
+          out.push(r)
+        }
+      }
+    }
+  }
+  return out.map((r, index) => ({ ...r, index }))
 }

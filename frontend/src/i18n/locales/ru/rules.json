@@ -1,29 +1,12 @@
 {
   "rules": {
-    "title": "Правила",
-    "subtitle": "Правила маршрутизации по входам — в порядке проверки, с текущими совпадениями",
-    "searchLabel": "Поиск правил по условию или цели",
-    "searchPlaceholder": "Условие или цель",
-    "loading": "Загрузка…",
-    "noRules": "shoes не сообщил ни одного правила.",
-    "noMatch": "Нет правил с «{q}».",
     "unknownListener": "(неизвестный вход)",
-    "section": {
-      "connectionsTitle": "Соединения на входе {inbound}",
-      "count": "{n} правило | {n} правила | {n} правил",
-      "criteria": "Условие",
-      "target": "Цель",
-      "now": "Сейчас",
-      "scope": "область: {scope}",
-      "inherited": "унаследовано",
-      "open": "{n} соединение | {n} соединения | {n} соединений"
-    },
     "target": {
-      "kind": {
-        "group": "группа",
-        "exit": "выход"
-      },
-      "showTitle": "Показать {target} на странице «Прокси»"
+      "unnamed": "сервер без имени"
+    },
+    "scope": {
+      "default": "любое другое имя",
+      "websocket": "цель WebSocket {n}"
     },
     "criteria": {
       "everything": "Всё",

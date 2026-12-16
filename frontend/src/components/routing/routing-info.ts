@@ -155,16 +155,21 @@ function rulesName(v: unknown, name: string, depth = 0): boolean {
 const specsName = (specs: unknown[], name: string) =>
   specs.some((s) => s === name || (isObj(s) && s.bootstrap_url === name))
 
-/** Whether a listener's or TUN's `dns`, at any depth, names the DNS group `name`. */
+/**
+ * Whether `v`, at any depth, resolves names with the DNS group `name`: a listener's or TUN's `dns`,
+ * the global `default_dns`, or the `bootstrap_url` a rule-set file is downloaded with
+ * (validate.rs:522 at panel-0.3.8-5).
+ */
 function dnsNames(v: unknown, name: string, depth = 0): boolean {
   if (depth > 32) return false
   if (Array.isArray(v)) return v.some((x) => dnsNames(x, name, depth + 1))
   if (!isObj(v)) return false
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'dns' && isObj(x)) {
+    if ((k === 'dns' || k === 'default_dns') && isObj(x)) {
       const key = pick(x, 'servers', 'server')
       if (key && specsName(asList(x[key]), name)) return true
     }
+    if (k === 'download' && isObj(x) && x.bootstrap_url === name) return true
     if (dnsNames(x, name, depth + 1)) return true
   }
   return false
@@ -174,23 +179,13 @@ function dnsNames(v: unknown, name: string, depth = 0): boolean {
 function uses(r: EntryRow, kind: GroupKind, name: string): boolean {
   const e = r.entry
   if (!e) return false
-  if (kind === 'rule_group') {
-    // A listener's or target's rules name a policy group; groups never do (a rule group's items
-    // are rules, a rule-set group's expressions).
-    if (r.kind === 'rule_group' || r.kind === 'rule_source_group' || r.kind === 'dns_group') return false
-    return rulesName(e, name)
-  }
-  if (kind === 'rule_source_group') {
-    // A rule's Match names it, in a rule group or a listener's own rules, and so may another
-    // rule-set group's expression (rules/config.rs:117 at v0.3.7).
-    if (r.kind === 'rule_source_group') return e.rule_source_group !== name && ruleItems(e).some((item) => hasMask(item, name))
-    if (r.kind === 'rule_group') return ruleItems(e).some((item) => isObj(item) && hasMask(item.masks ?? item.mask ?? item.conditions, name))
-    if (r.kind === 'dns_group') return false
-    return hasMask(e, name)
-  }
-  if (r.kind === 'dns_group') return e.dns_group !== name && specsName(dnsItems(e), name)
-  if (r.kind === 'rule_group' || r.kind === 'rule_source_group') return false
-  return dnsNames(e, name)
+  // A listener's or target's rules name a rule group; groups never do (a rule group's items are
+  // rules, a rule-set group's expressions).
+  if (kind === 'rule_group') return !['rule_group', 'rule_source_group', 'dns_group'].includes(r.kind) && rulesName(e, name)
+  // A rule's Match names a rule-set group, in a rule group or a listener's own rules, and so may
+  // another rule-set group's expression (rules/config.rs:117 at v0.3.7).
+  if (kind === 'rule_source_group') return r.kind === 'rule_source_group' ? e.rule_source_group !== name && ruleItems(e).some((item) => hasMask(item, name)) : hasMask(e, name)
+  return (r.kind === 'dns_group' && e.dns_group !== name && specsName(dnsItems(e), name)) || dnsNames(e, name)
 }
 
 /** The rows of every source whose entry uses the group `name` of `kind` (not the group itself). */

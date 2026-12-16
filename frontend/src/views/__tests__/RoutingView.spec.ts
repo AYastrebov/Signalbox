@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import type { Connection, Rule } from '../../types/api'
 import type { EntriesView } from '../../types/hub'
 
 const hub = vi.hoisted(() => ({ fetch: vi.fn() }))
 vi.mock('../../lib/hub-api', () => ({ hubFetch: (p: string, i?: RequestInit) => hub.fetch(p, i) }))
+
+const frame = shallowRef<{ connections: Partial<Connection>[] } | null>(null)
+const ctl = vi.hoisted(() => ({ fetchRules: vi.fn(), fetchProxies: vi.fn(), mode: 'hub' }))
+vi.mock('../../composables/useApi', () => ({ useApi: () => ctl }))
+vi.mock('../../composables/streams', () => ({ useConnections: () => ({ state: frame }) }))
+vi.mock('../../lib/app-mode', async (orig) => ({ ...(await orig<typeof import('../../lib/app-mode')>()), getAppMode: () => ctl.mode }))
 
 // CodeMirror's diff can't lay out in jsdom.
 vi.mock('../../components/config/DiffView.vue', async () => {
@@ -14,6 +22,10 @@ vi.mock('../../components/config/DiffView.vue', async () => {
 
 import { mockHubFetch, resetMockHub } from '../../mock/hub'
 import { useSessionStore } from '../../stores/session'
+import { forgetHubHealth, noteHubHealth } from '../../lib/hub-health'
+// The page loads these when a form opens: here they're in the cache by then.
+import '../../components/routing/AddRoutingDialog.vue'
+import '../../components/forms/EntryForm.vue'
 import ListenersView from '../ListenersView.vue'
 import RoutingView from '../RoutingView.vue'
 import { chooseRowAction, expectRowDraft, expectSaveFocusReturn, expectStaleSave, rowMenu } from './review-focus'
@@ -29,7 +41,7 @@ const rowNamed = (w: W, name: string) => w.findAll('[data-test="routing-row"]').
 /** RouterLink as a plain link that shows where it goes. */
 const RouterLink = {
   props: ['to'],
-  template: `<a class="link-stub" :data-to="typeof to === 'string' ? to : to.name"><slot /></a>`,
+  template: `<a class="link-stub" :data-to="typeof to === 'string' ? to : to.name" :data-link="JSON.stringify(to)"><slot /></a>`,
 }
 
 async function hubWrite(path: string, method: string, body: unknown) {
@@ -73,6 +85,11 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   resetMockHub()
   localStorage.clear()
+  frame.value = null
+  ctl.mode = 'hub'
+  ctl.fetchRules.mockReset().mockResolvedValue([])
+  ctl.fetchProxies.mockReset().mockResolvedValue({})
+  forgetHubHealth()
   hub.fetch.mockReset()
   hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
   await mockHubFetch('/auth/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'admin' }) })
@@ -99,6 +116,8 @@ describe('RoutingView', () => {
     expect(rowsIn(w, 'rule-groups').map((r) => r.get('.routing-name').text())).toEqual(['ads', 'strict'])
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('.routing-name').text())).toEqual(['sys', 'cloudflare'])
     expect(rowsIn(w, 'dns-groups').map((r) => r.get('[data-test="routing-source"]').text())).toEqual(['main.yaml', 'YAML editor'])
+    // The panel's own says nothing: most are.
+    expect(rowNamed(w, 'ads').find('[data-test="routing-source"]').exists()).toBe(false)
     expect(rowNamed(w, 'ads').get('[data-test="routing-kind"]').text()).toBe('Rule-set group')
     expect(rowNamed(w, 'strict').get('[data-test="routing-kind"]').text()).toBe('Rules')
     expect(rowNamed(w, 'cloudflare').get('[data-test="routing-kind"]').text()).toBe('DNS')
@@ -139,11 +158,9 @@ describe('RoutingView', () => {
     expect($(w, 'routing-form').exists()).toBe(false)
     expect(posted()).toEqual([{ rule_group: 'ads', rules: [{ masks: { domain_suffix: ['ads.example'] }, action: 'allow' }] }])
     expect(await history()).toContain('Block the ad hosts')
-    expect(rowNamed(w, 'ads').get('[data-test="routing-source"]').text()).toBe('Panel')
 
-    await $(w, 'add-routing').trigger('click')
+    await $(w, 'add-dns').trigger('click')
     await settle()
-    await $(w, 'start-dns').setValue(true)
     await $(w, 'preset-quad9').setValue(true)
     await w.find('.add-routing').trigger('submit')
     await settle()
@@ -204,14 +221,15 @@ describe('RoutingView', () => {
     expect(row.find('[data-test="action-reload"]').exists()).toBe(true)
   })
 
-  it("the DNS groups card has its own Add, which opens on the DNS type and returns focus to it", async () => {
+  it("the DNS groups card has its own Add, which offers DNS alone and returns focus to it", async () => {
     const w = await mountView()
     expect(w.find('[data-test="rule-groups"] [data-test="add-routing"]').exists()).toBe(true)
     const add = w.get('[data-test="dns-groups"] [data-test="add-dns"]')
     expect(add.text()).toBe('Add DNS group')
     await add.trigger('click')
     await settle()
-    expect((w.get('[data-test="start-dns"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-test="start-rules"]').exists()).toBe(false)
+    expect(w.find('[data-test="preset-none"]').exists()).toBe(true)
     await $(w, 'add-cancel').trigger('click')
     await settle()
     // The rules card's Add still opens on Rules.
@@ -378,13 +396,227 @@ describe('RoutingView', () => {
     expect(w.find('.review-dialog [data-test="outcome-unconfirmed"]').exists()).toBe(true)
     expect(w.find('.review-dialog [data-test="open-logs"]').exists()).toBe(true)
   })
+})
 
-  it('hides the page without forms-routing', async () => {
+const rule = (index: number, inbound: string, criteria: unknown, proxy: string, scope = 'root', inherited?: true): Rule => ({
+  index,
+  type: 'Shoes',
+  payload: `${inbound} (${scope}): ${typeof criteria === 'string' ? criteria : JSON.stringify(criteria)}`,
+  proxy,
+  size: -1,
+  shoes: { inbound, scope, ...(inherited ? { inherited } : {}) },
+})
+const conn = (id: string, r: Rule): Partial<Connection> => ({ id, chains: [r.proxy], rulePayload: r.payload, shoesGeneration: 1, metadata: { inboundName: r.shoes.inbound } as Connection['metadata'], upload: 0, download: 0 })
+const routesIn = (w: W) => w.findAll('[data-test="listener-route"]')
+const route = (w: W, name: string) => routesIn(w).find((r) => r.get('.route-name').text() === name)!
+const lines = (r: { findAll: W['findAll'] }) => r.findAll('[data-test="rule-line"]').map((l) => [l.get('.rule-n').text(), l.get('.rule-text').text(), l.get('[data-test="rule-target"]').text(), l.find('[data-test="rule-hits"]').exists() ? l.get('[data-test="rule-hits"]').text() : null])
+async function openRoute(w: W, name: string) {
+  await route(w, name).get('[data-test="route-toggle"]').trigger('click')
+  return route(w, name)
+}
+
+describe('RoutingView: where each listener’s traffic goes', () => {
+  const main: Obj = { rule_group: 'main', rules: [{ masks: ['openai.com'], action: 'allow', client_chain: 'nl' }, { masks: '10.0.0.0/8', action: 'block' }] }
+  const vless = { type: 'vless', user_id: 'b0e80a62-8a51-47f0-91f1-f0f7faf8d9d4' }
+  const target = (extra: Obj = {}) => ({ cert: 'a.pem', key: 'a.key', protocol: vless, ...extra })
+  const door: Obj = {
+    name: 'door',
+    address: '0.0.0.0:443',
+    protocol: { type: 'tls', tls_targets: { 'a.example': target(), 'own.example': target({ override_rules: [{ masks: '0.0.0.0/0', action: 'allow', client_chain: 'nl' }] }) } },
+    rules: [{ masks: 'x.com', action: 'block' }, 'main'],
+  }
+  const AI = { masks: ['openai.com'] }
+  const NET = { masks: '10.0.0.0/8' }
+  const ANY = { masks: '0.0.0.0/0' }
+  // As shoes lists them: the listener's, then each layer's.
+  const doorRules = [
+    rule(0, 'door', { masks: 'x.com' }, 'REJECT'),
+    rule(1, 'door', AI, 'nl'),
+    rule(2, 'door', NET, 'REJECT'),
+    rule(3, 'door', { masks: 'x.com' }, 'REJECT', 'root/tls/a.example', true),
+    rule(4, 'door', AI, 'nl', 'root/tls/a.example', true),
+    rule(5, 'door', NET, 'REJECT', 'root/tls/a.example', true),
+    rule(6, 'door', ANY, 'nl', 'root/tls/own.example'),
+  ]
+  const socks = (name: string, rules?: unknown): Obj => ({ name, address: '127.0.0.1:1080', protocol: { type: 'socks' }, ...(rules ? { rules } : {}) })
+
+  async function setup() {
+    await hubWrite('/entries', 'POST', { entry: { client_group: 'nl', client_chains: [{ chain: [{ name: 'nl-1', address: '203.0.113.7:1080', protocol: { type: 'socks' } }] }] } })
+    await hubWrite('/entries', 'POST', { entry: main })
+    await hubWrite('/entries', 'POST', { entry: { rule_group: 'spare', rules: [{ masks: 'y.com', action: 'block' }] } })
+    await hubWrite('/entries', 'POST', { entry: door })
+    await hubWrite('/entries', 'POST', { entry: socks('local', 'main') })
+    ctl.fetchRules.mockResolvedValue([...doorRules, rule(7, 'local', AI, 'nl'), rule(8, 'local', NET, 'REJECT')])
+  }
+
+  it('a line per listener with its routing in words, traffic now and Change', async () => {
+    await setup()
+    const w = await mountView()
+    frame.value = { connections: [conn('1', doorRules[4]), conn('2', doorRules[6])] }
+    await settle()
+    const of = (name: string) => [route(w, name).get('[data-test="route-way"]').text(), route(w, name).get('[data-test="route-now"]').text()]
+    expect(of('door')).toEqual(['1 rule of its own · rule group main · 1 target has its own', '0 B/s · 2 open'])
+    expect(of('local')).toEqual(['rule group main', 'idle'])
+    expect(w.findAll('[data-test="rule-line"]')).toHaveLength(0)
+    const rows = ((await (await mockHubFetch('/entries')).json()) as EntriesView).rows
+    expect(JSON.parse(route(w, 'door').get('[data-test="route-change"]').attributes('data-link')!)).toEqual({ name: 'listeners', query: { edit: String(rows.find((r) => r.entry?.name === 'door')!.id) } })
+    expect(route(w, 'door').get('[data-test="route-change"]').attributes('aria-label')).toBe('Change where the traffic of door goes')
+    expect(JSON.parse(route(w, 'door').get('.route-load').attributes('data-link')!)).toEqual({ name: 'connections', query: { inbound: 'door' } })
+  })
+
+  it('says where a listener with one rule for everything leads, with or without the config', async () => {
+    const ways = (w: W) => ['plain', 'shut', 'part'].map((n) => route(w, n).get('[data-test="route-way"]').text())
+    await hubWrite('/entries', 'POST', { entry: socks('plain') })
+    await hubWrite('/entries', 'POST', { entry: socks('shut', [{ masks: '0.0.0.0/0', action: 'block' }]) })
+    await hubWrite('/entries', 'POST', { entry: socks('part', [{ masks: 'x.com', action: 'block' }]) })
+    ctl.fetchRules.mockResolvedValue([rule(1, 'plain', ANY, 'DIRECT'), rule(2, 'shut', ANY, 'REJECT'), rule(3, 'part', { masks: 'x.com' }, 'REJECT')])
+    const w = await mountView()
+    expect(ways(w)).toEqual(['This server', 'Blocked', '1 rule of its own'])
+    w.unmount()
+    ctl.mode = 'direct'
+    expect(ways(await mountView())).toEqual(['This server', 'Blocked', '1 rule'])
+  })
+
+  it('opens to each rule once, under its group, with the hits of its copies', async () => {
+    await setup()
+    const w = await mountView()
+    // A connection carries the payload of the innermost layer.
+    frame.value = { connections: [conn('1', doorRules[4]), conn('2', doorRules[4]), conn('3', doorRules[6])] }
+    const r = await openRoute(w, 'door')
+    expect(r.get('[data-test="route-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(lines(r)).toEqual([
+      ['1', 'x.com', 'Blocked', 'idle'],
+      ['2', 'openai.com', 'nl', '0 B/s · 2 open'],
+      ['3', '10.0.0.0/8', 'Blocked', 'idle'],
+      ['1', 'Everything', 'nl', '0 B/s · 1 open'],
+    ])
+    expect(r.findAll('[data-test="route-part"]').map((p) => p.text())).toEqual(['For own.example'])
+    expect(r.findAll('[data-test="rule-run"]').map((x) => x.findAll('[data-test="rule-line"]').length)).toEqual([1, 2, 1])
+    const group = r.get('[data-test="rule-group-name"]')
+    expect(group.text()).toBe('From the rule group main')
+    expect(JSON.parse(group.get('a').attributes('data-link')!).name).toBe('routing')
+    expect(JSON.parse(r.get('a[data-test="rule-target"]').attributes('data-link')!)).toEqual({ name: 'exits', hash: '#proxy-nl' })
+  })
+
+  it('a rule group opens to its rules, with the hits from every listener together', async () => {
+    await setup()
+    const w = await mountView()
+    frame.value = { connections: [conn('1', doorRules[4]), conn('2', rule(7, 'local', AI, 'nl'))] }
+    await settle()
+    const row = rowNamed(w, 'main')
+    expect(lines(row)).toEqual([])
+    await row.get('[data-test="routing-summary"]').trigger('click')
+    expect(lines(row)).toEqual([
+      ['1', 'openai.com', 'nl', '0 B/s · 2 open'],
+      ['2', '10.0.0.0/8', 'Blocked', 'idle'],
+    ])
+    // A group nothing uses says so, and says nothing of traffic.
+    const spare = rowNamed(w, 'spare')
+    expect(spare.get('[data-test="routing-unused"]').text()).toBe('Not used')
+    await spare.get('[data-test="routing-summary"]').trigger('click')
+    expect(lines(spare)).toEqual([['1', 'y.com', 'Blocked', null]])
+  })
+
+  it('names no group, and counts no hits for one, when what runs isn’t what the config says', async () => {
+    await setup()
+    ctl.fetchRules.mockResolvedValue([rule(0, 'local', AI, 'DIRECT'), rule(1, 'local', NET, 'REJECT')])
+    const w = await mountView()
+    expect(route(w, 'local').get('[data-test="route-way"]').text()).toBe('2 rules')
+    const r = await openRoute(w, 'local')
+    expect(r.find('[data-test="route-disagrees"]').exists()).toBe(true)
+    expect(r.find('[data-test="rule-group-name"]').exists()).toBe(false)
+    const row = rowNamed(w, 'main')
+    await row.get('[data-test="routing-summary"]').trigger('click')
+    expect(lines(row).map((l) => l[3])).toEqual([null, null])
+    // In the config, and not in shoes.
+    expect(route(w, 'door').get('[data-test="route-now"]').text()).toBe('Not running')
+  })
+
+  it('searches listeners, conditions, targets and groups, and opens what it finds', async () => {
+    await setup()
+    const w = await mountView()
+    const find = async (q: string) => {
+      await $(w, 'routes-search').setValue(q)
+      return routesIn(w).map((r) => [r.get('.route-name').text(), lines(r).length])
+    }
+    expect(await find('openai')).toEqual([['door', 1], ['local', 1]])
+    expect(await find('local')).toEqual([['local', 2]])
+    expect(await find('own.example')).toEqual([['door', 1]])
+    expect(await find('REJECT')).toEqual([['door', 2], ['local', 1]])
+    expect(await find('main')).toEqual([['door', 4], ['local', 2]])
+    expect(await find('nope')).toEqual([])
+    expect($(w, 'routes-none').text()).toBe('Nothing matches “nope”.')
+    // A line can be closed while the search holds it open; the next search opens it again.
+    await find('openai')
+    await openRoute(w, 'door')
+    expect(lines(route(w, 'door'))).toEqual([])
+    expect((await find('')).slice(0, 2)).toEqual([['door', 0], ['local', 0]])
+  })
+
+  it('keeps the config’s listeners and rules while shoes is down, and says nothing of traffic', async () => {
+    await setup()
+    const w = await mountView()
+    frame.value = { connections: [conn('1', doorRules[4])] }
+    noteHubHealth({ shoes: { state: 'failed', restarts: 3 } } as never)
+    await settle()
+    expect(route(w, 'door').get('[data-test="route-way"]').text()).toBe('1 rule of its own · rule group main · 1 target has its own')
+    expect(route(w, 'door').get('[data-test="route-now"]').text()).toBe('')
+    expect(lines(await openRoute(w, 'door'))).toEqual([
+      ['1', 'x.com', 'Blocked', null],
+      ['2', 'openai.com', 'nl', null],
+      ['3', '10.0.0.0/8', 'Blocked', null],
+      ['1', 'Everything', 'nl', null],
+    ])
+  })
+
+  it('shows what runs when the config can’t be read, and the config when the rules can’t', async () => {
+    await setup()
+    hub.fetch.mockImplementation((p: string, i?: RequestInit) => (p === '/entries' ? Promise.resolve(new Response('{"message":"disk"}', { status: 500 })) : mockHubFetch(p, i)))
+    const w = await mountView()
+    expect($(w, 'config-error').text()).toContain('shows only what shoes runs')
+    // Not "No rule groups yet": nobody knows.
+    expect($(w, 'rule-groups').exists()).toBe(false)
+    expect(routesIn(w).map((r) => [r.get('.route-name').text(), r.get('[data-test="route-way"]').text()])).toEqual([['door', '3 rules · 1 target has its own'], ['local', '2 rules']])
+    w.unmount()
+
+    hub.fetch.mockImplementation((p: string, i?: RequestInit) => mockHubFetch(p, i))
+    ctl.fetchRules.mockRejectedValue(new Error('HTTP 502'))
+    const v = await mountView()
+    expect($(v, 'live-error').text()).toContain('HTTP 502')
+    expect(route(v, 'local').get('[data-test="route-way"]').text()).toBe('rule group main')
+    // Connections that start to arrive ask again.
+    ctl.fetchRules.mockResolvedValue(doorRules)
+    frame.value = { connections: [conn('1', doorRules[0])] }
+    await settle()
+    expect($(v, 'live-error').exists()).toBe(false)
+  })
+
+  it('is the live part alone in direct mode, and on a hub that can’t write groups', async () => {
+    const leaf = (name: string, type: string) => ({ name, type, udp: true, alive: true, history: [] })
+    ctl.fetchProxies.mockResolvedValue({ 'client-5-1': leaf('client-5-1', 'Direct') })
+    ctl.fetchRules.mockResolvedValue([rule(0, 'ss', ANY, 'client-5-1'), rule(1, 'hop', ANY, 'chain[hk -> eu]'), rule(2, 'shut', 'match all', 'REJECT'), ...doorRules.map((r) => ({ ...r, index: r.index + 3 }))])
+    for (const [mode, features] of [['direct', FEATURES], ['hub', []]] as const) {
+      ctl.mode = mode
+      hub.fetch.mockClear()
+      const w = await mountView([...features])
+      expect(routesIn(w).map((r) => [r.get('.route-name').text(), r.get('[data-test="route-way"]').text()])).toEqual([
+        ['ss', 'This server'],
+        ['hop', 'through hk → eu'],
+        ['shut', 'Blocked'],
+        ['door', '3 rules · 1 target has its own'],
+      ])
+      expect(hub.fetch).not.toHaveBeenCalled()
+      for (const test of ['rule-groups', 'dns-groups', 'route-change', 'route-disagrees', 'add-routing']) expect($(w, test).exists()).toBe(false)
+      w.unmount()
+    }
+  })
+
+  it('is at /routing in every mode, and /rules leads there', async () => {
     const { default: router } = await import('../../router')
-    const route = router.getRoutes().find((r) => r.name === 'routing')!
-    expect(route.path).toBe('/routing')
-    expect(route.meta.feature).toBe('forms-routing')
-    expect(typeof route.components?.default).toBe('function')
+    const at = router.getRoutes().find((r) => r.name === 'routing')!
+    expect(at.path).toBe('/routing')
+    expect(at.meta.feature).toBeUndefined()
+    expect(router.getRoutes().find((r) => r.path === '/rules')!.redirect).toEqual({ name: 'routing' })
   })
 })
 

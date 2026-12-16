@@ -59,3 +59,16 @@ export function loadByRule(connections: readonly Connection[], rates: ReadonlyMa
   for (const c of connections) if (c.rulePayload) bump(out, c.rulePayload, rateOf(c, rates))
   return out
 }
+
+/** Load per listener. */
+export function loadByListener(connections: readonly Connection[], rates: ReadonlyMap<string, Rate>): Map<string, Load> {
+  const out = new Map<string, Load>()
+  for (const c of connections) bump(out, c.metadata.inboundName, rateOf(c, rates))
+  return out
+}
+
+/** Several loads as one; undefined when there's none. */
+export function sumLoads(loads: readonly (Load | undefined)[]): Load | undefined {
+  const some = loads.filter((l): l is Load => !!l)
+  return some.length ? some.reduce((a, b) => ({ count: a.count + b.count, rate: a.rate + b.rate })) : undefined
+}

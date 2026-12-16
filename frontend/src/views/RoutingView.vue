@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// The Routing page (specs/27-protocol-forms.md, "Stage 4", Routing; specs/28-shoes-0.3.7.md,
-// "Panel"): every rule group, rule-set group and DNS group from all three sources, in two
-// sections (rule groups and rule-set groups share the first, one namespace in shoes, each row
-// with its kind), the group forms for panel rows, Adopt and Edit as YAML. A row shows its kind,
-// a one-line summary and the entries that use it (found by shape, routing-info `usedBy`).
-// Deleting, disabling or renaming a group in use warns with those entries: shoes refuses the
-// change while they name it. A rule-set group offers Reload shoes (`POST config/reload`): the hub runs shoes with --no-reload, so a replaced file waits
-// for one. Every change goes through the review dialog and the hub's pipeline.
+// The Routing page (specs/37-exits-and-routing.md, "Stage 2"): where each listener's traffic goes,
+// with the rules shoes runs (listener-routes.ts), then every rule group, rule-set group and DNS
+// group from all three sources (spec 27, "Stage 4"; spec 28, "Panel"). The page is the first card
+// alone in direct mode, and while the config hasn't loaded or won't.
+// Deleting, disabling or renaming a group in use warns with the entries that name it: shoes refuses
+// the change while they do. A rule-set group offers Reload shoes (`POST config/reload`): the hub
+// runs shoes with --no-reload, so a replaced file waits for one. Every change goes through the
+// review dialog and the hub's pipeline.
 // Phone: the lists, then a full-screen form; desk (≥ 1024 px): lists and form side by side. The
 // form, drafts, review and row actions are the entries page's (useEntriesPage).
 //
-// This route is lazy, and with it the forms (ajv included).
+// The forms (ajv and the YAML editor included) load when one opens, and ahead of that once the page
+// is idle: scripts/check-bundle.mjs fails if this route imports them.
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DataCard from '../components/common/DataCard.vue'
@@ -18,26 +19,44 @@ import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
-import { useUseRef, type UseRef } from '../components/config/entry-link'
+import { useEntryLink, useUseRef, type UseRef } from '../components/config/entry-link'
 import { clientGroups } from '../components/exits/exit-info'
-import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { globalRuleCacheDir, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
-import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
+import ListenerRoutes from '../components/routing/ListenerRoutes.vue'
+import { listenerRoutes, writtenRules, type RouteRule } from '../components/routing/listener-routes'
 import { dnsGroups, isSourceRow, ruleGroups, summary, usedBy, type GroupKind } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
 import type { RoutingAction, RoutingItem } from '../components/routing/RoutingRow.vue'
+import { useConnections } from '../composables/streams'
+import { useApi } from '../composables/useApi'
+import { useConnectionRates } from '../composables/useConnectionRates'
 import { useEntriesPage } from '../composables/useEntriesPage'
+import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
+import { getAppMode } from '../lib/app-mode'
+import { shoesTrouble } from '../lib/hub-health'
+import { lazyForm, whenIdle } from '../lib/lazy-form'
 import { useSessionStore } from '../stores/session'
+import type { Proxy, Rule } from '../types/api'
 import type { EntryRow } from '../types/hub'
+import { defaultDirects, rulesThroughDirect } from '../utils/direct-routes'
+import { loadByListener, loadByRule } from '../utils/proxyLoad'
+import { groupRules } from '../utils/rule-origin'
 
 type Obj = Record<string, unknown>
+
+const loadForm = () => import('../components/forms/EntryForm.vue')
+const loadAdd = () => import('../components/routing/AddRoutingDialog.vue')
+const EntryForm = lazyForm(loadForm)
+const AddRoutingDialog = lazyForm(loadAdd)
 
 const { t } = useI18n()
 const session = useSessionStore()
 const desk = useMediaQuery('(min-width: 1024px)')
+/** There is a config, and this hub's forms write it. */
+const forms = getAppMode() === 'hub' && session.features.includes('forms-routing')
 
 const NOUNS: Record<GroupKind, string> = { rule_group: 'routing.noun.ruleGroup', rule_source_group: 'routing.noun.sourceGroup', dns_group: 'routing.noun.dnsGroup' }
 const groupKind = (k: string): GroupKind => (k === 'dns_group' || k === 'rule_source_group' ? k : 'rule_group')
@@ -80,7 +99,9 @@ const {
   rowAction,
   hasDraft,
   askReload,
-} = useEntriesPage({ page: 'routing', kinds: ['rule_group', 'rule_source_group', 'dns_group'], noun: (kind) => t(NOUNS[groupKind(kind)]), label: labelFor })
+} = useEntriesPage({ page: 'routing', kinds: ['rule_group', 'rule_source_group', 'dns_group'], noun: (kind) => t(NOUNS[groupKind(kind)]), label: labelFor, enabled: forms })
+
+if (forms) whenIdle(() => Promise.all([loadForm(), loadAdd(), import('../components/config/change-yaml')]))
 
 /** A group's own name, or null. */
 function nameOf(r: EntryRow): string | null {
@@ -92,6 +113,42 @@ function nameOf(r: EntryRow): string | null {
 function labelFor(r: EntryRow): string {
   return nameOf(r) ?? (r.source === 'panel' ? `#${r.id}` : r.name ?? `#${r.index + 1}`)
 }
+
+// ── What runs ──
+const { fetchRules, fetchProxies } = useApi()
+const { state: frame } = useConnections()
+const rates = useConnectionRates(frame)
+const generation = useLatestGeneration(frame)
+/** Nothing while shoes is down: the line above every page says so. */
+const down = computed(() => shoesTrouble.value === 'down')
+const lastRules = shallowRef<Rule[] | null>(null)
+const liveError = shallowRef<string | null>(null)
+const configRows = computed(() => (entries.view.value ? allRows.value : null))
+let asked = 0
+async function loadRules() {
+  const turn = ++asked
+  try {
+    // A listener's default route shows under a name nobody gave it unless the exits say what it is.
+    const [rules, proxies] = await Promise.all([fetchRules(), fetchProxies().catch((): Record<string, Proxy> => ({}))])
+    if (turn !== asked) return
+    lastRules.value = rulesThroughDirect(rules, defaultDirects(proxies))
+    liveError.value = null
+  } catch (e) {
+    if (turn === asked) liveError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+// A reload of shoes can change the rules: a new generation, or an apply here. Connections that
+// start to arrive retry a first read that failed.
+watch([generation, configRows, down], () => void loadRules(), { immediate: true })
+
+const rules = computed(() => (down.value ? null : lastRules.value))
+const routes = computed(() => listenerRoutes(configRows.value, rules.value))
+const open = computed(() => (down.value ? [] : (frame.value?.connections ?? [])))
+const hits = computed(() => loadByRule(open.value, rates.value))
+const loads = computed(() => loadByListener(open.value, rates.value))
+const linkOf = useEntryLink()
+const groupLinks = computed(() => new Map(allRows.value.flatMap((r) => (r.kind === 'rule_group' && nameOf(r) ? [[nameOf(r)!, linkOf(r)] as const] : []))))
+const loaded = computed(() => !!lastRules.value || !!entries.view.value)
 
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
@@ -106,8 +163,19 @@ function kindLabel(r: EntryRow): string {
   return t(r.kind === 'rule_source_group' ? 'routing.kind.files' : 'routing.kind.rules')
 }
 
+/** An entry the hub couldn't read may name anything. */
+const readable = computed(() => !!configRows.value && allRows.value.every((r) => r.entry))
+
+/** A rule group's rules as written, each with what its connections carry, from every listener. */
+function rulesOf(r: EntryRow, name: string): RouteRule[] {
+  const payloads = routes.value.groupPayloads.get(name)
+  return writtenRules(groupRules(name, r.entry!)).map((rule) => ({ ...rule, payloads: payloads?.get(rule.n) ?? [] }))
+}
+
 const itemOf = (r: EntryRow): RoutingItem => {
   const name = nameOf(r)
+  const uses = name ? usesOf(groupKind(r.kind), name) : []
+  const on = !(r.source === 'panel' && r.enabled === false)
   return {
     key: rowKey(r),
     row: r,
@@ -116,7 +184,9 @@ const itemOf = (r: EntryRow): RoutingItem => {
     named: name !== null,
     kindLabel: kindLabel(r),
     summary: summary(r.entry, groupKind(r.kind)),
-    usedBy: name ? usesOf(groupKind(r.kind), name) : [],
+    usedBy: uses,
+    unused: readable.value && on && !uses.length,
+    ...(r.kind === 'rule_group' && name && r.entry ? { rules: rulesOf(r, name), counted: on && uses.length > 0 && !!rules.value && !routes.value.untold.has(name) } : {}),
     reload: isSourceRow(r),
   }
 }
@@ -188,19 +258,19 @@ const formTitle = computed(() => {
 const addOpen = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 const addDnsButton = shallowRef<HTMLButtonElement | null>(null)
-/** The kind the Add dialog opens on: each section's Add starts its own. */
-const addStart = shallowRef<'rules' | 'dns'>('rules')
+/** Whose Add was pressed: each card's offers its own kinds. The dialog loads with the first. */
+const addKind = shallowRef<'rules' | 'dns' | null>(null)
 const allRuleNames = computed(() => [...ruleGroups(allRows.value).keys()])
 const allDnsNames = computed(() => [...dnsGroups(allRows.value).keys()])
 
-function openAdd(start: 'rules' | 'dns') {
-  addStart.value = start
+function openAdd(kind: 'rules' | 'dns') {
+  addKind.value = kind
   addOpen.value = true
 }
 
 function openNew(entry: Obj, kind: EntryKind) {
   addOpen.value = false
-  openEntry(entry, { certificate: false, kind }, addStart.value === 'dns' ? addDnsButton.value : addButton.value)
+  openEntry(entry, { certificate: false, kind }, addKind.value === 'dns' ? addDnsButton.value : addButton.value)
 }
 
 const showList = computed(() => desk.value || !editing.value)
@@ -213,17 +283,22 @@ const showList = computed(() => desk.value || !editing.value)
     <header class="page-header">
       <div>
         <h1 class="page-title">{{ t('routing.title') }}</h1>
-        <p class="page-subtitle">{{ t('routing.subtitle') }}</p>
+        <p class="page-subtitle">{{ t(forms ? 'routing.subtitle' : 'routing.subtitleDirect') }}</p>
       </div>
     </header>
 
     <EntryApplyStatus :outcome="status" :unchanged="unchanged" @dismiss="dismissStatus" />
 
-    <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('routing.loadError', { message: entries.error.value.message }) }}</p>
+    <p v-if="forms && entries.error.value" class="error-banner" role="alert" data-test="config-error">{{ t(rules ? 'routing.loadError' : 'routing.loadErrorAlone', { message: entries.error.value.message }) }}</p>
+    <p v-if="liveError && !down" class="error-banner" role="alert" data-test="live-error">{{ t('routing.liveError', { message: liveError }) }}</p>
 
     <div class="routing-grid" :class="{ 'routing-grid--split': desk && editing }">
       <div v-show="showList" class="lists">
-        <DataCard ref="listCard" class="list-card" :title="t('routing.ruleGroups')" data-test="rule-groups">
+        <DataCard class="list-card" :title="t('routing.listeners.title')" data-test="listener-routes">
+          <p v-if="!loaded && !down" class="list-empty" data-test="routes-loading">{{ liveError ? '' : t('common.loading') }}</p>
+          <ListenerRoutes v-else :routes="routes.listeners" :loads="loads" :hits="hits" :group-links="groupLinks" :link-of="linkOf" :empty="t(forms ? 'routing.listeners.empty' : 'routing.listeners.emptyDirect')" />
+        </DataCard>
+        <DataCard v-if="configRows && forms" ref="listCard" class="list-card" :title="t('routing.ruleGroups')" data-test="rule-groups">
           <template #header-actions>
             <button ref="addButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-routing" @click="openAdd('rules')">
               {{ t('routing.add') }}
@@ -241,10 +316,11 @@ const showList = computed(() => desk.value || !editing.value)
             :selected="editing?.key ?? null"
             :adoptable="adoptable"
             :busy="busy || !schema"
+            :hits="hits"
             @action="onRowAction"
           />
         </DataCard>
-        <DataCard class="list-card" :title="t('routing.dnsGroups')" data-test="dns-groups">
+        <DataCard v-if="configRows && forms" class="list-card" :title="t('routing.dnsGroups')" data-test="dns-groups">
           <template #header-actions>
             <button ref="addDnsButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-dns" @click="openAdd('dns')">
               {{ t('routing.addDns') }}
@@ -318,7 +394,7 @@ const showList = computed(() => desk.value || !editing.value)
       </section>
     </div>
 
-    <AddRoutingDialog :open="addOpen" :rule-groups="allRuleNames" :dns-groups="allDnsNames" :start="addStart" @create="openNew" @close="addOpen = false" />
+    <AddRoutingDialog v-if="addKind" :open="addOpen" :rule-groups="allRuleNames" :dns-groups="allDnsNames" :kind="addKind" @create="openNew" @close="addOpen = false" />
 
     <!-- Both stay mounted: a dialog mounted already open never runs showModal. -->
     <AdoptDialog
@@ -401,6 +477,12 @@ const showList = computed(() => desk.value || !editing.value)
 
 .list-card {
   min-width: 0;
+}
+
+.list-empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
 }
 
 .draft-note {

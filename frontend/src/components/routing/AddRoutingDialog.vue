@@ -6,9 +6,10 @@
 // it's free among the names shoes compares it with: rule groups and rule-set groups share one
 // namespace (rule_set/mod.rs:603-626 at v0.3.7), DNS groups have their own (validate.rs:223-231
 // at v0.3.7).
-// Each section's Add opens it on its own kind (`start`).
-import { computed, nextTick, shallowRef, watch } from 'vue'
+// Each card's Add offers its own kinds (`kind`): Rules and Rule-set files, or the DNS groups.
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useModal } from '../../composables/useModal'
 import { DNS_PRESETS, dnsPresetById } from '../../forms/dns-presets'
 import { freeName } from '../../forms/presets'
 import { NEW_DNS_SERVER } from '../forms/DnsServerCard.vue'
@@ -22,13 +23,13 @@ const props = defineProps<{
   ruleGroups: string[]
   /** Every DNS group name, from every source. */
   dnsGroups: string[]
-  /** The type it opens on: the DNS groups card's Add opens on a DNS group. */
-  start?: 'rules' | 'dns'
+  /** Whose Add opened it: the rule groups card's, or the DNS groups card's. */
+  kind: 'rules' | 'dns'
 }>()
 const emit = defineEmits<{ create: [entry: Obj, kind: 'rule_group' | 'rule_source_group' | 'dns_group']; close: [] }>()
 const { t } = useI18n()
 
-const STARTS: readonly Start[] = ['rules', 'files', 'dns']
+const STARTS = ['rules', 'files'] as const
 const BASE_NAMES: Record<Start, string> = { rules: 'rules', files: 'lists', dns: 'dns' }
 
 const name = shallowRef('')
@@ -50,28 +51,18 @@ watch(suggested, (s) => {
   if (!typed.value) name.value = s
 })
 
-watch(
+useModal(
+  () => dialog.value,
   () => props.open,
-  async (open) => {
-    const el = dialog.value
-    if (!el) return
-    if (open) {
-      start.value = props.start ?? 'rules'
+  {
+    reset: () => {
+      start.value = props.kind
       preset.value = 'none'
       typed.value = false
       name.value = suggested.value
-      if (!el.open) {
-        if (typeof el.showModal === 'function') el.showModal()
-        else el.setAttribute('open', '')
-      }
-      await nextTick()
-      heading.value?.focus()
-    } else if (el.open) {
-      if (typeof el.close === 'function') el.close()
-      else el.removeAttribute('open')
-    }
+    },
+    opened: () => heading.value?.focus(),
   },
-  { flush: 'post' },
 )
 
 function onName(e: Event) {
@@ -103,9 +94,10 @@ function onCancel(e: Event) {
 <template>
   <dialog ref="dialog" class="add-dialog" aria-labelledby="add-routing-title" @cancel="onCancel" @close="open && emit('close')">
     <form v-if="open" class="add-routing" @submit.prevent="next">
-      <h2 id="add-routing-title" ref="heading" class="add-title" tabindex="-1">{{ t('routing.addDialog.title') }}</h2>
+      <h2 id="add-routing-title" ref="heading" class="add-title" tabindex="-1">{{ t(kind === 'dns' ? 'routing.addDialog.titleDns' : 'routing.addDialog.title') }}</h2>
+      <p v-if="kind === 'dns'" class="add-intro">{{ t('routing.addDialog.dnsHint') }}</p>
 
-      <fieldset class="add-group">
+      <fieldset v-if="kind === 'rules'" class="add-group">
         <legend class="add-legend">{{ t('routing.addDialog.start') }}</legend>
         <template v-for="s in STARTS" :key="s">
           <label class="add-option">
@@ -116,7 +108,7 @@ function onCancel(e: Event) {
         </template>
       </fieldset>
 
-      <fieldset v-if="start === 'dns'" class="add-group">
+      <fieldset v-else class="add-group">
         <legend class="add-legend">{{ t('routing.addDialog.preset') }}</legend>
         <label class="add-option">
           <input v-model="preset" class="add-radio" type="radio" name="add-routing-preset" value="none" data-test="preset-none" />
@@ -175,6 +167,13 @@ function onCancel(e: Event) {
 .add-title {
   font-size: 1.05rem;
   font-weight: 600;
+}
+
+.add-intro {
+  margin: -8px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 
 .add-field {
