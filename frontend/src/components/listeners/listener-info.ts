@@ -2,9 +2,8 @@
 // default names, protocol layers, addresses and ports, names in use and rule groups.
 import { hasPaths } from '../../forms/user-sharing'
 import { isPlain } from '../../forms/amnezia'
-import { entryToYaml } from '../../forms/entry-yaml'
-import { inlineClientNames } from '../../forms/exit-rules'
-import type { EntryRow, ManagedEntry } from '../../types/hub'
+import { inlineClientNames } from '../../forms/entry-references'
+import type { EntryRow } from '../../types/hub'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -21,50 +20,68 @@ export function renderOrder(rows: EntryRow[]): EntryRow[] {
   return [...by('main'), ...by('panel'), ...by('custom')]
 }
 
+const isPemPath = (v: unknown): v is string => typeof v === 'string' && !v.trimStart().startsWith('-----BEGIN') && (/[\\/]/.test(v) || /\.(pem|crt|key)$/.test(v))
+
+/** The PEM files an entry names by path: shoes reads each as an entry of its own (config/pem.rs). */
+function pemPaths(v: unknown, out: Set<string>): void {
+  if (Array.isArray(v)) return v.forEach((x) => pemPaths(x, out))
+  if (!isObj(v)) return
+  for (const [k, x] of Object.entries(v)) {
+    const values = k === 'cert' || k === 'key' ? [x] : k === 'client_ca_certs' ? (Array.isArray(x) ? x : [x]) : null
+    if (values) values.filter(isPemPath).forEach((path) => out.add(path))
+    else pemPaths(x, out)
+  }
+}
+
 /**
- * The controller's name for every server and TUN row: its `name`, else `inbound-N` or `tun-N`,
- * where N is its 1-based position among every rendered entry (shoes `control/catalog.rs:234-238`).
- * A listener users have copies of doesn't run itself: they do, after the panel's rows, and the
- * panel knows them as `listener-<row id>` when it has no name (utils/user-listeners.ts). One whose
- * users have a path each runs in its place, under a name like theirs.
+ * Where each running entry stands when shoes names what has no name (`inbound-N`, `client-N-1`),
+ * counted from 1. shoes sorts the file first (`convert_cert_paths`, config/pem.rs at panel-0.3.8-5):
+ * the PEMs, one more for every certificate path an entry names and no PEM has, the rest in order, the
+ * client groups, then the listeners. A disabled entry stands nowhere. A listener users have copies of
+ * doesn't run itself: they do, after the panel's listeners. One whose users have a path each runs in its place once
+ * there is someone. `rows` are the rows of every kind.
+ */
+export function entryPositions(rows: EntryRow[]): Map<string, number> {
+  const running = renderOrder(rows).filter((r) => !(r.source === 'panel' && r.enabled === false))
+  const pems = running.filter((r) => r.kind === 'pem')
+  const named = new Set(pems.map((r) => r.entry?.path))
+  const paths = new Set<string>()
+  for (const r of running) if (r.kind !== 'pem' && r.kind !== 'certificate_source') pemPaths(r.entry, paths)
+  let next = 1
+  const out = new Map<string, number>()
+  const place = (r: EntryRow) => out.set(rowKey(r), next++)
+  pems.forEach(place)
+  next += [...paths].filter((p) => !named.has(p)).length
+  running.filter((r) => !['pem', 'client_group', 'server'].includes(r.kind)).forEach(place)
+  running.filter((r) => r.kind === 'client_group').forEach(place)
+  const servers = running.filter((r) => r.kind === 'server')
+  servers.filter((r) => r.source !== 'custom' && !r.user_ports && (!hasPaths(r) || r.users)).forEach(place)
+  for (const r of servers) if (r.user_ports) next += r.users ?? 0
+  servers.filter((r) => r.source === 'custom').forEach(place)
+  return out
+}
+
+/**
+ * The controller's name for every server and TUN row: its `name`, else `inbound-N` or `tun-N` by its
+ * position (`entryPositions`, so `rows` are the rows of every kind). The panel knows a listener that
+ * runs as its users' copies as `listener-<row id>` when it has no name (utils/user-listeners.ts), and
+ * so one whose users have a path each.
  */
 export function controlNames(rows: EntryRow[]): Map<string, string> {
+  const positions = entryPositions(rows)
   const out = new Map<string, string>()
-  let position = 0
-  let copies = 0
   for (const r of renderOrder(rows)) {
-    if (r.source === 'custom') {
-      position += copies
-      copies = 0
-    }
-    if (r.source === 'panel' && r.enabled === false) {
-      if (r.name) out.set(rowKey(r), r.name)
-      continue
-    }
-    if (r.user_ports) {
-      out.set(rowKey(r), r.name ?? `listener-${r.id}`)
-      copies += r.users ?? 0
-      continue
-    }
-    if (hasPaths(r)) {
-      // With nobody to let in, it is off.
-      out.set(rowKey(r), r.name ?? `listener-${r.id}`)
-      if (r.users) position++
-      continue
-    }
-    position++
+    if (r.kind !== 'server' && r.kind !== 'tun') continue
+    const at = positions.get(rowKey(r))
     const name = typeof r.entry?.name === 'string' && r.entry.name ? r.entry.name : null
-    if (r.kind === 'server') out.set(rowKey(r), name ?? `inbound-${position}`)
-    else if (r.kind === 'tun') out.set(rowKey(r), name ?? `tun-${position}`)
+    if (name) out.set(rowKey(r), name)
+    else if (r.user_ports || hasPaths(r)) out.set(rowKey(r), `listener-${r.id}`)
+    else if (at !== undefined) out.set(rowKey(r), `${r.kind === 'tun' ? 'tun' : 'inbound'}-${at}`)
   }
   return out
 }
 
-/** How many entries shoes reads before the YAML editor's: an adopted entry's new position is this plus one. */
-export const renderedBeforeCustom = (rows: EntryRow[]) =>
-  rows.reduce((n, r) => n + (r.source === 'main' || (r.source === 'panel' && r.enabled !== false) ? (r.user_ports ? (r.users ?? 0) : hasPaths(r) && !r.users ? 0 : 1) : 0), 0)
-
-const LAYER_NAMES: Record<string, string> = {
+export const LAYER_NAMES: Record<string, string> = {
   vless: 'VLESS',
   vmess: 'VMess',
   tls: 'TLS',
@@ -79,6 +96,8 @@ const LAYER_NAMES: Record<string, string> = {
   socks5: 'SOCKS5',
   http: 'HTTP',
   mixed: 'Mixed',
+  'http+socks': 'Mixed',
+  'socks+http': 'Mixed',
   websocket: 'WebSocket',
   ws: 'WebSocket',
   wireguard: 'WireGuard',
@@ -317,18 +336,4 @@ export function ruleGroupsByName(rows: EntryRow[]): Map<string, Record<string, u
   const out = entriesByName(rows, 'rule_group')
   for (const [name, entry] of entriesByName(rows, 'rule_source_group')) if (!out.has(name)) out.set(name, entry)
   return out
-}
-
-/** A preview of the managed part of `panel.shoes.yaml` (the hub renders the real one). */
-export function renderManaged(rows: ManagedEntry[]): string {
-  return rows
-    .filter((r) => r.enabled)
-    .map((r) => `# managed: ${r.id}\n${entryToYaml([r.entry])}`)
-    .join('')
-}
-
-/** `custom` with `entry` appended as one more item, as Edit as YAML does. */
-export function appendItem(custom: string, entry: Obj): string {
-  const head = custom === '' || custom.endsWith('\n') ? custom : `${custom}\n`
-  return head + entryToYaml([entry])
 }

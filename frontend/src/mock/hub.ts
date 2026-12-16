@@ -6,6 +6,8 @@ import { sharedBy, takesPaths } from '../forms/user-sharing'
 import { nextPeerAddress } from '../forms/wireguard'
 import { mockCertificates, mockCertificateSummary, mockOutOfDate } from './certificates'
 import { generateLogFrame, mockConfigs } from './data'
+import { provideMockConfig } from './config'
+import { demoEntries } from './demo'
 import { provideMockDoors } from './doors'
 import { provideMockPeers } from './peers'
 import type {
@@ -136,6 +138,11 @@ function setSignedIn(on: boolean): void {
 }
 
 let state: HubState = fresh()
+// `npm run dev` starts on a config with something to show; a test fills its own.
+if (import.meta.env.MODE !== 'test') {
+  state.customYaml = INITIAL_YAML.replace('- address', '- name: plain-ss\n  address')
+  state.liveId = record(state.customYaml, 'applied', 'Demo', null, null, demoEntries().map((entry, i) => ({ id: i + 1, enabled: true, note: '', entry }))).id
+}
 
 function fresh(): HubState {
   return {
@@ -963,6 +970,11 @@ const peersOf = (entry: unknown): Array<Record<string, any>> => {
 }
 const isWireguard = (entry: unknown) => isObject(entry) && 'address' in entry && isObject(entry.protocol) && entry.protocol.type === 'wireguard'
 
+// In the order shoes reads them. A listener users have copies of runs after the others.
+provideMockConfig(() => {
+  const rows = liveManaged().filter((r) => r.enabled)
+  return [...customItems(MAIN_YAML).map((i) => i.entry!), ...rows.filter((r) => !r.user_ports).map((r) => r.entry), ...rows.filter((r) => r.user_ports).map((r) => r.entry), ...customItems(state.customYaml).flatMap((i) => (i.entry ? [i.entry] : []))]
+})
 provideMockPeers(() => entriesView().rows.flatMap((r) => (isWireguard(r.entry) && r.enabled !== false ? peersOf(r.entry).map((p) => ({ inbound: r.name ?? '', publicKey: String(p.public_key) })) : [])))
 
 /** `/wireguard-clients` (spec 32, sidecar/src/http/clients.rs): the list, one more client for an entry, and a rename. */

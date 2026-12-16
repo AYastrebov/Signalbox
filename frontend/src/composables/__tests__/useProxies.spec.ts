@@ -248,4 +248,50 @@ describe('useProxies', () => {
     // The queued four never reached the controller.
     expect(api.testDelay).toHaveBeenCalledTimes(PROBE_CONCURRENCY)
   })
+
+  it('tests everything once, and each URL test on its own address as well', async () => {
+    const url = 'https://probe.test/'
+    api.fetchProxies.mockImplementation(async () => ({
+      a: leaf('a'),
+      b: leaf('b'),
+      'client-4-1': { ...leaf('client-4-1'), type: 'Direct' },
+      DIRECT: { ...leaf('DIRECT'), type: 'Direct' },
+      REJECT: { ...leaf('REJECT'), type: 'Reject' },
+      sel: group('sel', 'Selector', ['a', 'b'], 'a'),
+      same: { ...group('same', 'URLTest', ['b'], 'b'), testUrl: url },
+      other: { ...group('other', 'URLTest', ['a'], 'a'), testUrl: 'https://other.test/' },
+    }))
+    api.testDelay.mockResolvedValue({ delay: 5 })
+    api.testGroupDelay.mockImplementation(async (g: string) => (g === 'same' ? { b: 5 } : { a: 5 }))
+    const s = setup()
+    await flushPromises()
+    const done = s.testAll(url)
+    expect(s.testingAll.value).toBe(true)
+    // A second press while it runs starts nothing.
+    await s.testAll(url)
+    await done
+    expect(s.testingAll.value).toBe(false)
+    // Not a listener's default route (DIRECT by another name), Blocked, nor a member `same` covers.
+    expect(api.testDelay.mock.calls.map((c) => c.slice(0, 2))).toEqual([['a', url], ['DIRECT', url]])
+    expect(api.testGroupDelay.mock.calls.map((c) => c.slice(0, 2))).toEqual([['same', url], ['other', 'https://other.test/']])
+    s.scope.stop()
+  })
+
+  it('tests a group another one holds as its member, unless it is one server', async () => {
+    const url = 'https://probe.test/'
+    api.fetchProxies.mockImplementation(async () => ({
+      a: leaf('a'),
+      b: leaf('b'),
+      pool: group('pool', 'LoadBalance', ['a', 'b']),
+      one: group('one', 'LoadBalance', ['a']),
+      alone: group('alone', 'LoadBalance', ['a', 'b']),
+      sel: group('sel', 'Selector', ['pool', 'one'], 'pool'),
+    }))
+    api.testDelay.mockResolvedValue({ delay: 5 })
+    const s = setup()
+    await flushPromises()
+    await s.testAll(url)
+    expect(api.testDelay.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'pool'])
+    s.scope.stop()
+  })
 })

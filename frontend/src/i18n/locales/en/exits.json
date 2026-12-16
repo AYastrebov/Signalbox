@@ -1,11 +1,12 @@
 {
   "exits": {
     "title": "Exits",
-    "subtitle": "Other servers traffic can leave through, when it shouldn't go out directly.",
+    "subtitle": "Where traffic leaves this server: straight from here, or on through another one.",
     "noun": "exit",
     "add": "Add exit",
-    "empty": "No exits yet.",
-    "loadError": "Couldn't load the exits: {message}",
+    "empty": "No other exits: every listener's traffic leaves straight from this server.",
+    "loadError": "Couldn't read the config, so this list shows only what shoes runs: {message}",
+    "loadErrorAlone": "Couldn't read the config: {message}",
     "listLabel": "Exits",
     "type": {
       "roundRobin": "Round robin",
@@ -14,13 +15,6 @@
     },
     "members": "Members",
     "noMembers": "No members",
-    "pick": {
-      "selector": "Picked {name}",
-      "urlTest": "Fastest {name}",
-      "delay": "{name}, {delay}",
-      "chain": "{name} ({hops})",
-      "link": "Open {name} on the Proxies page"
-    },
     "usedBy": {
       "label": "Used by:",
       "server": "listener {name}",
@@ -29,7 +23,9 @@
       "ruleGroup": "rule group {name}",
       "sourceGroup": "rule-set group {name}",
       "dnsGroup": "DNS group {name}",
-      "other": "entry {name}"
+      "other": "entry {name}",
+      "global": "the default DNS",
+      "none": "Not used"
     },
     "warn": {
       "delete": "{name} is in use, and shoes refuses this change while these entries name it. Change them first, then delete {name}:",
@@ -74,6 +70,65 @@
       "cancel": "Cancel",
       "import": "A WireGuard or AmneziaWG config",
       "importHint": "One server, from the .conf file it gave you as a client."
+    },
+    "direct": "Direct",
+    "liveError": "Couldn't read from shoes which exits work: {message}",
+    "testAll": "Test all",
+    "testingAll": "Testing…",
+    "emptyHub": "To send it through another server, add an exit and choose it in a listener's routing.",
+    "emptyDirect": "To send it through another server, add a client group to shoes' config and point a listener's rules at it.",
+    "serverNote": "Straight from its own address",
+    "inline": {
+      "title": "Servers written into a rule",
+      "note": "These belong to a listener or a rule group, not to an exit. To change one, open the entry that uses it."
+    },
+    "connections": "Connections through {name}",
+    "tcpOnly": "TCP only",
+    "test": "Test",
+    "testing": "Testing…",
+    "testLabel": "Test {name}",
+    "live": {
+      "open": "{rate} · {n} open",
+      "idle": "idle"
+    },
+    "health": {
+      "healthy": "Healthy",
+      "dead": "Dead",
+      "stale": "Stale",
+      "unprobed": "Not probed yet"
+    },
+    "selector": {
+      "newOnly": "A switch affects new connections only.",
+      "kept": "Kept after a restart",
+      "forgotten": "Forgotten when shoes restarts",
+      "setting": "Change on Global",
+      "note": "A switch affects new connections only. It survives a restart only when shoes has a {link}."
+    },
+    "urlTest": {
+      "picks": "Picks the fastest healthy member",
+      "url": "Picks the fastest healthy member, testing {url}",
+      "udp": "UDP goes through {name}"
+    },
+    "member": {
+      "use": "Use {name}",
+      "useCurrent": "Use {name} (current)",
+      "selected": "selected",
+      "active": "active",
+      "exit": "{name}, an exit of its own: show it",
+      "openTitle": "{n} open connection | {n} open connections",
+      "hops": "Hops:"
+    },
+    "delay": {
+      "testing": "testing…",
+      "timeout": "timeout",
+      "failed": "failed",
+      "unprobed": "Not tested",
+      "okTitle": "Last delay {ms}",
+      "lastTitle": "Last test: {result}"
+    },
+    "errors": {
+      "switchFailed": "Couldn't switch to {member}: {message}",
+      "groupTestFailed": "Group test failed: {message}"
     }
   }
 }

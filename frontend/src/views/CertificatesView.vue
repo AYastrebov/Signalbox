@@ -14,7 +14,6 @@
 // This route is lazy, and with it the forms (ajv included).
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RouteLocationRaw } from 'vue-router'
 import AddCertificateDialog from '../components/certificates/AddCertificateDialog.vue'
 import { certificateSources, isPemFile, pemHolds, pemNames, summary, usedBy } from '../components/certificates/certificate-info'
 import CertificateList from '../components/certificates/CertificateList.vue'
@@ -25,10 +24,10 @@ import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
-import type { UseRef } from '../components/exits/ExitRow.vue'
+import { useUseRef, type UseRef } from '../components/config/entry-link'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
+import { kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
 import { useEntriesPage } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import type { EntryKind } from '../forms/entry-kinds'
@@ -110,24 +109,9 @@ watch([() => entries.view.value, troubleKey, dated], ([view]) => view && dated.v
 const entryKey = (e: { source: string; id: number | null; index: number }) => (e.source === 'panel' ? `panel:${e.id}` : `${e.source}:${e.index}`)
 const byEntry = computed(() => new Map(dated.value ? certificates.value.flatMap((c) => (c.entry ? [[entryKey(c.entry), c] as const] : [])) : []))
 
-const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
+const refOf = useUseRef()
 
-/** Where to change it: a listener on the Listeners page, an exit on Exits, a group on Routing, a custom entry in the editor. */
-function useLink(r: EntryRow): RouteLocationRaw | null {
-  if (r.source === 'main') return null
-  if (r.source === 'custom') return { name: 'config' }
-  if (r.kind === 'server' || r.kind === 'tun') return { name: 'listeners' }
-  if (r.kind === 'client_group') return { name: 'exits' }
-  return r.kind === 'rule_group' || r.kind === 'dns_group' ? { name: 'routing' } : null
-}
-
-const useOf = (r: EntryRow): UseRef => ({
-  key: rowKey(r),
-  text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
-  source: r.source,
-  to: useLink(r),
-})
-const usesOf = (kind: CertKind, name: string): UseRef[] => usedBy(allRows.value, kind, name).map(useOf)
+const usesOf = (kind: CertKind, name: string): UseRef[] => usedBy(allRows.value, kind, name).map(refOf)
 
 /** The certificates with no entry of their own: a listener names the file, or holds the text. */
 const directItems = computed<DirectCertificate[]>(() => {
@@ -137,7 +121,7 @@ const directItems = computed<DirectCertificate[]>(() => {
     .filter((c) => !c.entry)
     .map((certificate, i) => {
       const users = certificate.listeners.flatMap((l) => rowOf.get(entryKey(l)) ?? [])
-      return { key: certificate.path ?? `text-${i}`, certificate, usedBy: users.map(useOf) }
+      return { key: certificate.path ?? `text-${i}`, certificate, usedBy: users.map(refOf) }
     })
 })
 

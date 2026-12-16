@@ -1,46 +1,68 @@
 <script setup lang="ts">
-// The Exits page (specs/27-protocol-forms.md, "Stage 3"): every client group from all three
-// sources, the group form for panel rows, Adopt and Edit as YAML. A row shows its members, the
-// controller's live pick and the entries that use it. Deleting, disabling or renaming a group in
-// use warns with those entries: shoes refuses the change while they name it. A rename's warning
-// stays in the form pane beside the hub's refusal. Every change goes through the review dialog
-// and the hub's pipeline.
+// The Exits page (specs/37-exits-and-routing.md): every way traffic leaves this server, once. The
+// config's client groups (spec 27, "Stage 3") joined with what the controller says of them
+// (spec 19): latency, the selector's switch, traffic now. The page is the live part alone in direct
+// mode, where there is no config to read, and while the config hasn't loaded or won't.
+// Deleting, disabling or renaming a group in use warns with the entries that name it: shoes refuses
+// the change while they do. A rename's warning stays in the form pane beside the hub's refusal.
 // Phone: the list, then a full-screen form; desk (≥ 1024 px): list and form side by side. The
 // form, drafts, review and row actions are the entries page's (useEntriesPage).
 //
-// This route is lazy, and with it the forms (ajv included).
-import { computed, shallowRef, watch } from 'vue'
+// The forms (ajv and the YAML editor included) load when one opens, and ahead of that once the page
+// is idle: scripts/check-bundle.mjs fails if this route imports them.
+import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RouteLocationRaw } from 'vue-router'
+import { useRoute } from 'vue-router'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
-import AddExitDialog from '../components/exits/AddExitDialog.vue'
+import { useUseRef, type UseRef } from '../components/config/entry-link'
 import ExitList from '../components/exits/ExitList.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
-import type { ExitItem, UseRef } from '../components/exits/ExitRow.vue'
-import { clientGroups, inSelector, memberLine, membersOf, usedBy } from '../components/exits/exit-info'
-import EntryForm from '../components/forms/EntryForm.vue'
+import type { ExitItem, ExitsLive } from '../components/exits/ExitRow.vue'
+import { exitRows, looseServers, type ExitMember } from '../components/exits/exit-rows'
+import { clientGroups, inSelector, usedBy } from '../components/exits/exit-info'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { pemHolds, pemNames } from '../components/certificates/certificate-info'
-import { namesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
+import { controlNames, namesInUse, rowKey } from '../components/listeners/listener-info'
+import { useConnections } from '../composables/streams'
+import { useApi } from '../composables/useApi'
+import { useConnectionRates } from '../composables/useConnectionRates'
 import type { EntryAction } from '../composables/useEntriesPage'
 import { useEntriesPage } from '../composables/useEntriesPage'
+import { useLatestGeneration } from '../composables/useLatestGeneration'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useProxies } from '../composables/useProxies'
+import { getAppMode } from '../lib/app-mode'
+import { shoesTrouble } from '../lib/hub-health'
+import { lazyForm, whenIdle } from '../lib/lazy-form'
 import { useSessionStore } from '../stores/session'
+import { useSettingsStore } from '../stores/settings'
 import type { Message } from '../forms/wireguard-conf'
+import { isGroup, type GroupProxy, type Rule } from '../types/api'
 import type { EntryRow } from '../types/hub'
-import { isRelay } from '../types/api'
-import { formatMs } from '../utils/format'
+import { defaultDirects, directRoutes } from '../utils/direct-routes'
+import { loadByProxy, memberLoad } from '../utils/proxyLoad'
 
 type Obj = Record<string, unknown>
 
+const loadForm = () => import('../components/forms/EntryForm.vue')
+const loadAdd = () => import('../components/exits/AddExitDialog.vue')
+const EntryForm = lazyForm(loadForm)
+const AddExitDialog = lazyForm(loadAdd)
+
 const { t } = useI18n()
+const route = useRoute()
 const session = useSessionStore()
+const settings = useSettingsStore()
 const desk = useMediaQuery('(min-width: 1024px)')
-const { proxies } = useProxies()
+/** There is a config, and this hub's forms write it. */
+const forms = getAppMode() === 'hub' && session.features.includes('forms-exits')
+
+const { proxies: lastProxies, error: liveError, testing, results, groupErrors, switching, load: loadProxies, select, test, testGroup, testAll, testingAll } = useProxies()
+const { state: frame } = useConnections()
+const rates = useConnectionRates(frame)
 
 const {
   entries,
@@ -79,7 +101,9 @@ const {
   save,
   rowAction,
   hasDraft,
-} = useEntriesPage({ page: 'exits', kinds: ['client_group'], noun: () => t('exits.noun'), label: labelFor })
+} = useEntriesPage({ page: 'exits', kinds: ['client_group'], noun: () => t('exits.noun'), label: labelFor, enabled: forms })
+
+if (forms) whenIdle(() => Promise.all([loadForm(), loadAdd(), import('../components/config/change-yaml')]))
 
 /** A group's label everywhere: its name, else `#<id>` or its position. */
 function labelFor(r: EntryRow): string {
@@ -88,73 +112,205 @@ function labelFor(r: EntryRow): string {
   return r.source === 'panel' ? `#${r.id}` : r.name ?? `#${r.index + 1}`
 }
 
+// ── What the controller says ──
+/** Nothing while shoes is down: the line above every page says so, and an old latency would mislead. */
+const down = computed(() => shoesTrouble.value === 'down')
+const proxies = computed(() => (down.value ? null : lastProxies.value))
+const defaults = computed(() => defaultDirects(proxies.value ?? {}))
+const open = computed(() => (down.value ? [] : (frame.value?.connections ?? [])))
+const loads = computed(() => loadByProxy(open.value, rates.value))
+const memberLoads = computed(() => new Map(Object.values(proxies.value ?? {}).filter(isGroup).map((g) => [g.name, memberLoad(open.value, rates.value, g.name)] as const)))
+
+/** The config's rows, or null where there are none to read. */
+const configRows = computed(() => (entries.view.value ? allRows.value : null))
+
+// The rules say which listeners go straight out, and who names a server itself. Read again whenever
+// they may have changed; a failed read leaves the rows without their users.
+const { fetchRules } = useApi()
+const rules = shallowRef<Rule[]>([])
+const generation = useLatestGeneration(frame)
+const names = computed(() => Object.keys(proxies.value ?? {}).sort().join('\n'))
+watch(
+  [names, generation, configRows],
+  async () => {
+    if (!names.value) return
+    try {
+      rules.value = await fetchRules()
+    } catch {
+      // Not fatal: the exits still show.
+    }
+  },
+  { immediate: true },
+)
+// After an apply, what shoes runs has changed too.
+watch(configRows, () => void loadProxies())
+
 // ── The list ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 const panelRows = computed(() => rows.value.filter((r) => r.source === 'panel'))
 const groups = computed(() => clientGroups(allRows.value))
 
-// shoes 0.3.7's group types (groups.rs:217-233); an unknown one, `fallback` included, shows as written.
+// shoes' group types (groups.rs:217-233); an unknown one shows as written.
 const TYPE_KEYS: Record<string, string> = { 'round-robin': 'exits.type.roundRobin', selector: 'exits.type.selector', 'url-test': 'exits.type.urlTest' }
-const typeLabel = (entry: Obj | null) => {
-  const type = typeof entry?.type === 'string' ? entry.type : 'round-robin'
-  return TYPE_KEYS[type] ? t(TYPE_KEYS[type]) : type
+const typeLabel = (type: string) => (TYPE_KEYS[type] ? t(TYPE_KEYS[type]) : type)
+
+const refOf = useUseRef()
+const usesOf = (name: string): UseRef[] => usedBy(allRows.value, name).map(refOf)
+
+type Use = ExitItem['usedBy'][number]
+/** A listener by the controller's name: its entry where the config has it. */
+const listenersByName = computed(() => {
+  const keys = new Map([...controlNames(allRows.value)].map(([key, name]) => [name, key]))
+  const byKey = new Map(allRows.value.map((r) => [rowKey(r), r]))
+  return new Map([...keys].flatMap(([name, key]) => (byKey.has(key) ? [[name, byKey.get(key)!] as const] : [])))
+})
+function listenerUse(name: string): Use {
+  const row = listenersByName.value.get(name)
+  return row ? refOf(row) : { key: `listener:${name}`, text: t('exits.usedBy.server', { name }), to: null }
+}
+/** Who uses an exit by what runs, where the config can't say: the groups that hold it and the listeners whose rules name it. */
+function liveUses(name: string): Use[] {
+  const holders = Object.values(proxies.value ?? {}).filter((p): p is GroupProxy => isGroup(p) && p.all.includes(name))
+  // `chain[a -> b]`, `routes[a | b]`: a rule's way out may name several.
+  const inbounds = rules.value.filter((r) => r.proxy.split(/ -> | \| |[[\]]/).includes(name)).flatMap((r) => r.shoes?.inbound ?? [])
+  return [...holders.map((g) => ({ key: `group:${g.name}`, text: t('exits.usedBy.clientGroup', { name: g.name }), to: { hash: `#proxy-${encodeURIComponent(g.name)}` } })), ...[...new Set(inbounds)].map(listenerUse)]
 }
 
-const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', dns_group: 'dnsGroup' }
+/** An entry the hub couldn't read may name anything. */
+const readable = computed(() => !!configRows.value && allRows.value.every((r) => r.entry))
 
-/** Where to change it: a listener on the Listeners page, a custom entry in the editor; main.yaml is read-only. */
-function useLink(r: EntryRow): RouteLocationRaw | null {
-  if (r.source === 'main') return null
-  if (r.source === 'custom') return { name: 'config' }
-  return r.kind === 'server' || r.kind === 'tun' ? { name: 'listeners' } : null
-}
+const exits = computed(() => exitRows(configRows.value, proxies.value))
+const loose = computed(() => looseServers(configRows.value, proxies.value))
+const about = (m: ExitMember) => [m.what, m.address].filter(Boolean).join(' · ')
+const isName = (n: string | null | undefined): n is string => !!n
 
-const usesOf = (name: string): UseRef[] =>
-  usedBy(allRows.value, name).map((r) => ({
-    key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
-    source: r.source,
-    to: useLink(r),
-  }))
+/** One server's group and the server share their tests, so either's latency is both's. */
+const namesOf = (name: string, server: ExitMember | null) => [...new Set([server?.control, name])].filter(isName)
+const exitsByName = computed(() => new Map(exits.value.map((e) => [e.name, { about: e.server ? about(e.server) : typeLabel(e.type), names: e.live ? namesOf(e.name, e.server) : [] }])))
 
-/** The controller's choice for a group: a selector's or a URL test's (with its delay). shoes 0.3.7 has no Fallback (dto.rs). */
-function pickOf(name: string): ExitItem['pick'] {
-  const p = proxies.value?.[name] as (Obj & { type?: string; now?: unknown; history?: { delay: number }[] }) | undefined
-  if (!p || typeof p.now !== 'string' || !p.now) return null
-  const now = p.now
-  // A multi-hop member is a Relay node (shoes 0.3.7): show its hops after its name.
-  const picked = proxies.value?.[now]
-  const label = isRelay(picked) ? t('exits.pick.chain', { name: now, hops: picked.all.join(' → ') }) : now
-  let keypath: string
-  let shown = label
-  if (p.type === 'Selector') keypath = 'exits.pick.selector'
-  else if (p.type === 'URLTest') {
-    keypath = 'exits.pick.urlTest'
-    const delay = picked?.history.at(-1)?.delay ?? p.history?.at(-1)?.delay
-    if (delay) shown = t('exits.pick.delay', { name: label, delay: formatMs(delay) })
-  } else return null
-  return { keypath, name: shown, link: `/proxies#proxy-${encodeURIComponent(name)}`, linkLabel: t('exits.pick.link', { name }) }
-}
+const nothing = { row: null, live: null, typeLabel: null, members: [], anchors: new Map<string, string>(), unused: false, canUp: false, canDown: false }
 
-const items = computed<ExitItem[]>(() =>
-  renderOrder(rows.value).map((r) => {
-    const label = labelFor(r)
-    const at = panelRows.value.indexOf(r)
-    const named = typeof r.entry?.client_group === 'string' && r.entry.client_group !== ''
+const thisServer = computed<ExitItem>(() => {
+  let count = 0
+  let rate = 0
+  // DIRECT and every listener's default route are one way out.
+  for (const name of ['DIRECT', ...defaults.value]) {
+    const l = loads.value.get(name)
+    count += l?.count ?? 0
+    rate += l?.rate ?? 0
+  }
+  return {
+    ...nothing,
+    key: 'direct',
+    anchor: 'proxy-DIRECT',
+    label: t('common.exit.direct'),
+    named: false,
+    server: null,
+    note: t('exits.serverNote'),
+    names: ['DIRECT'],
+    load: count ? { count, rate } : undefined,
+    connections: { name: 'connections', query: { exit: 'DIRECT' } },
+    usedBy: proxies.value ? directRoutes(rules.value, defaults.value).listeners.map(listenerUse) : [],
+  }
+})
+
+const items = computed<ExitItem[]>(() => {
+  // A link to a server leads to the first row that holds it, unless an exit has that name.
+  const taken = new Set(exits.value.map((e) => e.name))
+  return exits.value.map((e) => {
+    const at = e.row ? panelRows.value.indexOf(e.row) : -1
+    const label = e.row ? labelFor(e.row) : e.name
+    const anchors = new Map<string, string>()
+    for (const m of e.members) {
+      if (!m.control || m.exit || m.control === 'DIRECT' || taken.has(m.control)) continue
+      taken.add(m.control)
+      anchors.set(m.key, `proxy-${m.control}`)
+    }
+    const uses: Use[] = !e.name ? [] : configRows.value ? usesOf(e.name) : liveUses(e.name)
     return {
-      key: rowKey(r),
-      row: r,
-      draft: hasDraft(r),
+      key: e.key,
+      anchor: `proxy-${e.name || e.key}`,
+      anchors,
       label,
-      named,
-      typeLabel: typeLabel(r.entry),
-      members: membersOf(r.entry).map(memberLine),
-      pick: named ? pickOf(label) : null,
-      usedBy: named ? usesOf(label) : [],
+      named: e.name !== '',
+      row: e.row,
+      live: e.live,
+      typeLabel: e.server ? null : typeLabel(e.type),
+      server: e.server,
+      members: e.members,
+      names: e.live ? (e.server ? namesOf(e.name, e.server) : [e.name]) : [],
+      load: e.live ? loads.value.get(e.name) : undefined,
+      connections: { name: 'connections', query: { group: e.name } },
+      usedBy: uses,
+      unused: readable.value && !!e.row && e.row.enabled !== false && !uses.length,
+      draft: !!e.row && hasDraft(e.row),
       canUp: at > 0,
       canDown: at >= 0 && at < panelRows.value.length - 1,
     }
-  }),
+  })
+})
+
+/** Servers a rule names itself: the controller's, with the entry they're written in. */
+const inline = computed<ExitItem[]>(() =>
+  loose.value.map((s) => ({
+    ...nothing,
+    key: s.key,
+    anchor: `proxy-${s.control}`,
+    label: s.control,
+    named: true,
+    server: s,
+    names: [s.control],
+    load: loads.value.get(s.control),
+    connections: { name: 'connections', query: { exit: s.control } },
+    usedBy: s.owner ? [refOf(s.owner)] : liveUses(s.control),
+  })),
+)
+
+const cacheRow = computed(() => allRows.value.find((r) => r.kind === 'cache_file' && r.enabled !== false))
+const live = computed<ExitsLive>(() => ({
+  proxies: proxies.value,
+  memberLoads: memberLoads.value,
+  testing: testing.value,
+  results: results.value,
+  errors: groupErrors.value,
+  switching: switching.value,
+  exits: exitsByName.value,
+  kept: readable.value ? !!cacheRow.value : null,
+  cacheLink: session.features.includes('forms-global') ? { name: 'global' } : null,
+}))
+
+/** A URL test is tested on its own address, as shoes does; anything else on the one in Settings. */
+const urlOf = (g: GroupProxy | null) => (g?.type === 'URLTest' && g.testUrl ? g.testUrl : settings.probeUrl)
+function testItem(item: ExitItem) {
+  if (item.typeLabel && item.live) void testGroup(item.live.name, urlOf(item.live))
+  else if (item.names.length) void test(item.names[0], settings.probeUrl)
+}
+
+const loaded = computed(() => !!proxies.value || !!entries.view.value)
+const listError = computed(() => (forms ? entries.error.value : null))
+
+// ── Links that arrive: `/exits#proxy-<name>`, and `/proxies#proxy-<name>` from before ──
+const arrived = shallowRef<string | null>(null)
+watch(
+  // The config's rows come after the live ones, and move them.
+  [() => route.hash, () => (!!proxies.value || !!liveError.value || down.value) && (!forms || !!entries.view.value || !!entries.error.value)],
+  async ([hash, ready]) => {
+    if (!ready) return
+    arrived.value = null
+    if (!hash.startsWith('#proxy-')) return
+    let name: string
+    try {
+      name = decodeURIComponent(hash.slice('#proxy-'.length))
+    } catch {
+      return
+    }
+    if (defaults.value.has(name)) name = 'DIRECT'
+    const anchor = `proxy-${name}`
+    arrived.value = [thisServer.value, ...items.value, ...inline.value].find((i) => i.anchor === anchor || [...i.anchors.values()].includes(anchor))?.key ?? null
+    await nextTick()
+    document.getElementById(anchor)?.scrollIntoView?.({ block: 'start' })
+  },
+  { immediate: true },
 )
 
 // ── Warnings: a group in use, before it's deleted, disabled or renamed ──
@@ -167,17 +323,20 @@ const reviewWarning = computed(() => (pending.value?.kind === 'form' ? renameWar
 watch(formKey, () => (renameWarning.value = null))
 
 function onRowAction(action: EntryAction, item: ExitItem) {
+  const row = item.row
+  if (!row) return
   rowWarning.value = null
-  const off = action === 'toggle' && item.row.enabled !== false
-  if ((action === 'delete' || off) && item.usedBy.length) {
+  const off = action === 'toggle' && row.enabled !== false
+  const uses = item.named ? usesOf(item.label) : []
+  if ((action === 'delete' || off) && uses.length) {
     rowWarning.value = {
       text: t(action === 'delete' ? 'exits.warn.delete' : 'exits.warn.disable', { name: item.label }),
-      uses: item.usedBy,
+      uses,
       selector: false,
-      ack: t('config.review.inUseAck', { name: item.label, n: item.usedBy.length }, item.usedBy.length),
+      ack: t('config.review.inUseAck', { name: item.label, n: uses.length }, uses.length),
     }
   }
-  void rowAction(action, item)
+  void rowAction(action, { row, label: item.label, named: item.named })
 }
 
 function onSave() {
@@ -206,8 +365,14 @@ const formTitle = computed(() =>
 
 // ── Add ──
 const addOpen = shallowRef(false)
+/** The dialog loads with the first Add. */
+const addUsed = shallowRef(false)
 const addButton = shallowRef<HTMLButtonElement | null>(null)
 
+function openAdd() {
+  addUsed.value = true
+  addOpen.value = true
+}
 function openNew(entry: Obj, notes?: Message[]) {
   addOpen.value = false
   openEntry(entry, { certificate: false, kind: 'client_group', notes }, addButton.value)
@@ -229,21 +394,45 @@ const showList = computed(() => desk.value || !editing.value)
 
     <EntryApplyStatus :outcome="status" :unchanged="unchanged" @dismiss="dismissStatus" />
 
-    <p v-if="entries.error.value" class="error-banner" role="alert">{{ t('exits.loadError', { message: entries.error.value.message }) }}</p>
+    <p v-if="listError" class="error-banner" role="alert" data-test="config-error">{{ t(proxies ? 'exits.loadError' : 'exits.loadErrorAlone', { message: listError.message }) }}</p>
+    <p v-if="liveError && !down" class="error-banner" role="alert" data-test="live-error">{{ t('exits.liveError', { message: liveError }) }}</p>
 
     <div class="exits-grid" :class="{ 'exits-grid--split': desk && editing }">
       <DataCard v-show="showList" ref="listCard" class="list-card" :title="t('exits.listLabel')">
         <template #header-actions>
-          <button ref="addButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-exit" @click="addOpen = true">
-            {{ t('exits.add') }}
-          </button>
+          <div class="list-actions">
+            <button type="button" class="ui-btn ui-btn--small" :disabled="!proxies || testingAll" data-test="test-all" @click="testAll(settings.probeUrl)">
+              {{ testingAll ? t('exits.testingAll') : t('exits.testAll') }}
+            </button>
+            <button v-if="forms" ref="addButton" type="button" class="ui-btn ui-btn--tinted ui-btn--small" :disabled="!schema" data-test="add-exit" @click="openAdd">
+              {{ t('exits.add') }}
+            </button>
+          </div>
         </template>
         <div v-if="newDraft && editing?.id !== null" class="draft-note" data-test="new-draft">
           <p class="draft-text">{{ t('exits.draft.found') }}</p>
           <button type="button" class="ui-btn ui-btn--small ui-btn--tinted" :disabled="!schema" @click="resumeNew">{{ t('exits.draft.resume') }}</button>
           <button type="button" class="ui-btn ui-btn--small ui-btn--danger" @click="discardNew">{{ t('exits.draft.discard') }}</button>
         </div>
-        <ExitList :items="items" :selected="editing?.key ?? null" :adoptable="adoptable" :busy="busy || !schema" @action="onRowAction" />
+        <p v-if="!loaded && !down" class="list-empty" data-test="exits-loading">{{ liveError ? '' : t('common.loading') }}</p>
+        <ExitList
+          v-else
+          :items="[thisServer, ...items]"
+          :inline="inline"
+          :live="live"
+          :selected="editing?.key ?? null"
+          :arrived="arrived"
+          :adoptable="adoptable"
+          :busy="busy || !schema"
+          @action="onRowAction"
+          @select="(item, member) => item.live && select(item.live.name, member)"
+          @test="testItem"
+          @test-member="(item, member) => test(member, urlOf(item.live))"
+        />
+        <div v-if="loaded && !items.length && !inline.length" class="list-empty" data-test="exits-empty">
+          <p>{{ t('exits.empty') }}</p>
+          <p>{{ t(forms ? 'exits.emptyHub' : 'exits.emptyDirect') }}</p>
+        </div>
       </DataCard>
 
       <section v-if="editing && schema" class="form-pane" aria-labelledby="exit-form-title" data-test="exit-form">
@@ -302,7 +491,7 @@ const showList = computed(() => desk.value || !editing.value)
       </section>
     </div>
 
-    <AddExitDialog :open="addOpen" :groups="[...groups.keys()]" :existing-names="namesInUse(allRows)" @create="openNew" @close="addOpen = false" />
+    <AddExitDialog v-if="addUsed" :open="addOpen" :groups="[...groups.keys()]" :existing-names="namesInUse(allRows)" @create="openNew" @close="addOpen = false" />
 
     <!-- Both stay mounted: a dialog mounted already open never runs showModal. -->
     <AdoptDialog
@@ -377,6 +566,26 @@ const showList = computed(() => desk.value || !editing.value)
 
 .list-card {
   min-width: 0;
+}
+
+.list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.list-empty {
+  max-width: 70ch;
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.list-empty p {
+  margin: 0;
 }
 
 .draft-note {

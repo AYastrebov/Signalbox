@@ -1,4 +1,4 @@
-import type { Proxy } from '../types/api'
+import type { DelaySample, Proxy } from '../types/api'
 import type { ManualResult } from '../composables/useProxies'
 
 export type DelayState =
@@ -29,4 +29,20 @@ export function delayState(proxy: Proxy | undefined, manual?: ManualResult): Del
   if (!last) return { kind: 'unprobed' }
   if (last.delay <= 0) return { kind: 'timeout' }
   return { kind: 'ok', delay: last.delay, band: band(last.delay) }
+}
+
+/**
+ * The latency of something the controller knows by several names: an exit of one server is the group
+ * and the server, and a test of either says the same. The newest sample counts.
+ */
+export function newestDelay(names: readonly (string | null | undefined)[], proxies: Record<string, Proxy> | null, results: ReadonlyMap<string, ManualResult>): { state: DelayState; history: DelaySample[] } {
+  let best: { state: DelayState; history: DelaySample[]; time: string } = { state: { kind: 'unprobed' }, history: [], time: '' }
+  for (const name of names) {
+    if (!name) continue
+    const p = proxies?.[name]
+    const state = delayState(p, results.get(name))
+    const time = p?.history.at(-1)?.time ?? ''
+    if (state.kind !== 'unprobed' && (best.state.kind === 'unprobed' || time > best.time)) best = { state, history: p?.history ?? [], time }
+  }
+  return best
 }

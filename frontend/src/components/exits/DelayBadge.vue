@@ -9,25 +9,25 @@ const props = defineProps<{ state: DelayState; testing?: boolean }>()
 const { t } = useI18n()
 
 const text = computed(() => {
-  if (props.testing) return t('proxies.delay.testing')
+  if (props.testing) return t('exits.delay.testing')
   switch (props.state.kind) {
     case 'ok':
       return formatMs(props.state.delay)
     case 'timeout':
-      return t('proxies.delay.timeout')
+      return t('exits.delay.timeout')
     case 'failed':
-      return t('proxies.delay.failed')
+      return t('exits.delay.failed')
     default:
-      return '—'
+      return t('exits.delay.unprobed')
   }
 })
 const cls = computed(() => (props.testing ? 'testing' : props.state.kind === 'ok' ? props.state.band : props.state.kind))
 const title = computed(() =>
   props.state.kind === 'unprobed'
-    ? t('proxies.delay.unprobedTitle')
+    ? t('exits.delay.unprobed')
     : props.state.kind === 'ok'
-      ? t('proxies.delay.okTitle', { ms: formatMs(props.state.delay) })
-      : t('proxies.delay.lastTitle', { result: text.value }),
+      ? t('exits.delay.okTitle', { ms: formatMs(props.state.delay) })
+      : t('exits.delay.lastTitle', { result: text.value }),
 )
 </script>
 

@@ -1,3 +1,4 @@
+import { matches, mockConfig, mockSetup, type MockInbound, type MockRule } from './config'
 import { byDoors } from './doors'
 import { mockPeerTotals } from './peers'
 import type {
@@ -17,9 +18,11 @@ import type {
   VersionInfo,
 } from '../types/api'
 
-// A simulated upstream shoes instance: four named listeners, a selector, a
+// A simulated upstream shoes instance: named listeners, a selector, a
 // url-test group and a load-balance group over four exits, a two-hop chain
-// (a Relay node), and a connection table that churns over time. Everything
+// (a Relay node), and a connection table that churns over time. That is its
+// setup in direct mode; with the mock hub, the hub's applied entries are
+// (config.ts), read again whenever they change. Everything
 // mutates in place on `tick()` so snapshots and streams agree with each other.
 // Shapes were captured from shoes 0.3.7 (cfal/shoes).
 
@@ -31,12 +34,12 @@ export const mockConfigs: Configs = { mode: 'rule', 'mode-list': ['rule'], 'log-
 
 export const PROBE_URL = 'https://www.gstatic.com/generate_204'
 
-const INBOUNDS = [
-  { name: 'reality', type: 'VLESS', network: 'tcp' as const, weight: 5 },
-  { name: 'hy2', type: 'hysteria2', network: 'udp' as const, weight: 3 },
-  { name: 'trojan', type: 'trojan', network: 'tcp' as const, weight: 1 },
-  { name: 'local-socks', type: 'Socks5', network: 'tcp' as const, weight: 2 },
-  { name: 'plain-ss', type: 'Shadowsocks', network: 'tcp' as const, weight: 1 },
+const INBOUNDS: MockInbound[] = [
+  { name: 'reality', type: 'VLESS', network: 'tcp', weight: 5 },
+  { name: 'hy2', type: 'hysteria2', network: 'udp', weight: 3 },
+  { name: 'trojan', type: 'trojan', network: 'tcp', weight: 1 },
+  { name: 'local-socks', type: 'Socks5', network: 'tcp', weight: 2 },
+  { name: 'plain-ss', type: 'Shadowsocks', network: 'tcp', weight: 1 },
 ]
 
 function leaf(name: string, type: string, udp = true): LeafProxy {
@@ -82,54 +85,50 @@ const groups: GroupProxy[] = [
   { name: 'asia', type: 'LoadBalance', all: ['hk-reality', 'jp-tuic'], udp: true, alive: true, history: [] },
 ]
 
-function rule(index: number, inbound: string, criteria: string, proxy: string): Rule {
-  return {
-    index,
-    type: 'Shoes',
-    payload: `${inbound} (root): ${criteria}`,
-    proxy,
-    size: -1,
-    shoes: { inbound, scope: 'root' },
-  }
-}
+const rule = (inbound: string, expression: unknown, proxy: string): MockRule => ({ inbound, expression, criteria: JSON.stringify(expression), proxy })
 
-/** A rule's criteria as shoes 0.3.7 prints them: the expression as JSON, address leaves wrapped. */
-const masks = (m: string | string[]) => JSON.stringify({ masks: m })
-const AI = masks(['openai.com', 'chatgpt.com'])
-const VIDEO = masks(['netflix.com', 'nflxvideo.net'])
-const ANY = masks('0.0.0.0/0')
-const GITHUB_TCP = JSON.stringify({ all: [{ masks: ['github.com'] }, { network: ['tcp'] }] })
+// A rule's criteria as shoes 0.3.7 prints them: the expression as JSON, address leaves wrapped.
+const AI = { masks: ['openai.com', 'chatgpt.com'] }
+const VIDEO = { masks: ['netflix.com', 'nflxvideo.net'] }
+const ANY = { masks: '0.0.0.0/0' }
+const GITHUB_TCP = { all: [{ masks: ['github.com'] }, { network: ['tcp'] }] }
 
-export const mockRules: Rule[] = [
-  rule(0, 'reality', AI, 'auto'),
-  rule(1, 'reality', VIDEO, 'asia'),
-  rule(2, 'reality', masks('10.0.0.0/8'), 'REJECT'),
-  rule(3, 'reality', ANY, 'proxy'),
-  rule(4, 'hy2', AI, 'auto'),
-  rule(5, 'hy2', ANY, 'proxy'),
-  rule(6, 'trojan', ANY, 'proxy'),
-  rule(7, 'local-socks', GITHUB_TCP, 'proxy'),
-  rule(8, 'local-socks', ANY, 'DIRECT'),
+const rules: MockRule[] = [
+  rule('reality', AI, 'auto'),
+  rule('reality', VIDEO, 'asia'),
+  rule('reality', { masks: '10.0.0.0/8' }, 'REJECT'),
+  rule('reality', ANY, 'proxy'),
+  rule('hy2', AI, 'auto'),
+  rule('hy2', ANY, 'proxy'),
+  rule('trojan', ANY, 'proxy'),
+  rule('local-socks', GITHUB_TCP, 'proxy'),
+  rule('local-socks', ANY, 'DIRECT'),
   // A listener with no traffic: the route flow draws it hollow.
-  rule(9, 'ss-legacy', ANY, 'proxy'),
+  rule('ss-legacy', ANY, 'proxy'),
   // No rules of its own: shoes' default rule, through its unnamed direct client.
-  rule(10, 'plain-ss', ANY, 'client-11-1'),
+  rule('plain-ss', ANY, 'client-11-1'),
 ]
 
-// Where a connection to a given host ends up. `target` is the rule's proxy;
-// the chain is resolved through the groups at open time.
-const ROUTES: Array<{ host: string; port: string; target: string; criteria: string }> = [
-  { host: 'chat.openai.com', port: '443', target: 'auto', criteria: AI },
-  { host: 'api.openai.com', port: '443', target: 'auto', criteria: AI },
-  { host: 'www.netflix.com', port: '443', target: 'asia', criteria: VIDEO },
-  { host: 'ipv4-c001.nflxvideo.net', port: '443', target: 'asia', criteria: VIDEO },
-  { host: 'github.com', port: '443', target: 'proxy', criteria: ANY },
-  { host: 'objects.githubusercontent.com', port: '443', target: 'proxy', criteria: ANY },
-  { host: 'www.google.com', port: '443', target: 'proxy', criteria: ANY },
-  { host: 'time.apple.com', port: '123', target: 'proxy', criteria: ANY },
-  { host: '', port: '53', target: 'DIRECT', criteria: ANY },
+const payloadOf = (r: MockRule) => `${r.inbound} (root): ${r.criteria}`
+
+export function mockRules(): Rule[] {
+  sync()
+  return rules.map((r, index) => ({ index, type: 'Shoes', payload: payloadOf(r), proxy: r.proxy, size: -1, shoes: { inbound: r.inbound, scope: 'root' } }))
+}
+
+// What the clients ask for; a listener's rules say where each goes.
+const DESTINATIONS: Array<{ host: string; port: string }> = [
+  { host: 'chat.openai.com', port: '443' },
+  { host: 'api.openai.com', port: '443' },
+  { host: 'www.netflix.com', port: '443' },
+  { host: 'ipv4-c001.nflxvideo.net', port: '443' },
+  { host: 'github.com', port: '443' },
+  { host: 'objects.githubusercontent.com', port: '443' },
+  { host: 'www.google.com', port: '443' },
+  { host: 'time.apple.com', port: '123' },
+  { host: '', port: '53' },
   // A UDP flow shoes 0.3.7 sniffs as STUN (sniffProtocol), for the connection drawer's row.
-  { host: 'stun.l.google.com', port: '19302', target: 'DIRECT', criteria: ANY },
+  { host: 'stun.l.google.com', port: '19302' },
 ]
 
 const CLIENTS = ['203.0.113.24', '198.51.100.7', '192.0.2.181', '100.64.12.9']
@@ -175,15 +174,22 @@ function relayByName(name: string) {
 /**
  * Resolve a rule target to a chain, innermost (exit) first, like shoes. A
  * Relay member contributes its hops, last hop first, and not its own name:
- * a selector on `via-home` gives `[hk-reality, home-wg, proxy]`.
+ * a selector on `via-home` gives `[hk-reality, home-wg, proxy]`. A rule can
+ * hold a chain or alternatives itself: `chain[a -> b]`, `routes[a | b]`.
  */
 function resolveChain(target: string): string[] {
+  const routes = /^routes\[(.*)\]$/.exec(target)
+  if (routes) return resolveChain(pick(routes[1].split(/ \| (?![^[]*\])/)))
+  const hops = /^chain\[(.*)\]$/.exec(target)
+  if (hops) return hops[1].split(' -> ').reverse().flatMap(resolveChain)
+  const pool = /^pool\[(.*)\]$/.exec(target)
+  if (pool) return resolveChain(pick(pool[1].split(' | ')))
   const path: string[] = []
   let name = target
   for (let depth = 0; depth < 8; depth++) {
     const relay = relayByName(name)
     if (relay) {
-      path.unshift(...[...relay.all].reverse())
+      path.unshift(...[...relay.all].reverse().flatMap(resolveChain))
       break
     }
     path.unshift(name)
@@ -212,24 +218,21 @@ function setupNotes(c: Connection): Connection['notes'] {
   ]
 }
 
-function openConnection(ageSec = 0): Connection {
+/** A new connection, or null when no rule lets it out. */
+function openConnection(ageSec = 0): Connection | null {
+  if (!INBOUNDS.length) return null
   const inbound = pickInbound()
-  let route = pick(ROUTES)
-  // local-socks only proxies github; everything else from it goes direct.
-  if (inbound.name === 'local-socks' && route.target !== 'DIRECT') {
-    route = route.host.includes('github')
-      ? { ...route, criteria: GITHUB_TCP }
-      : { ...route, target: 'DIRECT', criteria: ANY }
-  }
-  // plain-ss has no rules of its own.
-  if (inbound.name === 'plain-ss') route = { ...route, target: 'client-11-1', criteria: ANY }
+  const route = pick(DESTINATIONS)
+  const network = ['53', '123', '19302'].includes(route.port) ? 'udp' : inbound.network
+  const matched = rules.find((r) => r.inbound === inbound.name && matches(r.expression, { host: route.host, network }))
+  if (!matched || matched.proxy === 'REJECT') return null
   const destination = route.port === '53' ? '1.1.1.1' : ''
   const host = route.host
   return {
     id: uuid(),
     start: iso(Date.now() - ageSec * 1000),
     metadata: {
-      network: ['53', '123', '19302'].includes(route.port) ? 'udp' : inbound.network,
+      network,
       type: inbound.type,
       sourceIP: inbound.name === 'local-socks' ? '127.0.0.1' : pick(CLIENTS),
       sourcePort: String(40000 + Math.floor(Math.random() * 25000)),
@@ -245,10 +248,10 @@ function openConnection(ageSec = 0): Connection {
       remoteDestination: `${host || destination}:${route.port}`,
       shoesOriginalDestination: `${host || destination}:${route.port}`,
     },
-    chains: resolveChain(route.target),
+    chains: resolveChain(matched.proxy),
     providerChains: [],
     rule: 'Shoes',
-    rulePayload: `${inbound.name} (root): ${route.criteria}`,
+    rulePayload: payloadOf(matched),
     upload: Math.floor(Math.random() * 4000),
     download: Math.floor(Math.random() * 40000),
     shoesGeneration: generation,
@@ -261,27 +264,73 @@ function withNotes(c: Connection): Connection {
   return c
 }
 
-for (let i = 0; i < Math.max(18, Math.floor(MAX_CONNECTIONS * 0.9)); i++) {
-  const c = withNotes(openConnection(Math.floor(Math.random() * 900)))
-  connections.push(c)
+function populate() {
+  for (let i = 0; i < Math.max(18, Math.floor(MAX_CONNECTIONS * 0.9)); i++) {
+    const c = openConnection(Math.floor(Math.random() * 900))
+    if (c) connections.push(withNotes(c))
+  }
+  // A few long-lived ones, some from before the reload.
+  for (let i = 0; i < Math.max(3, Math.floor(MAX_CONNECTIONS * 0.05)); i++) {
+    const ageSec = 1800 + Math.floor(Math.random() * 7200)
+    const c = openConnection(ageSec)
+    if (!c) continue
+    if (ageSec > 3600) c.shoesGeneration = generation - 1
+    sticky.add(c.id)
+    connections.push(withNotes(c))
+  }
 }
-// A few long-lived ones, some from before the reload.
-for (let i = 0; i < Math.max(3, Math.floor(MAX_CONNECTIONS * 0.05)); i++) {
-  const ageSec = 1800 + Math.floor(Math.random() * 7200)
-  const c = withNotes(openConnection(ageSec))
-  if (ageSec > 3600) c.shoesGeneration = generation - 1
-  sticky.add(c.id)
-  connections.push(c)
+populate()
+
+let synced = ''
+const probed = new Set<string>()
+/**
+ * With the mock hub: its applied entries, when they changed since the last look. What keeps its name
+ * keeps its history and its choice, and a connection whose rule or exit is gone closes.
+ */
+function sync() {
+  const entries = mockConfig()
+  if (!entries) return
+  const key = JSON.stringify(entries)
+  if (key === synced) return
+  synced = key
+  const next = mockSetup(entries)
+  const keep = <T extends Proxy>(was: T[], now: T[]) => now.map((p) => ({ ...p, ...(({ history, extra, alive }) => ({ history, alive, ...(extra ? { extra } : {}) }))(was.find((x) => x.name === p.name) ?? p) }))
+  const kept = groups.map((g) => ({ ...g }))
+  INBOUNDS.splice(0, INBOUNDS.length, ...next.inbounds)
+  leaves.splice(0, leaves.length, ...keep(leaves, [leaf('DIRECT', 'Direct'), ...next.leaves]))
+  relays.splice(0, relays.length, ...keep(relays, next.relays))
+  groups.splice(0, groups.length, ...keep(groups, next.groups))
+  for (const g of groups) {
+    const now = kept.find((x) => x.name === g.name && x.type === g.type)?.now
+    if (now && g.all.includes(now)) g.now = now
+  }
+  rules.splice(0, rules.length, ...next.rules)
+  const payloads = new Set(rules.map(payloadOf))
+  const names = new Set([...leaves, ...groups].map((p) => p.name))
+  for (let i = connections.length - 1; i >= 0; i--) {
+    if (!payloads.has(connections[i].rulePayload) || connections[i].chains.some((n) => !names.has(n))) closeAt(i)
+  }
+  // A URL test probes its members as it starts.
+  for (const g of groups) {
+    if (g.type !== 'URLTest' || probed.has(g.name)) continue
+    probed.add(g.name)
+    probeMockGroup(g.name, g.testUrl ?? '')
+  }
+  if (connections.length < MIN_CONNECTIONS) populate()
 }
 
 /** Advance the simulation by one second. */
 export function tick() {
+  sync()
   // Churn: close a few, open a few, keep the table between 8 and 40.
   for (let i = connections.length - 1; i >= 0; i--) {
     if (Math.random() < 0.06 && connections.length > MIN_CONNECTIONS && !sticky.has(connections[i].id)) closeAt(i)
   }
   const opens = Math.floor(Math.random() * Math.max(3, MAX_CONNECTIONS * 0.07))
-  for (let i = 0; i < opens && connections.length < MAX_CONNECTIONS; i++) connections.push(withNotes(openConnection()))
+  for (let i = 0; i < opens && connections.length < MAX_CONNECTIONS; i++) {
+    const c = openConnection()
+    if (c) connections.push(withNotes(c))
+  }
 
   // A video stream now and then makes the chart interesting.
   const burst = Math.random() < 0.15 ? 6 + Math.random() * 10 : 1
@@ -307,6 +356,7 @@ function closeAt(i: number) {
 }
 
 export function mockConnections(): ConnectionsResponse {
+  sync()
   return {
     uploadTotal,
     downloadTotal,
@@ -341,6 +391,7 @@ export function mockMemory(): MemoryFrame {
 }
 
 export function mockProxies(): Record<string, Proxy> {
+  sync()
   const all: Record<string, Proxy> = {}
   for (const l of leaves) all[l.name] = cloneProxy(l)
   all.REJECT = { ...reject, history: [] }
@@ -350,6 +401,7 @@ export function mockProxies(): Record<string, Proxy> {
 }
 
 export function mockGroups(): GroupProxy[] {
+  sync()
   return groups.map((g) => cloneProxy(g))
 }
 
@@ -363,6 +415,7 @@ export function findMockProxy(name: string): Proxy | undefined {
 
 /** PUT /proxies/:name. Returns an error message, or null on success. */
 export function selectMockProxy(group: string, name: string): { status: number; message: string } | null {
+  sync()
   const g = groupByName(group)
   if (!g && !leaves.some((l) => l.name === group) && !relayByName(group) && group !== 'REJECT') return { status: 404, message: 'Not found' }
   if (!g || g.type !== 'Selector') return { status: 400, message: 'Must be a Selector' }
@@ -381,6 +434,9 @@ const BASE_DELAY: Record<string, number> = {
   'home-wg': 120,
 }
 
+/** A server of the hub's answers in a time of its own, the same each time. */
+const baseDelay = (name: string) => BASE_DELAY[name] ?? 30 + ([...name].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 997, 7) % 160)
+
 function recordSample(p: LeafProxy | GroupProxy | RelayProxy, url: string, delay: number) {
   const sample: DelaySample = { time: iso(Date.now()), delay }
   p.history = [...p.history, sample].slice(-10)
@@ -394,30 +450,36 @@ function recordSample(p: LeafProxy | GroupProxy | RelayProxy, url: string, delay
 /** One leaf probe: a delay in ms, or null on failure. home-wg flakes. */
 export type MockProbe = number | 'failed' | 'timeout'
 
-/** One node probe: a delay, or how it went wrong (503 failed, 504 timeout). */
-export function probeMockLeaf(name: string, url: string): MockProbe {
+/** What a request through a node takes: a group goes through the member a connection would, a Relay through each hop. */
+function measure(name: string): MockProbe {
+  const group = groupByName(name)
+  if (group) return measure(group.now ?? group.all[Math.floor(Math.random() * group.all.length)])
   const relay = relayByName(name)
-  // shoes 0.3.7 probes a Relay's whole path: here, each hop in turn.
   if (relay) {
     let total = 0
     for (const hop of relay.all) {
-      const r = probeMockLeaf(hop, url)
-      if (typeof r !== 'number') {
-        recordSample(relay, url, 0)
-        return r
-      }
+      const r = measure(hop)
+      if (typeof r !== 'number') return r
       total += r
     }
-    recordSample(relay, url, total)
     return total
   }
-  const l = leaves.find((x) => x.name === name)
-  if (!l || BASE_DELAY[name] === undefined) return 'failed'
-  const failed = name === 'home-wg' && Math.random() < 0.3
-  const timedOut = !failed && name === 'jp-tuic' && Math.random() < 0.15
-  const delay = failed || timedOut ? 0 : Math.round(BASE_DELAY[name] * (0.8 + Math.random() * 0.5))
-  recordSample(l, url, delay)
-  return failed ? 'failed' : timedOut ? 'timeout' : delay
+  if (!leaves.some((x) => x.name === name)) return 'failed'
+  if (name === 'home-wg' && Math.random() < 0.3) return 'failed'
+  if (name === 'jp-tuic' && Math.random() < 0.15) return 'timeout'
+  return Math.round(baseDelay(name) * (0.8 + Math.random() * 0.5))
+}
+
+/**
+ * One node probe: a delay, or how it went wrong (503 failed, 504 timeout). Like shoes, only the name
+ * asked for keeps the sample, never the server a group or a chain went through.
+ */
+export function probeMockNode(name: string, url: string): MockProbe {
+  sync()
+  const r = measure(name)
+  const node = groupByName(name) ?? relayByName(name) ?? leaves.find((x) => x.name === name)
+  if (node) recordSample(node, url, typeof r === 'number' ? r : 0)
+  return r
 }
 
 export function probeMockGroup(name: string, url: string): Record<string, number> | null {
@@ -425,8 +487,7 @@ export function probeMockGroup(name: string, url: string): Record<string, number
   if (!g) return null
   const out: Record<string, number> = {}
   for (const member of g.all) {
-    const sub = groupByName(member)
-    const r = sub ? (Object.values(probeMockGroup(member, url) ?? {})[0] ?? 'failed') : probeMockLeaf(member, url)
+    const r = probeMockNode(member, url)
     if (typeof r === 'number') out[member] = r
   }
   // A URL-test group moves to its fastest healthy member, as shoes does.
@@ -454,7 +515,7 @@ const LOG_TEMPLATES: Array<() => { level: LogFrame['level']; message: string }> 
         : 'accepted connection',
     }
   },
-  () => ({ level: 'debug', message: `resolved ${pick(ROUTES).host || 'example.com'} in ${2 + Math.floor(Math.random() * 40)}ms` }),
+  () => ({ level: 'debug', message: `resolved ${pick(DESTINATIONS).host || 'example.com'} in ${2 + Math.floor(Math.random() * 40)}ms` }),
   () => ({ level: 'warning', message: 'auto: home-wg probe timed out after 5000ms' }),
   () => ({
     level: 'error',

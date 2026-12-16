@@ -44,7 +44,7 @@ describe('RulesView', () => {
       r(0, '{"masks":["example.net","10.0.0.0/8"]}', 'REJECT'),
       r(1, '{"all":[{"masks":["127.0.0.4/32"]},{"network":["tcp"]}]}', 'fastest'),
     ])
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: RulesView }, { path: '/c', name: 'connections', component: { render: () => null } }, { path: '/p', name: 'proxies', component: { render: () => null } }] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: RulesView }, { path: '/c', name: 'connections', component: { render: () => null } }, { path: '/p', name: 'exits', component: { render: () => null } }] })
     await router.push('/')
     const w = mount(RulesView, { global: { plugins: [router] } })
     await flushPromises()
@@ -56,7 +56,7 @@ describe('RulesView', () => {
     api.fetchProxies.mockResolvedValue({ 'client-5-1': leaf('client-5-1', 'Direct'), 'client-6-1': leaf('client-6-1', 'VLESS') })
     const r = (index: number, inbound: string, proxy: string) => ({ index, type: 'Shoes', payload: `${inbound} (root): {"masks":"0.0.0.0/0"}`, proxy, size: -1, shoes: { inbound, scope: 'root' } })
     api.fetchRules.mockResolvedValueOnce([r(0, 'ss', 'client-5-1'), r(1, 'hop', 'client-6-1'), r(2, 'shut', 'REJECT')])
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: RulesView }, { path: '/c', name: 'connections', component: { render: () => null } }, { path: '/p', name: 'proxies', component: { render: () => null } }] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: RulesView }, { path: '/c', name: 'connections', component: { render: () => null } }, { path: '/p', name: 'exits', component: { render: () => null } }] })
     await router.push('/')
     const w = mount(RulesView, { global: { plugins: [router] } })
     await flushPromises()

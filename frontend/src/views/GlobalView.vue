@@ -51,7 +51,7 @@ const {
   allRows,
   rows,
   managed,
-  preview,
+  sides,
   editing,
   formValue,
   formKey,
@@ -141,7 +141,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
   if (change === 'off') {
     if (r?.id === undefined) return
     const id = r.id
-    ask({ kind: 'row', title: t('global.review.cacheOff'), base: preview(before), next: preview(before.filter((m) => m.id !== id)), run: (m) => entries.remove(id, msg(m)) }, RESTART, from)
+    ask({ kind: 'row', title: t('global.review.cacheOff'), ...(await sides(before, before.filter((m) => m.id !== id))), run: (m) => entries.remove(id, msg(m)) }, RESTART, from)
     return
   }
   const entry: Obj = { cache_file_path: path }
@@ -169,8 +169,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
     {
       kind: 'row',
       title: t(change === 'on' ? 'global.review.cacheOn' : 'global.review.cachePath'),
-      base: preview(before),
-      next: preview(after),
+      ...(await sides(before, after)),
       run: (m) => (id === undefined ? entries.add(entry, { message: msg(m) }) : entries.replace(id, entry, { enabled: true, message: msg(m) })),
     },
     found,

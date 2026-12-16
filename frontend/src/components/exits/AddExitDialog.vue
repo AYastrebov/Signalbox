@@ -4,8 +4,9 @@
 // client's own file (spec 32, stage 4); or a group of existing exits
 // (and `direct`) of a chosen type, each its own `{chain: [m]}` alternative (shoes 0.3.7,
 // spec 28). It builds the entry and hands it to the page, whose form does the rest.
-import { computed, nextTick, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useModal } from '../../composables/useModal'
 import { freeName } from '../../forms/presets'
 import { wrapHop } from '../../forms/group-members'
 import { CLIENT_PROTOCOLS, groupPrefill } from '../../forms/registry'
@@ -47,28 +48,20 @@ watch(suggested, (now, before) => {
   if (name.value === before) name.value = now
 })
 
-watch(
+// Loads with the first Add, so it mounts already open: useModal opens it then too.
+useModal(
+  () => dialog.value,
   () => props.open,
-  async (open) => {
-    const el = dialog.value
-    if (!el) return
-    files.value = []
-    error.value = null
-    if (open) {
+  {
+    reset: () => {
+      files.value = []
+      error.value = null
+      if (!props.open) return
       name.value = suggested.value
       members.value = []
-      if (!el.open) {
-        if (typeof el.showModal === 'function') el.showModal()
-        else el.setAttribute('open', '')
-      }
-      await nextTick()
-      heading.value?.focus()
-    } else if (el.open) {
-      if (typeof el.close === 'function') el.close()
-      else el.removeAttribute('open')
-    }
+    },
+    opened: () => heading.value?.focus(),
   },
-  { flush: 'post' },
 )
 
 // The last problem was with another file.

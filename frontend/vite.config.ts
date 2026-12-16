@@ -66,6 +66,11 @@ export default defineConfig({
     // scripts/check-bundle.mjs reads dist/.vite/manifest.json.
     manifest: true,
     rolldownOptions: {
+      treeshake: {
+        // The mock controller starts its simulation as it loads, which kept it in production's entry
+        // chunk though nothing there uses it. A mock build does, so there it stays.
+        moduleSideEffects: [{ test: /[\\/]src[\\/]mock[\\/]/, sideEffects: false }],
+      },
       output: {
         // The Config editor's CodeMirror stack in one lazy chunk; check-bundle
         // fails if the entry ever imports it statically. (Rolldown's successor

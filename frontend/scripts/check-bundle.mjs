@@ -7,6 +7,8 @@
 //     than 10240 B over initialGzipBytes in bundle-baseline.json, or
 //   - the `codemirror` chunk is reachable from the entry through static imports
 //     (it may only load through a dynamic import, on /config), or
+//   - a page that loads its forms late (LATE_FORMS) imports the form, the validator or
+//     CodeMirror statically, so that opening it would download them, or
 //   - a lazy locale area (forms, listeners, exits, …) is in the entry's static closure, or
 //   - any built chunk calls `new Function` or `eval`, which the hub's CSP refuses.
 //
@@ -44,13 +46,13 @@ const gzipBytes = (file) => gzipSync(readFileSync(join(dist, file))).length
 const isCodemirror = (chunk) => chunk.name === 'codemirror'
 
 // Everything the entry loads before the first route: its static imports, transitively.
-const staticClosure = new Set()
-const walk = (key) => {
-  if (staticClosure.has(key)) return
-  staticClosure.add(key)
-  for (const dep of manifest[key].imports ?? []) walk(dep)
+const closureOf = (key, seen = new Set()) => {
+  if (seen.has(key)) return seen
+  seen.add(key)
+  for (const dep of manifest[key].imports ?? []) closureOf(dep, seen)
+  return seen
 }
-walk(entryKey)
+const staticClosure = closureOf(entryKey)
 
 const codemirror = Object.entries(manifest).filter(([, chunk]) => isCodemirror(chunk))
 if (!codemirror.length) fail('no `codemirror` chunk in the manifest; check build.rolldownOptions in vite.config.ts.')
@@ -65,6 +67,13 @@ const ajv = Object.entries(manifest).filter(([, chunk]) => chunk.name === 'ajv')
 const ajvLeaked = ajv.filter(([key]) => staticClosure.has(key)).map(([, c]) => c.file)
 if (ajvLeaked.length) {
   fail(`the entry imports the ajv chunk statically (${ajvLeaked.join(', ')}). Only the lazy forms code (src/forms/validate.ts) may import the entry validator.`)
+}
+// These pages show what runs, and load their forms when one opens (spec 37, "Loading").
+const LATE_FORMS = ['src/views/ExitsView.vue']
+for (const page of LATE_FORMS) {
+  if (!manifest[page]) fail(`${page} has no chunk of its own.`)
+  const heavy = [...closureOf(page)].filter((key) => ['codemirror', 'ajv', 'registry', 'EntryForm'].includes(manifest[key].name))
+  if (heavy.length) fail(`${page} imports ${heavy.map((key) => manifest[key].file).join(', ')} statically. Load the forms with lazyForm (src/lib/lazy-form.ts).`)
 }
 // The lazy locale areas (LazyAreas in src/i18n/locales/en/index.ts: type-only imports)
 // load with their routes. A static import inlines the file into the entry and leaves

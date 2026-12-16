@@ -3,7 +3,7 @@
 // it, each linked to where it can be changed. The Exits page shows it in the review dialog and,
 // for a rename, in the form pane too.
 import { useI18n } from 'vue-i18n'
-import type { UseRef } from './ExitRow.vue'
+import type { UseRef } from '../config/entry-link'
 
 export interface ExitWarningInfo {
   text: string

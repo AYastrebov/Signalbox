@@ -2,7 +2,6 @@
   "nav": {
     "dashboard": "Dashboard",
     "connections": "Connections",
-    "proxies": "Proxies",
     "rules": "Rules",
     "logs": "Logs",
     "config": "Config",

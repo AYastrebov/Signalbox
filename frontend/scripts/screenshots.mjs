@@ -25,30 +25,10 @@ const WARM_UP = Number(process.env.WARM_UP ?? 120_000)
 const preset = async (name) =>
   JSON.parse(await readFile(join(ROOT, `sidecar/tests/fixtures/presets/${name}.json`), 'utf8'))
 
-/** The demo server. The listeners' names are those the mock controller has traffic for. */
+/** What the pictures add to the config the mock hub starts with (src/mock/demo.ts). */
 async function demo() {
-  const [reality, hy2, trojan, awg, socks] = await Promise.all(
-    ['vless-reality-vision', 'hysteria2', 'trojan-tls', 'amneziawg', 'socks5'].map(preset),
-  )
-  const target = trojan.protocol.default_tls_target.protocol
-  const tls = { cert: '/etc/shoes/tls/fullchain.pem', key: '/etc/shoes/tls/privkey.pem' }
   return {
-    entries: [
-      { ...reality, name: 'reality', address: '0.0.0.0:443' },
-      { ...hy2, name: 'hy2', address: '0.0.0.0:8443', quic_settings: { ...hy2.quic_settings, ...tls } },
-      {
-        name: 'trojan',
-        address: '0.0.0.0:2053',
-        protocol: {
-          type: 'tls',
-          tls_targets: {
-            'cdn.example.com': { ...tls, protocol: { type: 'websocket', targets: [{ matching_path: '/ws', protocol: target }] } },
-          },
-        },
-      },
-      { ...awg, name: 'phones', address: '0.0.0.0:51820' },
-      { ...socks, name: 'local-socks', address: '127.0.0.1:1080' },
-    ],
+    entries: [{ ...(await preset('amneziawg')), name: 'phones', address: '0.0.0.0:51820' }],
     // By name: a port each for the first, a path each, a client each.
     shared: { reality: { ports: { first: 20000, last: 20049 } }, trojan: {}, phones: {} },
     users: [

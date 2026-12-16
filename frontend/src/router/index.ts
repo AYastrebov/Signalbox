@@ -8,10 +8,11 @@ import { getRuntimeApiUrl } from '../lib/runtime-config'
 import { loadAreas, t, type LazyArea } from '../i18n'
 import { isChunkLoadError, offerReload } from '../lib/app-update'
 
-// The Configure pages' strings (the forms, Listeners and Exits areas) load with
-// their view, in parallel, and the route renders once both are in. The Routing,
-// Certificates and Global pages use the Listeners and Exits pages' row and dialog strings too.
+// The pages that edit shoes' config load their strings (the forms, Listeners and Exits areas) with
+// their view, in parallel, and the route renders once both are in. The Routing, Certificates and
+// Global pages use the Listeners and Exits pages' row and dialog strings too.
 const FORMS_AREAS: readonly LazyArea[] = ['forms', 'listeners', 'exits']
+const EXITS_AREAS: readonly LazyArea[] = ['exits', 'listeners']
 const ROUTING_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'routing']
 const CERTIFICATES_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'certificates']
 const GLOBAL_AREAS: readonly LazyArea[] = [...FORMS_AREAS, 'global']
@@ -35,10 +36,13 @@ const router = createRouter({
       component: () => import('../views/ConnectionsView.vue'),
     },
     {
-      path: '/proxies',
-      name: 'proxies',
-      component: () => import('../views/ProxiesView.vue'),
+      path: '/exits',
+      name: 'exits',
+      // In direct mode too, where it shows what runs. The forms load when one opens (lib/lazy-form.ts).
+      component: withAreas(EXITS_AREAS, () => import('../views/ExitsView.vue')),
     },
+    // The page before spec 37: old links keep their `#proxy-…`.
+    { path: '/proxies', redirect: (to) => ({ name: 'exits', hash: to.hash }) },
     {
       path: '/rules',
       name: 'rules',
@@ -61,13 +65,6 @@ const router = createRouter({
       name: 'users',
       component: withAreas(USERS_AREAS, () => import('../views/UsersView.vue')),
       meta: { feature: 'users' },
-    },
-    {
-      path: '/exits',
-      name: 'exits',
-      // Lazy, as the Listeners page: the forms load with this route.
-      component: withAreas(FORMS_AREAS, () => import('../views/ExitsView.vue')),
-      meta: { feature: 'forms-exits' },
     },
     {
       path: '/routing',
