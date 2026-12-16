@@ -84,7 +84,7 @@ src/
 │   ├── useConnectionFilter.ts URL-backed filter, sort and facets for the Connections view
 │   ├── useMediaQuery.ts     Reactive matchMedia
 │   ├── useInbounds.ts       Listener names from /rules (idle listeners); reload on stream open or reload
-│   ├── useExitNames.ts      From /proxies, loaded the same way: Relay nodes (a group's chain members) and listeners' default routes, for the dashboard and Connections
+│   ├── useExitNames.ts      What the names in `chains` mean, loaded the same way, for the dashboard and Connections: Relay nodes (a group's chain members), `shown` (utils/shown-routes.ts) and `nameOf`. It reads the hub's entries only when a server without a name runs
 │   ├── useLatestGeneration.ts Newest shoesGeneration this stream session
 │   ├── useLogTail.ts        useLogs for a changing level: one subscription per level, released on switch
 │   ├── useRecentLogs.ts     Hub: what shoes wrote before the log stream opened, merged with the live lines (spec 36)
@@ -148,7 +148,7 @@ src/
 ├── utils/                   format.ts (bytes, rates, durations, formatSince), logs.ts (linkify, levels, isClientClose),
 │                            rates.ts (frame deltas), connections.ts (labels, route parts),
 │                            flow.ts + flowLayout.ts (route flow; `relayOf` matches a connection's hops to a Relay, which `chains` never names), trafficStats.ts,
-│                            proxyLoad.ts, delay.ts, rules.ts (the rules that run, by listener, each once), rule-origin.ts (the group each comes from), rule-criteria.ts (shoes' rule expressions in words), user-listeners.ts (spec 31), direct-routes.ts (a listener's default route, which the controller names `client-<entry>-<n>`: `throughDirect` and `rulesThroughDirect` read it as DIRECT, and `exitLabel` shows DIRECT as This server. A page that shows exits goes through them)
+│                            proxyLoad.ts, delay.ts, rules.ts (the rules that run, by listener, each once), rule-origin.ts (the group each comes from), rule-criteria.ts (shoes' rule expressions in words), user-listeners.ts (spec 31), direct-routes.ts (a listener's default route, which the controller names `client-<entry>-<n>`: `rulesThroughDirect` reads it as DIRECT in rules, and `exitLabel` shows DIRECT as This server), shown-routes.ts (`shownRoutes`: a connection's `chains` as the pages show them, before any filter, count or drawing: a default route as DIRECT, an exit of one server said once, a server without a name by its address), server-names.ts (that address, by shoes' `client-<entry>-<n>`: `entryPositions` and `forms/entry-references.ts` `clientsOf` count as shoes does, and `clients-live.json` beside its spec is what real shoes answered; imported lazily). A page that shows exits goes through them
 └── views/                   DashboardView, ConnectionsView, ExitsView, RoutingView, LogsView, ConfigView, ListenersView, CertificatesView, GlobalView, SettingsView, LoginView, WelcomeView, UnlockView
 ```
 

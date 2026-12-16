@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Used by** on Exits, Routing and Certificates opens the form of what it names. It led only to the page before, or nowhere for a rule group.
 - **Exits and Routing open faster**: the forms load when you open one, so each page downloads less than 50 KB in place of 360.
 
+- **The dashboard and Connections name an exit as the Exits page does.** An exit of one server is said once, `proxy → hk`, where it was `proxy → hk → hk-1`. A server without a name goes by its address instead of `client-9-2`; direct mode, which has no config to read, keeps shoes' name. A connection's raw JSON keeps it too.
+- **Connections' Route column has two lines**, the way out over the rule that chose it, so neither is cut to a few letters on a tablet.
+- **A dashboard with no listener running** says so and leads to Listeners, where you add one.
+
 - **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
 
 ### Fixed

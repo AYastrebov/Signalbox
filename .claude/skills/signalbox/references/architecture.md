@@ -44,7 +44,7 @@ frontend/src/
 │   ├── useConnectionFilter.ts       URL-backed filter/sort/facets (?q=&inbound=&exit=&group=&rule=&net=&sort=&dir=)
 │   ├── useMediaQuery.ts             Reactive matchMedia (table vs cards, flow vs list)
 │   ├── useInbounds.ts               Listener names from /rules: reload on stream open / new generation, clear on server switch
-│   ├── useExitNames.ts              From /proxies, loaded the same way: Relay nodes (a group's chain members) and the names of listeners' default routes
+│   ├── useExitNames.ts              What the names in `chains` mean, loaded the same way: Relay nodes (a group's chain members), `shown` and `nameOf`
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useRecentLogs.ts             Hub: GET logs/recent before the live lines, without repeats; polled while the stream is away
@@ -127,6 +127,8 @@ frontend/src/
 │   ├── trafficStats.ts              peak / average / now over the traffic window
 │   ├── proxyLoad.ts                 live load per proxy, per group member, per rule (from /connections)
 │   ├── delay.ts                     delayState(): manual result or last sample → ok/timeout/failed/unprobed
+│   ├── shown-routes.ts              shownRoutes(): a connection's `chains` as the pages show them
+│   ├── server-names.ts              the address of a server shoes calls `client-<entry>-<n>` (lazy)
 │   ├── direct-routes.ts             a listener's default route (`client-<entry>-<n>`) read as DIRECT, and exitLabel(): DIRECT → This server
 │   ├── rule-criteria.ts             criteriaLabel(): shoes' rule expression in words
 │   ├── rule-origin.ts               the rule group a running rule comes from: the config's rules written out as shoes does, then compared

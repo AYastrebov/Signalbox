@@ -128,8 +128,10 @@ data arrives.
 when the stream opens or the generation changes and clears on a server
 switch), `relays` (from `useExitNames`, the same triggers: the Relay nodes of
 `/proxies`) and `loading`. The dashboard passes `connections` through
-`throughDirect` first, so every listener's default route is one DIRECT node,
-which `shortName` shows as This server. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
+`useExitNames`' `shown` first, so every listener's default route is one DIRECT
+node, which `shortName` shows as This server, an exit of one server is one node,
+and a server without a name goes by its address. With `noListeners` (shoes runs
+none and the hub has the Listeners page) the empty card links there. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
 `utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
 connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
 (≤768 px). Both take `{ graph, metric }`.
@@ -196,7 +198,8 @@ last snapshot (the drawer stays readable after it closes).
 - **ConnectionDrawer:** takes the `connection` as shown and the `raw` one, with the controller's own exit names, for the raw JSON. A native modal `<dialog>` styled as a side panel. `showModal()` traps focus, makes the page inert and handles Esc. A backdrop click also dismisses it, and focus returns to the row that opened it. Copy uses `lib/clipboard.ts` (`copyText`, which falls back to `execCommand` off HTTPS). If that fails, it selects the JSON for a manual copy.
 - **RouteBreadcrumbs:** `rule → group… → exit`, exit in accent, the rule in
   words (`criteriaLabel`) and DIRECT as This server (`exitLabel`). Pass `wrap`
-  to let it wrap instead of truncating.
+  to let it wrap instead of truncating, or `stacked` (the table) for the way out
+  over the rule.
 - **Pre-reload** connections (`shoesGeneration` below the newest seen in this
   stream session, from `useLatestGeneration`, so it never drops back) get a
   muted `↺` tag with a title and an `aria-label`.
