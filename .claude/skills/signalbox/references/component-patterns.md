@@ -7,8 +7,7 @@ Three tiers:
 1. **Common** (`components/common/`) — reusable primitives with generic props
    and no controller knowledge.
 2. **Feature** (`components/<feature>/`) — domain components grouped by area
-   (dashboard, settings, auth, sidebar; later connections, outbounds, rules,
-   logs).
+   (dashboard, connections, listeners, exits, routing, users, config, …).
 3. **Views** (`views/`) — route-level composition surfaces that wire `useApi`,
    stream hooks and stores to feature components.
 

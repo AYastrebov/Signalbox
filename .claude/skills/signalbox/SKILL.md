@@ -2,14 +2,14 @@
 name: signalbox
 description: >
   Development guide for Signalbox (formerly shoes-panel) — a Vue 3 + TypeScript web panel for the shoes
-  multi-protocol proxy, talking to its Clash-compatible controller (and later the
-  shoes-admin sidecar). Use this skill whenever working on the frontend/ directory:
+  multi-protocol proxy, talking to its Clash-compatible controller and to the
+  shoes-admin hub. Use this skill whenever working on the frontend/ directory:
   adding views, creating components, writing composables or streams, styling,
   routing, mock data, or modifying existing UI. Also trigger when the user mentions
   "panel", "dashboard", "web UI", "frontend", "controller", "Clash API", "shoes-admin",
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
-  outbounds, rules, logs, traffic charts, the config editor, the Listeners page,
+  users, logs, health lines, traffic charts, the config editor, the Listeners page,
   the Exits page, the Routing page (rule groups, DNS groups, Reload shoes), the Certificates page (certificate sources, ACME, PEMs, the identity picker), the Global page (limits, the selection cache), protocol forms (EntryForm, presets, Adopt, Edit as YAML, client
   groups, chains of exits), the form registry
   and schema walker, or the hub's /entries and /generate routes. Even casual mentions
@@ -212,13 +212,14 @@ In `src/router/index.ts`, add a lazy-loaded route:
 }
 ```
 
-With params, enable `props: true` so params become component props:
+With params, enable `props: true` so params become component props (no route
+has any today; this one is made up):
 
 ```ts
 {
-  path: '/outbounds/:name',
-  name: 'outbound-detail',
-  component: () => import('../views/OutboundDetailView.vue'),
+  path: '/things/:name',
+  name: 'thing-detail',
+  component: () => import('../views/ThingDetailView.vue'),
   props: true,  // route.params.name → defineProps<{ name: string }>()
 }
 ```
@@ -231,7 +232,7 @@ hides the sidebar for full-screen auth pages.
 
 In `SidebarNav.vue`, add to the `allNavItems` array with its icon's name (drawn in
 `NavIcon.vue`) and a `match` list of route names that should highlight it (include
-detail routes, e.g. `['outbounds', 'outbound-detail']`).
+detail routes, e.g. `['things', 'thing-detail']`).
 
 The hub's sidebar is ordered by job: Dashboard, Listeners and Users first, the live
 views under an Activity heading (`group: 'activity'`), and the pages that shape
@@ -247,7 +248,8 @@ icons, and More.
 
 ### 3. Create the view
 
-Views fetch data, wire composables and streams, and delegate rendering:
+Views fetch data, wire composables and streams, and delegate rendering. A made-up
+example (the panel's own rules are on the Routing page):
 
 ```vue
 <script setup lang="ts">

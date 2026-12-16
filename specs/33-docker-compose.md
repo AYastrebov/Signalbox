@@ -207,7 +207,7 @@ services:
 ## Stage 1 — A Compose file that holds up (no Rust)
 
 1. The files above, without Caddy. The README's section rewritten: install, settings, upgrade, backup, remove.
-2. **Publish images that exist:** release 0.4.3 (the owner's call), and settle [question 1](#open-questions).
+2. **Publish images that exist:** release 0.4.3 (the owner's call; it was built by hand, without images, so this is still open), and settle [question 1](#open-questions).
 3. `release.yml` attaches `compose.yaml`, with the image pinned to the release, `compose.bridge.yaml` and `env.example` (`tools/bake-compose.sh`).
 4. The image gets OCI labels. No SBOM: the binaries are static Rust, so it would list only Alpine's packages.
 5. `.dockerignore` gains `**/*.local`: Vite reads `.env.local`, so a local build bakes a developer's tokens into the image.

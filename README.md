@@ -97,7 +97,7 @@ The review says what changes and whose connections would drop, with the diff one
 
 ### Live connections, and why each went where it did
 
-Each connection shows its listener, the rule it matched, its group and its exit, with rates and age. Filter or pause the list, look closer at a connection, or close it.
+Each connection shows its listener, the rule it matched, its group and its exit, with rates and age. On a listener you share with users, it also says whose it is. Filter or pause the list, look closer at a connection, or close it.
 
 ![The Connections page: a table of open connections with their routes and rates](docs/images/connections.png)
 
@@ -108,7 +108,8 @@ Each connection shows its listener, the rule it matched, its group and its exit,
 ### Also in the panel
 
 - Exits through chains of servers, selectors and URL tests, with routing by rule groups, rule sets from files or URLs, and DNS groups.
-- Certificates from your own files or Let's Encrypt.
+- Certificates from your own files or Let's Encrypt, with the day each one ends and a warning on every page before it does.
+- When shoes stops, a line on every page says when and why. The log opens with what shoes wrote before you came.
 - A YAML editor with completion, for whatever the forms don't cover.
 - An HTTP API with read-only and admin tokens, and an [OpenAPI document](schema/hub-openapi.json).
 - An MCP server, so an AI agent can manage the hub without ever seeing a password or key.
@@ -141,6 +142,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 |---|:---:|:---:|
 | Dashboard, connections, exits (latency, switching), where each listener's traffic goes, logs | ✓ | ✓ |
 | Listeners, users, editing exits and rules, DNS, certificates, history | ✓ | – |
+| Warnings when shoes stops or a certificate is about to expire | ✓ | – |
 | API and MCP | ✓ | – |
 | Sign-in | ✓ | optional passphrase |
 | Several servers | [planned](ROADMAP.md#next) | ✓ |
@@ -148,7 +150,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 ## Project status
 
-Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary in CI, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far ([#114](https://github.com/AYastrebov/signalbox/issues/114)); AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)) and some of the others have connected in lab tests with other clients.
+Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far ([#114](https://github.com/AYastrebov/signalbox/issues/114)); AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)) and some of the others have connected in lab tests with other clients.
 
 Next are subscriptions (one link per user that keeps itself up to date), then one hub for several servers. See the [roadmap](ROADMAP.md).
 

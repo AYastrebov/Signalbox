@@ -30,7 +30,7 @@ One hub for several servers: agents that enroll with it, a server switcher and a
 
 ### Docker Compose · [33](specs/33-docker-compose.md)
 
-Stage 1 is in 0.4.3. Left: a hub that suits a container better, with a health status, and Caddy as an option, for a real certificate.
+Stage 1, the Compose files, is in the repository since 0.4.3, which was published without them and without images. The next release built by `release.yml` publishes both. Left: a hub that suits a container better, with a health status, and Caddy as an option, for a real certificate.
 
 ## Later
 
