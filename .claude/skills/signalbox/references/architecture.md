@@ -48,7 +48,7 @@ frontend/src/
 │   ├── useLatestGeneration.ts       Newest shoesGeneration seen this stream session (never drops back)
 │   ├── useLogTail.ts                useLogs(level) for a changing level: a fresh subscription per level, the old one released
 │   ├── useRecentLogs.ts             Hub: GET logs/recent before the live lines, without repeats; polled while the stream is away
-│   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup() via the 8-slot limiter
+│   ├── useProxies.ts                /proxies: 5 s polling while visible, optimistic select(), test()/testGroup()/testAll() via the 8-slot limiter
 │   ├── useHubEntries.ts             Hub /entries + /generate client: load, check, add/replace/remove/move, adopt, toYaml, generate, share, clients/prepareClient/renameClient
 │   ├── useEntryDraft.ts             load/save/clear an unsaved entry form (localStorage, best effort), keys `<page>:new` / `<page>:<id>`
 │   ├── useEntriesPage.ts            An entries page (Listeners, Exits, Routing, Certificates, Global): form, drafts, focus return (also after every review); review/apply/row actions/Adopt in useEntriesReview.ts
@@ -143,14 +143,10 @@ frontend/src/
 │   │   ├── ConnectionCards.vue      ≤600 px: one card per connection, virtualized
 │   │   ├── ConnectionDrawer.vue     Details, setup-note timeline, raw JSON, close
 │   │   └── RouteBreadcrumbs.vue     rule → group… → exit (shared with the route flow)
-│   ├── proxies/
-│   │   ├── GroupCard.vue            Selector picker / URL-test health / load balance; Test group
-│   │   ├── MemberRow.vue            member: pick button (selectors), protocol, delay, sparkline, share, Test
-│   │   ├── ExitCard.vue             exit: protocol, relay hops, delay, live load, Test
-│   │   └── DelayBadge.vue, DelaySparkline.vue, ProtocolBadge.vue
+│   ├── exits/                       (spec 37) exit-rows.ts joins the config's client groups with the controller's; ExitList, ExitRow, ExitMember, DelayBadge, DelaySparkline, AddExitDialog, ExitWarning, exit-info
 │   ├── rules/
 │   │   ├── RulesSection.vue         one listener's rules: #, criteria, target, live hits
-│   │   └── RuleTargetChip.vue       a group or exit with its kind, linked to /proxies#proxy-<name>; This server or Blocked
+│   │   └── RuleTargetChip.vue       a group or exit with its kind, linked to /exits#proxy-<name>; This server or Blocked
 │   ├── logs/
 │   │   ├── LogsToolbar.vue          level segments, search, Pause / Wrap / Clear
 │   │   ├── LogLevelLine.vue         What shoes writes, and the button that changes it (hub, feature `log-level`)
@@ -182,12 +178,11 @@ frontend/src/
 └── views/
     ├── DashboardView.vue            TrafficCard + RouteFlowCard + InstanceCard + TopDestinationsCard
     ├── ConnectionsView.vue          Live connection table
-    ├── ProxiesView.vue              Groups and exits; #proxy-<name> anchors
     ├── RulesView.vue                Rules per listener
     ├── LogsView.vue                 Live log tail: ?level=&q=, pause, clear, quiet-stream and process-level hints; opens with the hub's earlier lines
     ├── ConfigView.vue               Hub config (spec 26): running config, custom YAML editor, history
     ├── ListenersView.vue            Hub Listeners page (spec 27): list, form, review, Adopt, drafts
-    ├── ExitsView.vue                Hub Exits page (spec 27, stage 3): client groups, members, live picks, used by
+    ├── ExitsView.vue                Exits (spec 37): every way out, live and from the config; live only in direct mode; #proxy-<name> anchors
     ├── RoutingView.vue              Hub Routing page (spec 27, stage 4): rule groups, DNS groups, used by, Reload shoes
     ├── CertificatesView.vue         Hub Certificates page (spec 27, stage 4): certificate sources, PEMs, used by, Reload shoes
     ├── GlobalView.vue               Hub Global page (spec 27, stage 4): the limits form and the selection cache switch
@@ -303,7 +298,7 @@ Pipeline, in the order data flows:
 3. **Rules and validation** (`forms/rules.ts`, `forms/exit-rules.ts`, stage 4's `forms/routing-rules.ts`, `certificate-rules.ts` and `global-rules.ts`, `forms/validate.ts`): the cross-field checks of shoes 0.3.7, each cited and tested (exit-rules.ts: inline clients, groups, names against every source, cycles, unknown references and the chain hop rules; the stage 4 files: rule groups, rule-set files, DNS groups and fake IP, certificate sources, ACME and identities, limits and the cache, with `*Warnings` for what shoes only warns about), and ajv for types, enums and required. The ajv validators (one per `EntryKind` in `forms/entry-kinds.ts`: server, TUN and client group entries, and stage 4's rule group, DNS group, certificate source, PEM, `global_settings` and `cache_file_path` entries; `ENTRY_DEFS` maps each kind to its `$defs` name) are generated ahead of time (`npm run gen:validator`, `entry-validator.generated.js`) because the hub's CSP forbids ajv's runtime `new Function`; it's lazy, and `npm run check:bundle` guards the entry chunk and fails on any eval in the build.
 4. **`EntryForm`** (`components/forms/`): renders one server, TUN, client group, rule group, rule-set group, DNS group, certificate source or PEM entry (`kind`; a certificate source is **CertificateSourceForm** (Files or ACME, with **AcmeTerms**), a PEM **PemForm**; a TLS target's or `quic_settings`' identity is **IdentityChoice**; an exit's members are **MembersSection** cards, an inline client is a **ClientCard**; a rule group's rules are **RulesSection** cards, its rule-set files **RuleSourcesSection** cards; a DNS group's servers **DnsServersSection** cards and its fake IP **FakeIpSection**), keeps unknown keys in an "Other fields" YAML block (`forms/entry-yaml.ts`), exposes `submit()` (returns the problems; empty means go) and `fresh`. `ViewYaml` shows what will be written.
 5. **`ListenersView`** (+ `components/listeners/`): lists `GET entries` rows from the panel, the YAML editor and `main.yaml`; adds from `forms/presets.ts`, an empty protocol form or a TUN device (behind `forms-server-all`); a preset's entry and an existing listener open in the short form (`EntryForm`'s `quick` and `v-model:full`, `QuickFields`, `forms/quick.ts`, spec 35); saves through the config review dialog; Adopt previews with `forms/custom-items.ts`; the form, drafts, review and row actions come from `useEntriesPage({ page: 'listeners', … })`. With the hub's `share-links` feature a server row has Share (spec 29): `ShareDialog` (lazy, with `ShareQr` and the `qrcode-generator` encoder in its own chunk) asks `POST entries/{id}/share` for the links the hub builds, and shows each as a QR code and a masked, copyable link; the panel never assembles a link. With `users`, a row that can be shared has Share with users (`ListenerUsersDialog`; in the More menu where the list is narrow), applied at once. Sharing a listener with users is `composables/useListenerSharing.ts`, which `UsersView` uses too (spec 35): its **Shared listeners** line opens `ListenerUsersDialog` without leaving the page, and a user's row has one **Send access** button, which opens `ShareDialog` with the person's listeners as `choices`.
-6. **`ExitsView`** (+ `components/exits/`): lists every `client_group` row from all three sources with its members (`exit-info.ts` `memberLine`), the live pick from `useProxies()` and the entries that use it (`usedBy`, from every source); adds a one-server exit (`oneServerExit`, client named `<group>-1`) or a group of existing exits; warns with `ExitWarning` before deleting or disabling a group in use (the review dialog's `notes` slot) and on renaming one (the form pane, beside the hub check's refusal, and the review dialog when the check passes), since shoes refuses all three while other entries name the group (and when a selector's saved pick would drop); `useEntriesPage({ page: 'exits', kinds: ['client_group'], … })`.
+6. **`ExitsView`** (+ `components/exits/`, spec 37): every way out once, This server first, in hub and direct mode. `exit-rows.ts` `exitRows(rows, proxies)` joins the config's `client_group` rows with the controller's groups: a group by name, its members by position (shoes keeps their order; where the counts differ, the members are the controller's). Either source may be null. `looseServers` are the servers written into a rule. `useProxies()` has the latency, `select`, `test`, `testGroup` and `testAll`; the load comes from `utils/proxyLoad.ts`. Adds a one-server exit (`oneServerExit`, client named `<group>-1`) or a group of existing exits; warns with `ExitWarning` before deleting or disabling a group in use (the review dialog's `notes` slot) and on renaming one (the form pane, beside the hub check's refusal, and the review dialog when the check passes), since shoes refuses all three while other entries name the group (and when a selector's saved pick would drop). `useEntriesPage({ page: 'exits', kinds: ['client_group'], enabled, … })`: `enabled` is false in direct mode and without `forms-exits`, and then nothing asks the hub. `EntryForm` and `AddExitDialog` are `lazyForm`s (`lib/lazy-form.ts`), fetched ahead once the page is idle; `check:bundle` (`LATE_FORMS`) fails if the route imports them.
 7. **`RoutingView`** (+ `components/routing/`): lists every `rule_group`, `rule_source_group` (rule-set group, shoes 0.3.7) and `dns_group` row from all three sources in two sections (rule groups and rule-set groups share the first, one namespace in shoes), with the kind, `summary` and `usedBy(rows, kind, name)` from `routing-info.ts` (by shape: `rules`/`override_rules`, `{rule_source_group}` masks, `dns.servers`, DNS members, `bootstrap_url`); adds Rules (a `rule_group`), Rule-set files (a `rule_source_group`) or a DNS group (blank or a `DNS_PRESETS` preset); warns like the Exits page before deleting, disabling or renaming a group in use; a rule-set group row offers Reload shoes (`askReload`, `POST config/reload`, `ReviewDialog` `mode="reload"`); `useEntriesPage({ page: 'routing', kinds: ['rule_group', 'rule_source_group', 'dns_group'], … })`, drafts under `routing:`.
 8. **`CertificatesView`** (+ `components/certificates/`): lists every `certificate_source` and `pem` row from all three sources in two sections, with the kind (Files, ACME, PEM), `summary(row, dirs)` (paths, domains and challenge, a relative PEM path with where it resolves, a PEM's text only as what it holds) and `usedBy(rows, kind, name)` from `certificate-info.ts` (by shape: `certificate_source` on server entries; a PEM name in `cert`, `key` or `client_ca_certs` anywhere); adds a Files source, an ACME source (Let's Encrypt, HTTP-01 on `0.0.0.0:80`, `state_dir` `<dirs.data>/acme/<name>`) or a PEM; an ACME row links to `/logs?q=certificate%20source%20<name>`; a PEM file row offers Reload shoes; with the hub's `certificate-status`, each row has a **CertificateValidity** (`validity.ts`: until when, the last failed renewal, names and issuer) and a third section, **DirectCertificates**, lists those a listener names by path or holds as text (spec 36), read again whenever the entries or the health line change; warns like the Routing page; `useEntriesPage({ page: 'certificates', kinds: ['certificate_source', 'pem'], … })`, drafts under `certificates:`.
 9. **`GlobalView`** (+ `components/global/`): shoes' two singletons, one card each. Each shows the row from whichever source holds it (`renderOrder`; rows are `kind` `global_settings` (a `global_limits` entry too) or `cache_file`, unnamed, labelled by their noun and passed as `named: true`, so Adopt never renames one and opens no form after): a panel row opens the limits form or is the cache switch, a YAML editor row offers Adopt and the card offers no form of its own, a `main.yaml` row is read-only; with none anywhere the card offers Set limits. The page writes `global_settings`: an old `global_limits` entry opens under the current name, and a save, toggle or Adopt writes `global_settings` (`withCurrentKeys`). The limits are `EntryForm` `kind: 'global_settings'` (**LimitsForm**, a **LimitField** per key: counts, seconds, or a size in KiB or MiB written in bytes; an empty field writes no key; defaults as placeholders; summaries from `global-info.ts`). The cache is **CacheSwitch**: off is no entry (a delete), on adds `{cache_file_path: <dirs.data>/selections.json}`, a file of the operator's own is kept and changed under More options (`cacheFileRules`), and each change goes straight to the review dialog as a restart (the hub check's impact, or a restart when there's nothing to check, as for a delete); `useEntriesPage({ page: 'global', kinds: ['global_settings', 'cache_file'], … })`, drafts under `global:`.
@@ -332,7 +327,7 @@ Entry kinds (shoes 0.3.7): `server`, `tun`, `client_group`, `rule_source_group`,
 
 `lib/hub-apply.ts` turns the apply responses into `ApplyResponse`. A 412 keeps the form open with the operator's values and refreshes the list (`useHubEntries` queues its writes).
 
-**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): serves `/status` with `forms-listeners`, `forms-adopt`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-certificates` and `forms-global` and `dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' }`, every route above (`config/reload` too) with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality and WireGuard public keys; `acme-terms` answers a fixed Let's Encrypt terms URL for any https URL and a 502 for `https://unreachable.example`, and for `https://bad-terms.example` the hub's refusal of terms that aren't an https URL). `mock/certificates.ts` answers `/certificates` and `/status`' count: a word in a source's name or a listener's path (`soon`, `expired`, `not-yet`, `waiting`, `missing`, `unreadable`, `invalid`, `failing`) sets its state. `settings/log-level` changes what the mock controller's `/logs` and `/configs` go by. `logs/recent` has a start and a few minutes of lines; `# mock: shoes-restarted` and `# mock: shoes-killed` give `/status` a last stop (a panic; signal 9, three times). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
+**Mock hub** (`mock/hub.ts`, `VITE_MOCK_HUB=true`): starts with `mock/demo.ts`' entries (empty under Vitest), and the mock controller's listeners, groups, servers and rules are made from what it applied (`mock/config.ts` `mockSetup`). It serves `/status` with `forms-listeners`, `forms-adopt`, `forms-server-all`, `forms-exits`, `forms-routing`, `forms-certificates` and `forms-global` and `dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' }`, every route above (`config/reload` too) with the hub's status codes, name-clash and field checks and the apply failure modes (`# mock:` lines), and the generators (Reality, ML-DSA-65, Shadowsocks 2022, UUID, VLESS encryption, WireGuard, short id, Reality and WireGuard public keys; `acme-terms` answers a fixed Let's Encrypt terms URL for any https URL and a 502 for `https://unreachable.example`, and for `https://bad-terms.example` the hub's refusal of terms that aren't an https URL). `mock/certificates.ts` answers `/certificates` and `/status`' count: a word in a source's name or a listener's path (`soon`, `expired`, `not-yet`, `waiting`, `missing`, `unreadable`, `invalid`, `failing`) sets its state. `settings/log-level` changes what the mock controller's `/logs` and `/configs` go by. `logs/recent` has a start and a few minutes of lines; `# mock: shoes-restarted` and `# mock: shoes-killed` give `/status` a last stop (a panic; signal 9, three times). Adopt cuts the custom text with `forms/custom-items.ts`. Tests: `mock/__tests__/hub-entries.spec.ts`.
 
 ## Type System
 
@@ -441,12 +436,12 @@ as `data-theme` on `<html>` and follows `prefers-color-scheme` in `auto`.
 |---|---|---|---|
 | `/` | dashboard | DashboardView | — |
 | `/connections` | connections | ConnectionsView | — (filters in the query) |
-| `/proxies` | proxies | ProxiesView | — (`#proxy-<name>` scrolls to a card) |
+| `/proxies` | — | redirects to `/exits`, keeping the hash | — |
 | `/rules` | rules | RulesView | — |
 | `/logs` | logs | LogsView | — (`?level=&q=`) |
 | `/config` | config | ConfigView | hub only, `feature: config-apply` |
 | `/listeners` | listeners | ListenersView | hub only, `feature: forms-listeners`; lazy, carries ajv |
-| `/exits` | exits | ExitsView | hub only, `feature: forms-exits`; lazy, carries ajv |
+| `/exits` | exits | ExitsView | — (`#proxy-<name>` scrolls to a row, `?edit=<id>` opens a form); the forms load when one opens |
 | `/routing` | routing | RoutingView | hub only, `feature: forms-routing`; lazy, carries ajv and the `routing` area |
 | `/certificates` | certificates | CertificatesView | hub only, `feature: forms-certificates`; lazy, carries ajv and the `certificates` area |
 | `/global` | global | GlobalView | hub only, `feature: forms-global`; lazy, carries ajv and the `global` area |
@@ -468,8 +463,8 @@ const allNavItems: readonly NavItem[] = [
   { to: { name: 'listeners' }, label: 'nav.listeners', icon: 'listeners', match: ['listeners'], feature: 'forms-listeners' },
   { to: { name: 'users' }, label: 'nav.users', icon: 'users', match: ['users'], feature: 'users' },
   { to: { name: 'connections' }, label: 'nav.connections', icon: 'connections', match: ['connections'], group: 'activity' },
-  // … proxies, rules, logs (group: 'activity')
-  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], feature: 'forms-exits', group: 'advanced' },
+  { to: { name: 'exits' }, label: 'nav.exits', icon: 'exits', match: ['exits'], group: 'activity' },
+  // … rules, logs (group: 'activity')
   // … routing, certificates, global, config (group: 'advanced', each with its feature)
   { to: { name: 'settings' }, label: 'nav.settings', icon: 'settings', match: ['settings'], more: true },
 ]
@@ -481,8 +476,8 @@ the hub's `/status` lists it (hub mode only).
 
 In hub mode the list is ordered by job: Dashboard, Listeners and Users, then
 two groups. On the desk a `group` is a headed run in the sidebar (a labelled
-`role="group"`): `activity` (Connections, Proxies, Rules, Logs) under a plain
-heading, and `advanced` (Exits, Routing, Certificates, Global, Config) under a
+`role="group"`): `activity` (Connections, Exits, Rules, Logs) under a plain
+heading, and `advanced` (Routing, Certificates, Global, Config) under a
 heading that is a switch (`aria-expanded`). Advanced starts closed, opens when
 one of its pages is open, and remembers being opened
 (`shoes-panel:nav-advanced` in localStorage). Direct mode drops the groups and

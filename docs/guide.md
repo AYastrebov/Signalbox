@@ -10,10 +10,9 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 | **Listeners** | What shoes listens on. See [below](#listeners) |
 | **Users** | People with access of their own. See [below](#users) |
 | **Connections** | Every open connection with its route, rates and age. A route reads from the rule that matched to where the traffic leaves: **Everything → This server** is a listener with no rules of its own. On a listener shared with users, the person's name stands before the address they come from, and **User** shows one person's connections. Filter, sort (both stay in the URL), pause, open one for its details, close one or all |
-| **Proxies** | Where traffic leaves the server. **This server** gathers every listener whose traffic goes straight out; below it are the exits you added on the Exits page. Switch a selector, see which member a URL test picked, test latency per member or group, and see each exit's live traffic. With no exits there is nothing to configure here: add one on the Exits page first |
+| **Exits** | Every way traffic leaves the server, with how long each takes to answer and what goes through it now. See [below](#exits) |
 | **Rules** | Each listener's rules in the order they match, in words, with live hits. **This server** means traffic leaves straight from it |
 | **Logs** | shoes' log as it comes, after up to 1,000 lines from before you opened the page, with a level, search and pause. A line marks where shoes started. An address in a line opens its connections. shoes writes errors only until you press **Write info too**; no connection drops |
-| **Exits** | The servers shoes connects out through: client groups, and chains of several |
 | **Routing** | Rule groups, rule-set files and downloads, DNS groups (with presets), and **Reload shoes**, which reads replaced files again |
 | **Certificates** | Files on the server, ACME (Let's Encrypt) and PEMs, with the listeners that use each |
 | **Global** | Limits for the whole process, and whether selector choices survive a restart |
@@ -54,6 +53,18 @@ The dialog asks where the listener's traffic goes only when there's a rule group
 **WireGuard and AmneziaWG** listeners have **Clients** instead: add a device by name, and the hub makes its keys and shows its config as a QR code or a `.conf` file. The **AmneziaWG** switch generates the values that hide the tunnel from networks that block WireGuard. **Addresses clients can't reach** keeps clients off the server's localhost and private networks.
 
 Saving goes through the same review, check and apply as the Config page. Here the review says the change in words first (what a new listener is and where it listens, or which settings changed) and what applying does to open connections; **Show changes** has the diff and a message for History. When a new listener is applied, the line under the page title says it's running and offers **Show link and QR code…** and **Share with users…** (**Configs and QR codes** for WireGuard and AmneziaWG). **Adopt** turns a listener you wrote in the YAML editor into a form-managed one (the comments directly above it and inside it are dropped), and **Edit as YAML** moves it back. Fields a form doesn't know stay in its "Other fields" box. An unsaved form is kept in your browser for 24 hours, passwords and keys included; signing out clears it.
+
+## Exits
+
+An exit is a way out of this server. **This server** comes first: traffic that leaves straight from its own address, with the listeners that send it there. Then every exit you added, in the config's order:
+
+- **One server** is one line: its protocol and address, its latency, and the traffic through it now.
+- **A group** has its members under it. A **round robin** gives each a turn, a **URL test** uses the fastest one that answers, and in a **selector** you pick one by pressing its name. A switch changes new connections only. The row says whether the choice is kept when shoes restarts, which is set on the Global page.
+- **A chain** is a member that goes through several servers in turn.
+
+**Test** measures one exit or one member, and **Test all** everything on the page. **Used by** lists what sends traffic there; press a name to open its form. An exit that nothing names says **Not used**. Deleting or disabling one in use warns first, since shoes refuses a config that names a missing exit.
+
+At the end are the servers written into a listener's own rules, which belong to no exit. To change one, open the entry that uses it.
 
 ## Users
 

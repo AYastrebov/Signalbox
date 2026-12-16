@@ -24,13 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET status` gives a **read-only token** `null` for shoes' `last_error`. shoes quotes values from the configuration in its messages, so one could hold a mistyped password. Admin tokens and the panel still get it.
 - **Config** has three tabs. **Running config** shows what shoes runs: `panel.shoes.yaml`, with its passwords and keys hidden until **Show secrets**, and `main.yaml`, beside a list of what the file holds by the page that manages it. **Custom YAML** is the editor, which now says where everything else is when it's empty. **History** is the third. The page opens on the editor only when there's custom YAML or a draft.
 
-- **Proxies** opens its exits with a **This server** card: every listener whose traffic leaves straight from the server, with their combined traffic and a latency test. A listener without rules of its own no longer shows up as an exit named `client-<n>-1`: that is shoes' name for its default route, the same as DIRECT, and it now sits with DIRECT and REJECT under **Show built-in exits**, saying whose it is. With no exits, the page says what an exit is and links to the Exits page.
+- **Proxies is now part of Exits**, in direct mode too. One page lists every way out once: what it is, its latency, the traffic through it now, what uses it, and the buttons to test, switch and edit it. An exit of one server is one line, where it was a group and a server on one page and an entry on another. A member without a name shows its protocol and address instead of `client-5-2`. **This server** is first, with the listeners whose traffic leaves straight from it; those no longer show up as exits named `client-<n>-1`. **Show built-in exits** is gone: it had nothing more to show. Exits stands under Activity, and old links to `/proxies` lead there.
+- **Test all** on Exits measures every server, chain and group at once. Something never tested says so, and an exit that nothing uses says **Not used**.
+- **Used by** on Exits, Routing and Certificates opens the form of what it names. It led only to the page before, or nowhere for a rule group.
+- **Exits opens faster**: the forms load when you open one, so the page downloads 45 KB in place of 362.
 
 - **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
 
 ### Fixed
+- **A listener without a name** could show another one's connections, or none. shoes numbers such listeners after sorting the config, and the panel counted them in the order written.
+- **An exit that only the default DNS or a rule-set download uses** had no Used by, and deleting it gave no warning before shoes refused.
 - **Save with nothing changed** opened a review with nothing in it and offered to apply it. Every page with forms now closes the form and says there was nothing to save.
-- **Dashboard, Connections and Rules** still showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server** too, with one entry in the Exit filter, and the This server card on Proxies opens those connections. A connection's raw JSON keeps shoes' name.
+- **Dashboard, Connections and Rules** still showed a listener's default route as an exit named `client-<n>-1`, one for each listener. They now say **This server** too, with one entry in the Exit filter, and This server on Exits opens those connections. A connection's raw JSON keeps shoes' name.
 - The Connections table cut off listeners' names, totals and, in Russian, ages. The name is now above its protocol, and download above upload.
 - History's **Changes** (formerly **View**) and **Compare with live** showed only the custom YAML, so a change made on the Listeners or another page looked empty. They now diff the whole `panel.shoes.yaml`, secrets hidden, and Changes compares with the revision before.
 
