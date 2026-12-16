@@ -44,7 +44,6 @@ function made(kind: Certificate['kind'], word: string, names: string[], now: num
       ? { at: now - 1200, reason: acme ? 'CA rejected request: rateLimited (status Some(429))' : 'invalid or mismatched certificate/private key' }
       : null,
     retry_at: acme && failing ? now + 3600 : null,
-    blocks: !acme,
     listeners: [],
   }
 }
@@ -85,15 +84,25 @@ export function mockCertificates(rows: EntryRow[], now = Math.floor(Date.now() /
   return out
 }
 
+/**
+ * The certificates in `after` outside their dates that the change from `before` is about
+ * (certificates.rs `out_of_date`): it adds or changes their entry, or a listener that uses them.
+ */
+export function mockOutOfDate(before: EntryRow[], after: EntryRow[]): Certificate[] {
+  const was = new Set(before.filter((r) => r.enabled !== false).map((r) => JSON.stringify(r.entry)))
+  const isNew = (e: { source: EntryRow['source']; index: number } | null) => !!e && after.some((r) => r.source === e.source && r.index === e.index && !was.has(JSON.stringify(r.entry)))
+  return mockCertificates(after).filter((c) => (c.state === 'expired' || c.state === 'not_yet') && [c.entry, ...c.listeners].some(isNew))
+}
+
 export function mockCertificateSummary(list: Certificate[]): CertificateSummary {
   const bad = list.filter((c) => c.state === 'expired' || c.state === 'soon')
-  const rank = (c: Certificate) => (c.state === 'soon' ? 2 : c.blocks ? 0 : 1)
+  const rank = (c: Certificate) => (c.state === 'soon' ? 1 : 0)
   const worst = bad.sort((a, b) => rank(a) - rank(b) || (a.not_after ?? 0) - (b.not_after ?? 0))[0]
   return {
     expired: bad.filter((c) => c.state === 'expired').length,
     soon: bad.filter((c) => c.state === 'soon').length,
     worst: worst
-      ? { name: worst.names[0] ?? worst.entry?.name ?? worst.path, kind: worst.kind, state: worst.state, not_after: worst.not_after, blocks: worst.blocks, reason: worst.failure?.reason ?? null }
+      ? { name: worst.names[0] ?? worst.entry?.name ?? worst.path, kind: worst.kind, state: worst.state, not_after: worst.not_after, reason: worst.failure?.reason ?? null }
       : null,
   }
 }

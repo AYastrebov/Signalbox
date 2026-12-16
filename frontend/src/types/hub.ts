@@ -29,6 +29,10 @@ export type Certificate = Hub.Certificate
 export type CertificateList = Hub.CertificateList
 export type CertificateSummary = Hub.CertificateSummary
 
+/** How much shoes logs (spec 36). */
+export type LogLevel = Hub.LogLevel
+export type LogLevelSetting = Hub.LogLevelSetting
+
 /** A form-managed row (sidecar/src/panel_config/managed.rs). */
 export type ManagedEntry = Omit<Hub.ManagedEntry, 'entry'> & { entry: Record<string, unknown> }
 

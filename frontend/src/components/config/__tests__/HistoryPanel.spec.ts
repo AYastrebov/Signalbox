@@ -47,7 +47,7 @@ beforeEach(() => {
     rendered_yaml: `rev: ${id}\n`,
     managed: [],
   }))
-  api.check.mockReset().mockResolvedValue({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] } } satisfies CheckResult)
+  api.check.mockReset().mockResolvedValue({ ok: true, problems: [], impact: { kind: 'reload', dropped: [] }, certificates: [] } satisfies CheckResult)
   api.restore.mockReset().mockResolvedValue({ status: 200, result: { outcome: 'applied', revision: summary(31), problems: [], shoes_message: null } } satisfies ApplyResponse)
 })
 
@@ -268,7 +268,7 @@ describe('HistoryPanel', () => {
     expect(api.check).toHaveBeenCalledWith('rev: 28\n')
     expect(w.find('.live-region').text()).toBe('Checking…')
     expect(w.find('[data-test="confirm"]').attributes('disabled')).toBeDefined()
-    answer({ ok: true, problems: [], impact: { kind: 'restart', dropped: [] } })
+    answer({ ok: true, problems: [], impact: { kind: 'restart', dropped: [] }, certificates: [] })
     await flushPromises()
     expect(w.find('[data-test="impact"]').text()).toBe('This change needs a full restart of shoes; every connection drops.')
     expect(w.find('[data-test="confirm"]').attributes('disabled')).toBeUndefined()

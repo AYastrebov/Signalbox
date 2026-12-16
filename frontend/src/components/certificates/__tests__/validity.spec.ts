@@ -18,7 +18,6 @@ const certificate = (over: Partial<Certificate> = {}): Certificate => ({
   renews_at: null,
   failure: null,
   retry_at: null,
-  blocks: true,
   listeners: [],
   ...over,
 })

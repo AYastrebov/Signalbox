@@ -15,7 +15,7 @@ import { CheckInterruptedError, useReviewDialog } from '../composables/useReview
 import { clearDraft, loadDraft, saveDraft } from '../lib/config-draft'
 import { activeControl, focusBack } from '../lib/focus-return'
 import { fileDrifted } from '../lib/hub-health'
-import type { CheckResult, Impact, Problem } from '../types/hub'
+import type { Certificate, CheckResult, Impact, Problem } from '../types/hub'
 import { useSessionStore } from '../stores/session'
 
 const CHECK_DELAY_MS = 800
@@ -196,6 +196,7 @@ const manageLinks = computed(() => {
 })
 const candidate = shallowRef('')
 const impact = shallowRef<Impact | null>(null)
+const outOfDate = shallowRef<Certificate[]>([])
 const starting = shallowRef(false)
 type HistoryHandle = { refresh(): Promise<void> }
 let historyPanel = null as HistoryHandle | null
@@ -251,6 +252,7 @@ async function startApply() {
     }
     candidate.value = text.value
     impact.value = result.impact
+    outOfDate.value = result.certificates
     dialog.show()
   } finally {
     starting.value = false
@@ -643,6 +645,7 @@ onBeforeUnmount(() => {
         :base="view.custom_yaml"
         :next="candidate"
         :impact="impact"
+        :certificates="outOfDate"
         mode="apply"
         :phase="dialog.phase.value"
         :outcome="dialog.outcome.value"

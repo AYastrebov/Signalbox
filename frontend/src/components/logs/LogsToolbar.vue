@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { LOG_LEVELS, type StreamLevel } from '../../utils/logs'
+import type { StreamLevel } from '../../utils/logs'
 
 const { t } = useI18n()
 
 defineProps<{
+  /** The levels to offer. */
+  levels: readonly StreamLevel[]
   level: StreamLevel
   q: string
   paused: boolean
@@ -34,7 +36,7 @@ function onSearchKey(e: KeyboardEvent) {
   <div class="toolbar">
     <div class="levels" role="group" :aria-label="t('logs.toolbar.levels')">
       <button
-        v-for="l in LOG_LEVELS"
+        v-for="l in levels"
         :key="l"
         type="button"
         class="level-btn"

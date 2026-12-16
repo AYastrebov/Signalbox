@@ -29,10 +29,10 @@ import { cacheSummary, limitsSummary } from '../components/global/global-info'
 import GlobalRow, { type GlobalItem } from '../components/global/GlobalRow.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { entriesByName, renderOrder, rowKey } from '../components/listeners/listener-info'
-import { useEntriesPage, type EntryAction } from '../composables/useEntriesPage'
+import { useEntriesPage, type EntryAction, type Found } from '../composables/useEntriesPage'
 import { useMediaQuery } from '../composables/useMediaQuery'
 import { useSessionStore } from '../stores/session'
-import type { EntryRow, Impact, ManagedEntry } from '../types/hub'
+import type { EntryRow, ManagedEntry } from '../types/hub'
 
 type Obj = Record<string, unknown>
 
@@ -123,7 +123,7 @@ function addLimits() {
 
 // ── The cache switch ──
 /** Every change to `cache_file_path`, off included, restarts shoes (the hub's impact.rs). */
-const RESTART: Impact = { kind: 'restart', dropped: [] }
+const RESTART: Found = { impact: { kind: 'restart', dropped: [] }, certificates: [] }
 const cacheRefused = shallowRef<string[]>([])
 const cacheStarting = shallowRef(false)
 const cacheBusy = computed(() => busy.value || cacheStarting.value || !loaded.value)
@@ -145,7 +145,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
   }
   const entry: Obj = { cache_file_path: path }
   // The hub's check first: a clash or a refusal shows on the card, and its impact in the review.
-  let found: Impact = RESTART
+  let found = RESTART
   cacheStarting.value = true
   try {
     const result = await entries.check(entry, r?.id)
@@ -153,7 +153,7 @@ async function cacheChange(change: 'on' | 'off' | 'path', path = '') {
       cacheRefused.value = result.problems.map((p) => p.message)
       return
     }
-    found = result.impact ?? RESTART
+    if (result.impact) found = result
   } catch {
     // No answer: the hub checks again when it applies, and a cache change is a restart.
   } finally {

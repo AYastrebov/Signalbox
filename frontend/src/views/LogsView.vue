@@ -6,10 +6,12 @@ import type { LogEntry, LogLevel } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useLogTail } from '../composables/useLogTail'
 import { useNow } from '../composables/useNow'
+import { useSessionStore } from '../stores/session'
 import { LOG_HISTORY } from '../composables/streams'
-import { QUIET_AFTER_MS, belowProcessLevel, isClientClose, isLogLevel, matchesLog, rustLogLevel, type StreamLevel } from '../utils/logs'
+import { QUIET_AFTER_MS, belowProcessLevel, isClientClose, isLogLevel, matchesLog, rustLogLevel, LOG_LEVELS, RELEASED_LEVELS, type StreamLevel } from '../utils/logs'
 import { getAppMode } from '../lib/app-mode'
 import LogsToolbar from '../components/logs/LogsToolbar.vue'
+import LogLevelLine from '../components/logs/LogLevelLine.vue'
 import LogList from '../components/logs/LogList.vue'
 
 const { t } = useI18n()
@@ -17,12 +19,17 @@ const route = useRoute()
 const router = useRouter()
 const { fetchConfigs } = useApi()
 const hub = getAppMode() === 'hub'
+/** This hub can change what shoes writes (spec 36), so the page has no need of `RUST_LOG`. */
+const session = useSessionStore()
+const switchable = computed(() => hub && session.features.includes('log-level'))
+// The hub runs a released shoes, which has no messages of the others.
+const levels = computed(() => (switchable.value ? RELEASED_LEVELS : LOG_LEVELS))
 
 // Level and search live in the URL, so a filtered tail can be linked to.
 const first = (v: unknown) => (Array.isArray(v) ? v[0] : v)
 const level = computed<StreamLevel>(() => {
   const l = first(route.query.level)
-  return isLogLevel(l) ? l : 'info'
+  return isLogLevel(l) && levels.value.includes(l) ? l : 'info'
 })
 const q = computed(() => {
   const v = first(route.query.q)
@@ -101,7 +108,7 @@ const processLevel = shallowRef<LogLevel | null>(null)
 watch(
   status,
   async (s) => {
-    if (s !== 'open') return
+    if (s !== 'open' || switchable.value) return
     try {
       processLevel.value = (await fetchConfigs())['log-level']
     } catch {
@@ -132,6 +139,7 @@ const statusText = computed(() => {
     <div v-if="status === 'error' && error" class="error-banner">{{ error }}</div>
 
     <LogsToolbar
+      :levels="levels"
       :level="level"
       :q="q"
       :paused="paused"
@@ -147,7 +155,8 @@ const statusText = computed(() => {
       @clear="clear"
     />
 
-    <p v-if="filteredByProcess" class="note">
+    <LogLevelLine v-if="switchable" :live="status === 'open'" />
+    <p v-else-if="filteredByProcess" class="note">
       <i18n-t keypath="logs.processNote" scope="global">
         <template #current><code>{{ defaultLevelText }}</code></template>
         <template #level>{{ level }}</template>
@@ -178,12 +187,12 @@ const statusText = computed(() => {
           </i18n-t>
           <template v-else>{{ t('logs.quiet.body') }}</template>
           {{ ' ' }}
-          <i18n-t v-if="hub" keypath="logs.quiet.fixHub" scope="global">
+          <i18n-t v-if="hub && !switchable" keypath="logs.quiet.fixHub" scope="global">
             <template #env><code>RUST_LOG=info</code></template>
             <template #systemctl><code>systemctl edit shoes-admin</code></template>
             <template #compose><code>environment:</code></template>
           </i18n-t>
-          <i18n-t v-else keypath="logs.quiet.fixDirect" scope="global">
+          <i18n-t v-else-if="!hub" keypath="logs.quiet.fixDirect" scope="global">
             <template #env><code>RUST_LOG=info</code></template>
           </i18n-t>
         </template>
