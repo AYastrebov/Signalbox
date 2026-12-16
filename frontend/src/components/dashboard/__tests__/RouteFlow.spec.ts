@@ -111,7 +111,14 @@ describe('RouteFlow in Russian', () => {
 describe('RouteFlowCard', () => {
   it('exposes the metric switch as toggle buttons', async () => {
     const { default: RouteFlowCard } = await import('../RouteFlowCard.vue')
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
+    // The card shows the diagram or the list by the window's width, and the list links to Connections.
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { render: () => null } },
+        { path: '/connections', name: 'connections', component: { render: () => null } },
+      ],
+    })
     const w = mount(RouteFlowCard, {
       props: { connections: [], rates: new Map(), inbounds: ['a'], loading: false },
       global: { plugins: [router] },
