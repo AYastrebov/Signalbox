@@ -25,7 +25,7 @@ import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import EntryForm from '../components/forms/EntryForm.vue'
 import CacheSwitch from '../components/global/CacheSwitch.vue'
-import { cacheSummary, limitsSummary } from '../components/global/global-info'
+import { cacheSummary, limitLines } from '../components/global/global-info'
 import GlobalRow, { type GlobalItem } from '../components/global/GlobalRow.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
 import { entriesByName, renderOrder, rowKey } from '../components/listeners/listener-info'
@@ -95,7 +95,8 @@ const itemOf = (r: EntryRow): GlobalItem => ({
   label: nounOf(r.kind),
   // Singletons have nothing to name: Adopt never renames one, and no form opens after it.
   named: true,
-  summary: r.kind === 'cache_file' ? cacheSummary(r.entry, session.dirs) : limitsSummary(r.entry),
+  summary: r.kind === 'cache_file' ? cacheSummary(r.entry, session.dirs) : t('global.limits.defaults'),
+  lines: r.kind === 'cache_file' ? [] : limitLines(r.entry),
   editable: r.kind === 'global_settings',
 })
 const limitItems = computed(() => ordered.value.filter((r) => r.kind === 'global_settings').map(itemOf))

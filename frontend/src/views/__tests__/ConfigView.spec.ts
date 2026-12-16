@@ -363,6 +363,8 @@ describe('ConfigView', () => {
         managed: [
           { id: 2, enabled: true, note: '', entry: { name: 'ss', address: '0.0.0.0:8388', protocol: { type: 'shadowsocks', password: 'hunter22' } } },
           { id: 3, enabled: false, note: '', entry: { name: 'old', address: '0.0.0.0:1080', protocol: { type: 'socks' } } },
+          { id: 4, enabled: true, note: '', entry: { global_settings: { max_connections: 100 } } },
+          { id: 5, enabled: true, note: '', entry: { cache_file_path: 'selections.json' } },
         ],
         rendered_yaml: '# managed: 2\n- name: ss\n  address: 0.0.0.0:8388\n  protocol:\n    type: shadowsocks\n    password: hunter22\n',
       }
@@ -379,6 +381,10 @@ describe('ConfigView', () => {
     expect(listeners).toContain('ss')
     expect(listeners).toContain('old')
     expect(listeners).toContain('off, not written')
+    // The Global page's two have no name of their own.
+    const unnamed = w.get('[data-test="running-group-global"]').text()
+    expect(unnamed).toContain('Limits')
+    expect(unnamed).toContain('Selection cache')
     expect(w.get('[data-test="running-group-custom"]').text()).toContain('None')
     await w.get('[data-test="running-edit-custom"]').trigger('click')
     expect(w.find('[role="tab"][aria-selected="true"]').text()).toBe('Custom YAML')
@@ -447,6 +453,17 @@ describe('ConfigView review and apply', () => {
     expect(w.find('[data-test="apply"]').attributes('disabled')).toBeUndefined()
   })
 
+  it('keeps Apply and the check with the editor: the other tabs have neither', async () => {
+    const w = await mountView()
+    await edit(w)
+    const panelOf = (test: string) => w.get(`[data-test="${test}"]`).element.closest('[role="tabpanel"]')?.getAttribute('aria-labelledby')
+    expect(panelOf('apply')).toBe('config-tab-custom')
+    expect(panelOf('draft-badge')).toBe('config-tab-custom')
+    expect(w.findAll('.strip button')).toHaveLength(0)
+    // What runs now stays in view above every tab.
+    expect(w.get('.strip').element.closest('[role="tabpanel"]')).toBeNull()
+  })
+
   it('shows why Apply is off as text, linked with aria-describedby', async () => {
     const w = await mountView()
     const reason = w.find('[data-test="apply-reason"]')
@@ -457,11 +474,20 @@ describe('ConfigView review and apply', () => {
     expect(w.find('[data-test="apply"]').attributes('aria-describedby')).toBeUndefined()
   })
 
-  it('disables Apply while the editor is read-only', async () => {
+  it('has no Apply on a phone, where the editor is read-only and says why', async () => {
     stubWidth(375)
     const w = await mountView()
-    expect(w.find('[data-test="apply"]').attributes('disabled')).toBeDefined()
-    expect(w.find('[data-test="apply"]').element.parentElement!.getAttribute('title')).toBe('Use a larger screen to apply.')
+    expect(w.find('[data-test="apply"]').exists()).toBe(false)
+    expect(w.find('[data-test="phone-note"]').exists()).toBe(true)
+  })
+
+  it('marks a draft on the Custom YAML tab only from the other tabs', async () => {
+    const w = await mountView()
+    await edit(w)
+    const tab = w.get('[data-test="tab-custom"]')
+    expect(tab.text()).not.toContain('Draft')
+    await w.get('[data-test="tab-history"]').trigger('click')
+    expect(tab.text()).toContain('Draft')
   })
 
   it('passes on drift that /status reports while the page is open', async () => {

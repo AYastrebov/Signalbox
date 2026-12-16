@@ -27,7 +27,7 @@ describe('the sidebar', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings', 'login']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -239,5 +239,16 @@ describe('the sidebar', () => {
       expect((await mountNav('direct', ALL)).get('#nav-menu-more').findAll('a').map((a) => a.text())).toEqual(['Settings'])
       expect((await mountNav('hub', ['config-apply'])).get('#nav-menu-more').findAll('a').map((a) => a.text())).toEqual(['Settings', 'Config'])
     })
+  })
+
+  it('signs out of the hub and goes to sign-in, also when the hub did not confirm it', async () => {
+    for (const confirmed of [true, false]) {
+      const w = await mountNav('hub', ALL)
+      const { useSessionStore } = await import('../../../stores/session')
+      const logout = vi.spyOn(useSessionStore(), 'logout').mockResolvedValue(confirmed)
+      await w.get('.lock-btn').trigger('click')
+      expect(logout).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(w.vm.$router.currentRoute.value.name).toBe('login'))
+    }
   })
 })

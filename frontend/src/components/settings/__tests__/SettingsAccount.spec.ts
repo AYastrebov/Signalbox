@@ -3,8 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ApiRequestError } from '../../../lib/api-error'
 
-const push = vi.fn()
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('../../../lib/runtime-config', () => ({ getRuntimeConfig: () => ({ mode: 'hub' }) }))
 // The app router, as used by lib/session-expiry's confirmSignedOut().
 const appPush = vi.fn()
@@ -22,11 +20,10 @@ function setup() {
   setActivePinia(createPinia())
   const session = useSessionStore()
   session.username = 'admin'
-  const logout = vi.spyOn(session, 'logout').mockResolvedValue(true)
   const changePassword = vi.spyOn(session, 'changePassword').mockResolvedValue()
   const refresh = vi.spyOn(session, 'refresh').mockResolvedValue(true)
   const wrapper = mount(SettingsAccount)
-  return { wrapper, logout, changePassword, refresh }
+  return { wrapper, changePassword, refresh }
 }
 
 async function fill(wrapper: ReturnType<typeof setup>['wrapper'], cur: string, next: string, confirm: string) {
@@ -39,26 +36,14 @@ async function fill(wrapper: ReturnType<typeof setup>['wrapper'], cur: string, n
 
 describe('SettingsAccount', () => {
   beforeEach(() => {
-    push.mockReset()
     appPush.mockReset()
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('shows username and signs out', async () => {
-    const { wrapper, logout } = setup()
+  it('shows the username, and leaves signing out to the sidebar', () => {
+    const { wrapper } = setup()
     expect(wrapper.text()).toContain('admin')
-    await wrapper.find('[data-test=sign-out]').trigger('click')
-    await flushPromises()
-    expect(logout).toHaveBeenCalled()
-    expect(push).toHaveBeenCalledWith({ name: 'login' })
-  })
-
-  it('goes to login when the hub did not confirm the sign-out', async () => {
-    const { wrapper, logout } = setup()
-    logout.mockResolvedValueOnce(false)
-    await wrapper.find('[data-test=sign-out]').trigger('click')
-    await flushPromises()
-    expect(push).toHaveBeenCalledWith({ name: 'login' })
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Sign out')
   })
 
   it('rejects mismatched confirmation before calling the API', async () => {

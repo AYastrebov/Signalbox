@@ -7,13 +7,15 @@ import { validity } from './validity'
 
 const props = defineProps<{ certificate: Certificate }>()
 const v = computed(() => validity(props.certificate))
+// A Russian date ends in a full stop of its own («2027 г.»).
+const line = computed(() => (v.value.next ? `${v.value.text.replace(/\.$/, '')}. ${v.value.next}` : v.value.text))
 </script>
 
 <template>
   <div class="validity" :data-state="certificate.state" data-test="certificate-validity">
     <p class="validity-line" :class="`validity-line--${v.tone}`">
       <span class="validity-shape" :class="`validity-shape--${v.tone}`" aria-hidden="true" />
-      <span>{{ v.text }}<template v-if="v.next">. {{ v.next }}</template></span>
+      <span>{{ line }}</span>
     </p>
     <p v-if="v.failure" class="validity-failure" data-test="certificate-failure">
       {{ v.failure.text }} <span class="validity-says">{{ v.failure.reason }}</span>
