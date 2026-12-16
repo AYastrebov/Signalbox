@@ -65,7 +65,7 @@ frontend/src/
 │   ├── app-mode.ts                  getAppMode() 'hub' | 'direct', appBasePath(), hubApiBase()
 │   ├── endpoint.ts                  resolveEndpoint(): base URL + token for REST and streams
 │   ├── hub-api.ts                   fetchHubStatus() → /api/v1/status, noted in hub-health.ts
-│   ├── hub-health.ts                shoesTrouble, shoesError, lastStop + dismissStop, fileDrifted, certificateTrouble: the lines above every page
+│   ├── hub-health.ts                hubUnreachable, shoesTrouble, shoesError, lastStop + dismissStop, fileDrifted, certificateTrouble: the lines above every page
 │   ├── certificates.ts              GET certificates: until when each is valid (the Certificates page, the form's picker)
 │   ├── hub-apply.ts                 Apply responses (applied/unchanged/unconfirmed/409/412/422/423) → ApplyResponse
 │   ├── apply-outcome.ts             An apply's wording ("Applied revision N. shoes confirmed it."), for ReviewDialog and EntryApplyStatus
@@ -159,7 +159,7 @@ frontend/src/
 │   │   ├── InstanceCard.vue         Version, controller, RSS, connections, log level, TUN
 │   │   ├── RouteFlowCard.vue        Route flow card: metric toggle, SVG vs list
 │   │   ├── RouteFlow.vue            SVG flow: listeners → groups → exits, deep links
-│   │   ├── RouteFlowList.vue        ≤768 px: three ranked lists with bars
+│   │   ├── RouteFlowList.vue        ≤1024 px or touch: three ranked lists with bars
 │   │   ├── TopDestinationsCard.vue  Top 8 hosts by bytes/s with their exit
 │   │   └── flowLinks.ts             flowLink(node) → /connections filter
 │   ├── forms/                       Lazy only. EntryForm (v-model entry, problems, submit(), fresh) and its parts:
@@ -322,6 +322,7 @@ Pipeline, in the order data flows:
 | `POST entries/{id}/users` `{ shared, ports?, clients?, reload_grace? }` | shares a listener with users or stops; `ports` `{ first, last }` for one that isn't WireGuard's, and for a WireGuard one, `clients` makes users of the clients with these public keys; the apply responses above |
 | `POST generate/{kind}` | 200 the generated fields, always `no-store`; 422 bad arguments; 404 unknown kind; 502 shoes' output unparsable or timed out |
 | `POST generate/acme-terms` `{ directory_url }` | 200 `{ terms_of_service: string \| null }` (`AcmeTerms`), `no-store`; 422 a URL that isn't https; 502 the directory couldn't be read |
+| `GET config/drift` (via `useHubConfig().drift()`) | 200 `{ written, on_disk }` for the drift banner's diff (`DriftChanges`); 409 without drift |
 | `POST config/reload` (via `useHubConfig().reload()`) | reloads shoes on the live file for files the hub doesn't write (rule sets, PEM paths): an `ApplyResult` carrying the live revision, no new revision; 428 without `If-Match`, 412 stale, 423 drift |
 
 Entry kinds (shoes 0.3.7): `server`, `tun`, `client_group`, `rule_source_group`, `rule_group`, `dns_group`, `certificate_source`, `pem`, `global_settings` (a `global_limits` entry too), `cache_file`. Revision messages name them `listener <name>`, `TUN <name>`, `exit <name>`, `rule-set group <name>`, `rule group <name>`, `DNS group <name>`, `certificate <name>`, `PEM <name>`, and the singletons just `global settings` and `selection cache` (a save of one is "Change global settings"; Adopt of a `global_limits` adds ", renaming global_limits to global_settings"). `/status` also carries `dirs: { config, data }` (`HubStatus.dirs`), the absolute paths relative PEM and cache paths resolve against.

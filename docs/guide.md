@@ -19,6 +19,7 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 
 A line above the page says when the server needs attention, and goes when it no longer does:
 
+- **The hub doesn't answer.** Either this device is offline or shoes-admin isn't running on the server. What's on the page may be out of date until it answers; then the line goes, and a page that couldn't load does.
 - **shoes has stopped.** The hub keeps starting it again, at most 30 seconds apart, and the line shows the last thing shoes said. Usually that's a port something else took, or a file it can't read. Applying a change also starts shoes, so fix the listener it names, or restore an earlier revision in Config.
 - **shoes stopped by itself and is running again.** It says when, how and how many times in the last 24 hours, and stays for a day or until you press **Dismiss** in this browser. Signal 9 means something killed shoes, most often the system when memory ran out. **Open Logs** shows what shoes wrote before it stopped. The hub forgets both when it restarts; older lines are in its log on the server: `docker compose logs shoes-admin`, or `journalctl -u shoes-admin`.
 - **panel.shoes.yaml was changed outside the panel.** See [Editing the config](#editing-the-config).
@@ -61,7 +62,7 @@ An exit is a way out of this server. **This server** comes first: traffic that l
 - **A group** has its members under it. A **round robin** gives each a turn, a **URL test** uses the fastest one that answers, and in a **selector** you pick one by pressing its name. A switch changes new connections only. The row says whether the choice is kept when shoes restarts, which is set on the Global page.
 - **A chain** is a member that goes through several servers in turn.
 
-**Test** measures one exit or one member, and **Test all** everything on the page. **Used by** lists what sends traffic there; press a name to open its form. An exit that nothing names says **Not used**. Deleting or disabling one in use warns first, since shoes refuses a config that names a missing exit.
+**Test** measures one exit or one member, and **Test all** everything on the page. **Used by** lists what sends traffic there; press a name to open its form. An exit that nothing names says **Not used**. shoes refuses a config that names a missing exit, so deleting or disabling one in use only shows what to change first.
 
 At the end are the servers written into a listener's own rules, which belong to no exit. To change one, open the entry that uses it.
 
@@ -129,6 +130,6 @@ The outcome is one of:
 - **Rejected** or **Failed, restored:** shoes could not start the new config (a port already in use, for example). The previous file is back and shoes runs it again.
 - **Unconfirmed:** shoes did not answer within 30 seconds. It may be running the new config, so look at Logs.
 
-If someone edits `panel.shoes.yaml` on disk, every page says so, and nothing can be applied, from the forms either, until you choose **Check and apply the file on disk** or **Overwrite with revision N**. shoes doesn't watch the file, so a hand edit waits, unchecked, until you apply it here or shoes next starts. The first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes. If shoes refuses the file, the panel keeps the running config and records the attempt in History. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
+If someone edits `panel.shoes.yaml` on disk, every page says so, and nothing can be applied, from the forms either, until you choose **Check and apply the file on disk** or **Overwrite with revision N**. **Show what changed** compares the file on disk with the one the panel wrote, its secrets hidden until **Show secrets**. shoes doesn't watch the file, so a hand edit waits, unchecked, until you apply it here or shoes next starts. The first button runs the file's entries through `shoes check` and applies them as a new revision, reloading shoes. If shoes refuses the file, the panel keeps the running config and records the attempt in History. The second puts the live revision back on disk. If the file already held entries when you first upgraded, it is imported as revision 1.
 
 Every attempt, including the failed ones, is kept as a revision (the latest 200) with who made it, when, and shoes' message. In History, **Changes** shows what a revision changed in `panel.shoes.yaml` against the one before it, with the entries it added, changed or removed; **Compare with live** diffs it against the running file; **Restore** brings it back through the same review. Secrets are hidden in these diffs until **Show secrets**. If another session applies a change while you edit, Apply tells you and offers to load it; your text is kept as a draft in the browser. On a phone the editor is read-only.

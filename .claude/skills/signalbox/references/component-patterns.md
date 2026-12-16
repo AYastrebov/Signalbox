@@ -134,7 +134,7 @@ and a server without a name goes by its address. With `noListeners` (shoes runs
 none and the hub has the Listeners page) the empty card links there. The metric switch is `aria-pressed` toggle buttons. It builds the graph with
 `utils/flow.ts` → `buildFlow()`, owns the metric toggle (bytes/s or
 connections), and switches between `RouteFlow` (SVG) and `RouteFlowList`
-(≤768 px). Both take `{ graph, metric }`.
+(≤1024 px, or touch). Both take `{ graph, metric }`.
 
 - **Chains:** a connection through a group's chain member ends at that chain
   as its exit (`relayOf`: `chains` lists the hops, never the Relay's name),

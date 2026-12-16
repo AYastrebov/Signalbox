@@ -109,6 +109,7 @@ All routes sit under `/<p>/api/v1/`. They need a session, and mutating routes pa
 | `GET config/revisions?before=<id>&limit=` | Revision summaries, newest first. |
 | `GET config/revisions/{id}` | Full revision: custom, rendered and shoes' message. |
 | `POST config/revisions/{id}/restore` + `If-Match` | A new revision with that revision's custom text, applied. |
+| `GET config/drift` | `{ written, on_disk }`: the file as the hub wrote it and as it is, to look at before choosing (added after 0.4.3). The controller secret is redacted; a read token gets every secret masked. 409 without drift. |
 | `POST config/drift/import` · `POST config/drift/overwrite` | Resolve drift, as above. |
 
 `PUT` and `restore` answer as follows:
@@ -157,7 +158,7 @@ The route is `/config`, labelled "Config" in the nav (en and ru). It appears in 
   - YAML mode, line numbers and folding, with the theme taken from CSS tokens.
   - Schema completion and hover, plus name completion.
 - **Three tabs** (changed after 0.4.3: the editor alone hid what runs, and History's diffs showed only custom text, empty for anyone using the forms): **Running config** (`RunningConfig.vue`: `panel.shoes.yaml` from the config view's `rendered_yaml`, secrets masked by `forms/secrets.ts` until Show secrets, and `main.yaml`, secret redacted, read-only; an "In this file" list of the managed rows by the page that manages them, and the custom items), **Custom YAML** (the editor with **Problems** beside it, from `check`, with the line in the gutter; clicking jumps to it; an empty editor says where everything else is) and **History**. The page opens on Custom YAML when there is custom text or a draft, else on Running config.
-- **Status strip:** shows the live revision ("Revision 14 · applied 3 min ago by admin") above every tab, and the drift banner with its two actions. The check's result, the draft badge and Apply are on the Custom YAML tab, above the editor (changed after 0.4.3: they were in the strip, over tabs with nothing to apply). A phone, where the editor is read-only, has no Apply; from the other tabs, the Custom YAML tab itself says **Draft** or how many problems there are.
+- **Status strip:** shows the live revision ("Revision 14 · applied 3 min ago by admin") above every tab, and the drift banner with its two actions and, after 0.4.3, **Show what changed**, the diff of the two files. The check's result, the draft badge and Apply are on the Custom YAML tab, above the editor (changed after 0.4.3: they were in the strip, over tabs with nothing to apply). A phone, where the editor is read-only, has no Apply; from the other tabs, the Custom YAML tab itself says **Draft** or how many problems there are.
 - **Review & apply:** a dialog with a diff of the rendered file against the live one, the impact sentence, an optional message, and Apply. While shoes confirms, the dialog shows "Checking…", "Reloading shoes…", then the outcome:
   - `applied`: a toast.
   - `check_failed`: the problems, and the dialog closes back onto the editor with the text intact.

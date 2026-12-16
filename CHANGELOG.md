@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Logs opens with what shoes wrote before**, up to 1,000 lines, with a mark where shoes started. It also shows why shoes can't start while it's down, when its own log stream is away. The hub keeps these lines in memory. API: `GET logs/recent`, for an admin token.
 - **Certificates say until when they're valid.** Each row on the Certificates page has its end date, names and issuer; an ACME certificate also says when shoes renews it, or why it couldn't and when it tries again. Certificates that a listener names by path or holds as text are listed there too. The listener form shows the date beside each certificate source. From 14 days before the end (or the last quarter of a shorter life), every page warns. `GET certificates` gives the same to scripts, and `GET status` counts what expired and what soon will.
 - **Logs says what shoes writes, and changes it.** "shoes writes errors only" has **Write info too** beside it, and back. It works at once and no connection drops; before, it took a setting on the server and a restart. The choice is kept over restarts and wins over `RUST_LOG`. The `debug` and `trace` buttons are gone, since released builds of shoes have no such messages. API: `GET` and `PUT settings/log-level`.
+- **Config shows what a hand edit changed.** When `panel.shoes.yaml` was changed outside the panel, **Show what changed** compares the file on disk with the one the panel wrote, secrets hidden, before you choose which to keep. API: `GET config/drift`.
+- **A line says when the hub doesn't answer**, above every page, and goes once it does. A page that couldn't load meanwhile then loads on its own.
 - **Users has a search** once there are six people or more, by name and note. **Select** works among those found and keeps who you selected before.
 
 ### Changed
@@ -37,11 +39,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Global lists each limit on its own line**, where twelve of them ran together in one.
 - **Config has Apply on the Custom YAML tab only**, with the check beside it. It stood over Running config and History too, where there's nothing to apply, and on phones, where the config is read-only.
 - **Settings starts with your own:** the account and how the panel looks, then the latency test URL in a section of its own, then API tokens and MCP. Sign out is in the sidebar (on a phone, under **More**), no longer here as well.
+- **Deleting or disabling an entry that others use has no Apply** when shoes' check already refused it. The review says what to change first; it used to ask you to confirm something that couldn't work.
+- Too many sign-in attempts: the message says in how many minutes to try again, and the answer has `Retry-After`.
+- Global says a limit in days, hours or minutes where it's a whole number of them: the drain time after a reload is `1d`, not `86,400s`.
+- The dashboard's route flow becomes lists up to 1024 px wide, where the diagram's labels were too small to read.
 - Certificates and Global no longer mark rows with **Panel**. A row says where it's from only when that's the YAML editor or `main.yaml`, as on the other pages.
 
 - **Rules are in words** on the Rules and Connections pages: **Everything** for `"0.0.0.0/0"`, `openai.com, chatgpt.com` for a list, `github.com and TCP` for conditions that combine. An expression the panel doesn't know stays as shoes prints it, and pointing at a rule shows shoes' own text.
 
 ### Fixed
+- **With the hub down, the panel said it had been updated** and offered a reload, which lost the panel. It offers that for a new version only. Otherwise it says that part of the panel didn't load, and **Try again** asks whether the server is back before it reloads.
+- The dashboard showed the browser's own "Failed to fetch", and kept it after the hub was back. Errors now say what didn't answer, and the dashboard loads again by itself.
+- On a phone, Connections cut the exit's name short with room beside it.
+- In Safari, closing a dialog or a form opened with the mouse lost your place on the page. Focus goes back to the button you pressed, as in other browsers.
+- Top destinations called a site's traffic "straight from this server" when part of it went through an exit. It says **mostly**, and by how many more.
 - **A listener without a name** could show another one's connections, or none. shoes numbers such listeners after sorting the config, and the panel counted them in the order written.
 - **An exit that only the default DNS or a rule-set download uses** had no Used by, and deleting it gave no warning before shoes refused.
 - **Save with nothing changed** opened a review with nothing in it and offered to apply it. Every page with forms now closes the form and says there was nothing to save.
