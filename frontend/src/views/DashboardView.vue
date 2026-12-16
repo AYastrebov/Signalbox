@@ -5,6 +5,7 @@ import type { Configs, VersionInfo } from '../types/api'
 import { useApi } from '../composables/useApi'
 import { useTraffic, useMemory, useConnections, TRAFFIC_HISTORY } from '../composables/streams'
 import { useServerStore } from '../stores/server'
+import { useSessionStore } from '../stores/session'
 import { getAppMode } from '../lib/app-mode'
 import TrafficCard from '../components/dashboard/TrafficCard.vue'
 import InstanceCard from '../components/dashboard/InstanceCard.vue'
@@ -13,7 +14,6 @@ import TopDestinationsCard from '../components/dashboard/TopDestinationsCard.vue
 import { useConnectionRates } from '../composables/useConnectionRates'
 import { useInbounds } from '../composables/useInbounds'
 import { useExitNames } from '../composables/useExitNames'
-import { throughDirect } from '../utils/direct-routes'
 import { useLatestGeneration } from '../composables/useLatestGeneration'
 
 const { t } = useI18n()
@@ -33,10 +33,12 @@ const useMock = import.meta.env.VITE_MOCK === 'true'
 const generation = useLatestGeneration(connections)
 const rates = useConnectionRates(connections)
 /** Listener names from /rules, so idle listeners show too. */
-const { inbounds, error: inboundsError } = useInbounds(generation, connectionsStatus)
-/** From /proxies: chain members, so a connection through one shows as that chain, and default routes, which are DIRECT. */
-const { relays, defaults } = useExitNames(generation, connectionsStatus)
-const open = computed(() => throughDirect(connections.value?.connections ?? [], defaults.value))
+const { inbounds, loaded: inboundsLoaded, error: inboundsError } = useInbounds(generation, connectionsStatus)
+/** Chain members, so a connection through one shows as that chain, and every other exit by the name the Exits page has for it. */
+const { relays, shown } = useExitNames(generation, connectionsStatus)
+/** A hub whose Listeners page adds one, where a dashboard without any sends its reader. */
+const canAdd = useSessionStore().features.includes('forms-listeners')
+const open = computed(() => shown(connections.value?.connections ?? []))
 
 const controller = computed(() => {
   if (useMock) return t('dashboard.controllerMock')
@@ -81,7 +83,7 @@ onMounted(async () => {
     />
 
     <div class="flow-row">
-      <RouteFlowCard :connections="open" :rates="rates" :inbounds="inbounds" :relays="relays" :loading="connections === null" />
+      <RouteFlowCard :connections="open" :rates="rates" :inbounds="inbounds" :relays="relays" :loading="connections === null" :no-listeners="inboundsLoaded && !inboundsError && canAdd" />
     </div>
 
     <div class="dashboard-grid">

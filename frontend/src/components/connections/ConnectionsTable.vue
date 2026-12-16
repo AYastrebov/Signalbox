@@ -117,7 +117,7 @@ function onKey(e: KeyboardEvent, id: string) {
             <span class="inbound mono" :title="c.metadata.inboundName">{{ c.metadata.inboundName }}</span>
             <span class="proto muted-text">{{ c.metadata.type }}</span>
           </div>
-          <div role="cell" class="c-route"><RouteBreadcrumbs :connection="c" /></div>
+          <div role="cell" class="c-route"><RouteBreadcrumbs :connection="c" stacked /></div>
           <div role="cell" class="c-num mono down">{{ rate(c, 'down') }}</div>
           <div role="cell" class="c-num mono up">{{ rate(c, 'up') }}</div>
           <div role="cell" class="c-total mono num">

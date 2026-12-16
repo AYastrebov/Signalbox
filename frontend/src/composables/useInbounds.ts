@@ -16,6 +16,8 @@ export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<St
   const { fetchRules } = useApi()
   const serverStore = useServerStore()
   const inbounds = shallowRef<string[]>([])
+  /** The controller has said which there are: until then, none says nothing. */
+  const loaded = shallowRef(false)
   const error = shallowRef<string | null>(null)
   let run = 0
 
@@ -25,6 +27,7 @@ export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<St
       const rules = await fetchRules()
       if (id !== run) return
       inbounds.value = [...new Set(rules.map((r) => r.shoes?.inbound).filter((n): n is string => !!n))]
+      loaded.value = true
       error.value = null
     } catch (e) {
       if (id === run) error.value = (e as Error).message
@@ -36,6 +39,7 @@ export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<St
     () => {
       run++
       inbounds.value = []
+      loaded.value = false
       error.value = null
     },
   )
@@ -52,5 +56,5 @@ export function useInbounds(generation: Ref<number | null>, streamStatus: Ref<St
 
   void load()
 
-  return { inbounds, error, reload: load }
+  return { inbounds, loaded, error, reload: load }
 }

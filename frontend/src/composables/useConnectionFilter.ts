@@ -24,7 +24,7 @@ export interface ConnectionFilter {
   user: string
   inbound: string
   exit: string
-  /** A group anywhere in the chain (deep links from the route-flow dashboard). */
+  /** An exit anywhere on the way (links from the dashboard's route flow and the Exits page). */
   group: string
   /** Full `rulePayload`. */
   rule: string
@@ -100,7 +100,7 @@ export function matches(c: Connection, f: ConnectionFilter, needle = f.q.trim().
   if (f.user && c.user?.id !== f.user) return false
   if (f.inbound && c.metadata.inboundName !== f.inbound) return false
   if (f.exit && exitOf(c) !== f.exit) return false
-  if (f.group && !groupsOf(c).includes(f.group)) return false
+  if (f.group && !c.chains.includes(f.group)) return false
   if (f.rule && c.rulePayload !== f.rule) return false
   if (f.net !== 'all' && c.metadata.network !== f.net) return false
   if (needle && !searchText(c).includes(needle)) return false
@@ -190,11 +190,16 @@ export function facets(list: readonly Connection[]) {
 export function useConnectionFilter(
   connections: MaybeRefOrGetter<readonly Connection[]>,
   rates: MaybeRefOrGetter<Map<string, Rate>>,
+  /** What `connections` call an exit a link may know by the controller's name. */
+  nameOf: (name: string) => string = (name) => name,
 ) {
   const route = useRoute()
   const router = useRouter()
 
-  const filter = computed(() => parseFilter(route.query))
+  const filter = computed(() => {
+    const f = parseFilter(route.query)
+    return { ...f, exit: nameOf(f.exit), group: nameOf(f.group) }
+  })
   const filtered = computed(() => {
     const f = filter.value
     const needle = f.q.trim().toLowerCase()

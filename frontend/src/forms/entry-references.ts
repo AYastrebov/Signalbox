@@ -13,19 +13,30 @@ export interface Ref {
   path: string
 }
 
-type Walk = (value: unknown, path: string, out: Ref[]) => void
+/** What a walk over an entry finds, in the order shoes reads it. */
+interface Found {
+  refs: Ref[]
+  /** The inline clients; null is one shoes adds itself, where nothing is written. */
+  clients: (Obj | null)[]
+}
 
-function walkKeys(o: Obj, keys: string[], base: string, out: Ref[], walk: Walk) {
+type Walk = (value: unknown, path: string, out: Found) => void
+
+function walkKeys(o: Obj, keys: string[], base: string, out: Found, walk: Walk) {
   for (const k of keys) if (k in o) walk(o[k], join(base, k), out)
 }
 
-/** A chain, hop, pool or selection value: a string names a group (sidecar names.rs `chain`). */
+/** A chain, hop, pool or selection value: a string names a group (sidecar names.rs `chain`), an object with a protocol is a client. */
 const chainRefs: Walk = (value, path, out) => {
-  if (typeof value === 'string') out.push({ name: value, path })
+  if (typeof value === 'string') out.refs.push({ name: value, path })
   else if (Array.isArray(value)) value.forEach((v, i) => chainRefs(v, join(path, String(i)), out))
   else if (isObj(value) && 'chain' in value) walkKeys(value, ['chain'], path, out, chainRefs)
   else if (isObj(value) && 'pool' in value) walkKeys(value, ['pool'], path, out, chainRefs)
-  else if (isObj(value) && isObj(value.protocol)) walkKeys(value.protocol, ['peer_client_chain'], join(path, 'protocol'), out, chainRefs)
+  else if (isObj(value) && 'protocol' in value) {
+    // The way to a WireGuard client's peer is read before the client.
+    if (isObj(value.protocol)) walkKeys(value.protocol, ['peer_client_chain'], join(path, 'protocol'), out, chainRefs)
+    out.clients.push(value)
+  }
 }
 
 /** Rules: an allow rule's chains; a block rule's are parsed and dropped (rules.rs:264-336). */
@@ -42,17 +53,24 @@ const dnsRefs: Walk = (value, path, out) => {
   else if (isObj(value)) walkKeys(value, ['client_chain'], path, out, chainRefs)
 }
 
+const HANDSHAKE_CHAINS = ['client_proxies', 'client_proxy', 'client_chain']
+
 /** A TLS, ShadowTLS, Reality or WebSocket target (names.rs `target`). */
 const targetRefs: Walk = (value, path, out) => {
   if (!isObj(value)) return
   walkKeys(value, ['override_rules', 'override_rule'], path, out, ruleRefs)
   if ('protocol' in value) serverProtocolRefs(value.protocol, join(path, 'protocol'), out)
-  if (isObj(value.handshake)) walkKeys(value.handshake, ['client_proxies', 'client_proxy', 'client_chain'], join(path, 'handshake'), out, chainRefs)
+  if (isObj(value.handshake)) {
+    walkKeys(value.handshake, HANDSHAKE_CHAINS, join(path, 'handshake'), out, chainRefs)
+    // A ShadowTLS handshake with another server goes straight there unless it says otherwise.
+    if ('address' in value.handshake && !HANDSHAKE_CHAINS.some((k) => k in (value.handshake as Obj))) out.clients.push(null)
+  }
   walkKeys(value, ['dest_client_chain'], path, out, chainRefs)
 }
 
-const mapRefs = (value: unknown, path: string, out: Ref[]) => {
-  if (isObj(value)) for (const [k, v] of Object.entries(value)) targetRefs(v, join(path, k), out)
+/** Targets by name, in the order of their names (client_visit.rs `sorted_targets`). */
+const mapRefs = (value: unknown, path: string, out: Found) => {
+  if (isObj(value)) for (const k of Object.keys(value).sort()) targetRefs(value[k], join(path, k), out)
 }
 
 /** A server protocol body (names.rs `server_protocol`). */
@@ -60,7 +78,7 @@ const serverProtocolRefs: Walk = (value, path, out) => {
   if (!isObj(value)) return
   const type = value.type
   if (type === 'wireguard') walkKeys(value, ['peer_client_chain'], path, out, chainRefs)
-  else if (type === 'xhttp' || type === 'splithttp') serverProtocolRefs(value.protocol, join(path, 'protocol'), out)
+  else if (type === 'xhttp' || type === 'splithttp' || type === 'sudoku_mask') serverProtocolRefs(value.protocol, join(path, 'protocol'), out)
   else if (type === 'websocket' || type === 'ws') {
     for (const k of ['targets', 'target']) {
       const v = value[k]
@@ -75,14 +93,13 @@ const serverProtocolRefs: Walk = (value, path, out) => {
 }
 
 /**
- * Every place an entry names a group, through the walk shoes uses for inline clients
- * (src/config/client_visit.rs, mirrored by sidecar/src/panel_config/names.rs): a group's members,
- * a rule group's rules, a server's or TUN's rules, nested targets and DNS servers, a DNS group's
- * servers, the default DNS's, what a rule-set file is downloaded through, and every WireGuard
- * `peer_client_chain` on the way.
+ * The walk shoes uses for inline clients (src/config/client_visit.rs, mirrored by
+ * sidecar/src/panel_config/names.rs): a group's members, a rule group's rules, a server's or TUN's
+ * rules, nested targets and DNS servers, a DNS group's servers, the default DNS's, what a rule-set
+ * file is downloaded through, and every WireGuard `peer_client_chain` on the way.
  */
-export function refsOf(entry: Obj): Ref[] {
-  const out: Ref[] = []
+function walkEntry(entry: Obj): Found {
+  const out: Found = { refs: [], clients: [] }
   if ('client_group' in entry) walkKeys(entry, [...MEMBER_KEYS], '', out, chainRefs)
   else if ('rule_group' in entry) walkKeys(entry, ['rules', 'rule'], '', out, ruleRefs)
   else if ('dns_group' in entry) walkKeys(entry, ['dns_servers', 'dns_server'], '', out, dnsRefs)
@@ -91,6 +108,8 @@ export function refsOf(entry: Obj): Ref[] {
     const dns = (entry[key] as Obj).default_dns
     if (isObj(dns)) walkKeys(dns, ['servers', 'server'], `${key}.default_dns`, out, dnsRefs)
   } else if (!('rule_source_group' in entry)) {
+    // Without rules shoes gives a listener one that sends everything straight out.
+    if ('protocol' in entry && !['rules', 'rule'].some((k) => entry[k] !== undefined && entry[k] !== null)) out.clients.push(null)
     walkKeys(entry, ['rules', 'rule'], '', out, ruleRefs)
     if ('protocol' in entry) serverProtocolRefs(entry.protocol, 'protocol', out)
     if (isObj(entry.dns)) walkKeys(entry.dns, ['servers', 'server'], 'dns', out, dnsRefs)
@@ -99,8 +118,17 @@ export function refsOf(entry: Obj): Ref[] {
   return out
 }
 
+/** Every place an entry names a group, in walk order. */
+export const refsOf = (entry: Obj): Ref[] => walkEntry(entry).refs
+
+/**
+ * An entry's inline clients in the order shoes counts them, which is all that tells what it means by
+ * `client-<entry>-<n>`. Null stands for a direct one shoes adds itself.
+ */
+export const clientsOf = (entry: Obj): (Obj | null)[] => walkEntry(entry).clients
+
 /** The exits that rule-set files download through, wherever a source sits (rule_set.rs `visit_sources`). */
-function downloadRefs(value: unknown, path: string, out: Ref[]) {
+function downloadRefs(value: unknown, path: string, out: Found) {
   if (Array.isArray(value)) value.forEach((v, i) => downloadRefs(v, join(path, String(i)), out))
   else if (isObj(value)) {
     for (const [k, v] of Object.entries(value)) {

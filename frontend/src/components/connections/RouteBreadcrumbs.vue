@@ -5,8 +5,8 @@ import { routeParts } from '../../utils/connections'
 import { exitLabel } from '../../utils/direct-routes'
 import { useI18n } from 'vue-i18n'
 
-// rule → group… → exit. Shared with the dashboard's route-flow tooltip.
-const props = defineProps<{ connection: Connection; wrap?: boolean }>()
+// rule → group… → exit, or `stacked`: the way out over the rule that chose it, for a narrow column.
+const props = defineProps<{ connection: Connection; wrap?: boolean; stacked?: boolean }>()
 const { t } = useI18n()
 
 const parts = computed(() => routeParts(props.connection))
@@ -15,7 +15,17 @@ const title = computed(() => [parts.value.rule, ...parts.value.groups, exit.valu
 </script>
 
 <template>
-  <span class="crumbs" :class="{ wrap }" :title="title">
+  <span v-if="stacked" class="stacked" :title="title">
+    <span class="crumbs">
+      <template v-for="g in parts.groups" :key="g">
+        <span class="crumb group">{{ g }}</span>
+        <span class="sep" aria-hidden="true">→</span>
+      </template>
+      <span class="crumb exit">{{ exit }}</span>
+    </span>
+    <span class="crumb rule" data-test="rule">{{ parts.rule }}</span>
+  </span>
+  <span v-else class="crumbs" :class="{ wrap }" :title="title">
     <span class="crumb rule">{{ parts.rule }}</span>
     <template v-for="g in parts.groups" :key="g">
       <span class="sep" aria-hidden="true">→</span>
@@ -45,6 +55,17 @@ const title = computed(() => [parts.value.rule, ...parts.value.groups, exit.valu
   overflow: visible;
 }
 
+.stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stacked .rule {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
 .crumb {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -70,7 +91,14 @@ const title = computed(() => [parts.value.rule, ...parts.value.groups, exit.valu
 .crumb.exit {
   color: var(--accent);
   font-weight: 600;
+  /* An exit can be an address: it gives way last, and never takes the whole line. */
   flex-shrink: 0;
+  max-width: 60%;
+}
+
+.crumb.exit:only-child,
+.wrap .crumb.exit {
+  max-width: 100%;
 }
 
 .sep {
