@@ -3,7 +3,7 @@
 // the PEM text (spec 36). Read-only here; each links to where it can be changed.
 import { useI18n } from 'vue-i18n'
 import type { Certificate } from '../../types/hub'
-import type { UseRef } from '../exits/ExitRow.vue'
+import type { UseRef } from '../config/entry-link'
 import CertificateValidity from './CertificateValidity.vue'
 
 export interface DirectCertificate {

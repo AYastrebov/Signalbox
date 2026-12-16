@@ -14,7 +14,7 @@ const kindLabel = computed(() => (props.kind === 'group' || props.kind === 'exit
 <template>
   <RouterLink
     v-if="kindLabel"
-    :to="{ name: 'proxies', hash: `#proxy-${encodeURIComponent(target)}` }"
+    :to="{ name: 'exits', hash: `#proxy-${encodeURIComponent(target)}` }"
     class="chip touch-target"
     :class="kind"
     :title="t('rules.target.showTitle', { target })"

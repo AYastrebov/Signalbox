@@ -3,9 +3,8 @@
 // a form's save leaves the form open with the operator's values, and a banner says why.
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type EntryForm from '../components/forms/EntryForm.vue'
-import { addressText, appendItem, layers, renderedBeforeCustom } from '../components/listeners/listener-info'
+import { addressText, controlNames, layers } from '../components/listeners/listener-info'
 import { changedPaths, type ChangeSummary } from '../forms/change-summary'
-import { itemHasComments, customItems, cutItem } from '../forms/custom-items'
 import { ENTRY_DEFS, asWritten, withCurrentKeys, type EntryKind } from '../forms/entry-kinds'
 import { sortKeys, type Schema } from '../lib/schema-walk'
 import type { CheckResult, EntryRow, ManagedEntry } from '../types/hub'
@@ -56,6 +55,8 @@ export interface Pending {
 }
 
 
+export type ChangeYaml = typeof import('../components/config/change-yaml')
+
 /** What review and apply need of the page. */
 export interface EntriesReviewContext {
   /** A review title: the page's `review.<key>` message for this row. */
@@ -68,7 +69,9 @@ export interface EntriesReviewContext {
   allRows: ComputedRef<EntryRow[]>
   managed: ComputedRef<ManagedEntry[]>
   custom: ComputedRef<string>
-  preview(rowsAfter: ManagedEntry[], customAfter?: string): string
+  /** The YAML a review compares; its writer loads with the first one (change-yaml.ts). */
+  preview(rowsAfter: ManagedEntry[], customAfter?: string): Promise<string>
+  changeYaml(): Promise<ChangeYaml>
   labelOf(key: string): string
   editing: ShallowRef<Editing | null>
   formValue: ShallowRef<Obj>
@@ -88,7 +91,7 @@ export interface EntriesReviewContext {
 export type Found = Pick<CheckResult, 'impact' | 'certificates'>
 
 export function useEntriesReview(ctx: EntriesReviewContext) {
-  const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
+  const { title, kindOfRow, entries, config, review, schema, allRows, managed, custom, preview, changeYaml, labelOf, editing, formValue, form, editedName, stale, refused, conflict, reloadAll, openRow, closeForm } = ctx
   const pending = shallowRef<Pending | null>(null)
   const found = shallowRef<Found | null>(null)
   const impact = computed(() => found.value?.impact ?? null)
@@ -167,6 +170,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     await reloadAll()
   }
 
+  /** Both sides of a review, read off the page's rows as they are now. */
+  const sides = async (before: ManagedEntry[], after: ManagedEntry[], customAfter?: string) => {
+    const [base, next] = await Promise.all([preview(before), preview(after, customAfter)])
+    return { base, next }
+  }
+
   const sorted = (entry: Obj, kind: EntryKind) =>
     schema.value ? (sortKeys(entry, { $ref: `#/$defs/${ENTRY_DEFS[kind]}` }, schema.value as Schema) as Obj) : entry
 
@@ -213,12 +222,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
       ctx.saved(e)
       closeForm()
     }
+    const yaml = await sides(before, after)
     ask(
       {
         kind: 'form',
         title: title(e.id === null ? 'add' : 'save', name, e.kind),
-        base: preview(before),
-        next: preview(after),
+        ...yaml,
         summary:
           e.id !== null
             ? { changed }
@@ -270,13 +279,12 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         const after = before.map((m) => (m.id === id ? { ...m, enabled, entry } : m))
         // Recorded first: the row's buttons disable themselves while the hub checks.
         const from = focused()
-        const checked = await rowImpact(id, entry, enabled)
+        const [checked, yaml] = await Promise.all([rowImpact(id, entry, enabled), sides(before, after)])
         return ask(
           {
             kind: 'row',
             title: title(enabled ? 'enable' : 'disable', name, kind),
-            base: preview(before),
-            next: preview(after),
+            ...yaml,
             run: (message) => entries.replace(id, entry, { enabled, message: message || undefined }),
           },
           checked,
@@ -289,23 +297,18 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
         const after = [...before]
         const [moved] = after.splice(at, 1)
         after.splice(position, 0, moved)
-        return ask({
-          kind: 'row',
-          title: title('move', name, kind),
-          base: preview(before),
-          next: preview(after),
-          run: (message) => entries.move(id, position, message || undefined),
-        })
+        const from = focused()
+        const yaml = await sides(before, after)
+        return ask({ kind: 'row', title: title('move', name, kind), ...yaml, run: (message) => entries.move(id, position, message || undefined) }, null, from)
       }
       case 'delete': {
         const from = focused()
-        const checked = await rowImpact(id, withCurrentKeys(r.entry), false)
+        const [checked, yaml] = await Promise.all([rowImpact(id, withCurrentKeys(r.entry), false), sides(before, before.filter((m) => m.id !== id))])
         return ask(
           {
             kind: 'row',
             title: title('delete', name, kind),
-            base: preview(before),
-            next: preview(before.filter((m) => m.id !== id)),
+            ...yaml,
             run: (message) => entries.remove(id, message || undefined),
             done: () => {
               if (editing.value?.id === id) closeForm()
@@ -315,54 +318,63 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
           from,
         )
       }
-      case 'toYaml':
-        return ask({
-          kind: 'row',
-          title: title('toYaml', name, kind),
-          base: preview(before),
-          next: preview(
-            before.filter((m) => m.id !== id),
-            appendItem(custom.value, r.entry),
-          ),
-          run: (message) => entries.toYaml(id, message || undefined),
-          done: () => {
-            if (editing.value?.id === id) closeForm()
+      case 'toYaml': {
+        const from = focused()
+        const { appendItem } = await changeYaml()
+        const yaml = await sides(
+          before,
+          before.filter((m) => m.id !== id),
+          appendItem(custom.value, r.entry),
+        )
+        return ask(
+          {
+            kind: 'row',
+            title: title('toYaml', name, kind),
+            ...yaml,
+            run: (message) => entries.toYaml(id, message || undefined),
+            done: () => {
+              if (editing.value?.id === id) closeForm()
+            },
           },
-        })
+          null,
+          from,
+        )
+      }
     }
   }
 
   async function startAdopt(item: EntryItem) {
     const r = item.row
     if (r.source !== 'custom' || !r.entry) return
+    const from = focused()
     // Preview against what the hub holds now, the list included, so both come from one state.
-    await reloadAll()
+    const [{ customItems, cutItem, itemHasComments }] = await Promise.all([changeYaml(), reloadAll()])
     const cut = cutItem(custom.value, r.index)
     if (cut === null) return
     const nextId = managed.value.reduce((m, x) => Math.max(m, x.id), 0) + 1
     // The hub adopts an old `global_limits` as `global_settings` (entries.rs `rename_global_limits`).
     const entry = withCurrentKeys(r.entry)
     const after = [...managed.value, { id: nextId, enabled: true, note: '', entry }]
-    const position = renderedBeforeCustom(allRows.value) + 1
+    const adoptedName = controlNames([...allRows.value.filter((x) => x !== r && !(x.source === 'custom' && x.index === r.index)), { ...r, source: 'panel', id: nextId, enabled: true }]).get(`panel:${nextId}`)
     adoptInfo.value = {
       first: r.index === 0 && customItems(custom.value).length > 0,
       comments: itemHasComments(custom.value, r.index),
-      rename: item.named ? null : { before: item.controlName ?? item.label, after: `inbound-${position}` },
+      rename: item.named ? null : { before: item.controlName ?? item.label, after: adoptedName ?? `#${nextId}` },
       renamedKey: entry !== r.entry ? { before: 'global_limits', after: 'global_settings' } : null,
     }
     const unnamed = !item.named
+    const yaml = await sides(managed.value, after, cut)
     ask({
       kind: 'adopt',
       title: title('adopt', item.label, kindOfRow(r)),
-      base: preview(managed.value),
-      next: preview(after, cut),
+      ...yaml,
       run: (message) => entries.adopt(r.index, message || undefined),
       done: () => {
         // Its form opens next for an unnamed entry, so the operator can give it a stable name.
         const adopted = allRows.value.filter((x) => x.source === 'panel').at(-1)
         if (unnamed && adopted) openRow(adopted)
       },
-    })
+    }, null, from)
   }
 
   /**
@@ -382,5 +394,5 @@ export function useEntriesReview(ctx: EntriesReviewContext) {
     return o
   }
 
-  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, unchanged, clearStatus, ask, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
+  return { pending, impact, certificates, adoptInfo, starting, busy, status, added, unchanged, clearStatus, ask, sides, rowImpact, askReload, confirm, loadLive, save, rowAction, startAdopt, takeOpener }
 }

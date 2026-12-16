@@ -9,7 +9,6 @@ import units from './units.json'
 import auth from './auth.json'
 import dashboard from './dashboard.json'
 import connections from './connections.json'
-import proxies from './proxies.json'
 import rules from './rules.json'
 import logs from './logs.json'
 import settings from './settings.json'
@@ -23,7 +22,6 @@ export default {
   ...auth,
   ...dashboard,
   ...connections,
-  ...proxies,
   ...rules,
   ...logs,
   ...settings,

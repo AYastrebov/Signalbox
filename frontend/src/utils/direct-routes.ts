@@ -68,7 +68,7 @@ export function rulesThroughDirect(rules: Rule[], defaults: ReadonlySet<string>)
 
 /** An exit's name as the pages show it: shoes' two built-in ones in words, any other as it is. */
 export function exitLabel(name: string): string {
-  if (name === DIRECT) return t('proxies.direct.title')
-  if (name === 'REJECT') return t('proxies.blocked')
+  if (name === DIRECT) return t('common.exit.direct')
+  if (name === 'REJECT') return t('common.exit.blocked')
   return name
 }

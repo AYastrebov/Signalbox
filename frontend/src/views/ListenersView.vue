@@ -93,7 +93,7 @@ const {
   ask,
   rowImpact,
   managed,
-  preview,
+  sides,
   confirm,
   save,
   rowAction,
@@ -175,8 +175,7 @@ async function reviewClients(what: 'addClient' | 'removeClient', client: string,
     {
       kind: 'row',
       title: t(`listeners.review.${what}`, { client, name: item.label }),
-      base: preview(before),
-      next: preview(before.map((m) => (m.id === id ? { ...m, entry } : m))),
+      ...(await sides(before, before.map((m) => (m.id === id ? { ...m, entry } : m)))),
       run: (typed) => entries.replace(id, entry, { message: typed || message }),
       done: () => {
         // An open form holds the listener as it was, and saving it would undo this.

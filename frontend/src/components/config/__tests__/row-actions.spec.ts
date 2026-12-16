@@ -1,17 +1,19 @@
 // The entries pages' row actions (specs/27-protocol-forms.md, "Pages"): a row keeps its primary
 // action in sight (Edit on a panel row, Adopt on a YAML editor row, nothing on a main.yaml row)
 // and puts the rest behind one More menu, the same on every page and at every width.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import type { Component } from 'vue'
 import ListenerRow, { type ListenerItem } from '../../listeners/ListenerRow.vue'
-import ExitRow, { type ExitItem } from '../../exits/ExitRow.vue'
+import ExitRow, { type ExitItem, type ExitsLive } from '../../exits/ExitRow.vue'
 import RoutingRow, { type RoutingItem } from '../../routing/RoutingRow.vue'
 import CertificateRow, { type CertificateItem } from '../../certificates/CertificateRow.vue'
 import GlobalRow, { type GlobalItem } from '../../global/GlobalRow.vue'
 import type { EntryRow } from '../../../types/hub'
 
 enableAutoUnmount(afterEach)
+beforeEach(() => setActivePinia(createPinia()))
 
 const RouterLink = { props: ['to'], template: '<a class="link-stub"><slot /></a>' }
 
@@ -54,16 +56,25 @@ const listener = (source: Source, enabled = true, at: Partial<ListenerItem> = {}
 
 const exit = (source: Source): ExitItem => ({
   key: `${source}:0`,
+  anchor: 'proxy-nl',
+  anchors: new Map(),
   row: rowOf(source, 'client_group', { client_group: 'nl', client_proxies: ['direct'] }),
+  live: null,
   label: 'nl',
   named: true,
   typeLabel: 'Round robin',
-  members: ['direct'],
-  pick: null,
+  server: null,
+  members: [],
+  names: [],
+  load: undefined,
+  connections: null,
   usedBy: [],
+  unused: false,
   canUp: true,
   canDown: false,
 })
+/** A page with no controller to ask. */
+const live: ExitsLive = { proxies: null, memberLoads: new Map(), testing: new Set(), results: new Map(), errors: new Map(), switching: new Set(), exits: new Map(), kept: null, cacheLink: null }
 
 const routing = (source: Source, reload: boolean, enabled = true): RoutingItem => ({
   key: `${source}:0`,
@@ -131,11 +142,11 @@ describe('the entries pages’ rows', () => {
   })
 
   it('Exits: the same, Move down unavailable on the last row', async () => {
-    const w = mountRow(ExitRow, exit('panel'))
+    const w = mountRow(ExitRow, exit('panel'), { live, arrived: false })
     expect(inline(w)).toEqual(['Edit', 'More'])
     expect(await menuItems(w)).toEqual(['Disable', 'Move up', '(Move down)', 'Edit as YAML', 'Delete'])
-    expect(inline(mountRow(ExitRow, exit('custom')))).toEqual(['Adopt'])
-    expect(inline(mountRow(ExitRow, exit('main')))).toEqual([])
+    expect(inline(mountRow(ExitRow, exit('custom'), { live, arrived: false }))).toEqual(['Adopt'])
+    expect(inline(mountRow(ExitRow, exit('main'), { live, arrived: false }))).toEqual([])
   })
 
   it('Routing: no moves; Reload shoes in the menu of a rule-set files row, inline on the other sources', async () => {

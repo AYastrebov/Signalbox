@@ -15,7 +15,7 @@ import {
   mockMemory,
   findMockProxy,
   selectMockProxy,
-  probeMockLeaf,
+  probeMockNode,
   probeMockGroup,
   generateLogFrame,
   LOG_LEVEL_RANK,
@@ -85,12 +85,12 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
         const result = probeMockGroup(b, testUrl)
         return result ? json(result) : error(404, 'Not found')
       }
-      const d = probeMockLeaf(b, testUrl)
+      const d = probeMockNode(b, testUrl)
       if (d === 'timeout') return error(504, 'Timeout')
       if (d === 'failed') return error(503, 'delay test failed or unavailable')
       return json({ delay: d })
     }
-    if (a === 'rules' && segs.length === 1) return json({ rules: rulesByDoors(mockRules) })
+    if (a === 'rules' && segs.length === 1) return json({ rules: rulesByDoors(mockRules()) })
     if (a === 'providers' && (b === 'proxies' || b === 'rules') && segs.length === 2) return json({ providers: {} })
     if (a === 'connections' && segs.length === 1) return json(mockConnections())
   }

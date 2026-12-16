@@ -1,8 +1,9 @@
 import { shallowRef, onScopeDispose } from 'vue'
 import type { GroupProxy, Proxy } from '../types/api'
-import { isGroup } from '../types/api'
+import { isGroup, isRelay } from '../types/api'
 import { useApi, ApiRequestError } from './useApi'
 import { createLimiter } from '../lib/limit'
+import { defaultDirects } from '../utils/direct-routes'
 import { t } from '../i18n'
 
 /** How often /proxies is refetched while the page is visible. */
@@ -122,7 +123,7 @@ export function useProxies() {
     } catch (e) {
       const current = proxies.value?.[group]
       if (current && isGroup(current)) patch(group, { ...current, now: previous })
-      setGroupError(group, t('proxies.errors.switchFailed', { member, message: (e as Error).message }))
+      setGroupError(group, t('exits.errors.switchFailed', { member, message: (e as Error).message }))
       return false
     } finally {
       pending.delete(group)
@@ -215,10 +216,35 @@ export function useProxies() {
       record(entries)
     } catch (e) {
       if (e instanceof Cancelled || disposed) return
-      setGroupError(group, t('proxies.errors.groupTestFailed', { message: (e as Error).message }))
+      setGroupError(group, t('exits.errors.groupTestFailed', { message: (e as Error).message }))
       await load()
     } finally {
       if (!disposed) mark([group, ...members], false)
+    }
+  }
+
+  const testingAll = shallowRef(false)
+  /**
+   * Every server and chain once, on `url`, and each URL test on its own address too, so it picks
+   * again. A member a URL test covers on that same address isn't probed twice. A group inside
+   * another is probed as that member too, except one of a single server: its latency is the server's.
+   */
+  async function testAll(url: string): Promise<void> {
+    if (!proxies.value || testingAll.value) return
+    testingAll.value = true
+    const defaults = defaultDirects(proxies.value)
+    const all = Object.values(proxies.value)
+    const tests = all.filter((p): p is GroupProxy => isGroup(p) && p.type === 'URLTest')
+    const covered = new Set(tests.filter((g) => g.testUrl === url).flatMap((g) => g.all))
+    const held = new Set(all.flatMap((p) => (isGroup(p) ? p.all : [])))
+    const isServer = (name: string) => !isGroup(proxies.value![name]) && !isRelay(proxies.value![name])
+    const worth = (p: Proxy) =>
+      isGroup(p) ? held.has(p.name) && !(p.type === 'LoadBalance' && p.all.length === 1 && isServer(p.all[0])) : p.type !== 'Reject' && !defaults.has(p.name)
+    const one = all.filter((p) => !covered.has(p.name) && worth(p))
+    try {
+      await Promise.all([...one.map((p) => test(p.name, url)), ...tests.map((g) => testGroup(g.name, g.testUrl ?? url))])
+    } finally {
+      if (!disposed) testingAll.value = false
     }
   }
 
@@ -250,5 +276,5 @@ export function useProxies() {
     document.removeEventListener('visibilitychange', onVisibility)
   })
 
-  return { proxies, error, testing, results, groupErrors, switching, load, select, test, testGroup }
+  return { proxies, error, testing, results, groupErrors, switching, load, select, test, testGroup, testAll, testingAll }
 }

@@ -71,6 +71,18 @@ describe('mock controller', () => {
     })
   })
 
+  it('probes a group by name through its choice, and keeps the sample on the group alone', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5) // no flaky server
+    const samples = async (name: string) => (await call(`/proxies/${name}`)).body.history.length
+    const now = (await call('/proxies/proxy')).body.now
+    const before = await samples(now)
+    const url = encodeURIComponent('https://www.gstatic.com/generate_204')
+    const { status, body } = await call(`/proxies/proxy/delay?url=${url}&timeout=5000`)
+    expect(status).toBe(200)
+    expect((await call('/proxies/proxy')).body.history.at(-1).delay).toBe(body.delay)
+    expect(await samples(now)).toBe(before)
+  })
+
   it('probes a Relay over its whole path and records the sample on it', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5) // no flaky hop
     try {

@@ -13,17 +13,16 @@
 // This route is lazy, and with it the forms (ajv included).
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RouteLocationRaw } from 'vue-router'
 import DataCard from '../components/common/DataCard.vue'
 import ReviewDialog from '../components/config/ReviewDialog.vue'
 import EntryStaleBanner from '../components/config/EntryStaleBanner.vue'
 import EntryApplyStatus from '../components/config/EntryApplyStatus.vue'
 import ExitWarning, { type ExitWarningInfo } from '../components/exits/ExitWarning.vue'
-import type { UseRef } from '../components/exits/ExitRow.vue'
+import { useUseRef, type UseRef } from '../components/config/entry-link'
 import { clientGroups } from '../components/exits/exit-info'
 import EntryForm from '../components/forms/EntryForm.vue'
 import AdoptDialog from '../components/listeners/AdoptDialog.vue'
-import { globalRuleCacheDir, kindNamesInUse, renderOrder, rowKey, useLabel } from '../components/listeners/listener-info'
+import { globalRuleCacheDir, kindNamesInUse, renderOrder, rowKey } from '../components/listeners/listener-info'
 import AddRoutingDialog from '../components/routing/AddRoutingDialog.vue'
 import { dnsGroups, isSourceRow, ruleGroups, summary, usedBy, type GroupKind } from '../components/routing/routing-info'
 import RoutingList from '../components/routing/RoutingList.vue'
@@ -97,23 +96,10 @@ function labelFor(r: EntryRow): string {
 // ── The lists ──
 const adoptable = computed(() => session.features.includes('forms-adopt'))
 
-const USE_KEYS: Record<string, string> = { server: 'server', tun: 'tun', client_group: 'clientGroup', rule_group: 'ruleGroup', rule_source_group: 'sourceGroup', dns_group: 'dnsGroup' }
-
-/** Where to change it: a listener on the Listeners page, a group here, a custom entry in the editor; main.yaml is read-only. */
-function useLink(r: EntryRow): RouteLocationRaw | null {
-  if (r.source === 'main') return null
-  if (r.source === 'custom') return { name: 'config' }
-  if (r.kind === 'server' || r.kind === 'tun') return { name: 'listeners' }
-  return r.kind === 'rule_group' || r.kind === 'rule_source_group' || r.kind === 'dns_group' ? { name: 'routing' } : null
-}
+const refOf = useUseRef()
 
 const usesOf = (kind: GroupKind, name: string): UseRef[] =>
-  usedBy(allRows.value, kind, name).map((r) => ({
-    key: rowKey(r),
-    text: t(`exits.usedBy.${USE_KEYS[r.kind] ?? 'other'}`, { name: useLabel(r) }),
-    source: r.source,
-    to: useLink(r),
-  }))
+  usedBy(allRows.value, kind, name).map(refOf)
 
 function kindLabel(r: EntryRow): string {
   if (r.kind === 'dns_group') return t('routing.kind.dns')

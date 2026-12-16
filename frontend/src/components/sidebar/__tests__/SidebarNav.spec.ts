@@ -27,7 +27,7 @@ describe('the sidebar', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const { default: SidebarNav } = await import('../../../components/sidebar/SidebarNav.vue')
     const stub = { template: '<div />' }
-    const names = ['dashboard', 'connections', 'proxies', 'rules', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings']
+    const names = ['dashboard', 'connections', 'rules', 'logs', 'listeners', 'users', 'exits', 'routing', 'certificates', 'global', 'config', 'settings']
     const router = createRouter({
       history: createMemoryHistory(),
       routes: names.map((name) => ({ path: `/${name}`, name, component: stub })),
@@ -62,23 +62,22 @@ describe('the sidebar', () => {
     const w = await mountNav('hub', ALL)
     expect(links(w)).toEqual([
       'Dashboard', 'Listeners', 'Users',
-      'Connections', 'Proxies', 'Rules', 'Logs',
-      'Exits', 'Routing', 'Certificates', 'Global', 'Config',
+      'Connections', 'Exits', 'Rules', 'Logs',
+      'Routing', 'Certificates', 'Global', 'Config',
       'Settings',
     ])
     // Each group is exposed to assistive tech: a labelled group holding its links.
     const [activity, advanced] = w.findAll('[role="group"]')
     expect(w.get(`#${activity.attributes('aria-labelledby')}`).text()).toBe('Activity')
-    expect(links(activity)).toEqual(['Connections', 'Proxies', 'Rules', 'Logs'])
+    expect(links(activity)).toEqual(['Connections', 'Exits', 'Rules', 'Logs'])
     expect(w.get(`#${advanced.attributes('aria-labelledby')}`).text()).toBe('Advanced')
-    expect(links(advanced)).toEqual(['Exits', 'Routing', 'Certificates', 'Global', 'Config'])
+    expect(links(advanced)).toEqual(['Routing', 'Certificates', 'Global', 'Config'])
     expect(w.find('.nav-group').attributes('aria-hidden')).toBeUndefined()
   })
 
   it.each([
     ['Listeners', 'forms-listeners'],
     ['Users', 'users'],
-    ['Exits', 'forms-exits'],
     ['Routing', 'forms-routing'],
     ['Certificates', 'forms-certificates'],
     ['Global', 'forms-global'],
@@ -88,9 +87,13 @@ describe('the sidebar', () => {
     expect(links(await mountNav('hub', ALL.filter((f) => f !== feature)))).not.toContain(label)
   })
 
+  it('lists Exits whatever the hub’s forms offer: it shows what runs', async () => {
+    expect(links(await mountNav('hub', []))).toContain('Exits')
+  })
+
   it('keeps direct mode one flat list, without headings', async () => {
     const w = await mountNav('direct', ALL)
-    expect(links(w)).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs', 'Settings'])
+    expect(links(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Rules', 'Logs', 'Settings'])
     expect(w.find('.nav-group').exists()).toBe(false)
     expect(w.find('[role="group"]').exists()).toBe(false)
   })
@@ -173,7 +176,7 @@ describe('the sidebar', () => {
       // The panel is the labelled group, with the live views.
       expect(panel.attributes('role')).toBe('group')
       expect(w.get(`#${panel.attributes('aria-labelledby')}`).text()).toBe('Activity')
-      expect(links(panel)).toEqual(['Connections', 'Proxies', 'Rules', 'Logs'])
+      expect(links(panel)).toEqual(['Connections', 'Exits', 'Rules', 'Logs'])
 
       await button.trigger('click')
       expect(button.attributes('aria-expanded')).toBe('true')
@@ -208,10 +211,10 @@ describe('the sidebar', () => {
       const more = w.get('[data-test="nav-menu-more"]')
       expect(more.classes()).toContain('active')
       const panel = w.get(`#${more.attributes('aria-controls')}`)
-      expect(panel.findAll('a').map((a) => a.text())).toEqual(['Settings', 'Exits', 'Routing', 'Certificates', 'Global', 'Config'])
+      expect(panel.findAll('a').map((a) => a.text())).toEqual(['Settings', 'Routing', 'Certificates', 'Global', 'Config'])
       const group = panel.get('[role="group"]')
       expect(w.get(`#${group.attributes('aria-labelledby')}`).text()).toBe('Advanced')
-      expect(group.findAll('a')).toHaveLength(5)
+      expect(group.findAll('a')).toHaveLength(4)
       expect(panel.text()).toContain('Sign out')
       // The sidebar's switch for Advanced has no place in the bar.
       expect(w.find('[data-test="nav-group-advanced"]').exists()).toBe(false)
@@ -230,7 +233,7 @@ describe('the sidebar', () => {
 
     it('keeps the five views in the bar, as icons, without Listeners or Users', async () => {
       for (const w of [await mountNav('direct', ALL), await mountNav('hub', ['config-apply'])]) {
-        expect(bar(w)).toEqual(['Dashboard', 'Connections', 'Proxies', 'Rules', 'Logs'])
+        expect(bar(w)).toEqual(['Dashboard', 'Connections', 'Exits', 'Rules', 'Logs'])
         expect(w.find('[data-test="nav-menu-activity"]').exists()).toBe(false)
         expect(w.get('.sidebar').classes()).not.toContain('labelled')
       }

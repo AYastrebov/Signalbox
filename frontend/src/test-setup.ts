@@ -12,6 +12,9 @@ config.global.plugins = [...(config.global.plugins ?? []), i18n]
 const AREAS = Object.keys(import.meta.glob('./i18n/locales/en/*.json')).map((p) => p.replace(/^.*\/(\w+)\.json$/, '$1'))
 await loadAreas(AREAS as LazyArea[])
 
+// And the review's YAML writer, which a page loads with its first review.
+await import('./components/config/change-yaml')
+
 beforeEach(async () => {
   await setLocale('en')
 })

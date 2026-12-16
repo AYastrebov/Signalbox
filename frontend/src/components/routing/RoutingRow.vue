@@ -13,7 +13,7 @@ import EntryRowDraft from '../config/EntryRowDraft.vue'
 import { rowMenuItems } from '../config/row-menu'
 import type { EntryAction } from '../../composables/useEntriesPage'
 import type { EntryRow } from '../../types/hub'
-import type { UseRef } from '../exits/ExitRow.vue'
+import type { UseRef } from '../config/entry-link'
 
 export type RoutingAction = EntryAction | 'reload'
 

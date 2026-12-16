@@ -1,10 +1,9 @@
 // What the Exits page derives from `GET entries` rows (specs/27-protocol-forms.md, "Stage 3"):
 // every client group by name, which entries use a group, and one line per member.
-import { groupReferences } from '../../forms/exit-rules'
+import { groupReferences } from '../../forms/entry-references'
 import { isPool, memberControlName, readMembers, unwrappedHop, wrapHop, type GroupMember } from '../../forms/group-members'
-import { clientProtocolSpec } from '../../forms/registry'
 import { t } from '../../i18n'
-import { entriesByName } from '../listeners/listener-info'
+import { entriesByName, LAYER_NAMES } from '../listeners/listener-info'
 import type { EntryRow } from '../../types/hub'
 
 type Obj = Record<string, unknown>
@@ -27,6 +26,8 @@ export function membersOf(entry: Obj | null): GroupMember[] {
   return entry ? readMembers(entry) : []
 }
 
+const CLIENT_LAYERS: Record<string, string> = { ...LAYER_NAMES, reality: 'Reality', shadowtls: 'ShadowTLS', sudoku_mask: 'Sudoku' }
+
 /** The protocol layers of an inline client, innermost first: `VLESS · Reality`. */
 export function clientLayers(client: Obj): string {
   const outer: string[] = []
@@ -34,10 +35,9 @@ export function clientLayers(client: Obj): string {
   let p: unknown = client.protocol
   for (let depth = 0; isObj(p) && depth < 8; depth++) {
     const type = typeof p.type === 'string' ? p.type : ''
-    const spec = clientProtocolSpec(type)
-    outer.push(spec ? t(spec.clientTitleKey ?? spec.titleKey) : type)
+    outer.push(type === 'direct' ? t('exits.direct') : (CLIENT_LAYERS[type] ?? type))
     if (p.vision === true) vision = true
-    p = spec?.clientCarries ? p.protocol : undefined
+    p = p.protocol
   }
   const names = outer.reverse()
   if (vision) names.push('Vision')

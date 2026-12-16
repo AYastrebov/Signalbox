@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EntryRow } from '../../../types/hub'
-import { canSetReloadGrace, controlNames, entryRanges, layers, mayBeSelfSigned, namesInUse, networksInUse, renderedBeforeCustom, useLabel } from '../listener-info'
+import { canSetReloadGrace, controlNames, entryRanges, layers, mayBeSelfSigned, namesInUse, networksInUse, useLabel } from '../listener-info'
 
 const row = (index: number, kind: string, entry: Record<string, unknown>): EntryRow => ({ source: 'custom', index, kind, entry }) as EntryRow
 
@@ -16,6 +16,25 @@ describe('namesInUse', () => {
   })
 })
 
+// Measured with shoes panel-0.3.8-5, which sorts the file before it counts (config/pem.rs).
+describe('controlNames', () => {
+  const socks = (port: number) => ({ address: `127.0.0.1:${port}`, protocol: { type: 'socks' } })
+  const api = { source: 'main', index: 0, kind: 'unknown', entry: { clash_api_address: '127.0.0.1:19090' } } as EntryRow
+  const group = (index: number) => row(index, 'client_group', { client_group: `g${index}`, client_chains: [{ chain: ['direct'] }] })
+
+  it('counts the listeners after every client group, wherever the groups stand', () => {
+    expect([...controlNames([api, row(0, 'server', socks(1)), group(1)])]).toEqual([['custom:0', 'inbound-3']])
+    expect([...controlNames([api, group(0), row(1, 'server', socks(1))])]).toEqual([['custom:1', 'inbound-3']])
+  })
+
+  it('counts each certificate path no PEM holds once, before everything else', () => {
+    const tls = (port: number) => ({ address: `127.0.0.1:${port}`, protocol: { type: 'tls', default_tls_target: { cert: '/tls/cert.pem', key: '/tls/key.pem', protocol: { type: 'socks' } } } })
+    expect([...controlNames([api, row(0, 'server', socks(1)), group(1), row(2, 'server', tls(2)), row(3, 'server', tls(3))]).values()]).toEqual(['inbound-5', 'inbound-6', 'inbound-7'])
+    const pem = row(4, 'pem', { pem: 'site', path: '/tls/cert.pem' })
+    expect([...controlNames([api, row(2, 'server', tls(2)), pem]).values()]).toEqual(['inbound-4'])
+  })
+})
+
 describe('a listener whose users have copies of it', () => {
   it('takes their places, after the panel’s rows', () => {
     const socks = (port: number) => ({ address: `0.0.0.0:${port}`, protocol: { type: 'socks' } })
@@ -27,7 +46,6 @@ describe('a listener whose users have copies of it', () => {
       ['panel:2', 'inbound-1'],
       ['custom:0', 'inbound-4'],
     ])
-    expect(renderedBeforeCustom(rows)).toBe(3)
     expect(entryRanges(shared)).toEqual([[1, 1], [20000, 20009]])
   })
 })
@@ -38,10 +56,10 @@ describe('a listener whose users have a path each', () => {
     const panel = (id: number, more = {}) => ({ source: 'panel', index: id - 1, kind: 'server', id, enabled: true, entry: ws, ...more }) as EntryRow
     const positions = (users: number) => {
       const rows = [panel(1, { users }), panel(2), row(0, 'server', ws)]
-      return [[...controlNames(rows).values()], renderedBeforeCustom(rows)]
+      return [...controlNames(rows).values()]
     }
-    expect(positions(2)).toEqual([['listener-1', 'inbound-2', 'inbound-3'], 2])
-    expect(positions(0)).toEqual([['listener-1', 'inbound-1', 'inbound-2'], 1])
+    expect(positions(2)).toEqual(['listener-1', 'inbound-2', 'inbound-3'])
+    expect(positions(0)).toEqual(['listener-1', 'inbound-1', 'inbound-2'])
   })
 })
 

@@ -15,13 +15,6 @@ defineProps<{ name: string }>()
     <path d="M16 13H6.5M16 13l-2.5-2.5M16 13l-2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M11.5 5c1.5 0 2 1 2 2v1M6.5 13c-1.5 0-2-1-2-2v-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
   </svg>
-  <svg aria-hidden="true" v-else-if="name === 'proxies'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
-    <circle cx="3.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-    <circle cx="14.5" cy="3.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-    <circle cx="14.5" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-    <circle cx="14.5" cy="14.5" r="2" stroke="currentColor" stroke-width="1.4"/>
-    <path d="M5.5 9h7M5.2 8l7.4-3.6M5.2 10l7.4 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-  </svg>
   <svg aria-hidden="true" v-else-if="name === 'rules'" class="nav-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
     <path d="M2 4h3M2 9h3M2 14h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
     <path d="M8 4h8M8 9h6M8 14h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>

@@ -8,10 +8,11 @@
 // Drafts live in the page's namespace (`<page>:new`, `<page>:<id>`), so one page never shows,
 // overwrites or drops another's. A row with a draft carries a marker in the list (`hasDraft`,
 // EntryRowDraft) whose Resume and Discard are the row actions `resumeDraft` and `discardDraft`.
-import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { routeLocationKey, routerKey } from 'vue-router'
 import type EntryForm from '../components/forms/EntryForm.vue'
-import { renderManaged, rowKey } from '../components/listeners/listener-info'
+import { rowKey } from '../components/listeners/listener-info'
 import { asWritten } from '../forms/entry-kinds'
 import type { EntryKind } from '../forms/validate'
 import type { QuickField } from '../forms/registry/types'
@@ -69,6 +70,8 @@ export interface EntriesPageOptions {
   noun: (kind: EntryKind) => string
   /** A row's label (default: its name, else `#<id>`, else its position). */
   label?: (r: EntryRow) => string
+  /** Off where there's no config to read: direct mode, or a hub that doesn't offer the page's forms. */
+  enabled?: boolean
 }
 
 /**
@@ -111,6 +114,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
   }
 
   onMounted(async () => {
+    if (opts.enabled === false) return
     await Promise.all([
       reloadAll(),
       config.schema().then(
@@ -134,7 +138,8 @@ export function useEntriesPage(opts: EntriesPageOptions) {
   /** The live revision's managed rows, the base of every preview. */
   const managed = computed<ManagedEntry[]>(() => config.view.value?.managed ?? [])
   const custom = computed(() => config.view.value?.custom_yaml ?? '')
-  const preview = (rowsAfter: ManagedEntry[], customAfter = custom.value) => renderManaged(rowsAfter) + customAfter
+  const changeYaml = () => import('../components/config/change-yaml')
+  const preview = async (rowsAfter: ManagedEntry[], customAfter = custom.value) => (await changeYaml()).renderManaged(rowsAfter) + customAfter
 
   // ── The form ──
   const editing = shallowRef<Editing | null>(null)
@@ -281,6 +286,27 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     )
   }
 
+  // ── Links that arrive (specs/37-exits-and-routing.md) ──
+  // `?edit=<row id>` opens that row's form as its Edit does, and the address goes back to the plain
+  // one, so a reload or Back doesn't open it again. An id that's gone leaves the list.
+  // Injected, not `useRoute`: a spec mounts a page without a router.
+  const route = inject(routeLocationKey, null)
+  const router = inject(routerKey, null)
+  watch(
+    () => [route?.query.edit, entries.view.value, schema.value, schemaError.value] as const,
+    ([edit, view]) => {
+      if (edit === undefined || !route || !view || !(schema.value || schemaError.value)) return
+      const query = { ...route.query }
+      delete query.edit
+      void router?.replace({ query, hash: route.hash })
+      const row = rows.value.find((r) => r.source === 'panel' && String(r.id) === edit && r.kind !== 'cache_file')
+      // Already open: its values stay as they are.
+      if (row && schema.value && editing.value?.id !== row.id) openRow(row)
+    },
+    // After the mount: the form's heading takes focus.
+    { flush: 'post' },
+  )
+
   function useConflictDraft() {
     const d = conflict.value
     const e = editing.value
@@ -408,6 +434,7 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     managed,
     custom,
     preview,
+    changeYaml,
     labelOf,
     editing,
     formValue,
@@ -453,7 +480,6 @@ export function useEntriesPage(opts: EntriesPageOptions) {
     labelOf,
     managed,
     custom,
-    preview,
     // The form
     editing,
     formValue,
