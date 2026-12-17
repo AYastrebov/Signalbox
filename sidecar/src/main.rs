@@ -36,7 +36,7 @@ enum Command {
 
 #[derive(Args)]
 struct InitArgs {
-    #[arg(long, default_value = "/etc/shoes")]
+    #[arg(long, default_value = "/etc/signalbox")]
     config_dir: PathBuf,
     #[arg(long, default_value = "/usr/local/bin/shoes")]
     shoes_bin: PathBuf,

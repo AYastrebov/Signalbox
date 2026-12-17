@@ -103,7 +103,7 @@ services:
       - RUST_LOG
     volumes:
       - signalbox-data:/var/lib/signalbox
-      - shoes-config:/etc/shoes
+      - signalbox-config:/etc/signalbox
     # Runs as uid 65532. Don't add `init: true`: the hub must be the first
     # process, or shoes can't use ports below 1024.
     read_only: true
@@ -120,7 +120,7 @@ services:
 
 volumes:
   signalbox-data:
-  shoes-config:
+  signalbox-config:
 ```
 
 Stage 1 ships it without `security_opt` and `SIGNALBOX_LISTEN`, which need stage 2.

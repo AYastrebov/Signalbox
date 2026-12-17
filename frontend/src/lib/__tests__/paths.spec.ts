@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolvePath, resolvedPath, samePath } from '../paths'
 
-const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
+const DIRS = { config: '/etc/signalbox', data: '/var/lib/signalbox' }
 
 describe('resolvePath', () => {
   it('folds ., .., repeated and trailing slashes', () => {
@@ -13,10 +13,10 @@ describe('resolvePath', () => {
   })
 
   it('resolves a relative path against the dir', () => {
-    expect(resolvePath('x', '/etc/shoes')).toBe('/etc/shoes/x')
-    expect(resolvePath('./x', '/etc/shoes/')).toBe('/etc/shoes/x')
-    expect(resolvePath('../x', '/etc/shoes')).toBe('/etc/x')
-    expect(resolvePath('/abs/x', '/etc/shoes')).toBe('/abs/x')
+    expect(resolvePath('x', '/etc/signalbox')).toBe('/etc/signalbox/x')
+    expect(resolvePath('./x', '/etc/signalbox/')).toBe('/etc/signalbox/x')
+    expect(resolvePath('../x', '/etc/signalbox')).toBe('/etc/x')
+    expect(resolvePath('/abs/x', '/etc/signalbox')).toBe('/abs/x')
   })
 
   it('keeps a relative path relative without a dir', () => {
@@ -32,17 +32,17 @@ describe('samePath', () => {
   it('compares resolved paths', () => {
     expect(samePath('./x', 'x')).toBe(true)
     expect(samePath('x/', 'x')).toBe(true)
-    expect(samePath('x', '/etc/shoes/x', '/etc/shoes')).toBe(true)
-    expect(samePath('x', '/etc/shoes/x')).toBe(false)
+    expect(samePath('x', '/etc/signalbox/x', '/etc/signalbox')).toBe(true)
+    expect(samePath('x', '/etc/signalbox/x')).toBe(false)
     expect(samePath('x', 'y')).toBe(false)
   })
 })
 
 describe('resolvedPath', () => {
   it('shows where a relative path resolves under the config dir', () => {
-    expect(resolvedPath('./certs/a.pem', DIRS)).toBe('/etc/shoes/certs/a.pem')
+    expect(resolvedPath('./certs/a.pem', DIRS)).toBe('/etc/signalbox/certs/a.pem')
     expect(resolvedPath('../shared/a.pem', DIRS)).toBe('/etc/shared/a.pem')
-    expect(resolvedPath('certs/./a.pem', DIRS)).toBe('/etc/shoes/certs/a.pem')
+    expect(resolvedPath('certs/./a.pem', DIRS)).toBe('/etc/signalbox/certs/a.pem')
     expect(resolvedPath('/abs/a.pem', DIRS)).toBeNull()
     expect(resolvedPath('a.pem', null)).toBeNull()
     expect(resolvedPath('', DIRS)).toBeNull()

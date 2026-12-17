@@ -298,12 +298,12 @@ describe('the rules form', () => {
 
 describe('the rule-set files form', () => {
   it('a rule-set source asks for a format for .dat and code for DAT', async () => {
-    const w = mountGroup({ rule_source_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/signalbox' } })
+    const w = mountGroup({ rule_source_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/signalbox', data: '/var/lib/signalbox' } })
     expect(w.find('[data-rule-group-type]').exists()).toBe(false)
     expect(w.find('[data-rule]').exists()).toBe(false)
     expect(w.findAll('[data-source]')).toHaveLength(2)
     // A relative path resolves under the config dir; an absolute one is shown as it is.
-    expect(w.get('[data-source="0"] [data-source-resolved]').text()).toContain('/etc/shoes/geosite.dat')
+    expect(w.get('[data-source="0"] [data-source-resolved]').text()).toContain('/etc/signalbox/geosite.dat')
     expect(w.find('[data-source="1"] [data-source-resolved]').exists()).toBe(false)
     expect(problems(w).map((p) => [p.path, p.messageKey])).toEqual([
       ['rules.0', 'forms.problem.rule.sourceDetect'],

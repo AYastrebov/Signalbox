@@ -341,7 +341,7 @@ A plain-HTTP listener exists only for `127.0.0.1`, or with an explicit `--insecu
    - **Privileges:** it adds `NET_BIND_SERVICE`, plus `NET_ADMIN` and `/dev/net/tun` only when TUN is enabled. The process runs as a non-root user with those capabilities.
 2. **Bare install script** (`install.sh`, for Linux with systemd):
    - Detects the architecture and downloads both binaries. shoes comes from the releases of the repository in `SHOES_REPO`, verified against pinned sha256 values in `deploy/shoes-pins.env`, taken from the release API asset digests, because v0.3.6 publishes no `SHA256SUMS`.
-   - Creates a `shoes` system user and the directories (`/etc/shoes`, `/var/lib/signalbox`, `/run/shoes`).
+   - Creates a `signalbox` system user and the directories (`/etc/signalbox`, `/var/lib/signalbox`, `/run/shoes`).
    - Installs `signalbox.service`, with `AmbientCapabilities=CAP_NET_BIND_SERVICE` (plus `CAP_NET_ADMIN` when TUN is enabled) and `ExecStopPost=shoes cleanup-tun`.
    - Runs `signalbox init`, which writes `main.yaml`, generates the admin password and paths, and prints the enrollment blob or the hub URL.
    - The script also supports upgrade and uninstall.

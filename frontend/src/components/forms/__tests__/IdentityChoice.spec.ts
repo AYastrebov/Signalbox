@@ -16,7 +16,7 @@ enableAutoUnmount(afterEach)
 type Entry = Record<string, unknown>
 
 const SOURCES = new Map<string, Entry>([
-  ['edge', { certificate_source: 'edge', type: 'files', cert: '/etc/shoes/edge.crt', key: '/etc/shoes/edge.key' }],
+  ['edge', { certificate_source: 'edge', type: 'files', cert: '/etc/signalbox/edge.crt', key: '/etc/signalbox/edge.key' }],
   [
     'le',
     {
@@ -83,11 +83,11 @@ function identities(w: Wrapper, pick: (e: Entry) => Entry) {
 
 describe('IdentityChoice', () => {
   it('identity switch never writes source and cert together', async () => {
-    const quic = { cert: '/etc/shoes/hy.crt', key: '/etc/shoes/hy.key' }
+    const quic = { cert: '/etc/signalbox/hy.crt', key: '/etc/signalbox/hy.key' }
     const w = mountForm(hysteria(quic))
     const at = '[data-section="quic_settings"]'
     expect(valueOf(w, `${at} [data-identity-mode]`)).toBe('files')
-    expect(valueOf(w, `${at} ${field('quic_settings.cert')} input`)).toBe('/etc/shoes/hy.crt')
+    expect(valueOf(w, `${at} ${field('quic_settings.cert')} input`)).toBe('/etc/signalbox/hy.crt')
     expect(problems(w)).toEqual([])
 
     // To a source: cert and key leave the entry and wait in memory; the source is still to pick.
@@ -116,13 +116,13 @@ describe('IdentityChoice', () => {
     expect(t.get(`${target} [data-identity]`).text()).toContain("other.example.com isn't one of le's domains.")
     await t.get(`${target} [data-identity-mode]`).setValue('files')
     expect((last(t)!.protocol as Entry).tls_targets).toEqual({ 'other.example.com': { cert: '', key: '', protocol: { type: 'trojan', password: 'p' } } })
-    await t.get(`${target} ${field('protocol.tls_targets.other.example.com.cert')} input`).setValue('/etc/shoes/o.crt')
+    await t.get(`${target} ${field('protocol.tls_targets.other.example.com.cert')} input`).setValue('/etc/signalbox/o.crt')
     expect(problems(t)).toContainEqual(['protocol.tls_targets.other.example.com.key', 'forms.problem.identityPartial'])
     identities(t, (e) => ((e.protocol as Entry).tls_targets as Record<string, Entry>)['other.example.com'])
   })
 
   it('an adopted target with both is flagged, not rewritten', async () => {
-    const both = { certificate_source: 'edge', cert: '/etc/shoes/a.crt', key: '/etc/shoes/a.key' }
+    const both = { certificate_source: 'edge', cert: '/etc/signalbox/a.crt', key: '/etc/signalbox/a.key' }
     const w = mountForm(hysteria(both))
     const at = '[data-section="quic_settings"]'
     // Nothing written on open; the problem shows at once, since the entry came with it.
@@ -132,13 +132,13 @@ describe('IdentityChoice', () => {
     expect(w.get(`${at} [data-identity]`).text()).toContain('Use a certificate source or a certificate with its key, not both.')
     // Both halves stay on view, as they are.
     expect(valueOf(w, `${at} [data-identity-source]`)).toBe('edge')
-    expect(valueOf(w, `${at} ${field('quic_settings.cert')} input`)).toBe('/etc/shoes/a.crt')
+    expect(valueOf(w, `${at} ${field('quic_settings.cert')} input`)).toBe('/etc/signalbox/a.crt')
     // An unrelated edit keeps them.
     await w.get(`${field('name')} input`).setValue('hy2')
     expect(last(w)!.quic_settings).toEqual({ alpn_protocols: ['h3'], ...both })
     // The operator picks one; the other waits in memory.
     await w.get(`${at} [data-identity-mode]`).setValue('files')
-    expect(last(w)!.quic_settings).toEqual({ alpn_protocols: ['h3'], cert: '/etc/shoes/a.crt', key: '/etc/shoes/a.key' })
+    expect(last(w)!.quic_settings).toEqual({ alpn_protocols: ['h3'], cert: '/etc/signalbox/a.crt', key: '/etc/signalbox/a.key' })
     await w.get(`${at} [data-identity-mode]`).setValue('source')
     expect(last(w)!.quic_settings).toEqual({ alpn_protocols: ['h3'], certificate_source: 'edge' })
     expect(w.find(`${at} [data-identity-mode] option[value="both"]`).exists()).toBe(false)

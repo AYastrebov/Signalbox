@@ -6,8 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=shoes
-Group=shoes
+User=signalbox
+Group=signalbox
 ExecStart=/usr/local/bin/signalbox serve
 Restart=on-failure
 RestartSec=2
@@ -18,7 +18,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/signalbox /etc/shoes
+ReadWritePaths=/var/lib/signalbox /etc/signalbox
 ProtectHome=true
 PrivateTmp=true
 

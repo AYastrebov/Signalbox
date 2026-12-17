@@ -122,14 +122,14 @@ mod tests {
         let rows = [row(
             1,
             true,
-            json!({"rule_source_group": "lists", "rules": ["/etc/shoes/a.srs", remote()]}),
+            json!({"rule_source_group": "lists", "rules": ["/etc/signalbox/a.srs", remote()]}),
         )];
-        let out = stub_rows(&rows, Path::new("/etc/shoes/.stub")).unwrap();
+        let out = stub_rows(&rows, Path::new("/etc/signalbox/.stub")).unwrap();
         assert_eq!(
             out[0].entry,
             json!({"rule_source_group": "lists", "rules": [
-                "/etc/shoes/a.srs",
-                {"path": "/etc/shoes/.stub", "format": "mihomo_text", "behavior": "domain"},
+                "/etc/signalbox/a.srs",
+                {"path": "/etc/signalbox/.stub", "format": "mihomo_text", "behavior": "domain"},
             ]})
         );
     }

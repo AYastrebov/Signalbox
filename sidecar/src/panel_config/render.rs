@@ -615,9 +615,13 @@ mod tests {
             item_lines: vec![1, 4],
             item_ends: vec![2, 4],
         };
-        let stderr =
-            "shoes: /etc/shoes/.panel.shoes.yaml.candidate-x: config[1]: unknown field `adress`";
-        let p = map_shoes_error(stderr, "/etc/shoes/.panel.shoes.yaml.candidate-x", 0, &info);
+        let stderr = "shoes: /etc/signalbox/.panel.shoes.yaml.candidate-x: config[1]: unknown field `adress`";
+        let p = map_shoes_error(
+            stderr,
+            "/etc/signalbox/.panel.shoes.yaml.candidate-x",
+            0,
+            &info,
+        );
         assert_eq!(p.source, ProblemSource::Shoes);
         assert_eq!(p.entry, Some(1));
         assert_eq!(p.line, Some(4));

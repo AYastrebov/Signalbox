@@ -14,7 +14,7 @@ services:
     # Host folders work too, if uid and gid 65532 own them (see docs/install.md).
     volumes:
       - signalbox-data:/var/lib/signalbox
-      - shoes-config:/etc/shoes
+      - signalbox-config:/etc/signalbox
     # The image runs as uid 65532. Only the volumes and /tmp (SQLite's
     # temporary files) are writable, and the one capability lets shoes use
     # ports below 1024. no-new-privileges would take it away again.
@@ -40,4 +40,4 @@ services:
 
 volumes:
   signalbox-data:
-  shoes-config:
+  signalbox-config:

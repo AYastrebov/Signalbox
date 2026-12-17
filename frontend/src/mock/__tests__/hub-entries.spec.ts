@@ -127,7 +127,7 @@ describe('mock hub entries: mutations', () => {
   it('accepts stage 4 kinds and names their revisions', async () => {
     const status = await call('/status')
     expect(status.body.features).toEqual(expect.arrayContaining(['forms-routing', 'forms-certificates', 'forms-global']))
-    expect(status.body.dirs).toEqual({ config: '/etc/shoes', data: '/var/lib/signalbox' })
+    expect(status.body.dirs).toEqual({ config: '/etc/signalbox', data: '/var/lib/signalbox' })
     const history = async () => (await call('/config/revisions')).body.map((r: { message: string }) => r.message)
     const entries: Array<[object, string]> = [
       [{ rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, 'rule group web'],

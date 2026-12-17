@@ -521,9 +521,9 @@ describe('dnsGroupRules', () => {
       const at = (file: string, configDir?: string) => ({ ...withGroups(other(file)), configDir })
       expect(keys(fake({ state_file: './fake.json' }), at('fake.json'))).toEqual(shared)
       expect(keys(fake({ state_file: 'state/fake.json' }), at('state//./fake.json/'))).toEqual(shared)
-      expect(keys(fake({ state_file: 'fake.json' }), at('/etc/shoes/fake.json', '/etc/shoes/'))).toEqual(shared)
-      expect(keys(fake({ state_file: '../shoes/fake.json' }), at('fake.json', '/etc/shoes'))).toEqual(shared)
-      expect(keys(fake({ state_file: 'fake.json' }), at('/var/lib/fake.json', '/etc/shoes'))).toEqual([])
+      expect(keys(fake({ state_file: 'fake.json' }), at('/etc/signalbox/fake.json', '/etc/signalbox/'))).toEqual(shared)
+      expect(keys(fake({ state_file: '../signalbox/fake.json' }), at('fake.json', '/etc/signalbox'))).toEqual(shared)
+      expect(keys(fake({ state_file: 'fake.json' }), at('/var/lib/fake.json', '/etc/signalbox'))).toEqual([])
       expect(keys(fake({ state_file: 'a/fake.json' }), at('fake.json'))).toEqual([])
     })
 

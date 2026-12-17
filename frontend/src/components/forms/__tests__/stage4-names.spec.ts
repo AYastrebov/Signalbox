@@ -19,8 +19,8 @@ type Kind = 'rule_group' | 'dns_group' | 'certificate_source' | 'pem'
 const ENTRIES: Record<Kind, (name: string) => Entry> = {
   rule_group: (name) => ({ rule_group: name, rules: [{ masks: 'example.com', action: 'allow' }] }),
   dns_group: (name) => ({ dns_group: name, dns_servers: ['https://9.9.9.9/dns-query'] }),
-  certificate_source: (name) => ({ certificate_source: name, type: 'files', cert: '/etc/shoes/a.crt', key: '/etc/shoes/a.key' }),
-  pem: (name) => ({ pem: name, path: '/etc/shoes/a.pem' }),
+  certificate_source: (name) => ({ certificate_source: name, type: 'files', cert: '/etc/signalbox/a.crt', key: '/etc/signalbox/a.key' }),
+  pem: (name) => ({ pem: name, path: '/etc/signalbox/a.pem' }),
 }
 
 function mountForm(kind: Kind, entry: Entry, existingNames: string[], fresh = true) {

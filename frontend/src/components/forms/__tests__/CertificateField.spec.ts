@@ -12,7 +12,7 @@ function mountField(value: string, pems?: string[]) {
 
 describe('CertificateField', () => {
   it('renders one input and no textarea in ref mode without PEMs', () => {
-    const w = mountField('/etc/shoes/edge.crt')
+    const w = mountField('/etc/signalbox/edge.crt')
     expect(w.findAll('#cert')).toHaveLength(1)
     expect(w.find('input#cert').exists()).toBe(true)
     expect(w.find('textarea').exists()).toBe(false)
