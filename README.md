@@ -150,7 +150,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 ## Project status
 
-Signalbox is young (0.x) and has one maintainer. It is tested against the real shoes binary, but expect changes between releases, and read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far ([#114](https://github.com/AYastrebov/signalbox/issues/114)); AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)) and some of the others have connected in lab tests with other clients.
+Signalbox hasn't reached 1.0 and has one maintainer. Every release is tested against the real shoes binary, but things still change between releases, so read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far ([#114](https://github.com/AYastrebov/signalbox/issues/114)). AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)), Hysteria2, and VLESS over WebSocket and XHTTP have carried traffic on a live server with desktop clients: amneziawg-go, Xray and shoes itself.
 
 Next are subscriptions (one link per user that keeps itself up to date), then one hub for several servers. See the [roadmap](ROADMAP.md).
 
