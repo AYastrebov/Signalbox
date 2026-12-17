@@ -84,6 +84,7 @@ Add or update tests for the code you change, even if nobody asked.
 - Commits and tags must be signed (SSH). Never pass `--no-gpg-sign` or `-c commit.gpgsign=false`. If signing fails, stop and ask.
 - Commit with the identity the repo-local git config sets; don't override it.
 - Indentation: 2 spaces for Vue, TypeScript, CSS, YAML and shell; rustfmt defaults for Rust.
+- Workflows pin each third-party action to a commit hash, with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot moves both. A value goes into a `run:` script through `env:`, never as `${{ … }}` in the script itself, and an image is signed by the digest the run built.
 - Keep docs in step with the code. If a change makes a spec, the README, a page in `docs/`, a skill reference or one of these AGENTS.md files wrong, fix it in the same PR.
 - When a hub route or a type it sends or takes changes, regenerate its API document and the panel's types in the same PR: `cd sidecar && UPDATE_HUB_OPENAPI=1 cargo test --lib openapi`, then `cd frontend && npm run gen:hub-types`. Tests on both sides fail while either is stale.
 - When `SHOES_VERSION` in `deploy/shoes-pins.env` changes, update `schema/` (schema and fixtures) in the same PR, and regenerate the forms' entry validator (`cd frontend && npm run gen:validator`, which writes `frontend/src/forms/entry-validator.generated.js`). `entry-validator.spec.ts` fails while it's stale.
