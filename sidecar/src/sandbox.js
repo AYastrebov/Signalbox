@@ -35,8 +35,21 @@
 
   // Code makes passwords and keys here, with `Math.random` too, whatever it is
   // told; QuickJS's own is seeded with the time.
+  const MAX_RANDOM = 65536;
+  const INTEGERS = /^(Big)?(Int|Uint)(8|16|32|64)(Clamped)?Array$/;
   const crypto = {
+    // As in a browser: an integer typed array of 64 KiB at most, or it
+    // throws. Filling part of a larger one would leave the rest as zeros.
     getRandomValues(array) {
+      const type = Object.prototype.toString.call(array).slice(8, -1);
+      if (!ArrayBuffer.isView(array) || !INTEGERS.test(type)) {
+        throw new TypeError(`crypto.getRandomValues takes an integer typed array, not ${type}`);
+      }
+      if (array.byteLength > MAX_RANDOM) {
+        throw new RangeError(
+          `crypto.getRandomValues fills at most ${MAX_RANDOM} bytes at once; this array has ${array.byteLength}`,
+        );
+      }
       const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
       bytes.set(random(bytes.length));
       return array;

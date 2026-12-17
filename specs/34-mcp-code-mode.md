@@ -55,7 +55,7 @@ The descriptions list each tool's methods with their arguments, so a plain quest
 - `hub.<method>(args)`: a promise of the method's result. A refusal throws an `Error`. So does a change that shoes refuses (`rejected`, `check_failed`, `failed_restored`), with the full outcome in `details`: code that ignores it must not go on as if it had worked. An argument the method doesn't have is refused, with the signature; serde would have ignored it.
 - `spec.methods`: the name, the tool it needs and its TypeScript declaration, for the methods this token may call.
 - `spec.config`: the JSON Schema of shoes' config, the editor's own (`schema/`).
-- `console`, `crypto.getRandomValues`, `crypto.randomUUID`, `btoa`, `atob`. `Math.random` draws from the operating system too: the first agent that tried this made its listeners' passwords with it, and QuickJS's own is seeded with the time.
+- `console`, `crypto.getRandomValues` (an integer typed array of 64 KiB at most, or it throws, as in a browser), `crypto.randomUUID`, `btoa`, `atob`. `Math.random` draws from the operating system too: the first agent that tried this made its listeners' passwords with it, and QuickJS's own is seeded with the time.
 
 ## The sandbox
 
@@ -84,7 +84,7 @@ Calls are answered one at a time, so `Promise.all` works but isn't faster.
 ## Acceptance criteria
 
 - [x] `tools/list` has `read` for a read token, and `execute` too for an admin one, in under 8,000 bytes; every method is in the description of its tool. *`a_read_token_reads_and_nothing_more`*
-- [x] A read token can't change anything or see `check_entry`; `read` changes nothing with an admin token. *The same test.*
+- [x] A read token can't change anything or see `check_entry` or `get_logs`, and its `get_status` has none of shoes' words (as `GET status` since [36](36-server-health.md)); `read` changes nothing with an admin token. *The same test, and `status_tells_why_shoes_stopped_and_only_an_admin_its_words`.*
 - [x] One run adds two listeners and lists them; the answer has its changes, also when the code fails after the first. *`code_chains_calls_and_the_answer_lists_its_changes`*
 - [x] A change shoes refuses stops the code, with shoes' words in `details`. *`a_change_shoes_refuses_throws_what_it_said`*
 - [x] 30's criteria hold through code: masked secrets kept on replace, audit and revisions named after the token, no client's or user's key in an answer. *The rest of `tests/mcp.rs`*

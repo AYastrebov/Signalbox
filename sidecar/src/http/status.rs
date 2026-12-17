@@ -15,7 +15,7 @@ use crate::service::apply::scrub;
 use crate::supervisor::ShoesStatus;
 
 /// Capabilities the panel gates on.
-const FEATURES: &[&str] = &[
+pub(super) const FEATURES: &[&str] = &[
     "controller-proxy",
     "config-apply",
     "forms-listeners",

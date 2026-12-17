@@ -237,11 +237,22 @@ async fn a_read_token_reads_and_nothing_more() {
             assert!(d.contains(&format!("\nhub.{m}(")), "{m}: {d}");
         }
     }
+    // Nor of those that answer with shoes' own text, which can quote a value
+    // the hub doesn't know to be a secret.
     let v = run(&c, &read, "read", code).await;
-    assert_eq!(by_tool(&v, "read"), reads[1..]);
+    let admin_only = ["check_entry", "get_logs"];
+    let theirs_to_read: Vec<&str> = reads
+        .into_iter()
+        .filter(|m| !admin_only.contains(m))
+        .collect();
+    assert_eq!(by_tool(&v, "read"), theirs_to_read);
     assert!(by_tool(&v, "execute").is_empty());
     let d = theirs[0].1["description"].as_str().unwrap();
-    assert!(!d.contains("check_entry") && !d.contains("hub.add_"), "{d}");
+    for hidden in ["check_entry", "get_logs", "hub.add_"] {
+        assert!(!d.contains(hidden), "{hidden}: {d}");
+    }
+    let v = look(&c, &read, "get_logs", json!({})).await;
+    assert!(error(&v).contains("needs an admin token"), "{v}");
 
     let args = json!({ "entry": listener("a", 1090, "x1234567"), "expected_revision": 0 });
     let v = look(&c, &read, "add_entry", args.clone()).await;
@@ -264,6 +275,62 @@ async fn a_read_token_reads_and_nothing_more() {
     assert!(error(&v).contains("with the execute tool"), "{v}");
     let v = look(&c, &admin, "list_revisions", json!({})).await;
     assert_eq!(v["result"]["revisions"], json!([]));
+}
+
+/// `get_status` says why shoes stopped and how its certificates are, as
+/// `GET status` does, and like it gives a read token none of shoes' words.
+#[tokio::test]
+async fn status_tells_why_shoes_stopped_and_only_an_admin_its_words() {
+    use signalbox::http::{Assets, router};
+    use signalbox::supervisor::{Supervisor, SupervisorTiming};
+
+    let mut c = ctx(false).await;
+    let s = login(&c).await;
+    switch(&c, &s, true).await;
+    let read = make_token(&c, &s, "watcher", "read").await;
+    let admin = make_token(&c, &s, "agent", "admin").await;
+    // A shoes that panics, quoting the controller secret.
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-shoes.sh");
+    let secret = c.state.config.controller_secret.clone();
+    let crashing = Supervisor::start_with_timing(
+        fake.into(),
+        vec!["panic".into(), secret.clone().into()],
+        c._dir.path().to_path_buf(),
+        SupervisorTiming::scaled(std::time::Duration::from_millis(50)),
+    );
+    let mut state = c.state.clone();
+    state.supervisor = crashing.clone();
+    c.app = router(state, Assets::Dir(c._dir.path().to_path_buf()));
+    while crashing.status().last_exit.is_none() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    for (token, sees) in [(&read, false), (&admin, true)] {
+        let v = look(&c, token, "get_status", json!({})).await;
+        assert!(!v.to_string().contains(&secret), "{v}");
+        let status = &v["result"];
+        let exit = &status["shoes_last_exit"];
+        assert_eq!(exit["code"], 101, "{v}");
+        assert!(exit["last_day"].as_u64() >= Some(1), "{v}");
+        assert_eq!(exit["message"].is_string(), sees, "{v}");
+        // It may be running again, which clears `shoes_last_error`.
+        assert!(sees || status["shoes_last_error"].is_null(), "{v}");
+        assert!(
+            status["summary"]
+                .as_str()
+                .unwrap()
+                .contains("stopped by itself"),
+            "{v}"
+        );
+        let features = status["features"].as_array().unwrap();
+        assert!(features.contains(&json!("mcp")), "{v}");
+        assert!(status.get("certificates").is_some(), "{v}");
+    }
+    let v = look(&c, &admin, "get_logs", json!({})).await;
+    assert!(!is_error(&v), "{v}");
+    assert!(!v.to_string().contains(&secret), "{v}");
+    crashing.shutdown().await;
+    c.shutdown().await;
 }
 
 #[tokio::test]
@@ -681,6 +748,38 @@ async fn users_are_managed_without_their_keys() {
     let args = json!({ "id": id, "quota_bytes": 0 });
     let v = call(&c, &t, "update_user", args).await;
     assert_eq!(of(&v)["quota"], Value::Null);
+
+    // Someone expired stays off through other changes, and a later expiry
+    // lets them in again, as the panel does.
+    let soon = signalbox::accounts::now_secs() + 1;
+    let v = call(
+        &c,
+        &t,
+        "update_user",
+        json!({ "id": id, "expires_at": soon }),
+    )
+    .await;
+    assert_eq!(of(&v)["enabled"], true, "{v}");
+    while signalbox::accounts::now_secs() <= soon {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    signalbox::users::limit(&c.db, signalbox::accounts::now_secs())
+        .await
+        .unwrap();
+    let v = call(&c, &t, "update_user", json!({ "id": id, "note": "away" })).await;
+    assert_eq!(of(&v)["disabled"], "expired", "{v}");
+    let v = call(
+        &c,
+        &t,
+        "update_user",
+        json!({ "id": id, "expires_at": later }),
+    )
+    .await;
+    assert_eq!(of(&v)["disabled"], Value::Null, "{v}");
+    assert_eq!(of(&v)["enabled"], true, "{v}");
+    assert_eq!(of(&v)["expires_at"], later);
+    let v = call(&c, &t, "update_user", json!({ "id": id, "expires_at": 0 })).await;
+    assert_eq!(of(&v)["expires_at"], Value::Null, "{v}");
 
     let before = signalbox::users::access(&c.db).await.unwrap().peers;
     let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;

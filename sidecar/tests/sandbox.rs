@@ -132,6 +132,32 @@ async fn random_values_come_from_the_system() {
     assert_ne!(uuid, result("async () => crypto.randomUUID()").await);
     let code = "async () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).length";
     assert_eq!(result(code).await, 44);
+    // As in a browser: 64 KiB at most, of integers, and never a part left as
+    // zeros.
+    for code in [
+        "async () => { const a = new Uint8Array(65536); crypto.getRandomValues(a); return a.subarray(64512).some(b => b !== 0) }",
+        "async () => { const a = new Uint32Array(16384); crypto.getRandomValues(a); return a.subarray(16128).some(n => n !== 0) }",
+    ] {
+        assert_eq!(result(code).await, true, "{code}");
+    }
+    for (code, says) in [
+        (
+            "async () => crypto.getRandomValues(new Uint8Array(65537))",
+            "at most 65536 bytes",
+        ),
+        (
+            "async () => crypto.getRandomValues(new Float64Array(4))",
+            "an integer typed array",
+        ),
+        (
+            "async () => crypto.getRandomValues([1, 2])",
+            "an integer typed array",
+        ),
+    ] {
+        let e = run(code).await.error;
+        let e = e.unwrap_or_else(|| panic!("{code} didn't throw"));
+        assert!(e.message.contains(says), "{code}: {}", e.message);
+    }
     let code = "async () => { const all = Array.from({ length: 2000 }, () => Math.random()); \
                 return [all.every(x => x >= 0 && x < 1), new Set(all).size, all.some(x => x > 0.9), all.some(x => x < 0.1)] }";
     assert_eq!(result(code).await, json!([true, 2000, true, true]));
