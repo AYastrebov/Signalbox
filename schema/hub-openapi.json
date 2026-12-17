@@ -3,7 +3,7 @@
   "info": {
     "title": "shoes-admin",
     "description": "The hub's API. Every route needs the panel's session cookie or an API token (`Authorization: Bearer shp_…`). A read token reads, with secrets masked; an admin token does what a session does, except managing tokens and the password. Writes take `If-Match: \"<live revision>\"` (`\"0\"` for none).",
-    "version": "0.4.4"
+    "version": "0.4.5"
   },
   "servers": [
     {

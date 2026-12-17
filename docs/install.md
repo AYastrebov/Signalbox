@@ -29,7 +29,7 @@ The container uses the host's network, so a listener you add is reachable at onc
 
 **Settings** go in a `.env` file beside `compose.yaml`; [`env.example`](../deploy/env.example) lists them. Anything else goes in a `compose.override.yaml`, which Compose reads on its own.
 
-**Upgrade.** A release's `compose.yaml` is pinned to that release. Set the new one in `.env` (`SHOES_ADMIN_VERSION=0.4.4`), or download the new file, then:
+**Upgrade.** A release's `compose.yaml` is pinned to that release. Set the new one in `.env` (`SHOES_ADMIN_VERSION=0.4.5`), or download the new file, then:
 
 ```bash
 docker compose pull && docker compose up -d
