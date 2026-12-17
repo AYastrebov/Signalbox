@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.panel-0.3.8-5.json'
+import shoes from '../../../../schema/shoes-config.panel-0.3.8-6.json'
 import { expand, propertiesOf, sortKeys, type Schema } from '../schema-walk'
 
 const root = shoes as unknown as Schema
@@ -8,7 +8,7 @@ const serverEntry = { $ref: '#/$defs/serverEntry' }
 describe('propertiesOf', () => {
   it('lists each name once with its schemas, in schema order', () => {
     const props = propertiesOf(expand(serverEntry, undefined, root))
-    expect([...props.keys()].slice(0, 5)).toEqual(['name', 'address', 'addresses', 'path', 'protocol'])
+    expect([...props.keys()].slice(0, 6)).toEqual(['name', 'address', 'addresses', 'path', 'path_permissions', 'protocol'])
     expect(props.get('name')).toHaveLength(1)
   })
 

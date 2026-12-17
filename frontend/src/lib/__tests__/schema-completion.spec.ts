@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../schema/shoes-config.panel-0.3.8-5.json'
+import shoes from '../../../../schema/shoes-config.panel-0.3.8-6.json'
 import { schemaCompletionAt } from '../schema-completion'
 
 /** Completes at the `|` in `text` against `schema`; returns the labels. */

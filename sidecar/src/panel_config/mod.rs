@@ -161,7 +161,7 @@ impl Revision {
 
 /// The shoes release the embedded schema was written against: `SHOES_VERSION`
 /// in `deploy/shoes-pins.env`.
-pub const SCHEMA_VERSION: &str = "panel-0.3.8-5";
+pub const SCHEMA_VERSION: &str = "panel-0.3.8-6";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ConfigView {

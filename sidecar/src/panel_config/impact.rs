@@ -174,7 +174,7 @@ fn is_wireguard(entry: &MarkedYamlOwned) -> bool {
 /// What of a WireGuard listener a reload can't change while it runs: all but
 /// its peers, name, rules, DNS and sniffing (`EndpointRuntime::can_become` in
 /// src/wireguard/reload.rs at
-/// panel-0.3.8-5). `None` when it never survives one.
+/// panel-0.3.8-6). `None` when it never survives one.
 fn wireguard_device(entry: &MarkedYamlOwned) -> Option<String> {
     let p = get(entry, "protocol").filter(|_| is_wireguard(entry))?;
     let YamlDataOwned::Mapping(map) = &p.data else {
@@ -296,6 +296,63 @@ fn restart_values(text: &str) -> BTreeMap<String, String> {
     out
 }
 
+/// The `path_permissions` of every Unix socket listener, by its `path` as
+/// written. shoes keeps a listener's socket through a reload when its path
+/// stays, and refuses one that changes its permissions: "changing
+/// path_permissions for PATH requires a restart" (src/tcp/tcp_server/unix.rs
+/// at panel-0.3.8-6). A new path takes them on a reload. shoes compares
+/// canonical paths, so two spellings of one socket aren't caught here.
+fn socket_permissions(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for entry in entries(text).iter().filter(|e| !is_wireguard(e)) {
+        if let Some(path) = get(entry, "path").and_then(scalar) {
+            let value = get(entry, "path_permissions").map_or_else(String::new, permissions);
+            out.insert(path, value);
+        }
+    }
+    out
+}
+
+/// A `path_permissions` mapping as shoes resolves it
+/// (src/config/types/path_permissions.rs): a numeric ID is the same as an
+/// integer or a decimal string, a mode is its octal value, and `{}` is none.
+/// Names aren't looked up, so a name and its ID count as different.
+fn permissions(node: &MarkedYamlOwned) -> String {
+    if !matches!(node.data, YamlDataOwned::Mapping(_)) {
+        return canon(node);
+    }
+    let id = |key: &str| match get(node, key).map(|v| (resolved(v), v)) {
+        None => String::new(),
+        Some((Some(Value::Number(n)), _)) => n.to_string(),
+        Some((Some(Value::String(s)), _)) => match s.parse::<u64>() {
+            Ok(n) if s.bytes().all(|b| b.is_ascii_digit()) => n.to_string(),
+            _ => format!("name:{s}"),
+        },
+        Some((_, v)) => canon(v),
+    };
+    let mode = match get(node, "mode").map(|v| (resolved(v), v)) {
+        None => String::new(),
+        Some((Some(Value::String(s)), _)) => {
+            u32::from_str_radix(&s, 8).map_or(format!("raw:{s}"), |m| format!("{m:o}"))
+        }
+        Some((_, v)) => canon(v),
+    };
+    let parts = [id("user"), id("group"), mode];
+    if parts.iter().all(String::is_empty) {
+        String::new()
+    } else {
+        parts.join("|")
+    }
+}
+
+/// Whether a Unix socket listener in both texts has other permissions.
+fn permissions_changed(old: &str, new: &str) -> bool {
+    let new = socket_permissions(new);
+    socket_permissions(old)
+        .iter()
+        .any(|(path, value)| new.get(path).is_some_and(|v| v != value))
+}
+
 /// Adds the listeners of `text` that drop their sessions. A WireGuard listener
 /// keeps them when `kept` has its device.
 fn dropped_labels(text: &str, kept: &BTreeSet<String>, out: &mut BTreeSet<String>) {
@@ -323,7 +380,9 @@ pub fn impact(old_rendered: &str, new_rendered: &str, main_yaml: &str) -> Impact
             downloads: false,
         };
     }
-    let kind = if restart_values(old_rendered) != restart_values(new_rendered) {
+    let kind = if restart_values(old_rendered) != restart_values(new_rendered)
+        || permissions_changed(old_rendered, new_rendered)
+    {
         ImpactKind::Restart
     } else {
         ImpactKind::Reload
@@ -408,6 +467,57 @@ mod tests {
             let s = format!("- name: x\n  address: 0.0.0.0:443\n  protocol:\n    type: {ty}\n");
             assert_eq!(run(&s, A).dropped, vec!["x"], "{ty}");
         }
+    }
+
+    fn socket(path: &str, permissions: &str) -> String {
+        format!("- path: {path}\n  protocol:\n    type: socks\n{permissions}")
+    }
+
+    #[test]
+    fn socket_permissions_changed_on_a_running_listener_is_restart() {
+        let none = socket("/run/s.sock", "");
+        let mode = |m: &str| {
+            socket(
+                "/run/s.sock",
+                &format!("  path_permissions:\n    mode: {m}\n"),
+            )
+        };
+        let owner = socket("/run/s.sock", "  path_permissions:\n    user: shoes\n");
+        for (old, new, what) in [
+            (&none, &mode("\"0660\""), "added"),
+            (&mode("\"0660\""), &mode("\"0600\""), "changed"),
+            (&mode("\"0660\""), &none, "removed"),
+            (&none, &owner, "owner added"),
+        ] {
+            assert_eq!(run(old, new).kind, ImpactKind::Restart, "{what}");
+        }
+    }
+
+    #[test]
+    fn socket_permissions_shoes_reads_alike_are_reload() {
+        let with = |p: &str| socket("/run/s.sock", &format!("  path_permissions:{p}\n"));
+        for (old, new) in [
+            (with("\n    mode: \"0660\""), with("\n    mode: \"660\"")),
+            // A plain 0660 is a string to shoes: digits with a leading zero.
+            (with("\n    mode: \"0660\""), with("\n    mode: 0660")),
+            (with("\n    user: 1000"), with("\n    user: \"1000\"")),
+            (with(" {}"), socket("/run/s.sock", "")),
+        ] {
+            assert_eq!(run(&old, &new).kind, ImpactKind::Reload, "{old} -> {new}");
+        }
+    }
+
+    #[test]
+    fn socket_permissions_on_a_new_or_removed_listener_are_reload() {
+        let a = socket("/run/a.sock", "");
+        let b = socket("/run/b.sock", "  path_permissions:\n    mode: \"0600\"\n");
+        assert_eq!(run(&a, &format!("{a}{b}")).kind, ImpactKind::Reload, "new");
+        assert_eq!(
+            run(&format!("{a}{b}"), &a).kind,
+            ImpactKind::Reload,
+            "removed"
+        );
+        assert_eq!(run(&a, &b).kind, ImpactKind::Reload, "another path");
     }
 
     fn wg(name: &str, device: &str, peers: &str) -> String {

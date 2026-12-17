@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The hub runs **shoes [panel-0.3.8-6](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-6)**, the fork rebased on upstream master as of 2026-12-16. From upstream: fewer UDP replies lost in bursts, WireGuard exits that keep their connections when shoes reloads by itself (a downloaded rule source changing; a change from the panel still restarts them), WireGuard TCP timeouts reported as such, and Unix socket listeners that keep their socket through a reload.
+- **A Unix socket listener can set its socket's owner, group and mode** with `path_permissions` (shoes' own key, written in YAML; the listener form keeps it under Other fields). The YAML editor knows it, and the review shows a restart when a change gives a running one other permissions, since shoes refuses to reload for that.
+
 ## [0.4.4] — 2026-12-16
 
 ### Added
