@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::ctx;
-use shoes_admin::http::{self, Assets};
+use signalbox::http::{self, Assets};
 
 /// A signal that arrives after `shutdown_signals` but before anything polls
 /// it (shoes starting, the pipeline loading) is kept, not lost or fatal.

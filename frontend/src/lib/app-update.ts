@@ -121,7 +121,7 @@ export function installPreloadErrorHandler(target: Window = window): () => void 
   return () => target.removeEventListener('vite:preloadError', onPreloadError)
 }
 
-// Hub mode: the shoes-admin this bundle came from. Kept for the tab's life, sign-out
+// Hub mode: the signalbox this bundle came from. Kept for the tab's life, sign-out
 // included: signing out doesn't reload the page, so the bundle stays the same.
 let baseline: { version: string; instance: string | null } | null = null
 /** The newer version already offered: after Later, the poll doesn't bring the banner back for it. */

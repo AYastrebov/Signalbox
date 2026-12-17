@@ -5,7 +5,7 @@ import AddCertificateDialog from '../AddCertificateDialog.vue'
 enableAutoUnmount(afterEach)
 
 type Obj = Record<string, unknown>
-const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
 
 async function open(sources: string[] = [], pems: string[] = [], dirs: typeof DIRS | null = DIRS) {
   const w = mount(AddCertificateDialog, { props: { open: false, sources, pems, dirs }, attachTo: document.body })
@@ -40,7 +40,7 @@ describe('AddCertificateDialog', () => {
         domains: [''],
         directory_url: 'https://acme-staging-v02.api.letsencrypt.org/directory',
         challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
-        state_dir: '/var/lib/shoes-admin/acme/le',
+        state_dir: '/var/lib/signalbox/acme/le',
       },
       'certificate_source',
     ])

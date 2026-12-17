@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::{Problem, ProblemSource};
 
 pub const HEADER: &str =
-    "# Written by shoes-admin from its database. Do not edit: changes here are reported as drift.";
+    "# Written by signalbox from its database. Do not edit: changes here are reported as drift.";
 pub const MARKER: &str = "# --- custom entries (YAML editor) ---";
 
 const MAX_ALIASES: usize = 64;

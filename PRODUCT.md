@@ -8,7 +8,7 @@ web
 
 ## Users
 
-People who self-host the [shoes](https://github.com/cfal/shoes) multi-protocol proxy on a VPS or home server, and want to watch and steer it from a browser or a phone. The maintainer is the first and primary user today (one shoes instance on a test VPS, run through the `shoes-admin` hub). The panel is published for any shoes operator.
+People who self-host the [shoes](https://github.com/cfal/shoes) multi-protocol proxy on a VPS or home server, and want to watch and steer it from a browser or a phone. The maintainer is the first and primary user today (one shoes instance on a test VPS, run through the `signalbox` hub). The panel is published for any shoes operator.
 
 Their job: see at a glance whether the proxy is up and where traffic is going, find a specific connection or listener, switch a selector or test latency, configure shoes, and give people access and take it back.
 
@@ -28,7 +28,7 @@ A panel built for shoes' own model: listener → rule → group → exit, across
 
 ## Operating Context
 
-- **Two deployments.** Hub mode: `shoes-admin` supervises shoes, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installed with `deploy/install.sh` (systemd) or Docker Compose. Direct mode: the panel alone, with the browser holding controller URLs and secrets, optionally in a passphrase-encrypted vault.
+- **Two deployments.** Hub mode: `signalbox` supervises shoes, serves the panel under a random HTTPS path with cookie sign-in, and proxies the controller. Installed with `deploy/install.sh` (systemd) or Docker Compose. Direct mode: the panel alone, with the browser holding controller URLs and secrets, optionally in a passphrase-encrypted vault.
 - **Live data.** Mostly streamed over WebSocket (`/traffic`, `/memory`, `/connections`, `/logs`), plus polled REST (`/proxies`, `/rules`). Views must cope with reconnects, server switches and controllers that restart.
 - **Usage scene.** Quick checks from a phone as well as longer sessions at a desk; often over a proxied or flaky connection.
 
@@ -43,7 +43,7 @@ A panel built for shoes' own model: listener → rule → group → exit, across
 
 ## Brand Commitments
 
-The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository is `signalbox` and the images `signalbox` (the hub) and `signalbox-panel` (direct mode); the hub's binary, service and folders stay `shoes-admin`, so installs carry on. No other brand commitments have been made.
+The product name is "Signalbox": the room a railway operator watches the lit board from and sets the routes. The wordmark is lowercase, "signalbox · Panel for shoes". The logo is a semaphore signal with its arm raised over a set of points (`frontend/src/components/common/BrandMark.vue`; the favicon is the signal alone). The repository is `signalbox` and the images `signalbox` (the hub) and `signalbox-panel` (direct mode); the hub's binary, service and folders stay `signalbox`, so installs carry on. No other brand commitments have been made.
 
 ## Evidence on Hand
 

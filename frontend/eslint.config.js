@@ -38,7 +38,7 @@ export default [
           // Punctuation, separators, arrows and numbers aren't copy.
           ignorePattern: '^[\\s\\p{P}\\p{S}\\d]*$',
           // Product and protocol names stay as they are in every language.
-          ignoreText: ['signalbox', 'shoes', 'shoes-admin', 'UDP', 'TCP', 'JSON', 'RUST_LOG', 'URL'],
+          ignoreText: ['signalbox', 'shoes', 'signalbox', 'UDP', 'TCP', 'JSON', 'RUST_LOG', 'URL'],
         },
       ],
       '@intlify/vue-i18n/no-missing-keys': 'error',

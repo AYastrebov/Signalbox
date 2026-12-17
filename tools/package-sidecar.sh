@@ -1,6 +1,6 @@
 #!/bin/sh
-# Package a built shoes-admin binary the way deploy/install.sh expects it:
-#   <outdir>/shoes-admin-<version>-<arch>-unknown-linux-musl.tar.gz   (contains `shoes-admin`)
+# Package a built signalbox binary the way deploy/install.sh expects it:
+#   <outdir>/signalbox-<version>-<arch>-unknown-linux-musl.tar.gz   (contains `signalbox`)
 #   <outdir>/<same>.sha256                                            (sha256sum format)
 #
 #   tools/package-sidecar.sh <version> <arch> <binary> <outdir>
@@ -15,11 +15,11 @@ case "$version" in v* | "") echo "version must be non-empty and without a leadin
 [ -f "$binary" ] || { echo "no such binary: $binary" >&2; exit 2; }
 
 mkdir -p "$outdir"
-name="shoes-admin-${version}-${arch}-unknown-linux-musl.tar.gz"
+name="signalbox-${version}-${arch}-unknown-linux-musl.tar.gz"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-install -m 0755 "$binary" "$stage/shoes-admin"
-tar -czf "$outdir/$name" -C "$stage" shoes-admin
+install -m 0755 "$binary" "$stage/signalbox"
+tar -czf "$outdir/$name" -C "$stage" signalbox
 
 cd "$outdir"
 if command -v sha256sum >/dev/null 2>&1; then

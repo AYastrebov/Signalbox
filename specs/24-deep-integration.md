@@ -31,7 +31,7 @@ Every protocol shoes supports gets a typed form, in both directions where shoes 
 ### Goals
 
 1. **Typed forms for every protocol and wrapper.** That's 21 YAML `type:` values plus the Vision, H2mux and XUDP modifiers. Each form covers the server and client sides as shoes defines them, generates keys and UUIDs, and validates its fields before shoes ever sees them.
-2. **Config writes through a Rust sidecar,** `shoes-admin`:
+2. **Config writes through a Rust sidecar,** `signalbox`:
    - validate with `shoes check`;
    - write atomically;
    - reload with SIGHUP;
@@ -72,7 +72,7 @@ Every protocol shoes supports gets a typed form, in both directions where shoes 
 ## 3. Architecture
 
 ```
- browser ──HTTPS──▶  shoes-admin (hub)  ◀── mTLS 1.3, dialled by the agent ──  shoes-admin (agent)
+ browser ──HTTPS──▶  signalbox (hub)  ◀── mTLS 1.3, dialled by the agent ──  signalbox (agent)
    SPA served         · SQLite: accounts, fleet, desired state                 · SQLite: cache of desired state,
    by the hub         · proxies REST + WS to agents and controllers              applied revisions, traffic history
                       · public subscription endpoint                           · writes panel.shoes.yaml, shoes check,
@@ -82,7 +82,7 @@ Every protocol shoes supports gets a typed form, in both directions where shoes 
                                                                                    shoes (stock)
 ```
 
-**One binary, two roles.** Every host runs the same `shoes-admin`. Exactly one is enrolled as the hub, and the hub is also the agent for its own host. A single-host setup is a hub with no remote agents.
+**One binary, two roles.** Every host runs the same `signalbox`. Exactly one is enrolled as the hub, and the hub is also the agent for its own host. A single-host setup is a hub with no remote agents.
 
 **The hub serves the SPA** (the built `frontend/dist`, embedded in the binary), so the panel and its API share one origin. That means no CORS and no `cors_origins` editing. The browser talks only to the hub. Controller secrets and agent tokens never reach the browser.
 
@@ -102,7 +102,7 @@ The build reads the mode from `/config.json` (`mode: "hub" | "direct"`), and the
 **Enrollment (adapted from Remnawave):**
 
 1. The hub issues a one-time enrollment blob: its CA certificate, a client certificate and key for the agent, and the hub's token-signing public key.
-2. The operator pastes the blob into the agent, as an env var or with `shoes-admin enroll <blob>`. The blob also carries the hub's URL.
+2. The operator pastes the blob into the agent, as an env var or with `signalbox enroll <blob>`. The blob also carries the hub's URL.
 3. The agent dials the hub with that client certificate. The hub pins it to the enrolled agent id, and every message also carries a short-lived token signed by the hub.
 4. An unenrolled agent exposes no network API at all.
 
@@ -315,7 +315,7 @@ v1 has one role, admin. The schema leaves room for roles (Marzban-style admins s
 
 **API tokens** are for automation: scoped `read` or `admin`, hashed at rest, sent in an `Authorization: Bearer` header.
 
-**Secrets at rest** (controller secrets, agent client keys, per-user secrets) are encrypted in SQLite with a key from `SHOES_ADMIN_KEY` or a key file, never stored in the database itself.
+**Secrets at rest** (controller secrets, agent client keys, per-user secrets) are encrypted in SQLite with a key from `SIGNALBOX_KEY` or a key file, never stored in the database itself.
 
 **Installer defaults:**
 
@@ -333,28 +333,28 @@ A plain-HTTP listener exists only for `127.0.0.1`, or with an explicit `--insecu
 
 ## 8a. Install modes and platforms (v1)
 
-**Two supported install modes.** In both, `shoes-admin` launches shoes as its child process.
+**Two supported install modes.** In both, `signalbox` launches shoes as its child process.
 
 1. **Docker Compose.**
-   - Our image (`ghcr.io/<owner>/signalbox`) contains `shoes-admin` and the pinned `shoes` binary (`deploy/shoes-pins.env`). The panel SPA is embedded in `shoes-admin`.
+   - Our image (`ghcr.io/<owner>/signalbox`) contains `signalbox` and the pinned `shoes` binary (`deploy/shoes-pins.env`). The panel SPA is embedded in `signalbox`.
    - **Networking:** the Compose file uses `network_mode: host`, so per-user ports and UDP work without port mapping.
    - **Privileges:** it adds `NET_BIND_SERVICE`, plus `NET_ADMIN` and `/dev/net/tun` only when TUN is enabled. The process runs as a non-root user with those capabilities.
 2. **Bare install script** (`install.sh`, for Linux with systemd):
    - Detects the architecture and downloads both binaries. shoes comes from the releases of the repository in `SHOES_REPO`, verified against pinned sha256 values in `deploy/shoes-pins.env`, taken from the release API asset digests, because v0.3.6 publishes no `SHA256SUMS`.
-   - Creates a `shoes` system user and the directories (`/etc/shoes`, `/var/lib/shoes-admin`, `/run/shoes`).
-   - Installs `shoes-admin.service`, with `AmbientCapabilities=CAP_NET_BIND_SERVICE` (plus `CAP_NET_ADMIN` when TUN is enabled) and `ExecStopPost=shoes cleanup-tun`.
-   - Runs `shoes-admin init`, which writes `main.yaml`, generates the admin password and paths, and prints the enrollment blob or the hub URL.
+   - Creates a `shoes` system user and the directories (`/etc/shoes`, `/var/lib/signalbox`, `/run/shoes`).
+   - Installs `signalbox.service`, with `AmbientCapabilities=CAP_NET_BIND_SERVICE` (plus `CAP_NET_ADMIN` when TUN is enabled) and `ExecStopPost=shoes cleanup-tun`.
+   - Runs `signalbox init`, which writes `main.yaml`, generates the admin password and paths, and prints the enrollment blob or the hub URL.
    - The script also supports upgrade and uninstall.
 
 **Platforms:** Linux x86_64 and aarch64 (musl); armv7 once upstream ships it. macOS is supported for development only. Windows isn't supported, since upstream ships no Windows builds.
 
-**Version pinning.** Each `shoes-admin` release declares the range of shoes versions it supports, and checks `shoes version` at startup. The installer and the image ship a shoes version inside that range.
+**Version pinning.** Each `signalbox` release declares the range of shoes versions it supports, and checks `shoes version` at startup. The installer and the image ship a shoes version inside that range.
 
 ## 9. Storage
 
 - **SQLite via `rusqlite`** with bundled SQLite, in WAL mode, accessed synchronously from a dedicated thread or pool.
 - **Numbered migrations,** each with a test.
-- **Backups:** a `shoes-admin backup` command and an in-UI export and import. The export is encrypted, because it contains secrets.
+- **Backups:** a `signalbox backup` command and an in-UI export and import. The export is encrypted, because it contains secrets.
 
 **Hub tables (indicative):**
 
@@ -420,7 +420,7 @@ U1 is cfal/shoes#294 (open), and the shoes the hub pins has it. U3's WireGuard p
 **Slicing:** each milestone gets its own numbered spec, tracking issue and `feat/<spec>` PR, following the repo's workflow. Master stays shippable after each one. Spec 24 remains the umbrella.
 
 1. **Sidecar foundation:**
-   - the `shoes-admin` crate in this repo (`sidecar/`);
+   - the `signalbox` crate in this repo (`sidecar/`);
    - SQLite and migrations; accounts and login;
    - the hub serving the SPA; proxying the controller for Phase 1 views;
    - the supervised shoes child process;

@@ -7,9 +7,9 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use common::{Ctx, Req, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::service::users::check_now;
-use shoes_admin::usage::{Bytes, Credit, Meter, record};
-use shoes_admin::users::{access, reserved_keys};
+use signalbox::service::users::check_now;
+use signalbox::usage::{Bytes, Credit, Meter, record};
+use signalbox::users::{access, reserved_keys};
 
 const USERS: &str = "/abc123/api/v1/users";
 const ENTRIES: &str = "/abc123/api/v1/entries";
@@ -163,7 +163,7 @@ async fn a_user_from_the_listener_to_their_config() {
     let conf = config["text"].as_str().unwrap();
     assert!(conf.contains("\nAddress = 10.77.0.4/32\n"), "{conf}");
     let private = conf.lines().find_map(|l| l.strip_prefix("PrivateKey = "));
-    let derived = shoes_admin::generate::wireguard_public(private.unwrap());
+    let derived = signalbox::generate::wireguard_public(private.unwrap());
     assert_eq!(derived, Some(key(&boris)));
     done(&c, &t).await;
     assert!(disk(&c).contains(&key(&boris)));
@@ -279,7 +279,7 @@ async fn a_user_expires() {
     let t = login(&c).await;
     let (rev, _) = listener(&c, &t, &["mine"]).await;
     edit(&c, &t, sharing(true, &[]), rev).await;
-    let now = shoes_admin::accounts::now_secs();
+    let now = signalbox::accounts::now_secs();
     let body = json!({ "name": "guest", "expires_at": now }).to_string();
     let (st, v) = send(&c, &t, post(USERS, &body)).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
@@ -309,7 +309,7 @@ async fn moves(c: &Ctx, user: &Value, upload: u64, download: u64) {
         template: "t".into(),
         bytes: Bytes { upload, download },
     };
-    let now = shoes_admin::accounts::now_secs();
+    let now = signalbox::accounts::now_secs();
     record(&c.db, now, vec![credit]).await.unwrap();
 }
 
@@ -336,7 +336,7 @@ async fn a_used_up_quota_ends_access() {
     let q = &guest["quota"];
     assert_eq!((&q["bytes"], &q["used"]), (&json!(1000), &json!(0)));
     let resets = q["resets_at"].as_i64().unwrap();
-    assert!(resets > shoes_admin::accounts::now_secs() && resets % 86400 == 0);
+    assert!(resets > signalbox::accounts::now_secs() && resets % 86400 == 0);
     let free = add(&c, &t, "free").await;
     assert_eq!(free["quota"], Value::Null);
     done(&c, &t).await;
@@ -373,7 +373,7 @@ async fn a_used_up_quota_ends_access() {
     // The next month.
     let next = |c: &Ctx| {
         let db = c.db.clone();
-        async move { shoes_admin::users::limit(&db, resets).await.unwrap() }
+        async move { signalbox::users::limit(&db, resets).await.unwrap() }
     };
     assert_eq!(next(&c).await.back, ["guest"]);
     check_now(&c.db, &c.pipeline).await;
@@ -401,7 +401,7 @@ async fn several_users_are_changed_at_once() {
     let t = login(&c).await;
     let (rev, _) = listener(&c, &t, &["mine"]).await;
     edit(&c, &t, sharing(true, &[]), rev).await;
-    let now = shoes_admin::accounts::now_secs();
+    let now = signalbox::accounts::now_secs();
     let mut all = Vec::new();
     for more in [
         json!({ "name": "late", "expires_at": now + 1 }),
@@ -889,7 +889,7 @@ async fn a_users_path_is_only_in_their_link() {
     }
     // Nor in what shoes says of it.
     let hub = c.state.hub();
-    let secrets = shoes_admin::service::reads::live_secrets(hub);
+    let secrets = signalbox::service::reads::live_secrets(hub);
     assert!(secrets.await.unwrap().iter().any(|s| s == token));
     c.shutdown().await;
 }
@@ -1131,9 +1131,7 @@ async fn a_users_password_is_only_in_their_link() {
     }
     // Nor when shoes quotes it.
     let hub = c.state.hub();
-    let secrets = shoes_admin::service::reads::live_secrets(hub)
-        .await
-        .unwrap();
+    let secrets = signalbox::service::reads::live_secrets(hub).await.unwrap();
     assert!(secrets.iter().any(|s| s == password));
 
     let at = uri(format!("{USERS}/{}/rotate", anna["id"].as_str().unwrap()));
@@ -1178,11 +1176,11 @@ async fn controller(
 async fn the_connections_of_who_is_cut_off_are_ended() {
     let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let c = common::ctx_with(false, controller(open.clone()).await).await;
-    let timing = shoes_admin::cutoff::Timing {
+    let timing = signalbox::cutoff::Timing {
         again: Duration::from_millis(200),
         ..Default::default()
     };
-    tokio::spawn(shoes_admin::cutoff::keep_out(
+    tokio::spawn(signalbox::cutoff::keep_out(
         c.pipeline.doors(),
         c.state.controller(),
         timing,
@@ -1246,11 +1244,11 @@ async fn the_connections_of_who_is_cut_off_are_ended() {
 async fn only_the_path_of_who_is_cut_off_is_ended() {
     let open = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let c = common::ctx_with(false, controller(open.clone()).await).await;
-    let timing = shoes_admin::cutoff::Timing {
+    let timing = signalbox::cutoff::Timing {
         again: Duration::from_millis(200),
         ..Default::default()
     };
-    tokio::spawn(shoes_admin::cutoff::keep_out(
+    tokio::spawn(signalbox::cutoff::keep_out(
         c.pipeline.doors(),
         c.state.controller(),
         timing,
@@ -1322,7 +1320,7 @@ fn peer_total(inbound: &str, key: &str, up: u64, down: u64) -> Value {
 
 /// The last two days, in two points.
 fn lately(more: &str) -> Req {
-    let from = (shoes_admin::accounts::now_secs() / 3600 + 1) * 3600 - 2 * 86400;
+    let from = (signalbox::accounts::now_secs() / 3600 + 1) * 3600 - 2 * 86400;
     get(uri(format!(
         "/abc123/api/v1/usage?from={from}&step=86400&points=2{more}"
     )))

@@ -7,7 +7,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | Area | What it does | Design |
 |---|---|---|
 | Monitoring | Dashboard with traffic and the route flow, connections, logs | – |
-| The hub | `shoes-admin` supervises shoes, serves the panel with sign-in and keeps the controller's secret. Docker Compose or `install.sh` | [24](specs/24-deep-integration.md), [25](specs/25-sidecar-foundation.md) |
+| The hub | `signalbox` supervises shoes, serves the panel with sign-in and keeps the controller's secret. Docker Compose or `install.sh` | [24](specs/24-deep-integration.md), [25](specs/25-sidecar-foundation.md) |
 | Safe changes | Every change is checked by shoes, reviewed as a diff, applied, confirmed and rolled back if it fails. History with restore, and a YAML editor | [26](specs/26-apply-pipeline.md) |
 | Forms | Every server protocol of shoes but `sudoku_mask`, exits and chains, routing, DNS, certificates and global settings | [27](specs/27-protocol-forms.md), [28](specs/28-shoes-0.3.7.md) |
 | Sharing a listener | A standard link and a QR code per credential | [29](specs/29-share-links.md) |

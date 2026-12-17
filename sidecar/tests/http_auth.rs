@@ -118,7 +118,7 @@ async fn logout_invalidates_cookie() {
     let r = post(LOGOUT, "{}").cookie(&t).send(&c.app).await;
     assert_eq!(r.status(), StatusCode::NO_CONTENT);
     let cookie = r.headers()["set-cookie"].to_str().unwrap();
-    assert!(cookie.starts_with("shoes_admin_session=;"), "{cookie}");
+    assert!(cookie.starts_with("signalbox_session=;"), "{cookie}");
     assert!(cookie.contains("Max-Age=0"));
     assert!(cookie.contains("Path=/abc123/"));
     let r = get(ME).cookie(&t).send(&c.app).await;

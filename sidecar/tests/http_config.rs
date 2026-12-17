@@ -395,7 +395,7 @@ async fn schema_is_the_embedded_shoes_schema() {
     assert_eq!(v["x-shoes-version"], "panel-0.3.8-6");
     assert_eq!(
         v["x-shoes-version"],
-        shoes_admin::panel_config::SCHEMA_VERSION
+        signalbox::panel_config::SCHEMA_VERSION
     );
     assert_eq!(v["$schema"], "https://json-schema.org/draft/2020-12/schema");
     assert_eq!(v["items"]["$ref"], "#/$defs/entry");
@@ -482,10 +482,10 @@ async fn shoes_messages_never_carry_the_controller_secret() {
     assert_eq!(s, StatusCode::OK, "{v}");
     let live = v["revision"]["id"].as_i64().unwrap();
     let note = format!("shoes said {} once", common::SECRET);
-    shoes_admin::panel_config::store::set_outcome(
+    signalbox::panel_config::store::set_outcome(
         &c.db,
         live,
-        shoes_admin::panel_config::Outcome::Unconfirmed,
+        signalbox::panel_config::Outcome::Unconfirmed,
         Some(note),
     )
     .await

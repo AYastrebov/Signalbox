@@ -63,7 +63,7 @@
       "deleteText": "{name} loses access at once. To undo this, add them again and give them new configs and links."
     },
     "leftOutPorts": "{n} user has no access through {listener}: it has no ports left for them. Give it more on the Listeners page. | {n} users have no access through {listener}: it has no ports left for them. Give it more on the Listeners page.",
-    "leftOutPaths": "{n} user has no access through {listener}: it has no places left for paths. Restarting shoes-admin frees the places of deleted users. | {n} users have no access through {listener}: it has no places left for paths. Restarting shoes-admin frees the places of deleted users.",
+    "leftOutPaths": "{n} user has no access through {listener}: it has no places left for paths. Restarting signalbox frees the places of deleted users. | {n} users have no access through {listener}: it has no places left for paths. Restarting signalbox frees the places of deleted users.",
     "leftOutAddresses": "{n} user has no access through {listener}: its network has no addresses left. | {n} users have no access through {listener}: its network has no addresses left.",
     "access": {
       "label": "Access",

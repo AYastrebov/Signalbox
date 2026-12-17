@@ -43,7 +43,7 @@ describe('LoginView', () => {
     const { wrapper, session, refresh } = setup(true)
     const banner = wrapper.find('[data-test=unreachable]')
     expect(banner.attributes('role')).toBe('alert')
-    expect(banner.text()).toContain("Can't reach shoes-admin")
+    expect(banner.text()).toContain("Can't reach signalbox")
 
     // Still down: the message stays and the button comes back.
     refresh.mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -102,7 +102,7 @@ describe('LoginView', () => {
   it('has the message in Russian', async () => {
     await setLocale('ru')
     const { wrapper } = setup(true)
-    expect(wrapper.find('[data-test=unreachable]').text()).toContain('Не удаётся связаться с shoes-admin')
+    expect(wrapper.find('[data-test=unreachable]').text()).toContain('Не удаётся связаться с signalbox')
     expect(wrapper.find('[data-test=retry]').text()).toBe('Повторить')
   })
 })

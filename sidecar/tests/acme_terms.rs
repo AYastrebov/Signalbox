@@ -11,7 +11,7 @@ use common::*;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{RootCertStore, ServerConfig};
 use serde_json::{Value, json};
-use shoes_admin::acme_terms::AcmeFetch;
+use signalbox::acme_terms::AcmeFetch;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;

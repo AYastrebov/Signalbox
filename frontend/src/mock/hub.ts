@@ -117,7 +117,7 @@ interface MockUser {
 
 // The sign-in survives a dev reload, as the hub's cookie does. Storage may be
 // missing or blocked; then it lasts as long as the page.
-const SIGNED_IN_KEY = 'shoes-panel.mock-hub.signed-in'
+const SIGNED_IN_KEY = 'signalbox.mock-hub.signed-in'
 
 function storedSignIn(): boolean {
   try {
@@ -408,7 +408,7 @@ function status() {
     ],
     certificates: mockCertificateSummary(mockCertificates(entriesView().rows)),
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
-    dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' },
+    dirs: { config: '/etc/shoes', data: '/var/lib/signalbox' },
   }
 }
 

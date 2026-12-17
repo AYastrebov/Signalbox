@@ -52,7 +52,7 @@ fn api_error(e: ApiError) -> String {
     match e {
         ApiError::Upstream(m) | ApiError::GatewayTimeout(m) => m,
         other => {
-            eprintln!("shoes-admin: mcp: {other:?}");
+            eprintln!("signalbox: mcp: {other:?}");
             "Internal error".into()
         }
     }
@@ -88,7 +88,7 @@ impl HubMcp {
             service::Error::Drift => "panel.shoes.yaml was changed outside the panel; resolve that on the panel's Config page first".into(),
             service::Error::NoDrift => "No drift".into(),
             service::Error::Internal(e) => {
-                eprintln!("shoes-admin: mcp: {e:#}");
+                eprintln!("signalbox: mcp: {e:#}");
                 "Internal error".into()
             }
         }
@@ -98,7 +98,7 @@ impl HubMcp {
     /// never returned).
     async fn stored_row(&self, id: u32) -> Result<EntryRow, String> {
         let list = entries::list(self.state.hub()).await.map_err(|e| {
-            eprintln!("shoes-admin: mcp: {e:#}");
+            eprintln!("signalbox: mcp: {e:#}");
             "Internal error".to_string()
         })?;
         list.rows
@@ -117,7 +117,7 @@ impl HubMcp {
             Ok(Ok(Ok(res))) => Ok(Json(self.written(res).await)),
             Ok(Ok(Err(e))) => Err(self.error(e).await),
             Ok(Err(e)) => {
-                eprintln!("shoes-admin: mcp: apply task failed: {e}");
+                eprintln!("signalbox: mcp: apply task failed: {e}");
                 Err("Internal error".into())
             }
             Err(_) => Ok(Json(WriteOut {

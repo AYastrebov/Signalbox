@@ -112,7 +112,7 @@ async fn a_client_from_the_preset_to_its_config() {
         .lines()
         .find_map(|l| l.strip_prefix("PrivateKey = "))
         .unwrap();
-    let derived = shoes_admin::generate::wireguard_public(private).unwrap();
+    let derived = signalbox::generate::wireguard_public(private).unwrap();
     assert_eq!(derived, laptop);
     let (st, _) = share(&c, &t, Some("nobody")).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
@@ -143,7 +143,7 @@ async fn what_cant_be_a_client_is_refused() {
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
         assert!(v["message"].as_str().unwrap().contains(why), "{v}");
     }
-    assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
+    assert!(signalbox::clients::all(&c.db).await.unwrap().is_empty());
     c.shutdown().await;
 }
 
@@ -169,7 +169,7 @@ async fn a_listener_has_one_client_of_a_name() {
         let body = json!({ "entry": phone["entry"], "name": " Phone ", "public_key": key });
         refused(prepare(&c, &t, body).await);
     }
-    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let known = signalbox::clients::all(&c.db).await.unwrap();
     assert_eq!(known.len(), 2, "a refusal keeps no record");
 
     let body = json!({ "entry": phone["entry"], "name": "laptop" });
@@ -279,7 +279,7 @@ async fn a_clients_private_key_is_only_in_its_config() {
         .as_str()
         .unwrap()
         .to_owned();
-    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let known = signalbox::clients::all(&c.db).await.unwrap();
     let private = known[&key].private_key.clone().unwrap();
     assert!(!v.to_string().contains(&private), "the answer to adding it");
     apply(&c, &t, 0, &v["entry"], "").await;
@@ -340,7 +340,7 @@ async fn a_server_moving_here_brings_its_clients_names_and_configs() {
     let c = ctx(false).await;
     let t = login(&c).await;
     let private = "cGFuZWwtdGVzdC13aXJlZ3VhcmQtcHJpdmF0ZS1rZXk=";
-    let phone = shoes_admin::generate::wireguard_public(private).unwrap();
+    let phone = signalbox::generate::wireguard_public(private).unwrap();
     let laptop = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     let import = |clients: Value| post(IMPORT, &json!({ "clients": clients }).to_string());
 
@@ -357,7 +357,7 @@ async fn a_server_moving_here_brings_its_clients_names_and_configs() {
         let (st, v) = send(&c, &t, import(json!([good, bad]))).await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
         assert!(v["message"].as_str().unwrap().contains(why), "{v}");
-        assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
+        assert!(signalbox::clients::all(&c.db).await.unwrap().is_empty());
     }
     let read = token(&c, &t, "read").await;
     let req = import(json!([good])).header("authorization", &read);

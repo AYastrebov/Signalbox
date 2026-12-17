@@ -656,10 +656,10 @@ fn unprompted(shared: &Shared, event: &OutputEvent) -> Option<String> {
     }
     match event {
         OutputEvent::Ready if shared.status.lock().unwrap().state != ShoesState::Starting => {
-            Some("shoes-admin: info: shoes reloaded with no apply in flight; ignored".to_string())
+            Some("signalbox: info: shoes reloaded with no apply in flight; ignored".to_string())
         }
         OutputEvent::RejectedRetained(m) | OutputEvent::RejectedRestored(m) => Some(format!(
-            "shoes-admin: warn: shoes rejected a reload no apply asked for; ignored: {m}"
+            "signalbox: warn: shoes rejected a reload no apply asked for; ignored: {m}"
         )),
         _ => None,
     }
@@ -1090,7 +1090,7 @@ mod tests {
         assert!(rx.try_recv().is_err(), "no event for an unprompted answer");
         let log = String::from_utf8(log).unwrap();
         assert!(
-            log.contains("shoes-admin: info: shoes reloaded with no apply in flight"),
+            log.contains("signalbox: info: shoes reloaded with no apply in flight"),
             "{log}"
         );
         assert!(

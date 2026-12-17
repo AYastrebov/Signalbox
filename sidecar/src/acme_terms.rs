@@ -106,7 +106,7 @@ impl AcmeFetch {
             .header(header::ACCEPT, "application/json")
             .header(
                 header::USER_AGENT,
-                concat!("shoes-admin/", env!("CARGO_PKG_VERSION")),
+                concat!("signalbox/", env!("CARGO_PKG_VERSION")),
             )
             .body(Empty::<Bytes>::new())
             .map_err(|e| AcmeTermsError::Invalid(format!("invalid URL: {e}")))?;

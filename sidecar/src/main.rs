@@ -4,16 +4,16 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
-use shoes_admin::http::{self, AppState, Assets};
-use shoes_admin::supervisor::Supervisor;
-use shoes_admin::usage::Meter;
-use shoes_admin::{accounts, config, db, init};
+use signalbox::http::{self, AppState, Assets};
+use signalbox::supervisor::Supervisor;
+use signalbox::usage::Meter;
+use signalbox::{accounts, config, db, init};
 
 #[derive(Parser)]
-#[command(name = "shoes-admin", about = "Admin agent for the shoes proxy panel")]
+#[command(name = "signalbox", about = "Admin agent for the shoes proxy panel")]
 struct Cli {
-    /// Directory holding shoes-admin.toml, admin.db and TLS material.
-    #[arg(long, global = true, default_value = "/var/lib/shoes-admin")]
+    /// Directory holding signalbox.toml, admin.db and TLS material.
+    #[arg(long, global = true, default_value = "/var/lib/signalbox")]
     data_dir: PathBuf,
     #[command(subcommand)]
     command: Command,
@@ -30,7 +30,7 @@ enum Command {
     /// Print the version.
     Version,
     /// Run an agent's code for the hub, over stdin and stdout (sandbox.rs).
-    #[command(name = shoes_admin::sandbox::SUBCOMMAND, hide = true)]
+    #[command(name = signalbox::sandbox::SUBCOMMAND, hide = true)]
     Sandbox,
 }
 
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("shoes-admin: {err:#}");
+            eprintln!("signalbox: {err:#}");
             ExitCode::FAILURE
         }
     }
@@ -61,9 +61,9 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.command {
         Command::Version => {
-            println!("shoes-admin {}", env!("CARGO_PKG_VERSION"));
+            println!("signalbox {}", env!("CARGO_PKG_VERSION"));
         }
-        Command::Sandbox => shoes_admin::sandbox::child()?,
+        Command::Sandbox => signalbox::sandbox::child()?,
         Command::Init(args) => {
             let outcome = runtime()?.block_on(init::run_init(init::InitOptions {
                 data_dir: cli.data_dir,
@@ -98,7 +98,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     let config_path = config::AdminConfig::path_in(data_dir);
     anyhow::ensure!(
         config_path.exists(),
-        "not initialized ({} not found); run `shoes-admin init` first",
+        "not initialized ({} not found); run `signalbox init` first",
         config_path.display()
     );
     let mut config = config::AdminConfig::load(&config_path)?;
@@ -128,8 +128,8 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
     // Before shoes starts: from here on a SIGTERM/SIGINT waits for `serve`,
     // which then stops shoes, instead of killing the hub and orphaning it.
     let shutdown = http::shutdown_signals()?;
-    shoes_admin::users::reuse_slots(&db).await?;
-    let log_level = shoes_admin::settings::log_level(&db).await?;
+    signalbox::users::reuse_slots(&db).await?;
+    let log_level = signalbox::settings::log_level(&db).await?;
     let supervisor = Supervisor::start(
         config.shoes_bin.clone(),
         vec![
@@ -140,14 +140,14 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         config.config_dir.clone(),
         log_level,
     );
-    let pipeline = match shoes_admin::panel_config::pipeline::Pipeline::start(
-        shoes_admin::panel_config::pipeline::PipelineDeps {
+    let pipeline = match signalbox::panel_config::pipeline::Pipeline::start(
+        signalbox::panel_config::pipeline::PipelineDeps {
             db: db.clone(),
             supervisor: supervisor.clone(),
             shoes_bin: config.shoes_bin.clone(),
             config_dir: config.config_dir.clone(),
         },
-        shoes_admin::panel_config::pipeline::PipelineTiming::production(
+        signalbox::panel_config::pipeline::PipelineTiming::production(
             std::time::Duration::from_millis(config.apply_batch_window_ms),
         ),
     )
@@ -159,12 +159,12 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
             return Err(e);
         }
     };
-    tokio::spawn(shoes_admin::service::users::keep(
+    tokio::spawn(signalbox::service::users::keep(
         db.clone(),
         pipeline.clone(),
     ));
-    let certificates = shoes_admin::certificates::Certificates::new(config.config_dir.clone());
-    tokio::spawn(shoes_admin::certificates::keep(
+    let certificates = signalbox::certificates::Certificates::new(config.config_dir.clone());
+    tokio::spawn(signalbox::certificates::keep(
         certificates.clone(),
         db.clone(),
         pipeline.clone(),
@@ -182,17 +182,17 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
         certificates,
         http: http::controller_client(),
         session_recheck: http::SESSION_RECHECK,
-        generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
-        acme: shoes_admin::acme_terms::AcmeFetch::new(),
-        sandbox: shoes_admin::sandbox::Sandbox::in_this_binary()?,
+        generate_timeout: signalbox::generate::GENERATE_TIMEOUT,
+        acme: signalbox::acme_terms::AcmeFetch::new(),
+        sandbox: signalbox::sandbox::Sandbox::in_this_binary()?,
         instance_id: http::new_instance_id(),
     };
-    tokio::spawn(shoes_admin::cutoff::keep_out(
+    tokio::spawn(signalbox::cutoff::keep_out(
         state.pipeline.doors(),
         state.controller(),
         Default::default(),
     ));
-    tokio::spawn(shoes_admin::log_level::keep(
+    tokio::spawn(signalbox::log_level::keep(
         supervisor.clone(),
         state.controller(),
     ));
@@ -222,7 +222,7 @@ async fn reset_password(data_dir: &std::path::Path) -> anyhow::Result<String> {
     let config_path = config::AdminConfig::path_in(data_dir);
     anyhow::ensure!(
         config_path.exists(),
-        "not initialized ({} not found); run `shoes-admin init` first",
+        "not initialized ({} not found); run `signalbox init` first",
         config_path.display()
     );
     let db = db::Db::open(&data_dir.join("admin.db"))?;
@@ -253,7 +253,7 @@ fn print_init_outcome(outcome: &init::InitOutcome) {
         }
     };
     let scheme = if cfg.uses_tls() { "https" } else { "http" };
-    println!("shoes-admin initialized.");
+    println!("signalbox initialized.");
     println!(
         "Panel:    {scheme}://{host}:{}{}",
         cfg.listen.port(),

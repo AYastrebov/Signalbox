@@ -6,7 +6,7 @@ import { t } from '../i18n'
 
 export interface HubStatus {
   admin_version: string
-  /** Random per shoes-admin start (not secret): a change with the same `admin_version` is a restart. */
+  /** Random per signalbox start (not secret): a change with the same `admin_version` is a restart. */
   instance_id?: string
   mode: string
   shoes: ShoesStatus

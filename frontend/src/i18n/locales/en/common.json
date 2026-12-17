@@ -13,7 +13,7 @@
       "label": "More actions for {name}"
     },
     "update": {
-      "hub": "shoes-admin was updated. Reload to use the new version; unsaved entry forms and config edits are kept as drafts.",
+      "hub": "signalbox was updated. Reload to use the new version; unsaved entry forms and config edits are kept as drafts.",
       "direct": "The panel was updated. Reload to use the new version.",
       "reload": "Reload",
       "later": "Later"
@@ -27,7 +27,7 @@
     "health": {
       "away": {
         "title": "The hub doesn't answer.",
-        "hint": "Check your connection, then that shoes-admin is running on the server. Until it answers, this page may be out of date and no change can be made."
+        "hint": "Check your connection, then that signalbox is running on the server. Until it answers, this page may be out of date and no change can be made."
       },
       "down": {
         "title": "shoes has stopped, so nothing can connect.",
@@ -35,7 +35,7 @@
       },
       "restarted": {
         "title": "shoes stopped by itself and is running again.",
-        "hint": "Connections open at the time were dropped. The shoes-admin log on the server says why."
+        "hint": "Connections open at the time were dropped. The signalbox log on the server says why."
       },
       "stopped": {
         "title": "shoes stopped by itself ({when}) and is running again. | shoes stopped by itself {n} times in the last 24 hours, most recently {when}. It's running again.",

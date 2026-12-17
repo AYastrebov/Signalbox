@@ -9,8 +9,8 @@ use axum::http::StatusCode;
 use axum::routing::get as route;
 use axum::{Json, Router};
 use serde_json::{Value, json};
-use shoes_admin::log_level::{LogLevel, keep};
-use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
+use signalbox::log_level::{LogLevel, keep};
+use signalbox::supervisor::{Supervisor, SupervisorTiming};
 
 mod common;
 use common::{Ctx, Req, ctx_with, get, login, post, put, text};
@@ -76,7 +76,7 @@ async fn the_level_changes_at_once_and_is_kept() {
     );
     assert_eq!(*running.lock().unwrap(), "info");
     assert_eq!(c.supervisor.log_level(), Some(LogLevel::Info));
-    let stored = shoes_admin::settings::log_level(&c.db).await.unwrap();
+    let stored = signalbox::settings::log_level(&c.db).await.unwrap();
     assert_eq!(stored, Some(LogLevel::Info));
     assert_eq!(c.supervisor.status().pid, pid, "no restart");
 

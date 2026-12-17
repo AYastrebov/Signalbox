@@ -6,9 +6,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::{Ctx, ctx, login, peer, post, text};
 use serde_json::{Value, json};
-use shoes_admin::panel_config::Outcome;
-use shoes_admin::panel_config::render::{render, rendered_hash};
-use shoes_admin::panel_config::store::{self, NewRevision};
+use signalbox::panel_config::Outcome;
+use signalbox::panel_config::render::{render, rendered_hash};
+use signalbox::panel_config::store::{self, NewRevision};
 use tower::ServiceExt;
 
 const MCP: &str = "/abc123/mcp";
@@ -136,7 +136,7 @@ async fn off_until_switched_on_then_a_token_only() {
 
     let (st, _) = rpc(&c, None, &[], "tools/list", json!({})).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
-    let cookie = format!("shoes_admin_session={s}");
+    let cookie = format!("signalbox_session={s}");
     let (st, _) = rpc(
         &c,
         None,
@@ -560,14 +560,14 @@ async fn clients_are_listed_added_and_removed_without_their_keys() {
     assert!(is_error(&v) && error(&v).contains("admin token"), "{v}");
     let v = call(&c, &t, "add_client", args(rev + 7)).await;
     assert!(is_error(&v), "stale: {v}");
-    assert!(shoes_admin::clients::all(&c.db).await.unwrap().is_empty());
+    assert!(signalbox::clients::all(&c.db).await.unwrap().is_empty());
     let added = call(&c, &t, "add_client", args(rev)).await;
     let rev = rev_of(&added).unwrap();
     // The same run sent again, which reads the new revision.
     let again = call(&c, &t, "add_client", args(rev)).await;
     assert!(error(&again).contains("a client called phone"), "{again}");
 
-    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let known = signalbox::clients::all(&c.db).await.unwrap();
     assert_eq!(known.len(), 1);
     let (key, client) = known.iter().next().unwrap();
     assert_eq!(client.name, "phone");
@@ -622,7 +622,7 @@ async fn users_are_managed_without_their_keys() {
     // The users keep the listener running without a client of its own.
     let args = json!({ "id": 1, "name": "tv", "expected_revision": 2 });
     call(&c, &t, "add_client", args).await;
-    let known = shoes_admin::clients::all(&c.db).await.unwrap();
+    let known = signalbox::clients::all(&c.db).await.unwrap();
     let tv = known.keys().next().unwrap();
     let args = json!({ "id": 1, "public_key": tv, "expected_revision": 3 });
     let v = call(&c, &t, "remove_client", args).await;
@@ -637,7 +637,7 @@ async fn users_are_managed_without_their_keys() {
     assert!(is_error(&again) && error(&again).contains("this name"));
 
     // What is left out stays.
-    let later = shoes_admin::accounts::now_secs() + 3600;
+    let later = signalbox::accounts::now_secs() + 3600;
     let args = json!({ "id": id, "note": "flat 4", "expires_at": later });
     let v = call(&c, &t, "update_user", args).await;
     assert_eq!(of(&v)["note"], "flat 4", "{v}");
@@ -682,28 +682,26 @@ async fn users_are_managed_without_their_keys() {
     let v = call(&c, &t, "update_user", args).await;
     assert_eq!(of(&v)["quota"], Value::Null);
 
-    let before = shoes_admin::users::access(&c.db).await.unwrap().peers;
+    let before = signalbox::users::access(&c.db).await.unwrap().peers;
     let rotated = call(&c, &t, "rotate_user", json!({ "id": id })).await;
-    let after = shoes_admin::users::access(&c.db).await.unwrap().peers;
+    let after = signalbox::users::access(&c.db).await.unwrap().peers;
     assert_ne!(before[0].public_key, after[0].public_key);
     let listed = look(&c, &read, "list_users", json!({})).await;
     let users = &listed["result"]["users"];
     assert_eq!(users[0]["name"], "Anna", "{listed}");
-    let credit = shoes_admin::usage::Credit {
+    let credit = signalbox::usage::Credit {
         user: id.clone(),
         template: before[0].template.clone(),
-        bytes: shoes_admin::usage::Bytes {
+        bytes: signalbox::usage::Bytes {
             upload: 5,
             download: 7,
         },
     };
-    let now = shoes_admin::accounts::now_secs();
+    let now = signalbox::accounts::now_secs();
     let hour_ago = now - 3600;
     for at in [now, hour_ago] {
         let credits = vec![credit.clone()];
-        shoes_admin::usage::record(&c.db, at, credits)
-            .await
-            .unwrap();
+        signalbox::usage::record(&c.db, at, credits).await.unwrap();
     }
     let usage = look(&c, &read, "get_usage", json!({ "user": id })).await;
     let u = &usage["result"]["users"][0];

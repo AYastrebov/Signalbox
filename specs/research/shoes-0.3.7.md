@@ -314,11 +314,11 @@ NTP changes reload; they do not need a restart.
   - the `nft` binary (`desktop/linux/mod.rs:46`) and a writable `/run/shoes`;
   - for `auto_dns`: systemd-resolved, `busctl` and the D-Bus system socket (`desktop/linux/resolved.rs:27`). Without resolved, shoes only warns.
 - The hub's deploys provide none of this:
-  - `deploy/shoes-admin.service:17-21` grants only CAP_NET_BIND_SERVICE, with `NoNewPrivileges` and `ProtectSystem=strict`, and allows writes to `/var/lib/shoes-admin` and `/etc/shoes` only.
+  - `deploy/signalbox.service:17-21` grants only CAP_NET_BIND_SERVICE, with `NoNewPrivileges` and `ProtectSystem=strict`, and allows writes to `/var/lib/signalbox` and `/etc/shoes` only.
   - `deploy/docker-compose.yml:6-7` adds only `NET_BIND_SERVICE` and no `/dev/net/tun`.
   - The Alpine image (`deploy/Dockerfile:52-60`) has no `nft`.
 - Plain TUN was already in the same position in v0.3.6.
-- Under the systemd unit, a `rule_cache_dir` must sit under `/etc/shoes` or `/var/lib/shoes-admin`.
+- Under the systemd unit, a `rule_cache_dir` must sit under `/etc/shoes` or `/var/lib/signalbox`.
 
 ## 3. Controller (Clash API)
 
@@ -446,7 +446,7 @@ NTP changes reload; they do not need a restart.
 
 **How rows are stored.** Managed rows live as JSON in `config_revisions.managed_json` (`sidecar/migrations/0003_managed.sql`). The current state is the latest revision (`sidecar/src/panel_config/store.rs`). Custom text is `custom_yaml` in the same row. `panel.shoes.yaml` is rendered from both (`render.rs`, `managed.rs` `render_managed`).
 
-**What happens on upgrade today.** `install.sh` and the image bump shoes-admin and shoes together, because the pins are baked into the release. On first start, `serve` (`sidecar/src/main.rs:89-130`) starts the supervisor with the existing `panel.shoes.yaml` before anything else runs. A config holding any of these makes shoes 0.3.7 fail to parse:
+**What happens on upgrade today.** `install.sh` and the image bump signalbox and shoes together, because the pins are baked into the release. On first start, `serve` (`sidecar/src/main.rs:89-130`) starts the supervisor with the existing `panel.shoes.yaml` before anything else runs. A config holding any of these makes shoes 0.3.7 fail to parse:
 
 - a fallback group;
 - a file-backed `rule_group` referenced through `{rule_group}`;

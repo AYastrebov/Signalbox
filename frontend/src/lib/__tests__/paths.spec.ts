@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolvePath, resolvedPath, samePath } from '../paths'
 
-const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
 
 describe('resolvePath', () => {
   it('folds ., .., repeated and trailing slashes', () => {

@@ -48,5 +48,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "`docker compose logs shoes-admin` or `journalctl -u shoes-admin`, the lines around the problem"
+      description: "`docker compose logs signalbox` or `journalctl -u signalbox`, the lines around the problem"
       render: text

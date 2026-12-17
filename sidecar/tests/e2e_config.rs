@@ -8,18 +8,18 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use shoes_admin::amnezia::{AmneziaVersion, generate};
-use shoes_admin::db::Db;
-use shoes_admin::panel_config::managed::{ManagedEntry, UserPorts, render_managed};
-use shoes_admin::panel_config::names::name_clashes;
-use shoes_admin::panel_config::pipeline::{
+use signalbox::amnezia::{AmneziaVersion, generate};
+use signalbox::db::Db;
+use signalbox::panel_config::managed::{ManagedEntry, UserPorts, render_managed};
+use signalbox::panel_config::names::name_clashes;
+use signalbox::panel_config::pipeline::{
     ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
-use shoes_admin::panel_config::{ApplyOutcome, ApplyResult};
-use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
-use shoes_admin::usage::{Meter, Span, read};
-use shoes_admin::user_listeners::Door;
-use shoes_admin::users;
+use signalbox::panel_config::{ApplyOutcome, ApplyResult};
+use signalbox::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use signalbox::usage::{Meter, Span, read};
+use signalbox::user_listeners::Door;
+use signalbox::users;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn free_port() -> u16 {
@@ -103,9 +103,9 @@ async fn start(bin: &Path, dir: &Path, panel: &str) -> (Supervisor, SocketAddr) 
     (sup, controller)
 }
 
-fn controller_at(addr: SocketAddr) -> shoes_admin::http::Controller {
-    shoes_admin::http::Controller {
-        http: shoes_admin::http::controller_client(),
+fn controller_at(addr: SocketAddr) -> signalbox::http::Controller {
+    signalbox::http::Controller {
+        http: signalbox::http::controller_client(),
         addr,
         secret: "e2e-secret".into(),
     }
@@ -353,7 +353,7 @@ async fn config_pipeline_with_real_shoes() {
         key: "0123456789abcdef.89abcdef".into(),
     };
     let (running, names) = tokio::sync::watch::channel(HashSet::from([door]));
-    tokio::spawn(shoes_admin::cutoff::keep_out(
+    tokio::spawn(signalbox::cutoff::keep_out(
         names,
         controller_at(controller),
         Default::default(),
@@ -729,7 +729,7 @@ async fn one_path_is_cut_off_with_real_shoes() {
     };
     let r = pipeline.apply(request).await.unwrap();
     assert_eq!(r.outcome, ApplyOutcome::Applied, "{r:?}");
-    tokio::spawn(shoes_admin::cutoff::keep_out(
+    tokio::spawn(signalbox::cutoff::keep_out(
         pipeline.doors(),
         controller_at(controller),
         Default::default(),

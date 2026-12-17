@@ -11,13 +11,13 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, Response, StatusCode};
-use shoes_admin::accounts;
-use shoes_admin::config::AdminConfig;
-use shoes_admin::db::Db;
-use shoes_admin::http::{AppState, Assets, HttpClient, LoginLimiter, router};
-use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
-use shoes_admin::sandbox::Sandbox;
-use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
+use signalbox::accounts;
+use signalbox::config::AdminConfig;
+use signalbox::db::Db;
+use signalbox::http::{AppState, Assets, HttpClient, LoginLimiter, router};
+use signalbox::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
+use signalbox::sandbox::Sandbox;
+use signalbox::supervisor::{Supervisor, SupervisorTiming};
 use tower::ServiceExt;
 
 pub const PW: &str = "correct-horse-battery";
@@ -49,7 +49,7 @@ pub async fn ctx(tls: bool) -> Ctx {
 
 /// Like `ctx`, with the controller at `controller_addr`.
 pub async fn ctx_with(tls: bool, controller_addr: SocketAddr) -> Ctx {
-    ctx_opts(tls, controller_addr, shoes_admin::http::SESSION_RECHECK).await
+    ctx_opts(tls, controller_addr, signalbox::http::SESSION_RECHECK).await
 }
 
 /// Like `ctx_with`, re-checking the session of open streams every `recheck`.
@@ -72,8 +72,8 @@ pub async fn ctx_gen(
         recheck,
         generate_bin,
         generate_timeout,
-        shoes_admin::acme_terms::AcmeFetch::new(),
-        shoes_admin::http::controller_client(),
+        signalbox::acme_terms::AcmeFetch::new(),
+        signalbox::http::controller_client(),
         None,
     )
     .await
@@ -84,26 +84,26 @@ pub async fn ctx_shoes(bin: PathBuf, controller_addr: SocketAddr) -> Ctx {
     ctx_full(
         false,
         controller_addr,
-        shoes_admin::http::SESSION_RECHECK,
+        signalbox::http::SESSION_RECHECK,
         Some(bin.clone()),
         Duration::from_secs(15),
-        shoes_admin::acme_terms::AcmeFetch::new(),
-        shoes_admin::http::controller_client(),
+        signalbox::acme_terms::AcmeFetch::new(),
+        signalbox::http::controller_client(),
         Some(bin),
     )
     .await
 }
 
 /// Like `ctx`, with ACME directories fetched by `acme` (a test's roots).
-pub async fn ctx_acme(acme: shoes_admin::acme_terms::AcmeFetch) -> Ctx {
+pub async fn ctx_acme(acme: signalbox::acme_terms::AcmeFetch) -> Ctx {
     ctx_full(
         false,
         "127.0.0.1:19090".parse().unwrap(),
-        shoes_admin::http::SESSION_RECHECK,
+        signalbox::http::SESSION_RECHECK,
         None,
         Duration::from_secs(5),
         acme,
-        shoes_admin::http::controller_client(),
+        signalbox::http::controller_client(),
         None,
     )
     .await
@@ -115,10 +115,10 @@ pub async fn ctx_http(controller_addr: SocketAddr, http: HttpClient) -> Ctx {
     ctx_full(
         false,
         controller_addr,
-        shoes_admin::http::SESSION_RECHECK,
+        signalbox::http::SESSION_RECHECK,
         None,
         Duration::from_secs(5),
-        shoes_admin::acme_terms::AcmeFetch::new(),
+        signalbox::acme_terms::AcmeFetch::new(),
         http,
         None,
     )
@@ -132,7 +132,7 @@ async fn ctx_full(
     recheck: Duration,
     generate_bin: Option<PathBuf>,
     generate_timeout: Duration,
-    acme: shoes_admin::acme_terms::AcmeFetch,
+    acme: signalbox::acme_terms::AcmeFetch,
     http: HttpClient,
     shoes: Option<PathBuf>,
 ) -> Ctx {
@@ -213,13 +213,13 @@ async fn ctx_full(
         login_limiter: Arc::new(LoginLimiter::default()),
         token_limiter: Default::default(),
         uncounted: Default::default(),
-        certificates: shoes_admin::certificates::Certificates::new(dir.path().to_path_buf()),
+        certificates: signalbox::certificates::Certificates::new(dir.path().to_path_buf()),
         http,
         session_recheck: recheck,
         generate_timeout,
         acme,
-        sandbox: Sandbox::new(env!("CARGO_BIN_EXE_shoes-admin").into()),
-        instance_id: shoes_admin::http::new_instance_id(),
+        sandbox: Sandbox::new(env!("CARGO_BIN_EXE_signalbox").into()),
+        instance_id: signalbox::http::new_instance_id(),
     };
     Ctx {
         app: router(state.clone(), Assets::Dir(dir.path().to_path_buf())),
@@ -278,7 +278,7 @@ pub fn get(uri: &'static str) -> Req {
 
 impl Req {
     pub fn cookie(mut self, token: &str) -> Self {
-        self.cookie = Some(format!("shoes_admin_session={token}"));
+        self.cookie = Some(format!("signalbox_session={token}"));
         self
     }
     pub fn header(mut self, name: &'static str, value: &str) -> Self {
@@ -332,7 +332,7 @@ pub fn good_login() -> String {
 
 pub fn token_of(r: &Response<Body>) -> String {
     let c = r.headers()["set-cookie"].to_str().unwrap();
-    c.strip_prefix("shoes_admin_session=")
+    c.strip_prefix("signalbox_session=")
         .unwrap()
         .split(';')
         .next()

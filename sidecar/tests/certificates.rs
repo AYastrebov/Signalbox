@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axum::http::StatusCode;
 use common::{Ctx, Req, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::certificates::keep;
+use signalbox::certificates::keep;
 
 const CERTIFICATES: &str = "/abc123/api/v1/certificates";
 const STATUS: &str = "/abc123/api/v1/status";

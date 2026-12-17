@@ -83,7 +83,7 @@ impl Db {
             let mut guard = conn.lock().unwrap_or_else(|poisoned| {
                 let _ = writeln!(
                     std::io::stderr(),
-                    "shoes-admin: warn: a database call panicked earlier; reusing the connection"
+                    "signalbox: warn: a database call panicked earlier; reusing the connection"
                 );
                 conn.clear_poison();
                 poisoned.into_inner()
@@ -144,8 +144,8 @@ fn check_not_newer(conn: &Connection, path: &Path) -> anyhow::Result<()> {
     let current = schema_version(conn)?;
     anyhow::ensure!(
         current <= LATEST_VERSION,
-        "{name} is at schema version {current}, but this shoes-admin knows up to {LATEST_VERSION}. \
-         Run a newer shoes-admin, or restore a snapshot made before the upgrade \
+        "{name} is at schema version {current}, but this signalbox knows up to {LATEST_VERSION}. \
+         Run a newer signalbox, or restore a snapshot made before the upgrade \
          ({name}.pre-v{LATEST_VERSION} or older, next to {name})",
         name = file_name(path),
     );
@@ -246,7 +246,7 @@ fn migrate_with(
     let current = schema_version(conn)?;
     anyhow::ensure!(
         current <= latest,
-        "the database is at schema version {current}, but this shoes-admin knows up to {latest}"
+        "the database is at schema version {current}, but this signalbox knows up to {latest}"
     );
     if let Some(path) = path
         && (1..latest).contains(&current)

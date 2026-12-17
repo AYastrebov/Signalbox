@@ -23,7 +23,7 @@ use crate::error::ApiError;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-pub const COOKIE_NAME: &str = "shoes_admin_session";
+pub const COOKIE_NAME: &str = "signalbox_session";
 const MAX_FAILURES: usize = 5;
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const MIN_PASSWORD_CHARS: usize = 12;

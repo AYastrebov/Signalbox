@@ -453,7 +453,7 @@ describe('ReviewDialog: a change to an entry in use', () => {
   })
 
   it('keeps the notes beside a refusal, and wraps a long path in shoes’ message', async () => {
-    const path = '/tmp/shoes-admin-check-0123456789abcdef/panel.shoes.yaml'
+    const path = '/tmp/signalbox-check-0123456789abcdef/panel.shoes.yaml'
     const w = mountInUse({ phase: 'done', outcome: res(409, { outcome: 'rejected', shoes_message: `unknown rule group strict in ${path}` }) })
     await flushPromises()
     expect(w.get('[data-test="outcome-rejected"]').text()).toContain(path)

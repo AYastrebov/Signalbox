@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use shoes_admin::sandbox::{Done, Event, Failure, Refusal, Sandbox};
+use signalbox::sandbox::{Done, Event, Failure, Refusal, Sandbox};
 
 fn sandbox() -> Sandbox {
-    Sandbox::new(env!("CARGO_BIN_EXE_shoes-admin").into())
+    Sandbox::new(env!("CARGO_BIN_EXE_signalbox").into())
 }
 
 /// Runs `code` against a hub whose `echo` answers its arguments and whose
@@ -181,8 +181,8 @@ async fn a_run_that_loops_or_grows_ends_alone() {
 fn the_process_is_confined() {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
-    let mut child = Command::new(env!("CARGO_BIN_EXE_shoes-admin"))
-        .arg(shoes_admin::sandbox::SUBCOMMAND)
+    let mut child = Command::new(env!("CARGO_BIN_EXE_signalbox"))
+        .arg(signalbox::sandbox::SUBCOMMAND)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

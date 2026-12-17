@@ -74,7 +74,7 @@ beforeEach(async () => {
   resetMockHub()
   live = 0
   localStorage.clear()
-  localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+  localStorage.setItem('signalbox:share-host', 'vpn.example.com')
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true
   }

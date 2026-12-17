@@ -16,7 +16,7 @@ VITE_MOCK=false npm run dev        # a real shoes: see docs/direct-mode.md
 
 `VITE_MOCK_CONNECTIONS=4000` and `VITE_MOCK_LOG_RATE=50` load the Connections and Logs views.
 
-**The sidecar** (`shoes-admin`, Rust 1.99.1) embeds the built panel, so build that first:
+**The sidecar** (`signalbox`, Rust 1.99.1) embeds the built panel, so build that first:
 
 ```bash
 (cd frontend && npm run build)
@@ -32,7 +32,7 @@ The shoes to use is the release pinned in [`deploy/shoes-pins.env`](deploy/shoes
 | Path | What |
 |---|---|
 | `frontend/` | The panel |
-| `sidecar/` | `shoes-admin`: the hub's API, users, the config pipeline, the shoes supervisor |
+| `sidecar/` | `signalbox`: the hub's API, users, the config pipeline, the shoes supervisor |
 | `deploy/` | Docker image, Compose files, `install.sh`, systemd unit and their tests |
 | `schema/` | The JSON Schema of shoes' config and the hub's OpenAPI document |
 | `specs/` | The design of each feature, and notes on how shoes behaves |

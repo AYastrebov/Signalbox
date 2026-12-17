@@ -68,7 +68,7 @@ const TAGS: &[(&str, &str)] = &[
 /// the two ways to call (the panel's cookie, or an API token).
 pub(super) fn finish_doc(mut doc: OpenApi, panel_path: Option<&str>) -> OpenApi {
     doc.info = InfoBuilder::new()
-        .title("shoes-admin")
+        .title("signalbox")
         .version(env!("CARGO_PKG_VERSION"))
         .description(Some(
             "The hub's API. Every route needs the panel's session cookie or an API token \
@@ -112,7 +112,7 @@ pub(super) fn finish_doc(mut doc: OpenApi, panel_path: Option<&str>) -> OpenApi 
     );
     components.add_security_scheme(
         "session",
-        SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("shoes_admin_session"))),
+        SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("signalbox_session"))),
     );
     doc
 }

@@ -1,6 +1,6 @@
 mod common;
 
-use shoes_admin::tokens::Scope;
+use signalbox::tokens::Scope;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -219,7 +219,7 @@ fn req(method: &str, uri: &str, token: Option<&str>) -> axum::http::request::Bui
         .uri(uri)
         .header("host", "panel.example:8443");
     if let Some(t) = token {
-        b = b.header("cookie", format!("shoes_admin_session={t}"));
+        b = b.header("cookie", format!("signalbox_session={t}"));
     }
     b
 }
@@ -243,7 +243,7 @@ async fn proxies_get_with_bearer_and_no_origin() {
     let (c, log, _t) = setup().await;
     // An API token (spec 30): the client's Authorization never reaches the
     // controller, which gets the hub's own secret instead.
-    let (token, _) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+    let (token, _) = signalbox::tokens::create(&c.db, "ci", Scope::Read, 0)
         .await
         .unwrap()
         .unwrap();
@@ -280,7 +280,7 @@ async fn proxies_get_with_bearer_and_no_origin() {
 #[tokio::test]
 async fn a_read_token_only_reads_the_controller() {
     let (c, log, t) = setup().await;
-    let (token, _) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+    let (token, _) = signalbox::tokens::create(&c.db, "ci", Scope::Read, 0)
         .await
         .unwrap()
         .unwrap();
@@ -419,11 +419,7 @@ async fn controller_root_is_proxied() {
 
 async fn setup_short() -> (Ctx, String) {
     let (addr, _log) = fake_controller().await;
-    let c = ctx_http(
-        addr,
-        shoes_admin::http::controller_client_with(SHORT_TIMEOUT),
-    )
-    .await;
+    let c = ctx_http(addr, signalbox::http::controller_client_with(SHORT_TIMEOUT)).await;
     let t = login(&c).await;
     (c, t)
 }
@@ -587,7 +583,7 @@ fn ws_request_to(
         .unwrap();
     r.headers_mut().insert(
         "cookie",
-        format!("shoes_admin_session={token}").parse().unwrap(),
+        format!("signalbox_session={token}").parse().unwrap(),
     );
     r
 }
@@ -774,7 +770,7 @@ async fn websocket_closes_1008_when_the_session_ends() {
 #[tokio::test]
 async fn websocket_closes_when_its_token_is_revoked() {
     let (c, _log, _t) = setup_recheck().await;
-    let (token, row) = shoes_admin::tokens::create(&c.db, "ci", Scope::Read, 0)
+    let (token, row) = signalbox::tokens::create(&c.db, "ci", Scope::Read, 0)
         .await
         .unwrap()
         .unwrap();
@@ -791,7 +787,7 @@ async fn websocket_closes_when_its_token_is_revoked() {
         tokio::time::timeout(RECHECK * 3, ws.next()).await.is_err(),
         "relay ended with a live token"
     );
-    shoes_admin::tokens::revoke(&c.db, row.id).await.unwrap();
+    signalbox::tokens::revoke(&c.db, row.id).await.unwrap();
     match next_text(&mut ws).await {
         Message::Close(Some(f)) => assert_eq!(f.code, CloseCode::Policy),
         other => panic!("expected close 1008, got {other:?}"),
@@ -902,7 +898,7 @@ async fn relay_pings_both_sides() {
     let (addr, log) = fake_controller().await;
     let c = ctx_http(
         addr,
-        shoes_admin::http::controller_client().with_ws_keepalive(Duration::from_millis(100)),
+        signalbox::http::controller_client().with_ws_keepalive(Duration::from_millis(100)),
     )
     .await;
     let t = login(&c).await;

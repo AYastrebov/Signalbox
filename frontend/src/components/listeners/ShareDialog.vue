@@ -35,7 +35,7 @@ const emit = defineEmits<{ close: []; choose: [id: number] }>()
 const { t } = useI18n()
 const entries = useHubEntries()
 
-const HOST_KEY = 'shoes-panel:share-host'
+const HOST_KEY = 'signalbox:share-host'
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i
 
 function startHost(): string {

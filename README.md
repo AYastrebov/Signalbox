@@ -41,7 +41,7 @@ You need a Linux server, x86_64 or ARM64. With Docker:
 mkdir signalbox && cd signalbox
 curl -fsSLO https://github.com/AYastrebov/signalbox/releases/latest/download/compose.yaml
 docker compose up -d
-docker compose logs shoes-admin
+docker compose logs signalbox
 ```
 
 Or as a systemd service, without Docker:
@@ -128,13 +128,13 @@ Each connection shows its listener, the rule it matched, its group and its exit,
 flowchart LR
   you["You<br>browser or phone"] -- "HTTPS, sign-in" --> hub
   subgraph server["Your server"]
-    hub["shoes-admin<br>panel, API, users, history"] -- "runs, checks, reloads" --> shoes["shoes<br>the proxy"]
+    hub["signalbox<br>panel, API, users, history"] -- "runs, checks, reloads" --> shoes["shoes<br>the proxy"]
   end
   people["Your users'<br>client apps"] -- "VLESS, AmneziaWG, …" --> shoes
   shoes --> exits["Internet,<br>or another server"]
 ```
 
-The program on your server is called `shoes-admin`. It is one Rust binary with the panel inside and an SQLite database beside it. It runs shoes as a child process and is the only thing that writes the part of the config you manage in the panel. The shoes it runs is a [pinned release](deploy/shoes-pins.env) of [a fork](https://github.com/AYastrebov/shoes): upstream plus AmneziaWG and per-user traffic, among [a few other changes](ROADMAP.md#changes-to-shoes).
+The program on your server is called `signalbox`. It is one Rust binary with the panel inside and an SQLite database beside it. It runs shoes as a child process and is the only thing that writes the part of the config you manage in the panel. The shoes it runs is a [pinned release](deploy/shoes-pins.env) of [a fork](https://github.com/AYastrebov/shoes): upstream plus AmneziaWG and per-user traffic, among [a few other changes](ROADMAP.md#changes-to-shoes).
 
 Already running shoes, and only want to watch it? The panel also works on its own, against the controller of any recent shoes: see [direct mode](docs/direct-mode.md).
 

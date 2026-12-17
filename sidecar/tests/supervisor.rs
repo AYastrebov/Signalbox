@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use shoes_admin::supervisor::{
+use signalbox::supervisor::{
     OutputEvent, ShoesState, Supervisor, SupervisorEvent, SupervisorTiming,
 };
 use tokio::sync::broadcast;
@@ -754,7 +754,7 @@ async fn a_kill_is_a_stop_and_a_restart_is_not() {
     wait_for(&sup, "ready", |s| s.status().state == ShoesState::Ready).await;
 
     // Each start is marked between the lines.
-    use shoes_admin::shoes_output::RecentKind::Started;
+    use signalbox::shoes_output::RecentKind::Started;
     let recent = sup.recent();
     assert_eq!(recent[0].kind, Started);
     assert_eq!(recent.iter().filter(|l| l.kind == Started).count(), 3);

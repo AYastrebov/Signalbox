@@ -28,7 +28,7 @@ describe('UpdateBanner', () => {
     expect(w.find('[data-test="update-banner"]').exists()).toBe(false)
     offerReload()
     await flushPromises()
-    expect(region.text()).toContain('shoes-admin was updated. Reload to use the new version')
+    expect(region.text()).toContain('signalbox was updated. Reload to use the new version')
     expect(w.get('[data-test="update-reload"]').element.tagName).toBe('BUTTON')
   })
 

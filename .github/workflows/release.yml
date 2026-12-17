@@ -121,7 +121,7 @@ jobs:
             SHA256SUMS
           retention-days: 1
 
-  # shoes-admin sidecar: one native musl build per arch via the Dockerfile's
+  # signalbox sidecar: one native musl build per arch via the Dockerfile's
   # agent stage (same toolchain as the image; no cross-compiling, no QEMU).
   sidecar-binary:
     needs: [validate]
@@ -144,17 +144,17 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build shoes-admin (musl)
+      - name: Build signalbox (musl)
         run: |
           set -euo pipefail
           docker buildx build --target agent --load -t shoes-agent:release -f deploy/Dockerfile .
           mkdir -p build
           id=$(docker create shoes-agent:release)
-          docker cp "$id:/shoes-admin" build/shoes-admin
+          docker cp "$id:/signalbox" build/signalbox
           docker rm "$id"
 
       - name: Package
-        run: tools/package-sidecar.sh "${{ needs.validate.outputs.version }}" "${{ matrix.arch }}" build/shoes-admin sidecar-out
+        run: tools/package-sidecar.sh "${{ needs.validate.outputs.version }}" "${{ matrix.arch }}" build/signalbox sidecar-out
 
       - name: Upload sidecar artifacts
         uses: actions/upload-artifact@v7
@@ -169,7 +169,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: ./.github/workflows/shoes-admin-image-reusable.yml
+    uses: ./.github/workflows/signalbox-image-reusable.yml
     with:
       ref: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
       tags: |
@@ -197,7 +197,7 @@ jobs:
       - name: Bake install.sh
         run: |
           mkdir -p sidecar-release
-          cp sidecar/shoes-admin-* sidecar-release/
+          cp sidecar/signalbox-* sidecar-release/
           tools/bake-install.sh "${{ needs.validate.outputs.version }}" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
 
       # A tag from before the script can be released again too.
@@ -257,7 +257,7 @@ jobs:
             echo "The certificate identity names the ref this release run started from."
             echo '```bash'
             echo "cosign verify ghcr.io/${OWNER}/signalbox:${VERSION} \\"
-            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/shoes-admin-image-reusable.yml@${{ github.ref }} \\"
+            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/signalbox-image-reusable.yml@${{ github.ref }} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo "cosign verify ghcr.io/${OWNER}/signalbox-panel:${VERSION} \\"
             echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@${{ github.ref }} \\"

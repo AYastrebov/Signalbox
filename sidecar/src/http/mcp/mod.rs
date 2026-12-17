@@ -93,7 +93,7 @@ const READ: &str = "read";
 const EXECUTE: &str = "execute";
 
 const INSTRUCTIONS: &str = "\
-Manage a shoes proxy through its shoes-admin hub by writing JavaScript. \
+Manage a shoes proxy through its signalbox hub by writing JavaScript. \
 Both tools take `code`, an async arrow function, and answer with what it returns. Combine calls in one run and return only what you need. \
 read runs code that changes nothing: look at the live state, or search `spec`. execute also runs the methods that change the running proxy. \
 Globals: `hub` (the methods; each takes one object and returns a promise), `spec` and `console.log`. There is no network, file system or timer. \
@@ -435,7 +435,7 @@ impl HubMcp {
                 .unwrap_or("refused"),
         };
         eprintln!(
-            "shoes-admin: mcp hub.{name} by token {}: {outcome} in {} ms",
+            "signalbox: mcp hub.{name} by token {}: {outcome} in {} ms",
             run.token.name,
             started.elapsed().as_millis()
         );
@@ -505,7 +505,7 @@ fn answer(ended: Result<Done, Failure>, changes: Vec<Value>) -> CallToolResult {
             Failure::TooLong => "The code's result, or an argument, is far too long.".into(),
             Failure::Died => "The code's process ended unexpectedly.".into(),
             Failure::Internal(e) => {
-                eprintln!("shoes-admin: mcp: {e:#}");
+                eprintln!("signalbox: mcp: {e:#}");
                 "Internal error".to_owned()
             }
         };
@@ -570,10 +570,7 @@ fn answer(ended: Result<Done, Failure>, changes: Vec<Value>) -> CallToolResult {
 impl ServerHandler for HubMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "shoes-admin",
-                env!("CARGO_PKG_VERSION"),
-            ))
+            .with_server_info(Implementation::new("signalbox", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
     }
 
@@ -612,7 +609,7 @@ impl ServerHandler for HubMcp {
         }
         let who = &token.name;
         if tool == EXECUTE && token.scope != Scope::Admin {
-            eprintln!("shoes-admin: mcp {tool} by token {who}: refused (scope)");
+            eprintln!("signalbox: mcp {tool} by token {who}: refused (scope)");
             return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "{tool} needs an admin token; this one is read-only."
             ))])
@@ -638,7 +635,7 @@ impl ServerHandler for HubMcp {
         } = run;
         let res = answer(ended, changes);
         eprintln!(
-            "shoes-admin: mcp {tool} by token {who}: {} after {calls} calls in {} ms",
+            "signalbox: mcp {tool} by token {who}: {} after {calls} calls in {} ms",
             if res.is_error == Some(true) {
                 "error"
             } else {

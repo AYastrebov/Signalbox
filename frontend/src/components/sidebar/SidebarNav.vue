@@ -112,7 +112,7 @@ const moreAdvanced = computed(() => (phone.value ? inGroup('advanced') : []))
 const moreActive = computed(() => !!activeItem.value?.more || activeItem.value?.group === 'advanced')
 
 // ── The sidebar's Advanced group: closed until asked for, or until a page inside it is open ──
-const ADVANCED_KEY = 'shoes-panel:nav-advanced'
+const ADVANCED_KEY = 'signalbox:nav-advanced'
 function stored(): boolean {
   try {
     return localStorage.getItem(ADVANCED_KEY) === 'open'

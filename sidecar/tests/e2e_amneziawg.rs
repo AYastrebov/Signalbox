@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use axum::routing::{get as on_get, post as on_post};
 use common::{Ctx, Req, ctx_shoes, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::supervisor::ShoesState;
+use signalbox::supervisor::ShoesState;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 

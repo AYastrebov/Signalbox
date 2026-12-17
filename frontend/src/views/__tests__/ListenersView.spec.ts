@@ -1037,7 +1037,7 @@ describe('ListenersView: share', () => {
     // SOCKS has no certificate: no self-signed switch.
     expect(dialog(w).find('[data-test="share-insecure"]').exists()).toBe(false)
     // The address is remembered in this browser; the link is not.
-    expect(localStorage.getItem('shoes-panel:share-host')).toBe('vpn.example.com')
+    expect(localStorage.getItem('signalbox:share-host')).toBe('vpn.example.com')
     expect(JSON.stringify({ ...localStorage })).not.toContain('socks://')
 
     // Close: the links are dropped and focus is back on the row's button.
@@ -1053,7 +1053,7 @@ describe('ListenersView: share', () => {
   })
 
   it('offers the self-signed switch for a TLS listener, names what was assumed and what has no link', async () => {
-    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+    localStorage.setItem('signalbox:share-host', 'vpn.example.com')
     const trojan = { name: 't', address: '0.0.0.0:20002', protocol: { type: 'tls', default_tls_target: { cert: 'c.crt', key: 'c.key', protocol: { type: 'trojan', password: 'pw' } } } }
     await hubWrite('/entries', 'POST', { entry: trojan })
     await hubWrite('/entries', 'POST', { entry: { name: 's', address: '0.0.0.0:20003', protocol: { type: 'snell', password: 'pw' } } })
@@ -1076,7 +1076,7 @@ describe('ListenersView: share', () => {
   })
 
   it('shares a YAML editor listener without adopting it', async () => {
-    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+    localStorage.setItem('signalbox:share-host', 'vpn.example.com')
     const custom = '- name: edge\n  address: 0.0.0.0:2083\n  protocol:\n    type: socks\n    username: u\n    password: p\n'
     await hubWrite('/config', 'PUT', { custom_yaml: custom, message: 'hand-written' })
     const w = await mountView(FEATURES)
@@ -1100,7 +1100,7 @@ describe('ListenersView: share', () => {
   })
 
   it('shows the hub’s refusal of an address', async () => {
-    localStorage.setItem('shoes-panel:share-host', 'not a host')
+    localStorage.setItem('signalbox:share-host', 'not a host')
     await hubWrite('/entries', 'POST', { entry: socks('a', 20001) })
     const w = await mountView(FEATURES)
     await openShare(w, 'a')
@@ -1147,7 +1147,7 @@ describe('ListenersView: WireGuard clients', () => {
     HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
       this.open = false
     }
-    localStorage.setItem('shoes-panel:share-host', 'vpn.example.com')
+    localStorage.setItem('signalbox:share-host', 'vpn.example.com')
   })
 
   it('are on a WireGuard listener only, in place of Share', async () => {

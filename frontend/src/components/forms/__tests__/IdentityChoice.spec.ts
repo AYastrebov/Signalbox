@@ -24,7 +24,7 @@ const SOURCES = new Map<string, Entry>([
       type: 'acme',
       domains: ['vpn.example.com'],
       directory_url: 'https://acme-v02.api.letsencrypt.org/directory',
-      state_dir: '/var/lib/shoes-admin/acme/le',
+      state_dir: '/var/lib/signalbox/acme/le',
       challenge: { type: 'tls_alpn01' },
     },
   ],

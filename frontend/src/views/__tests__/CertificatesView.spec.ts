@@ -48,7 +48,7 @@ async function settle() {
 }
 
 const FEATURES = ['forms-listeners', 'forms-certificates', 'forms-adopt']
-const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
 const LE = 'https://acme-v02.api.letsencrypt.org/directory'
 const STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory'
 const TERMS = 'https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf'
@@ -126,7 +126,7 @@ describe('CertificatesView', () => {
         '  type: acme',
         '  domains: [vpn.example.com, www.example.com]',
         `  directory_url: ${LE}`,
-        '  state_dir: /var/lib/shoes-admin/acme/le',
+        '  state_dir: /var/lib/signalbox/acme/le',
         '  challenge:',
         '    type: http01',
         "    listen: ['0.0.0.0:80']",
@@ -237,7 +237,7 @@ describe('CertificatesView', () => {
       contacts: ['mailto:ops@example.com'],
       challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
       terms_of_service: TERMS,
-      state_dir: '/var/lib/shoes-admin/acme/le',
+      state_dir: '/var/lib/signalbox/acme/le',
     })
     expect(rowsIn(w, 'certificate-sources').map((r) => r.get('.certificate-name').text())).toEqual(['edge', 'le'])
 
@@ -368,7 +368,7 @@ describe('CertificatesView', () => {
       directory_url: LE,
       terms_of_service: OLD,
       challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
-      state_dir: '/var/lib/shoes-admin/acme/le',
+      state_dir: '/var/lib/signalbox/acme/le',
     }
     await hubWrite('/entries', 'POST', { entry: le })
     const w = await mountView()
@@ -401,27 +401,27 @@ describe('CertificatesView', () => {
       directory_url: LE,
       terms_of_service: TERMS,
       challenge: { type: 'tls_alpn01' },
-      state_dir: '/var/lib/shoes-admin/acme/le',
+      state_dir: '/var/lib/signalbox/acme/le',
     }
     await hubWrite('/entries', 'POST', { entry: le })
-    await hubWrite('/entries', 'POST', { entry: { ...le, certificate_source: 'other', state_dir: '/var/lib/shoes-admin/acme/le-2' } })
+    await hubWrite('/entries', 'POST', { entry: { ...le, certificate_source: 'other', state_dir: '/var/lib/signalbox/acme/le-2' } })
     const w = await mountView()
     await rowNamed(w, 'le').get('[data-test="action-edit"]').trigger('click')
     await settle()
     const state = () => valueOf(w, '[data-field="state_dir"] input')
-    expect(state()).toBe('/var/lib/shoes-admin/acme/le')
+    expect(state()).toBe('/var/lib/signalbox/acme/le')
     expect(w.find('[data-acme-state-note]').exists()).toBe(false)
     // shoes refuses old state for new domains: a directory no other source has.
     await w.get('[data-field="domains"] input').setValue('www.example.com')
-    expect(state()).toBe('/var/lib/shoes-admin/acme/le-3')
-    expect(w.get('[data-acme-state-note]').text()).toContain('/var/lib/shoes-admin/acme/le-3')
+    expect(state()).toBe('/var/lib/signalbox/acme/le-3')
+    expect(w.get('[data-acme-state-note]').text()).toContain('/var/lib/signalbox/acme/le-3')
     // Back to the domains it had: back to its directory.
     await w.get('[data-field="domains"] input').setValue('vpn.example.com')
-    expect(state()).toBe('/var/lib/shoes-admin/acme/le')
+    expect(state()).toBe('/var/lib/signalbox/acme/le')
     // The directory changes it too, and keeps the terms' fetch in step.
     await w.get('[data-acme-directory]').setValue('staging')
     await settle()
-    expect(state()).toBe('/var/lib/shoes-admin/acme/le-3')
+    expect(state()).toBe('/var/lib/signalbox/acme/le-3')
     // A directory the operator typed is theirs.
     await w.get('[data-field="state_dir"] input').setValue('/srv/acme/le')
     await w.get('[data-acme-directory]').setValue('letsencrypt')
