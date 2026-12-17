@@ -20,6 +20,7 @@ function shareable(protocol: unknown): boolean {
     targets = [protocol.tls_targets, protocol.reality_targets].flatMap((t) => (isObj(t) ? Object.values(t) : []))
     if (isObj(protocol.default_tls_target)) targets.push(protocol.default_tls_target)
   } else if (type === 'websocket' || type === 'ws') targets = [protocol.targets ?? []].flat()
+  else if (type === 'xhttp' || type === 'splithttp') targets = [protocol]
   else return SHAREABLE.has(type)
   return targets.length > 0 && targets.every((t) => isObj(t) && shareable(t.protocol))
 }

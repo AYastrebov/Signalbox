@@ -161,6 +161,7 @@ pub(crate) fn canon(ty: &str) -> &str {
         "tuicv5" => "tuic",
         "socks5" => "socks",
         "ws" => "websocket",
+        "splithttp" => "xhttp",
         other => other,
     }
 }
@@ -171,7 +172,7 @@ struct Path {
     label: Vec<String>,
     /// `tls` or `reality`, with the name clients send.
     security: Option<Security>,
-    ws: Option<Ws>,
+    transport: Option<Transport>,
 }
 
 #[derive(Clone)]
@@ -189,12 +190,29 @@ enum Security {
     },
 }
 
+/// What carries the credential's protocol over HTTP.
+#[derive(Clone)]
+enum Transport {
+    Ws(Ws),
+    Xhttp(Xhttp),
+}
+
 #[derive(Clone)]
 struct Ws {
     path: String,
     /// Early data carried in `Sec-WebSocket-Protocol`, the form clients'
     /// `ed=` means.
     early_data: Option<u64>,
+}
+
+#[derive(Clone)]
+struct Xhttp {
+    path: String,
+    /// The `Host` the server requires, if it names one.
+    host: Option<String>,
+    mode: String,
+    /// Xray's `extra`: what else the server requires of a client.
+    extra: Option<Map<String, Value>>,
 }
 
 struct Builder<'a> {
@@ -262,6 +280,8 @@ impl Builder<'_> {
         assumed: &mut Vec<&'static str>,
     ) -> Vec<(&'static str, String)> {
         let mut q: Vec<(&'static str, String)> = Vec::new();
+        // shoes has no Vision over XHTTP.
+        let xhttp = matches!(path.transport, Some(Transport::Xhttp(_)));
         match &path.security {
             None => q.push(("security", "none".into())),
             Some(Security::Tls { sni, alpn, vision }) => {
@@ -280,7 +300,7 @@ impl Builder<'_> {
                 if self.insecure {
                     q.push(("allowInsecure", "1".into()));
                 }
-                if flow && *vision {
+                if flow && *vision && !xhttp {
                     q.push(("flow", "xtls-rprx-vision".into()));
                 }
             }
@@ -296,26 +316,37 @@ impl Builder<'_> {
                 q.push(("sid", short_id.clone()));
                 q.push(("fp", "chrome".into()));
                 assumed.push("fp");
-                if flow && *vision {
+                if flow && *vision && !xhttp {
                     q.push(("flow", "xtls-rprx-vision".into()));
                 }
             }
         }
-        match &path.ws {
+        let host = match &path.security {
+            Some(Security::Tls { sni: Some(s), .. }) => Some(s.clone()),
+            Some(Security::Reality { sni, .. }) => Some(sni.clone()),
+            _ => self.host.name.clone(),
+        };
+        match &path.transport {
             None => q.push(("type", "tcp".into())),
-            Some(ws) => {
+            Some(Transport::Ws(ws)) => {
                 q.push(("type", "ws".into()));
                 q.push(("path", ws.path.clone()));
-                let host = match &path.security {
-                    Some(Security::Tls { sni: Some(s), .. }) => Some(s.clone()),
-                    Some(Security::Reality { sni, .. }) => Some(sni.clone()),
-                    _ => self.host.name.clone(),
-                };
                 if let Some(host) = host {
                     q.push(("host", host));
                 }
                 if let Some(ed) = ws.early_data {
                     q.push(("ed", ed.to_string()));
+                }
+            }
+            Some(Transport::Xhttp(x)) => {
+                q.push(("type", "xhttp".into()));
+                q.push(("path", x.path.clone()));
+                if let Some(host) = x.host.clone().or(host) {
+                    q.push(("host", host));
+                }
+                q.push(("mode", x.mode.clone()));
+                if let Some(extra) = &x.extra {
+                    q.push(("extra", Value::Object(extra.clone()).to_string()));
                 }
             }
         }
@@ -328,7 +359,8 @@ impl Builder<'_> {
         match canon(ty) {
             "tls" => self.tls(p, path),
             "websocket" => self.websocket(p, path),
-            "wireguard" if path.security.is_none() && path.ws.is_none() => {
+            "xhttp" => self.xhttp(p, path, quic),
+            "wireguard" if path.security.is_none() && path.transport.is_none() => {
                 self.wireguard(p, path);
             }
             "vless" => {
@@ -363,7 +395,7 @@ impl Builder<'_> {
                 let Some(Security::Tls { sni, .. }) = &path.security else {
                     return self.refuse(path, ty, "needs_tls");
                 };
-                if path.ws.is_some() {
+                if path.transport.is_some() {
                     return self.refuse(path, ty, "no_link_format");
                 }
                 let sni = sni.clone();
@@ -400,7 +432,7 @@ impl Builder<'_> {
                 else {
                     return self.refuse(path, ty, "no_credential");
                 };
-                if path.security.is_some() || path.ws.is_some() {
+                if path.security.is_some() || path.transport.is_some() {
                     return self.refuse(path, ty, "no_link_format");
                 }
                 // SIP002: base64url of `method:password`; the 2022 ciphers'
@@ -435,7 +467,7 @@ impl Builder<'_> {
                 let userinfo = format!("{}:{}", enc(uuid), enc(password));
                 self.push(path, "tuic", &userinfo, q, assumed);
             }
-            "socks" | "http" if path.security.is_none() && path.ws.is_none() => {
+            "socks" | "http" if path.security.is_none() && path.transport.is_none() => {
                 let scheme = if canon(ty) == "socks" {
                     "socks"
                 } else {
@@ -477,7 +509,7 @@ impl Builder<'_> {
     }
 
     fn tls(&mut self, p: &Map<String, Value>, path: &Path) {
-        if path.security.is_some() || path.ws.is_some() {
+        if path.security.is_some() || path.transport.is_some() {
             return self.refuse(path, "tls", "no_link_format");
         }
         let several = ["tls_targets", "reality_targets", "shadowtls_targets"]
@@ -624,8 +656,58 @@ impl Builder<'_> {
         }
     }
 
+    /// XHTTP, in Xray's link form: `type=xhttp` with its path, host and mode,
+    /// and in `extra` the headers and sizes the server requires, if any.
+    fn xhttp(&mut self, p: &Map<String, Value>, path: &Path, quic: bool) {
+        if path.transport.is_some() {
+            return self.refuse(path, "xhttp", "no_link_format");
+        }
+        let mut at = path.clone();
+        if quic {
+            // HTTP/3: the listener's QUIC is the TLS.
+            at.security = Some(Security::Tls {
+                sni: None,
+                alpn: vec!["h3".into()],
+                vision: false,
+            });
+        }
+        let mut extra = Map::new();
+        // A header with several values accepts any one of them.
+        let headers: Map<String, Value> = obj(p, "matching_headers")
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, v)| {
+                let v = match v {
+                    Value::Array(a) => a.first()?,
+                    v => v,
+                };
+                Some((name.clone(), Value::from(v.as_str()?)))
+            })
+            .collect();
+        if !headers.is_empty() {
+            extra.insert("headers".into(), Value::Object(headers));
+        }
+        // The server refuses padding and POSTs outside these, so its client
+        // keeps to them.
+        for (ours, xray) in [
+            ("x_padding_bytes", "xPaddingBytes"),
+            ("sc_max_each_post_bytes", "scMaxEachPostBytes"),
+        ] {
+            if let Some(v @ (Value::Number(_) | Value::String(_))) = p.get(ours) {
+                extra.insert(xray.into(), v.clone());
+            }
+        }
+        at.transport = Some(Transport::Xhttp(Xhttp {
+            path: text(p, "path").unwrap_or("/").to_owned(),
+            host: text(p, "host").map(str::to_owned),
+            mode: text(p, "mode").unwrap_or("auto").to_owned(),
+            extra: (!extra.is_empty()).then_some(extra),
+        }));
+        self.inner(p, &at);
+    }
+
     fn websocket(&mut self, p: &Map<String, Value>, path: &Path) {
-        if path.ws.is_some() {
+        if path.transport.is_some() {
             return self.refuse(path, "websocket", "no_link_format");
         }
         let targets: Vec<&Map<String, Value>> = match p.get("targets") {
@@ -650,10 +732,10 @@ impl Builder<'_> {
                 .filter(|_| {
                     header.is_none_or(|h| h.eq_ignore_ascii_case("Sec-WebSocket-Protocol"))
                 });
-            at.ws = Some(Ws {
+            at.transport = Some(Transport::Ws(Ws {
                 path: ws_path,
                 early_data,
-            });
+            }));
             self.inner(t, &at);
         }
     }
@@ -1071,6 +1153,77 @@ mod tests {
                 "trojan://pw@vpn.example.com:443?security=tls&sni=a.example.com&alpn=http%2F1.1&fp=chrome&type=ws&path=%2Ft&host=a.example.com#ws%20%C2%B7%20%2Ft".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn vless_over_xhttp() {
+        let r = req("vpn.example.com");
+        // Through a CDN: the Host is the SNI's, and nothing else is required.
+        let cdn = json!({
+            "name": "x", "address": "0.0.0.0:2087",
+            "protocol": {"type": "tls", "tls_targets": {"a.example.com": {
+                "cert": "c", "key": "k", "alpn_protocols": ["h2", "http/1.1"], "vision": true,
+                "protocol": {"type": "xhttp", "path": "/p",
+                    "protocol": {"type": "vless", "user_id": UUID1}},
+            }}},
+        });
+        assert_eq!(
+            uris(&cdn, &r),
+            vec![format!(
+                "vless://{UUID1}@vpn.example.com:2087?encryption=none&security=tls&sni=a.example.com&alpn=h2%2Chttp%2F1.1&fp=chrome&type=xhttp&path=%2Fp&host=a.example.com&mode=auto#x"
+            )]
+        );
+        // What the server requires goes in `extra`; a header's first value.
+        let mut strict = cdn.clone();
+        strict["protocol"]["tls_targets"]["a.example.com"]["protocol"] = json!({
+            "type": "splithttp", "path": "/p", "host": "cdn.example.com", "mode": "stream-up",
+            "matching_headers": {"X-Key": ["new", "old"], "X-Two": "2"},
+            "x_padding_bytes": "200-800", "sc_max_each_post_bytes": 500000, "no_sse_header": true,
+            "protocol": {"type": "trojan", "password": "pw"},
+        });
+        let extra = r#"{"headers":{"X-Key":"new","X-Two":"2"},"xPaddingBytes":"200-800","scMaxEachPostBytes":500000}"#;
+        assert_eq!(
+            uris(&strict, &r),
+            vec![format!(
+                "trojan://pw@vpn.example.com:2087?security=tls&sni=a.example.com&alpn=h2%2Chttp%2F1.1&fp=chrome&type=xhttp&path=%2Fp&host=cdn.example.com&mode=stream-up&extra={}#x",
+                enc(extra)
+            )]
+        );
+        // HTTP/3: the listener's QUIC is the TLS.
+        let h3 = json!({
+            "name": "h3", "address": "0.0.0.0:443", "transport": "quic",
+            "quic_settings": {"cert": "c", "key": "k"},
+            "protocol": {"type": "xhttp", "path": "/p", "protocol": {"type": "vless", "user_id": UUID1}},
+        });
+        let s = share(&h3, &r).unwrap();
+        assert_eq!(
+            s.links[0].uri,
+            format!(
+                "vless://{UUID1}@vpn.example.com:443?encryption=none&security=tls&sni=vpn.example.com&alpn=h3&fp=chrome&type=xhttp&path=%2Fp&host=vpn.example.com&mode=auto#h3"
+            )
+        );
+        assert_eq!(s.links[0].assumed, ["sni", "fp"]);
+        // Cleartext, and what has no link inside it.
+        let plain = |inner: Value| {
+            json!({"name": "c", "address": "0.0.0.0:80",
+                   "protocol": {"type": "xhttp", "protocol": inner}})
+        };
+        assert_eq!(
+            uris(&plain(json!({"type": "vless", "user_id": UUID1})), &r),
+            vec![format!(
+                "vless://{UUID1}@vpn.example.com:80?encryption=none&security=none&type=xhttp&path=%2F&host=vpn.example.com&mode=auto#c"
+            )]
+        );
+        let s = share(
+            &plain(json!({"type": "ss", "cipher": "aes-128-gcm", "password": "p"})),
+            &r,
+        );
+        assert_eq!(s.unwrap().unsupported[0].reason, "no_link_format");
+        let s = share(
+            &plain(json!({"type": "xhttp", "protocol": {"type": "vless", "user_id": UUID1}})),
+            &r,
+        );
+        assert_eq!(s.unwrap().unsupported[0].protocol, "xhttp");
     }
 
     #[test]
