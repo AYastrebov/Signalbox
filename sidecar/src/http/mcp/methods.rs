@@ -19,13 +19,14 @@ use serde_json::Value;
 use super::HubMcp;
 use crate::accounts::now_secs;
 use crate::error::ApiError;
+use crate::http::status::FEATURES;
 use crate::panel_config::{ApplyOutcome, ApplyResult, store};
 use crate::secrets::{mask_entry, scrub_values, unmask};
 use crate::service::apply::{scrub, scrub_problems, scrub_revision, scrub_summary};
 use crate::service::entries::{self, Edit, EntryRow};
 use crate::service::users::{self, BulkChange, Details, QuotaLimit, UserRow};
 use crate::service::{self, clients, config as service_config, reads, usage};
-use crate::tokens::TokenAuth;
+use crate::tokens::{Scope, TokenAuth};
 use crate::usage::Span;
 use crate::users::{Disabled, Reset};
 
@@ -443,13 +444,61 @@ struct StatusOut {
     /// starting, ready or exited.
     shoes_state: String,
     shoes_version: Option<String>,
+    /// Why shoes isn't running, in its words; cleared once it runs again. null for a read-only token.
     shoes_last_error: Option<String>,
     shoes_restarts: u32,
+    /// The last time shoes stopped by itself since the hub started; null if it hasn't.
+    shoes_last_exit: Option<ExitOut>,
     /// The revision writes name as expected_revision; 0 when there is none.
     live_revision: i64,
     live_outcome: Option<String>,
     /// panel.shoes.yaml was changed outside the panel: writes are refused.
     drift: bool,
+    /// The certificates shoes uses that expired or will soon, as last looked at; null until the hub has looked.
+    certificates: Option<CertificatesOut>,
+    /// What this hub can do, as the panel reads it.
+    features: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct ExitOut {
+    /// When, in Unix seconds.
+    at: i64,
+    /// The exit code; null when a signal ended it.
+    code: Option<i32>,
+    /// The signal that ended it. 9 comes from outside, often from a system that ran out of memory.
+    signal: Option<i32>,
+    /// What shoes said about it. null for a read-only token, and when its last line was about something else.
+    message: Option<String>,
+    /// How many times it stopped by itself in the last 24 hours.
+    last_day: usize,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct CertificatesOut {
+    /// How many are past their end.
+    expired: usize,
+    /// How many end within 14 days, or within a quarter of their lifetime if that's shorter.
+    soon: usize,
+    /// The one that needs looking at first; null when none does.
+    worst: Option<WorstOut>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+struct WorstOut {
+    /// The first name it is for, else its entry's name or its file.
+    name: Option<String>,
+    /// files, acme, pem, path or inline.
+    kind: String,
+    /// soon, expired, not_yet, waiting (ACME, none issued yet), missing, unreadable or invalid.
+    state: String,
+    /// When it ends, in Unix seconds.
+    not_after: Option<i64>,
+    /// Why its last renewal failed, in shoes' words. null for a read-only token.
+    reason: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -601,6 +650,14 @@ fn value<T: Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Null)
 }
 
+/// A unit variant's name, as serde writes it.
+fn name_of<T: Serialize>(v: T) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
 fn row_value(row: &EntryRow) -> Value {
     let mut v = serde_json::to_value(row).unwrap_or(Value::Null);
     if let Some(e) = v.get_mut("entry") {
@@ -612,7 +669,7 @@ fn row_value(row: &EntryRow) -> Value {
 #[tool_router(router = methods, vis = "pub(super)")]
 impl HubMcp {
     #[tool(
-        description = "The hub and shoes: whether shoes runs, its version and last error, the live revision (writes name it as expected_revision) and drift.",
+        description = "The hub and shoes: whether shoes runs, its version, its last error and the last time it stopped by itself, the live revision (writes name it as expected_revision), drift, and certificates that expired or will soon.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -620,35 +677,70 @@ impl HubMcp {
             open_world_hint = false
         )
     )]
-    async fn get_status(&self) -> Result<Json<StatusOut>, String> {
+    async fn get_status(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<Json<StatusOut>, String> {
+        // shoes quotes values in its messages, and one mistyped in a file by
+        // hand isn't a secret the hub knows to scrub: as `GET status`, a
+        // read-only token gets none of them.
+        let sees = token_of(&parts)?.scope == Scope::Admin;
         let s = self.state.supervisor.status();
         let c = self.state.pipeline.status();
         let secrets = self.live_secrets().await;
-        let state = serde_json::to_value(s.state)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default();
+        let words = |text: Option<String>| text.filter(|_| sees).map(|t| self.clean(&t, &secrets));
+        let state = name_of(s.state);
         let live = c.live_revision.unwrap_or(0);
+        let certificates = self.state.certificates.summary().map(|c| CertificatesOut {
+            expired: c.expired,
+            soon: c.soon,
+            worst: c.worst.map(|w| WorstOut {
+                name: w.name,
+                kind: name_of(w.kind),
+                state: name_of(w.state),
+                not_after: w.not_after,
+                reason: words(w.reason),
+            }),
+        });
+        let last_exit = s.last_exit.map(|e| ExitOut {
+            at: e.at,
+            code: e.code,
+            signal: e.signal,
+            message: words(e.message),
+            last_day: e.last_day,
+        });
+        let mut summary = format!("shoes is {state}; the live revision is {live}");
+        if c.drift {
+            summary += "; panel.shoes.yaml was changed outside the panel";
+        }
+        if let Some(e) = last_exit.as_ref().filter(|e| e.last_day > 0) {
+            let times = if e.last_day == 1 { "once" } else { "times" };
+            let n = if e.last_day == 1 {
+                String::new()
+            } else {
+                format!("{} ", e.last_day)
+            };
+            summary += &format!("; shoes stopped by itself {n}{times} in the last 24 hours");
+        }
+        if let Some(c) = certificates.as_ref().filter(|c| c.expired + c.soon > 0) {
+            summary += &format!(
+                "; certificates expired: {}, ending soon: {}",
+                c.expired, c.soon
+            );
+        }
         Ok(Json(StatusOut {
-            summary: format!(
-                "shoes is {state}; the live revision is {live}{}.",
-                if c.drift {
-                    "; panel.shoes.yaml was changed outside the panel"
-                } else {
-                    ""
-                }
-            ),
+            summary: summary + ".",
             admin_version: env!("CARGO_PKG_VERSION").into(),
             shoes_state: state,
             shoes_version: s.version,
-            shoes_last_error: s.last_error.map(|e| self.clean(&e, &secrets)),
+            shoes_last_error: words(s.last_error),
             shoes_restarts: s.restarts,
+            shoes_last_exit: last_exit,
             live_revision: live,
-            live_outcome: c
-                .outcome
-                .and_then(|o| serde_json::to_value(o).ok())
-                .and_then(|v| v.as_str().map(str::to_owned)),
+            live_outcome: c.outcome.map(name_of),
             drift: c.drift,
+            certificates,
+            features: FEATURES.iter().map(|f| (*f).to_owned()).collect(),
         }))
     }
 
@@ -1160,7 +1252,7 @@ impl HubMcp {
     }
 
     #[tool(
-        description = "Changes a user: name, note, expiry, quota, which shared listeners they may use, or whether they are enabled. What you leave out stays. Disabling ends their access at once. Someone whose quota is used up stays off until it is raised or starts again.",
+        description = "Changes a user: name, note, expiry, quota, which shared listeners they may use, or whether they are enabled. What you leave out stays. Disabling ends their access at once. Someone expired is let in again by a later expires_at (or 0). Someone whose quota is used up stays off until it is raised or starts again.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -1183,18 +1275,23 @@ impl HubMcp {
             bytes: q.bytes,
             reset: q.reset,
         });
+        let expires_at = match p.expires_at {
+            Some(0) => None,
+            Some(at) => Some(at),
+            None => now.expires_at,
+        };
+        // Off for the quota isn't off by the operator, and someone expired
+        // whose expiry moves to later (or goes) is let in again, as in the
+        // panel.
+        let extended =
+            now.disabled == Some(Disabled::Expired) && expires_at.is_none_or(|at| at > now_secs());
         let details = Details {
             name: p.name.unwrap_or(now.name),
             note: p.note.unwrap_or(now.note),
-            // Off for the quota isn't off by the operator.
             enabled: p
                 .enabled
-                .unwrap_or(now.enabled || now.disabled == Some(Disabled::Quota)),
-            expires_at: match p.expires_at {
-                Some(0) => None,
-                Some(at) => Some(at),
-                None => now.expires_at,
-            },
+                .unwrap_or(now.enabled || now.disabled == Some(Disabled::Quota) || extended),
+            expires_at,
             access: match (p.access, p.access_all) {
                 (Some(_), Some(true)) => {
                     return Err("Give access or access_all, not both".into());

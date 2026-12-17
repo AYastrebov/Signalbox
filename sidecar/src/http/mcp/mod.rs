@@ -84,8 +84,11 @@ const MAX_RUN: Duration = Duration::from_secs(300);
 /// The longest result an answer holds, in characters: about 6,000 tokens.
 const MAX_RESULT: usize = 24_000;
 /// Methods that change nothing and that a read token still can't call: they
-/// return shoes' text about an entry the caller sends, which may quote others.
-const ADMIN_ONLY_READS: &[&str] = &["check_entry"];
+/// answer with shoes' own text, which can quote a value the hub doesn't know
+/// to be a secret (one mistyped into a file by hand). As over HTTP, where
+/// `GET logs/recent` is for admin tokens and `GET status` gives a read token
+/// none of shoes' words (`get_status` leaves them out too).
+const ADMIN_ONLY_READS: &[&str] = &["check_entry", "get_logs"];
 /// What a method's outcome is when shoes doesn't run the change.
 const NOT_APPLIED: &[&str] = &["rejected", "check_failed", "failed_restored"];
 
