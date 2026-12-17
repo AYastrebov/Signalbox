@@ -123,8 +123,19 @@ dt { font-weight: 600; color: var(--text) }
 .line li { position: relative; padding: 0 0 30px 56px }
 .line li::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; border-left: 8px solid var(--accent) }
 .line li::after { content: ""; position: absolute; left: 8px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--ground); border: 6px solid var(--accent) }
+/* The track starts at the first signal; past the last step before the siding it is the siding,
+   dashed, and it ends at the siding's own signal. A signal's centre is 14px down its row. */
+.line li:first-child::before { top: 14px }
+.line li:nth-last-child(2)::before, .line .back::before {
+  border: 0; width: 8px;
+  background: repeating-linear-gradient(var(--track) 0 10px, transparent 10px 16px)
+}
+.line li:nth-last-child(2)::before {
+  background: linear-gradient(var(--accent), var(--accent)) top / 100% 14px no-repeat,
+    repeating-linear-gradient(var(--track) 0 10px, transparent 10px 16px)
+}
 .line .back { padding-bottom: 0 }
-.line .back::before { border-left-style: dashed; border-color: var(--track); top: -2px }
+.line .back::before { bottom: auto; height: 14px }
 .line .back::after { border-color: var(--soft) }
 
 .phones { display: grid; grid-template-columns: 4fr 8fr; gap: 32px 56px; align-items: center }
