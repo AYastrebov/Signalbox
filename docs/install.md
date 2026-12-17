@@ -41,7 +41,7 @@ This restarts shoes, which cuts off its clients for a moment. Coming from 0.4.2 
 
 ```bash
 docker compose stop
-docker run --rm -v signalbox_signalbox-data:/data:ro -v signalbox_shoes-config:/config:ro -v "$PWD":/backup \
+docker run --rm -v signalbox_signalbox-data:/data:ro -v signalbox_signalbox-config:/config:ro -v "$PWD":/backup \
   alpine sh -c 'umask 077; tar -czf /backup/signalbox.tar.gz /data /config'
 docker compose start
 ```
@@ -50,7 +50,7 @@ To restore it on a new server, with `compose.yaml` and the archive in the folder
 
 ```bash
 docker compose create
-docker run --rm -v signalbox_signalbox-data:/data -v signalbox_shoes-config:/config -v "$PWD":/backup:ro \
+docker run --rm -v signalbox_signalbox-data:/data -v signalbox_signalbox-config:/config -v "$PWD":/backup:ro \
   alpine tar -xzf /backup/signalbox.tar.gz -C /
 docker compose up -d
 ```
@@ -69,7 +69,7 @@ services:
   signalbox:
     volumes:
       - /srv/signalbox/data:/var/lib/signalbox
-      - /srv/signalbox/config:/etc/shoes
+      - /srv/signalbox/config:/etc/signalbox
 ```
 
 **Docker Desktop.** To try the panel there, add [`compose.bridge.yaml`](../deploy/compose.bridge.yaml) and put `COMPOSE_FILE=compose.yaml:compose.bridge.yaml` in `.env`. The panel is then at `https://localhost:8443/<random-path>/`, and only listeners on ports 20000 to 20009 are reachable.
@@ -88,11 +88,11 @@ Pass flags after `-s --`, for example `... | sudo sh -s -- --listen 0.0.0.0:9443
 |---|---|
 | `--listen ADDR` | Panel address, first install only. Default `0.0.0.0:8443`. Once a config exists it is ignored with a warning; to move the panel later, set `listen` in `/var/lib/signalbox/signalbox.toml` and restart `signalbox`. |
 | `--upgrade` | Replace the binaries and restart the service; keeps your data and config. |
-| `--uninstall` | Remove the service and binaries; keeps `/var/lib/signalbox` and `/etc/shoes`. |
-| `--uninstall --purge` | Also delete the data, the config files it wrote and the `shoes` user if it created it. |
+| `--uninstall` | Remove the service and binaries; keeps `/var/lib/signalbox` and `/etc/signalbox`. |
+| `--uninstall --purge` | Also delete the data, the config files it wrote and the `signalbox` user if it created it. |
 | `--no-systemd` | Install the unit but do not enable or start it. |
 
-The script verifies the pinned shoes release and the signalbox tarball against their SHA-256 checksums, refuses a tarball with an absolute path, a `..` path or a link out of its folder, creates the `shoes` system user (in an existing `shoes` group if there is one, which `--purge` then keeps), runs `init` (it prints the same block as above) and starts the `signalbox` service. Running it again without `--upgrade` restarts a running service only if a binary or the unit changed. shoes' licence files go to `/usr/local/share/licenses/shoes/`. It refuses to take over a non-empty `/etc/shoes`, or a `/usr/local/bin/shoes`, `/usr/local/bin/signalbox`, `/usr/local/share/licenses/shoes` or `signalbox.service` unit it did not install, and records what it created in the root-owned `/var/lib/signalbox-installer/installed` so uninstall removes only that. Logs: `journalctl -u signalbox`. Lost the password? Run `sudo -u shoes signalbox reset-password`.
+The script verifies the pinned shoes release and the signalbox tarball against their SHA-256 checksums, refuses a tarball with an absolute path, a `..` path or a link out of its folder, creates the `signalbox` system user (in an existing `signalbox` group if there is one, which `--purge` then keeps), runs `init` (it prints the same block as above) and starts the `signalbox` service. Running it again without `--upgrade` restarts a running service only if a binary or the unit changed. shoes' licence files go to `/usr/local/share/licenses/shoes/`. It refuses to take over a non-empty `/etc/signalbox`, or a `/usr/local/bin/shoes`, `/usr/local/bin/signalbox`, `/usr/local/share/licenses/shoes` or `signalbox.service` unit it did not install, and records what it created in the root-owned `/var/lib/signalbox-installer/installed` so uninstall removes only that. Logs: `journalctl -u signalbox`. Lost the password? Run `sudo -u shoes signalbox reset-password`.
 
 ## First sign-in
 

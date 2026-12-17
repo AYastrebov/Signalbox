@@ -131,9 +131,9 @@ describe('acmeRules', () => {
     expect(pair('./acme/le', 'acme/le')).toEqual(shared)
     expect(pair('/var/lib/acme/le/', '/var/lib/acme/le')).toEqual(shared)
     expect(pair('/var/lib//acme/./le', '/var/lib/acme/le')).toEqual(shared)
-    expect(pair('acme/le', '/etc/shoes/acme/le', '/etc/shoes')).toEqual(shared)
+    expect(pair('acme/le', '/etc/signalbox/acme/le', '/etc/signalbox')).toEqual(shared)
     expect(pair('acme/le-2', 'acme/le')).toEqual([])
-    expect(pair('acme/le', '/var/lib/acme/le', '/etc/shoes')).toEqual([])
+    expect(pair('acme/le', '/var/lib/acme/le', '/etc/signalbox')).toEqual([])
   })
 
   it('"HTTP-01 listen addresses overlap": the same port with the same or an unspecified IP (mod.rs:617-624, :755-757)', () => {

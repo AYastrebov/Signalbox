@@ -73,8 +73,8 @@ RUN apk add --no-cache libcap \
  && apk del libcap \
  && chmod 0755 /usr/local/bin/docker-entrypoint-admin.sh \
  && install -d -o 65532 -g 65532 -m 0700 /var/lib/signalbox \
- && install -d -o 65532 -g 65532 -m 0700 /etc/shoes
+ && install -d -o 65532 -g 65532 -m 0700 /etc/signalbox
 USER 65532:65532
-VOLUME ["/var/lib/signalbox", "/etc/shoes"]
+VOLUME ["/var/lib/signalbox", "/etc/signalbox"]
 EXPOSE 8443
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint-admin.sh"]

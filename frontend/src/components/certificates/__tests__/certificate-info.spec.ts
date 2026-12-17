@@ -5,7 +5,7 @@ import { isPemFile, pemContents, pemFits, pemHolds, summary, usedBy } from '../c
 
 const row = (kind: string, entry: Record<string, unknown>, source: EntryRow['source'] = 'panel', id = 1): EntryRow =>
   ({ source, id, index: id - 1, kind, entry, enabled: true }) as EntryRow
-const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
+const DIRS = { config: '/etc/signalbox', data: '/var/lib/signalbox' }
 
 describe('certificate-info', () => {
   it('finds the entries that use a source or a PEM, by shape, never a certificate entry', () => {
@@ -23,7 +23,7 @@ describe('certificate-info', () => {
   })
 
   it('sums a row up without showing PEM text', () => {
-    expect(summary(row('pem', { pem: 'a', path: './certs/a.pem' }), DIRS)).toBe('./certs/a.pem → /etc/shoes/certs/a.pem')
+    expect(summary(row('pem', { pem: 'a', path: './certs/a.pem' }), DIRS)).toBe('./certs/a.pem → /etc/signalbox/certs/a.pem')
     expect(summary(row('pem', { pem: 'a', path: '/abs/a.pem' }), DIRS)).toBe('/abs/a.pem')
     expect(summary(row('pem', { pem: 'a', path: 'a.pem' }), null)).toBe('a.pem')
     const chain = '-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nBBB\n-----END CERTIFICATE-----\n-----BEGIN EC PRIVATE KEY-----\nCCC\n-----END EC PRIVATE KEY-----\n'

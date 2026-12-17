@@ -139,7 +139,7 @@ if [ "$CONTAINER" = docker ]; then
   # A new container keeps the panel's path and the config, which now has a
   # listener on a port below 1024. (`down` first: a plain recreate carries over
   # the image's anonymous volumes, which would hide a missing named one.)
-  docker exec -i "$NAME" sh -c 'cat >/etc/shoes/panel.shoes.yaml' <<'YAML' || fail "writing panel.shoes.yaml"
+  docker exec -i "$NAME" sh -c 'cat >/etc/signalbox/panel.shoes.yaml' <<'YAML' || fail "writing panel.shoes.yaml"
 - address: "127.0.0.1:843"
   protocol:
     type: http

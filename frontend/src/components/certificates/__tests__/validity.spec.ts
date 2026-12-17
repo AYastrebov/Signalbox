@@ -9,7 +9,7 @@ const certificate = (over: Partial<Certificate> = {}): Certificate => ({
   kind: 'files',
   state: 'ok',
   entry: null,
-  path: '/etc/shoes/a.pem',
+  path: '/etc/signalbox/a.pem',
   names: ['a.example'],
   issuer: "Let's Encrypt R11",
   self_signed: false,

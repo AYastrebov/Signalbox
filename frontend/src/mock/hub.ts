@@ -408,7 +408,7 @@ function status() {
     ],
     certificates: mockCertificateSummary(mockCertificates(entriesView().rows)),
     config: { live_revision: state.liveId, outcome: current?.outcome ?? null, drift: state.drift },
-    dirs: { config: '/etc/shoes', data: '/var/lib/signalbox' },
+    dirs: { config: '/etc/signalbox', data: '/var/lib/signalbox' },
   }
 }
 

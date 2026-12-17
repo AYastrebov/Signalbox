@@ -224,7 +224,7 @@ fn init_rewrites_its_own_main_yaml_and_keeps_panel_shoes_yaml() {
     let first_main = std::fs::read_to_string(etc.join("main.yaml")).unwrap();
     let panel = "- address: 0.0.0.0:8388\n  protocol:\n    type: shadowsocks\n";
     std::fs::write(etc.join("panel.shoes.yaml"), panel).unwrap();
-    // A lost data volume: the whole data dir is gone, /etc/shoes is not.
+    // A lost data volume: the whole data dir is gone, /etc/signalbox is not.
     std::fs::remove_dir_all(root.path().join("data")).unwrap();
 
     let out = init(root.path(), &[]);

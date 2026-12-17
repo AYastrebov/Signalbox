@@ -53,7 +53,7 @@ async function type(w: W, sel: string, text: string) {
 }
 
 const FEATURES = ['forms-listeners', 'forms-global', 'forms-adopt']
-const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
+const DIRS = { config: '/etc/signalbox', data: '/var/lib/signalbox' }
 
 async function mountView(features = FEATURES) {
   const session = useSessionStore()
@@ -155,7 +155,7 @@ describe('GlobalView', () => {
     expect(valueOf(w, '[data-rule-cache-dir]')).toBe('/var/lib/signalbox/rule-cache')
     expect(w.find('[data-rule-cache-use]').exists()).toBe(false)
     await type(w, '[data-rule-cache-dir]', 'cache/rules')
-    expect(w.get('[data-rule-cache-resolved]').text()).toBe('Resolves to /etc/shoes/cache/rules')
+    expect(w.get('[data-rule-cache-resolved]').text()).toBe('Resolves to /etc/signalbox/cache/rules')
     await type(w, '[data-rule-cache-dir]', '../rules')
     expect(w.get(field('rule_cache_dir')).text()).toContain('Use a folder path without ..')
     await type(w, '[data-rule-cache-dir]', '/var/lib/signalbox/rule-cache')
@@ -283,7 +283,7 @@ describe('GlobalView', () => {
     expect(main.find('button').exists()).toBe(false)
     expect($(m, 'limits-add').exists()).toBe(false)
     expect($(m, 'cache-switch').exists()).toBe(false)
-    expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/shoes/state/picks.json')
+    expect(m.get('[data-test="cache"] [data-test="global-summary"]').text()).toBe('state/picks.json → /etc/signalbox/state/picks.json')
     expect(limitsOf(main)).toEqual(['Connections 50'])
   })
 
@@ -375,7 +375,7 @@ describe('GlobalView', () => {
     expect(w.get('[data-test="cache"]').text()).toContain('The .lock suffix is reserved.')
     expect($(w, 'cache-save').attributes('disabled')).toBeDefined()
     await type(w, '[data-test="cache-path"]', 'state/picks.json')
-    expect(w.get('[data-test="cache"]').text()).toContain('/etc/shoes/state/picks.json')
+    expect(w.get('[data-test="cache"]').text()).toContain('/etc/signalbox/state/picks.json')
     await $(w, 'cache-save').trigger('click')
     await settle()
     expect(w.get('dialog[open] .review-title').text()).toBe('Change the selection cache file')

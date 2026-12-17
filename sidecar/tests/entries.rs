@@ -505,13 +505,13 @@ fn stage4_entries() -> Vec<(Value, Value, &'static str)> {
             "DNS group cf",
         ),
         (
-            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/shoes/web.crt", "key": "/etc/shoes/web.key" }),
-            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/shoes/web2.crt", "key": "/etc/shoes/web2.key" }),
+            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/signalbox/web.crt", "key": "/etc/signalbox/web.key" }),
+            json!({ "certificate_source": "web", "type": "files", "cert": "/etc/signalbox/web2.crt", "key": "/etc/signalbox/web2.key" }),
             "certificate web",
         ),
         (
-            json!({ "pem": "ca", "path": "/etc/shoes/ca.pem" }),
-            json!({ "pem": "ca", "path": "/etc/shoes/ca2.pem" }),
+            json!({ "pem": "ca", "path": "/etc/signalbox/ca.pem" }),
+            json!({ "pem": "ca", "path": "/etc/signalbox/ca2.pem" }),
             "PEM ca",
         ),
         (

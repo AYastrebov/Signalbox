@@ -99,7 +99,7 @@ mod tests {
     fn sample() -> AdminConfig {
         AdminConfig {
             data_dir: "/var/lib/signalbox".into(),
-            config_dir: "/etc/shoes".into(),
+            config_dir: "/etc/signalbox".into(),
             shoes_bin: "/usr/local/bin/shoes".into(),
             listen: "0.0.0.0:8443".parse().unwrap(),
             insecure_http: false,

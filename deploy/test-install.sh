@@ -21,7 +21,7 @@ command -v useradd >/dev/null 2>&1 || command -v adduser >/dev/null 2>&1 || {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-chmod 755 "$tmp" # the unprivileged shoes user must traverse it
+chmod 755 "$tmp" # the unprivileged signalbox user must traverse it
 P="$tmp/root"
 mkdir -p "$P"
 
@@ -73,23 +73,23 @@ case "$out" in *"skipping signalbox checksum"*) fail "signalbox checksum was ski
 ok "binaries executable"
 data="$P/var/lib/signalbox"
 [ "$(stat -c '%a' "$data")" = 700 ] || fail "data dir mode is $(stat -c '%a' "$data")"
-[ "$(stat -c '%U' "$data")" = shoes ] || fail "data dir owner is $(stat -c '%U' "$data")"
-ok "data dir 700 shoes"
-[ "$(stat -c '%a' "$P/etc/shoes")" = 750 ] || fail "config dir mode"
+[ "$(stat -c '%U' "$data")" = signalbox ] || fail "data dir owner is $(stat -c '%U' "$data")"
+ok "data dir 700 signalbox"
+[ "$(stat -c '%a' "$P/etc/signalbox")" = 750 ] || fail "config dir mode"
 case "$out" in *Password:*) ok "output has Password:" ;; *) fail "no Password: in output" ;; esac
-[ -f "$P/etc/shoes/main.yaml" ] || fail "main.yaml missing"
+[ -f "$P/etc/signalbox/main.yaml" ] || fail "main.yaml missing"
 ok "main.yaml exists"
 unit="$P/etc/systemd/system/signalbox.service"
 grep -q '^AmbientCapabilities=CAP_NET_BIND_SERVICE$' "$unit" || fail "unit lacks AmbientCapabilities"
 cmp -s "$unit" "$HERE/signalbox.service" || fail "installed unit differs from deploy/signalbox.service"
 ok "unit file matches"
 [ "$(stat -c '%a' "$data/signalbox.toml")" = 600 ] || fail "toml mode"
-# The installer's records live outside the shoes-owned data dir, root-owned.
+# The installer's records live outside the signalbox-owned data dir, root-owned.
 mdir="$P/var/lib/signalbox-installer"
 marker="$mdir/installed"
 [ "$(stat -c '%U %a' "$mdir")" = "root 755" ] || fail "marker dir is $(stat -c '%U %a' "$mdir")"
 [ "$(stat -c '%U %a' "$marker")" = "root 644" ] || fail "marker is $(stat -c '%U %a' "$marker")"
-for line in "user shoes" "dir /etc/shoes" "bin /usr/local/bin/shoes" \
+for line in "user signalbox" "dir /etc/signalbox" "bin /usr/local/bin/shoes" \
   "bin /usr/local/bin/signalbox" "unit /etc/systemd/system/signalbox.service"; do
   grep -qxF "$line" "$marker" || fail "marker lacks '$line'"
 done
@@ -200,25 +200,25 @@ run_install --uninstall --purge >/dev/null 2>&1 || fail "uninstall exited non-ze
 left=$(find "$P" ! -type d)
 [ -z "$left" ] || fail "files left after purge: $left"
 [ -z "$(find "$P" -type d -empty -path "$P/var/lib/signalbox")" ] || fail "data dir left"
-[ ! -e "$P/etc/shoes" ] || fail "config dir left"
+[ ! -e "$P/etc/signalbox" ] || fail "config dir left"
 [ ! -e "$P/usr/local/share/licenses/shoes" ] || fail "licence dir left"
-! id shoes >/dev/null 2>&1 || fail "purge kept the shoes user it created"
+! id signalbox >/dev/null 2>&1 || fail "purge kept the signalbox user it created"
 ok "uninstall --purge leaves nothing"
 
-# 4b. a non-empty /etc/shoes that is not ours is refused and left alone
+# 4b. a non-empty /etc/signalbox that is not ours is refused and left alone
 E="$tmp/existing"
-mkdir -p "$E/etc/shoes"
-printf 'operator: config\n' >"$E/etc/shoes/main.yaml"
+mkdir -p "$E/etc/signalbox"
+printf 'operator: config\n' >"$E/etc/signalbox/main.yaml"
 set +e
 ex_out=$(run_install_at "$E" 2>&1)
 rc=$?
 set -e
-[ "$rc" -ne 0 ] || fail "existing /etc/shoes was taken over"
-case "$ex_out" in *"/etc/shoes already exists; refusing to take it over"*) ;; *) echo "$ex_out"; fail "wrong refusal message" ;; esac
-[ "$(cat "$E/etc/shoes/main.yaml")" = "operator: config" ] || fail "operator main.yaml changed"
-[ "$(stat -c '%U' "$E/etc/shoes")" = root ] || fail "operator /etc/shoes re-owned"
+[ "$rc" -ne 0 ] || fail "existing /etc/signalbox was taken over"
+case "$ex_out" in *"/etc/signalbox already exists; refusing to take it over"*) ;; *) echo "$ex_out"; fail "wrong refusal message" ;; esac
+[ "$(cat "$E/etc/signalbox/main.yaml")" = "operator: config" ] || fail "operator main.yaml changed"
+[ "$(stat -c '%U' "$E/etc/signalbox")" = root ] || fail "operator /etc/signalbox re-owned"
 [ ! -e "$E/usr/local/bin/signalbox" ] || fail "installed despite refusal"
-ok "existing /etc/shoes refused and untouched"
+ok "existing /etc/signalbox refused and untouched"
 
 # 4c. an existing /usr/local/bin/shoes that is not ours is refused and kept
 B="$tmp/bin"
@@ -233,33 +233,33 @@ case "$bin_out" in *"/usr/local/bin/shoes already exists and was not installed b
 grep -q "operator shoes" "$B/usr/local/bin/shoes" || fail "operator shoes binary changed"
 ok "existing shoes binary refused and kept"
 
-# 4d. a pre-existing shoes user survives --purge
-useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin shoes
+# 4d. a pre-existing signalbox user survives --purge
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin signalbox
 U="$tmp/user"
 mkdir -p "$U"
 out=$(run_install_at "$U" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with existing user failed"; }
-! grep -qxF "user shoes" "$U/var/lib/signalbox-installer/installed" || fail "marker claims the existing user"
+! grep -qxF "user signalbox" "$U/var/lib/signalbox-installer/installed" || fail "marker claims the existing user"
 run_install_at "$U" --uninstall --purge >/dev/null 2>&1 || fail "purge with existing user failed"
-id shoes >/dev/null 2>&1 || fail "purge removed a user it did not create"
+id signalbox >/dev/null 2>&1 || fail "purge removed a user it did not create"
 [ -z "$(find "$U" ! -type d)" ] || fail "files left after purge: $(find "$U" ! -type d)"
-userdel shoes
-ok "purge keeps a pre-existing shoes user"
+userdel signalbox
+ok "purge keeps a pre-existing signalbox user"
 
-# 4j. an existing shoes group (no user) is used, not a reason to fail, and
+# 4j. an existing signalbox group (no user) is used, not a reason to fail, and
 # --purge leaves it as it was
-groupadd --system shoes
-gid=$(getent group shoes | cut -d: -f3)
+groupadd --system signalbox
+gid=$(getent group signalbox | cut -d: -f3)
 G="$tmp/group"
 mkdir -p "$G"
-out=$(run_install_at "$G" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with an existing shoes group failed"; }
-[ "$(id -g shoes)" = "$gid" ] || fail "shoes user's group is $(id -g shoes), want the existing $gid"
-grep -qxF "user shoes" "$G/var/lib/signalbox-installer/installed" || fail "marker lacks 'user shoes'"
-grep -qxF "group shoes kept" "$G/var/lib/signalbox-installer/installed" || fail "marker lacks 'group shoes kept'"
+out=$(run_install_at "$G" --listen 127.0.0.1:8443 2>&1) || { echo "$out"; fail "install with an existing signalbox group failed"; }
+[ "$(id -g signalbox)" = "$gid" ] || fail "signalbox user's group is $(id -g signalbox), want the existing $gid"
+grep -qxF "user signalbox" "$G/var/lib/signalbox-installer/installed" || fail "marker lacks 'user signalbox'"
+grep -qxF "group signalbox kept" "$G/var/lib/signalbox-installer/installed" || fail "marker lacks 'group signalbox kept'"
 run_install_at "$G" --uninstall --purge >/dev/null 2>&1 || fail "purge with an existing group failed"
-! id shoes >/dev/null 2>&1 || fail "purge kept the shoes user it created"
-[ "$(getent group shoes | cut -d: -f3)" = "$gid" ] || fail "purge removed or changed the existing shoes group"
-groupdel shoes
-ok "existing shoes group used and kept"
+! id signalbox >/dev/null 2>&1 || fail "purge kept the signalbox user it created"
+[ "$(getent group signalbox | cut -d: -f3)" = "$gid" ] || fail "purge removed or changed the existing signalbox group"
+groupdel signalbox
+ok "existing signalbox group used and kept"
 
 # 4f. existing signalbox binary / unit that are not ours are refused and kept
 for what in bin unit; do

@@ -4,7 +4,7 @@
 #   install.sh [--upgrade | --uninstall [--purge]] [--listen ADDR] [--no-systemd]
 #
 # Installs shoes and signalbox to /usr/local/bin (with shoes' licence files
-# in /usr/local/share/licenses/shoes), creates the `shoes` system user,
+# in /usr/local/share/licenses/shoes), creates the `signalbox` system user,
 # initialises the config (printing the panel URL and one-time admin password)
 # and enables the signalbox systemd unit.
 #
@@ -22,10 +22,10 @@
 # download (curl | sh) only defines functions and runs nothing.
 #
 # The installer records what it created in
-# /var/lib/signalbox-installer/installed (`user shoes`, `dir /etc/shoes`,
+# /var/lib/signalbox-installer/installed (`user signalbox`, `dir /etc/signalbox`,
 # `bin /usr/local/bin/...`, `licenses /usr/local/share/licenses/shoes`,
-# `unit ...`; `group shoes kept` when the user joined an existing group), and --uninstall / --purge remove only what that marker lists.
-# The marker and its directory are root-owned, outside anything the shoes user
+# `unit ...`; `group signalbox kept` when the user joined an existing group), and --uninstall / --purge remove only what that marker lists.
+# The marker and its directory are root-owned, outside anything the signalbox user
 # can write, and never followed through a symlink.
 set -eu
 
@@ -38,7 +38,7 @@ SHOES_SHA256_aarch64_unknown_linux_musl="@SHOES_SHA256_aarch64_unknown_linux_mus
 BAKED_ADMIN_VERSION="@SIGNALBOX_VERSION@"
 
 SIGNALBOX_REPO="AYastrebov/signalbox"
-SVC_USER=shoes
+SVC_USER=signalbox
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
@@ -53,7 +53,7 @@ Bare-metal installer for the signalbox sidecar (panel hub + shoes supervisor).
   --upgrade      replace the binaries and unit, keep data and config
   --uninstall    remove the service and the binaries this script installed
   --purge        with --uninstall: also delete the data, the config files it
-                 wrote and the shoes user if this script created it
+                 wrote and the signalbox user if this script created it
   --listen ADDR  panel listen address for the first install (default
                  0.0.0.0:8443); ignored, with a warning, once a config exists
   --no-systemd   install the unit but do not enable or start it
@@ -65,9 +65,9 @@ USAGE_EOF
 # the uninstaller at an arbitrary path.
 #
 # $MARKER lives in a root-owned directory the service cannot write. Its lines:
-#   user shoes
-#   group shoes kept
-#   dir /etc/shoes
+#   user signalbox
+#   group signalbox kept
+#   dir /etc/signalbox
 #   bin /usr/local/bin/shoes
 #   bin /usr/local/bin/signalbox
 #   licenses /usr/local/share/licenses/shoes
@@ -283,14 +283,14 @@ uninstall() {
     say "Removed signalbox and binaries; kept $DATA_DIR and $CONF_DIR (use --purge to delete)"
     return
   fi
-  if owns "dir /etc/shoes"; then
+  if owns "dir /etc/signalbox"; then
     rm -f "${CONF_DIR:?}/main.yaml" "${CONF_DIR:?}/panel.shoes.yaml"
     rmdir "$CONF_DIR" 2>/dev/null || say "Kept $CONF_DIR: it holds files this script did not write"
   fi
   created_user=0
-  if owns "user shoes"; then created_user=1; fi
+  if owns "user signalbox"; then created_user=1; fi
   kept_gid=
-  if owns "group shoes kept"; then kept_gid=$(group_gid "$SVC_USER"); fi
+  if owns "group signalbox kept"; then kept_gid=$(group_gid "$SVC_USER"); fi
   rm -rf "${DATA_DIR:?}"
   rm -f "$MARKER"
   rmdir "$MARKER_DIR" 2>/dev/null || true
@@ -339,8 +339,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=shoes
-Group=shoes
+User=signalbox
+Group=signalbox
 ExecStart=/usr/local/bin/signalbox serve
 Restart=on-failure
 RestartSec=2
@@ -351,7 +351,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/signalbox /etc/shoes
+ReadWritePaths=/var/lib/signalbox /etc/signalbox
 ProtectHome=true
 PrivateTmp=true
 
@@ -391,7 +391,7 @@ main() {
 
   BIN_DIR="$PREFIX/usr/local/bin"
   DATA_DIR="$PREFIX/var/lib/signalbox"
-  CONF_DIR="$PREFIX/etc/shoes"
+  CONF_DIR="$PREFIX/etc/signalbox"
   UNIT="$PREFIX/etc/systemd/system/signalbox.service"
   LIC_DIR="$PREFIX/usr/local/share/licenses/shoes"
   MARKER_DIR="$PREFIX/var/lib/signalbox-installer"
@@ -420,7 +420,7 @@ main() {
     die "nothing to upgrade: $BIN_DIR/signalbox not found"
   fi
   if [ "$MODE" = install ] && [ -d "$CONF_DIR" ] && ! dir_is_empty "$CONF_DIR" &&
-    ! owns "dir /etc/shoes"; then
+    ! owns "dir /etc/signalbox"; then
     die "$CONF_DIR already exists; refusing to take it over"
   fi
   check_marker
@@ -484,7 +484,7 @@ main() {
   created_user=0
   kept_group=0
   if ! id "$SVC_USER" >/dev/null 2>&1; then
-    # A `shoes` group without the user (left by another package, or made by
+    # A `signalbox` group without the user (left by another package, or made by
     # hand) becomes the user's primary group instead of failing useradd.
     if [ -n "$(group_gid "$SVC_USER")" ]; then
       say "Creating system user $SVC_USER in the existing group $SVC_USER"
@@ -509,8 +509,8 @@ main() {
 
   install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$DATA_DIR"
   prepare_marker
-  if [ "$created_user" = 1 ]; then record "user shoes"; fi
-  if [ "$kept_group" = 1 ]; then record "group shoes kept"; fi
+  if [ "$created_user" = 1 ]; then record "user signalbox"; fi
+  if [ "$kept_group" = 1 ]; then record "group signalbox kept"; fi
 
   install -d -m 0755 "$BIN_DIR"
   install -m 0755 "$shoes_bin" "$BIN_DIR/shoes"
@@ -520,9 +520,9 @@ main() {
   install_licenses "$(dirname "$shoes_bin")"
 
   # An --upgrade over a config dir this script did not set up leaves it as is.
-  if [ ! -d "$CONF_DIR" ] || dir_is_empty "$CONF_DIR" || owns "dir /etc/shoes"; then
+  if [ ! -d "$CONF_DIR" ] || dir_is_empty "$CONF_DIR" || owns "dir /etc/signalbox"; then
     install -d -m 0750 -o "$SVC_USER" -g "$SVC_USER" "$CONF_DIR"
-    record "dir /etc/shoes"
+    record "dir /etc/signalbox"
   fi
 
   # --- init (first install only) ---------------------------------------------

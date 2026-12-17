@@ -5,7 +5,7 @@ import AddCertificateDialog from '../AddCertificateDialog.vue'
 enableAutoUnmount(afterEach)
 
 type Obj = Record<string, unknown>
-const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
+const DIRS = { config: '/etc/signalbox', data: '/var/lib/signalbox' }
 
 async function open(sources: string[] = [], pems: string[] = [], dirs: typeof DIRS | null = DIRS) {
   const w = mount(AddCertificateDialog, { props: { open: false, sources, pems, dirs }, attachTo: document.body })

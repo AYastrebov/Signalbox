@@ -10,7 +10,7 @@ const reality = (n: number): Obj => ({ address: `203.0.113.${n}:443`, protocol: 
 const exit = (name: string, server: Obj): Obj => ({ client_group: name, client_chains: [{ chain: [{ name: `${name}-1`, ...server }] }] })
 const through = (...names: string[]): Obj[] => names.map((n) => ({ chain: [n] }))
 const all = (client_chain: string): Obj => ({ masks: '0.0.0.0/0', action: 'allow', client_chain })
-const tls = { cert: '/etc/shoes/tls/fullchain.pem', key: '/etc/shoes/tls/privkey.pem' }
+const tls = { cert: '/etc/signalbox/tls/fullchain.pem', key: '/etc/signalbox/tls/privkey.pem' }
 
 export const demoEntries = (): Obj[] => [
   exit('hk', reality(7)),

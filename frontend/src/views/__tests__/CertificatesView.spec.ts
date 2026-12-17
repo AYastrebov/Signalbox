@@ -48,7 +48,7 @@ async function settle() {
 }
 
 const FEATURES = ['forms-listeners', 'forms-certificates', 'forms-adopt']
-const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
+const DIRS = { config: '/etc/signalbox', data: '/var/lib/signalbox' }
 const LE = 'https://acme-v02.api.letsencrypt.org/directory'
 const STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory'
 const TERMS = 'https://letsencrypt.org/documents/LE-SA-v1.5-February-24-2025.pdf'
@@ -85,7 +85,7 @@ const posted = () => hub.fetch.mock.calls.filter(([p, i]) => p === '/entries' &&
 const generated = () => hub.fetch.mock.calls.filter(([p]) => p === '/generate/acme-terms').map(([, i]) => JSON.parse(i.body) as Obj)
 const history = async () => JSON.stringify(await (await mockHubFetch('/config/revisions')).json())
 
-const edge: Obj = { certificate_source: 'edge', type: 'files', cert: '/etc/shoes/edge.crt', key: '/etc/shoes/edge.key' }
+const edge: Obj = { certificate_source: 'edge', type: 'files', cert: '/etc/signalbox/edge.crt', key: '/etc/signalbox/edge.key' }
 const ca: Obj = { pem: 'ca', path: 'certs/ca.pem' }
 const tlsIn: Obj = {
   name: 'tls-in',
@@ -148,10 +148,10 @@ describe('CertificatesView', () => {
     expect(rowNamed(w, 'edge').get('[data-test="certificate-kind"]').text()).toBe('Files')
     expect(rowNamed(w, 'le').get('[data-test="certificate-kind"]').text()).toBe('ACME')
     expect(rowNamed(w, 'ca').get('[data-test="certificate-kind"]').text()).toBe('PEM')
-    expect(rowNamed(w, 'edge').get('[data-test="certificate-summary"]').text()).toBe('/etc/shoes/edge.crt · /etc/shoes/edge.key')
+    expect(rowNamed(w, 'edge').get('[data-test="certificate-summary"]').text()).toBe('/etc/signalbox/edge.crt · /etc/signalbox/edge.key')
     expect(rowNamed(w, 'le').get('[data-test="certificate-summary"]').text()).toBe('vpn.example.com, www.example.com · HTTP-01')
     // A relative path, with where shoes reads it from.
-    expect(rowNamed(w, 'ca').get('[data-test="certificate-summary"]').text()).toBe('certs/ca.pem → /etc/shoes/certs/ca.pem')
+    expect(rowNamed(w, 'ca').get('[data-test="certificate-summary"]').text()).toBe('certs/ca.pem → /etc/signalbox/certs/ca.pem')
     // PEM text is never shown, only what it holds.
     expect(rowNamed(w, 'root').get('[data-test="certificate-summary"]').text()).toBe('PEM text · a private key')
     expect(w.text()).not.toContain(SECRET)
@@ -206,8 +206,8 @@ describe('CertificatesView', () => {
     const w = await mountView()
     await addStart(w, 'files', 'edge')
     expect(w.get('#certificates-form-title').text()).toBe('New certificate source')
-    await w.get('[data-field="cert"] input').setValue('/etc/shoes/edge.crt')
-    await w.get('[data-field="key"] input').setValue('/etc/shoes/edge.key')
+    await w.get('[data-field="cert"] input').setValue('/etc/signalbox/edge.crt')
+    await w.get('[data-field="key"] input').setValue('/etc/signalbox/edge.key')
     await $(w, 'form-save').trigger('click')
     await settle()
     expect(w.find('.review-title').text()).toBe('Add certificate source edge')
