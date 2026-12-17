@@ -177,6 +177,12 @@ fn fill(p: &mut Map<String, Value>, make: Make<'_>) -> Result<(), String> {
             };
             fill_targets(targets, make)
         }
+        // Its path and headers stay the listener's; the protocol inside is
+        // the user's.
+        "xhttp" => match p.get_mut("protocol") {
+            Some(Value::Object(inner)) => fill(inner, make),
+            _ => Err(NONE_OF_ITS_OWN.into()),
+        },
         "anytls" => {
             let user = match p.get("users") {
                 Some(Value::Array(a)) => a.first(),
@@ -851,6 +857,34 @@ mod tests {
         open["protocol"]["tls_targets"]["c.example"] =
             json!({ "protocol": { "type": "forward", "targets": "a:1" } });
         assert!(placement(&open).is_err());
+    }
+
+    #[test]
+    fn an_xhttp_copy_has_the_users_protocol_and_the_listeners_path() {
+        let entry = json!({
+            "address": "0.0.0.0:2087",
+            "protocol": { "type": "tls", "tls_targets": { "a.example": { "cert": "c", "key": "k",
+                "protocol": { "type": "xhttp", "path": "/x", "matching_headers": { "X-K": "k" },
+                    "protocol": { "type": "vless", "user_id": "theirs" } } } } },
+        });
+        let r = row(entry.clone());
+        assert_eq!(placement(&r.entry), Ok(Placement::Copy));
+        let copy = own(&r, &seat(1)).unwrap();
+        let x = &copy["protocol"]["tls_targets"]["a.example"]["protocol"];
+        let id = x["protocol"]["user_id"].as_str().unwrap();
+        assert_ne!(id, "theirs");
+        assert_eq!(
+            (&x["path"], &x["matching_headers"]["X-K"]),
+            (&json!("/x"), &json!("k"))
+        );
+        let link = links(&copy).pop().unwrap();
+        assert!(link.starts_with(&format!("vless://{id}@")), "{link}");
+        assert!(link.contains("type=xhttp"), "{link}");
+
+        // Nothing of the user's inside it.
+        let mut bare = entry;
+        bare["protocol"]["tls_targets"]["a.example"]["protocol"]["protocol"] = Value::Null;
+        assert!(placement(&bare).is_err());
     }
 
     #[test]

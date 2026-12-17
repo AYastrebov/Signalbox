@@ -31,6 +31,7 @@ An operator who has made a listener with the panel can hand it to a client app w
 | VLESS in a Reality target, Vision on or off | `vless://<uuid>@<host>:<port>?encryption=none&security=reality&sni=<target name>&pbk=<public key>&sid=<short id>&fp=chrome&type=tcp[&flow=xtls-rprx-vision]#<name>` | `user_id`, the Reality target's name, its first `short_ids` item, `vision` | host; `pbk`, derived from `private_key` (the hub's `reality-public-key` generator already does this); `fp` |
 | VLESS in a TLS target | the same with `security=tls&sni=<target name>` and no `pbk`/`sid` | `user_id`, the target's name, `alpn_protocols` | host; `fp` |
 | VLESS or Trojan over WebSocket in TLS | adds `type=ws&path=<matching_path>&host=<sni>`, and `ed=<max_early_data>` when early data rides `Sec-WebSocket-Protocol` | the WebSocket target | host |
+| VLESS or Trojan over XHTTP: in TLS or Reality, on QUIC (HTTP/3) or in the clear | adds `type=xhttp&path=<path>&host=<host or sni>&mode=<mode>`, and `extra=<JSON>` when the server requires headers (`matching_headers`, the first value of each) or sizes (`x_padding_bytes`, `sc_max_each_post_bytes`) of its clients; on QUIC `security=tls&alpn=h3`; never `flow` (shoes has no Vision over XHTTP) | the XHTTP layer; `mode` is `auto` when it's not set | host |
 | Trojan in a TLS target | `trojan://<password>@<host>:<port>?sni=<target name>#<name>` | `password`, the target's name | host |
 | Shadowsocks, 2022 ciphers included | `ss://<base64url(cipher:password)>@<host>:<port>#<name>` (SIP002; percent-encoded userinfo for 2022 ciphers) | `cipher`, `password` | host |
 | Hysteria2 | `hysteria2://<password>@<host>:<port>/?sni=<name>[&obfs=salamander&obfs-password=…]#<name>` | `password`, `obfs` | host; `sni` |
@@ -38,7 +39,7 @@ An operator who has made a listener with the panel can hand it to a client app w
 | AnyTLS in a TLS target | `anytls://<password>@<host>:<port>?sni=<target name>#<name>` | each user's `password` | host |
 | SOCKS5, HTTP | `socks://…`, `http://user:pass@host:port` | `username`, `password` | host |
 
-No link: Snell, ShadowTLS, WireGuard, `sudoku_mask`, port forward, Mixed, NaiveProxy behind anything but plain TLS, XHTTP (its `extra` JSON isn't portable), VMess (stage 2 of this spec if wanted). The dialog names the protocol and says there is no link convention for it, as 24 §7 asks. ([Spec 32](32-amneziawg.md) plans config files with a QR code for WireGuard and AmneziaWG.)
+No link: Snell, ShadowTLS, WireGuard, `sudoku_mask`, port forward, Mixed, NaiveProxy behind anything but plain TLS, VMess (stage 2 of this spec if wanted). The dialog names the protocol and says there is no link convention for it, as 24 §7 asks. ([Spec 32](32-amneziawg.md) plans config files with a QR code for WireGuard and AmneziaWG.)
 
 **Several credentials.** A listener with several TLS or Reality targets, or an AnyTLS or NaiveProxy `users` list, gives one link per target and user. The dialog lists them by target name and user name.
 
@@ -121,7 +122,7 @@ Answer:
 - The builder lives in the hub, as 24 §7 says, even though the browser already holds every value in the form. One builder, one set of golden tests, and milestone 5's subscriptions need it there anyway.
 - The address is asked for and remembered in the browser; nothing is stored on the hub in this spec.
 - `fp=chrome` on every TLS and Reality link, named as an assumption.
-- VMess and XHTTP are left out of the first cut.
+- VMess and XHTTP are left out of the first cut. *XHTTP links came in December 2026, in Xray's form; `extra` is only there when the server requires it, since not every client reads it.*
 
 **The owner's (answered 2026-11-10, taking the recommendations):**
 

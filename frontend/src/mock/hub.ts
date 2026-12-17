@@ -919,14 +919,20 @@ function shareEntry(init: RequestInit, id: number | null): Response {
   const isWs = (x: Record<string, any>) => x.type === 'websocket' || x.type === 'ws'
   const tlsLink = (outer: Record<string, any>, label: string, sni: string | null, reality: Record<string, any> | null) => {
     const ws = isWs(outer) ? ([outer.targets].flat()[0] as Record<string, any>) : null
-    const inner = ws ? ws.protocol : outer
-    const type = ws ? `type=ws&path=${enc(ws.matching_path ?? '/')}` : 'type=tcp'
+    const xhttp = outer.type === 'xhttp' || outer.type === 'splithttp' ? outer : null
+    const inner = ws ? ws.protocol : xhttp ? (xhttp.protocol ?? {}) : outer
+    const httpHost = xhttp?.host ?? sniOf(sni)
+    const type = ws
+      ? `type=ws&path=${enc(ws.matching_path ?? '/')}`
+      : xhttp
+        ? `type=xhttp&path=${enc(xhttp.path ?? '/')}${httpHost ? `&host=${enc(httpHost)}` : ''}&mode=${enc(xhttp.mode ?? 'auto')}`
+        : 'type=tcp'
     const assumed = [...(sni === null && !reality && !ip ? ['sni'] : []), 'fp']
     const name2 = label ? `${name}${enc(` · ${label}`)}` : name
     const security = reality
       ? `security=reality&sni=${enc(sni ?? '')}&pbk=MOCK-PUBLIC-KEY&sid=${enc(String(reality.short_ids?.[0] ?? ''))}&fp=chrome`
       : `security=tls${sniOf(sni) ? `&sni=${enc(sniOf(sni)!)}` : ''}&fp=chrome${insecure ? '&allowInsecure=1' : ''}`
-    const vision = (reality ?? {}).vision === true
+    const vision = (reality ?? {}).vision === true && !xhttp
     if (inner.type === 'vless') links.push({ label, protocol: 'vless', uri: `vless://${enc(inner.user_id ?? '')}@${at}?encryption=none&${security}${vision ? '&flow=xtls-rprx-vision' : ''}&${type}#${name2}`, assumed })
     else if (inner.type === 'trojan') links.push({ label, protocol: 'trojan', uri: `trojan://${enc(inner.password ?? '')}@${at}?${security}&${type}#${name2}`, assumed })
     else if (inner.type === 'anytls' && !reality)

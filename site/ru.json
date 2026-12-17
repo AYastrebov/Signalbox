@@ -56,7 +56,7 @@
   "runs.forward": "проброс портов",
   "runs.around": "Поверх чего",
   "runs.links": "Ссылки и QR-коды",
-  "runs.linksBody": "VLESS, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP и файлы .conf для WireGuard и AmneziaWG",
+  "runs.linksBody": "VLESS и Trojan (и через WebSocket и XHTTP), Shadowsocks, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP и файлы .conf для WireGuard и AmneziaWG",
   "runs.routing": "Маршрутизация",
   "runs.routingBody": "Цепочки серверов, селекторы, URL-тесты, группы правил, наборы правил из файлов и по ссылке, группы DNS",
   "runs.health": "Предупреждения",

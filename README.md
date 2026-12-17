@@ -120,7 +120,7 @@ Each connection shows its listener, the rule it matched, its group and its exit,
 |---|---|
 | **Listeners** | VLESS, VMess, Trojan, Shadowsocks (2022 too), Hysteria2, TUIC v5, AnyTLS, NaiveProxy, Snell, WireGuard, AmneziaWG, SOCKS5, HTTP, port forwarding, TUN |
 | **Around them** | TLS, Reality, Vision, ShadowTLS, WebSocket, XHTTP |
-| **Share links** | VLESS, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP; `.conf` for WireGuard and AmneziaWG |
+| **Share links** | VLESS and Trojan (over TCP, WebSocket or XHTTP), Shadowsocks, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP; `.conf` for WireGuard and AmneziaWG |
 
 ## How it works
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Share links for XHTTP listeners.** VLESS and Trojan over XHTTP get a link in Xray's form (`type=xhttp` with the path, host and mode), in TLS, Reality, on HTTP/3 or in the clear. When the listener requires headers or padding and POST sizes of its clients, the link carries them in `extra`. An XHTTP listener can be shared with users now too: each gets a copy on a port of their own.
+
 - **An agent sees why shoes stopped, and which certificates need you.** MCP's `get_status` now has what the panel's status line shows: the last time shoes stopped by itself (when, its exit code or signal, how many times in the last day, and what it said), the certificates that expired or will soon with the one to look at first, and what the hub can do. Its summary says so too.
 
 ### Fixed

@@ -16,6 +16,10 @@ describe('sharedBy', () => {
     expect(sharedBy(at({ type: 'tls', tls_targets: { a: vless }, default_tls_target: target({ type: 'forward' }) }))).toBeNull()
     expect(sharedBy(at({ type: 'tls', tls_targets: { a: vless }, shadowtls_targets: { b: vless } }))).toBeNull()
     expect(sharedBy(at({ type: 'tls' }))).toBeNull()
+    expect(sharedBy(at({ type: 'tls', tls_targets: { a: target({ type: 'xhttp', path: '/x', protocol: { type: 'vless' } }) } }))).toBe('copies')
+    expect(sharedBy(at({ type: 'splithttp', protocol: { type: 'trojan' } }))).toBe('copies')
+    expect(sharedBy(at({ type: 'xhttp', protocol: { type: 'snell' } }))).toBeNull()
+    expect(sharedBy(at({ type: 'xhttp' }))).toBeNull()
   })
   it('leaves out what isn’t a listener on one address', () => {
     expect(sharedBy(null)).toBeNull()
