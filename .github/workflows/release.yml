@@ -19,7 +19,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
@@ -43,7 +43,7 @@ jobs:
           TAG: ${{ env.TAG }}
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -63,7 +63,7 @@ jobs:
         run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
 
       - name: Upload dist artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: frontend/dist/
@@ -90,19 +90,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
 
       - name: Download dist artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
 
       - name: Create archives
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          VERSION="${{ needs.validate.outputs.version }}"
           ZIP="signalbox-panel-${VERSION}-dist.zip"
           TAR="signalbox-panel-${VERSION}-dist.tar.gz"
           (cd dist && zip -r "../${ZIP}" .)
@@ -112,7 +113,7 @@ jobs:
           echo "tar=${TAR}" >> "$GITHUB_ENV"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-artifacts
           path: |
@@ -137,12 +138,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build signalbox (musl)
         run: |
@@ -154,10 +155,13 @@ jobs:
           docker rm "$id"
 
       - name: Package
-        run: tools/package-sidecar.sh "${{ needs.validate.outputs.version }}" "${{ matrix.arch }}" build/signalbox sidecar-out
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: tools/package-sidecar.sh "$VERSION" "$ARCH" build/signalbox sidecar-out
 
       - name: Upload sidecar artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sidecar-${{ matrix.arch }}
           path: sidecar-out/
@@ -183,32 +187,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
 
       - name: Download sidecar artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sidecar-*
           path: sidecar/
           merge-multiple: true
 
       - name: Bake install.sh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           mkdir -p sidecar-release
           cp sidecar/signalbox-* sidecar-release/
-          tools/bake-install.sh "${{ needs.validate.outputs.version }}" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
+          tools/bake-install.sh "$VERSION" deploy/shoes-pins.env deploy/install.sh sidecar-release/install.sh
 
       # A tag from before the script can be released again too.
       - name: Bake the Compose files
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           if [ -x tools/bake-compose.sh ]; then
-            tools/bake-compose.sh "${{ needs.validate.outputs.version }}" sidecar-release
+            tools/bake-compose.sh "$VERSION" sidecar-release
           fi
 
       - name: Upload sidecar release artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sidecar-release
           path: sidecar-release/
@@ -221,34 +229,37 @@ jobs:
       contents: write
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-artifacts
           path: release/
 
       - name: Download sidecar release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sidecar-release
           path: release/
 
       - name: Build release body
         id: body
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
         run: |
-          VERSION="${{ needs.validate.outputs.version }}"
           OWNER="${GITHUB_REPOSITORY_OWNER,,}" # image references are lowercase
           {
             echo "## Highlights"
             node tools/extract-changelog-section.mjs "$VERSION"
             echo ""
             echo "## Install the hub"
-            echo "- Docker Compose: [\`compose.yaml\`](https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/compose.yaml), with the image \`ghcr.io/${OWNER}/signalbox:${VERSION}\`"
-            echo "- systemd: \`curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ env.TAG }}/install.sh | sudo sh\`"
+            echo "- Docker Compose: [\`compose.yaml\`](https://github.com/${REPO}/releases/download/${TAG}/compose.yaml), with the image \`ghcr.io/${OWNER}/signalbox:${VERSION}\`"
+            echo "- systemd: \`curl -fsSL https://github.com/${REPO}/releases/download/${TAG}/install.sh | sudo sh\`"
             echo ""
             echo "The panel on its own, for direct mode, is \`ghcr.io/${OWNER}/signalbox-panel:${VERSION}\`. Both images are for \`linux/amd64\` and \`linux/arm64\`."
             echo ""
@@ -257,10 +268,10 @@ jobs:
             echo "The certificate identity names the ref this release run started from."
             echo '```bash'
             echo "cosign verify ghcr.io/${OWNER}/signalbox:${VERSION} \\"
-            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/signalbox-image-reusable.yml@${{ github.ref }} \\"
+            echo "  --certificate-identity https://github.com/${REPO}/.github/workflows/signalbox-image-reusable.yml@${REF} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo "cosign verify ghcr.io/${OWNER}/signalbox-panel:${VERSION} \\"
-            echo "  --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/docker-build-reusable.yml@${{ github.ref }} \\"
+            echo "  --certificate-identity https://github.com/${REPO}/.github/workflows/docker-build-reusable.yml@${REF} \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
             echo ""
@@ -270,7 +281,7 @@ jobs:
           } > release-body.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ needs.validate.outputs.version }}
