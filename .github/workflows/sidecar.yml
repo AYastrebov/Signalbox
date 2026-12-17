@@ -13,7 +13,7 @@ on:
       - "tools/**"
       - "schema/**"
       - ".github/workflows/sidecar.yml"
-      - ".github/workflows/shoes-admin-image-reusable.yml"
+      - ".github/workflows/signalbox-image-reusable.yml"
   pull_request:
     paths:
       - "sidecar/**"
@@ -22,7 +22,7 @@ on:
       - "tools/**"
       - "schema/**"
       - ".github/workflows/sidecar.yml"
-      - ".github/workflows/shoes-admin-image-reusable.yml"
+      - ".github/workflows/signalbox-image-reusable.yml"
 
 jobs:
   rust:
@@ -113,16 +113,16 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      # Native musl shoes-admin from the Dockerfile's agent stage.
-      - name: Build shoes-admin (musl)
+      # Native musl signalbox from the Dockerfile's agent stage.
+      - name: Build signalbox (musl)
         run: |
           set -euo pipefail
           docker buildx build --target agent --load -t shoes-agent:ci -f deploy/Dockerfile .
           mkdir -p "$RUNNER_TEMP/t/admin"
           id=$(docker create shoes-agent:ci)
-          docker cp "$id:/shoes-admin" "$RUNNER_TEMP/t/admin/shoes-admin"
+          docker cp "$id:/signalbox" "$RUNNER_TEMP/t/admin/signalbox"
           docker rm "$id"
-          tar -czf "$RUNNER_TEMP/t/shoes-admin.tar.gz" -C "$RUNNER_TEMP/t/admin" shoes-admin
+          tar -czf "$RUNNER_TEMP/t/signalbox.tar.gz" -C "$RUNNER_TEMP/t/admin" signalbox
 
       - name: Fetch pinned shoes
         run: |
@@ -136,7 +136,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/repo -v "$RUNNER_TEMP/t":/t -w /repo \
             -e SHOES_TARBALL=/t/shoes-x86_64-unknown-linux-musl.tar.gz \
-            -e SHOES_ADMIN_TARBALL=/t/shoes-admin.tar.gz \
+            -e SIGNALBOX_TARBALL=/t/signalbox.tar.gz \
             debian:stable-slim deploy/test-install.sh
 
   image:
@@ -154,7 +154,7 @@ jobs:
       # Builds the image natively for amd64, runs it with deploy/compose.yaml and
       # checks it serves the panel (index + assets) and config.json as uid 65532.
       - name: Test image
-        run: IMAGE=shoes-admin:test ./deploy/test-image.sh
+        run: IMAGE=signalbox:test ./deploy/test-image.sh
 
   # Multi-arch publish on master and tags only, after the image test passed.
   # Each arch builds on its own native runner (see the reusable workflow).
@@ -165,7 +165,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: ./.github/workflows/shoes-admin-image-reusable.yml
+    uses: ./.github/workflows/signalbox-image-reusable.yml
     with:
       tags: |
         type=ref,event=branch,enable=${{ github.ref == 'refs/heads/master' }}

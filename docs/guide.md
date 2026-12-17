@@ -20,9 +20,9 @@ What the pages of Signalbox do, in hub mode. [Installing it](install.md) comes f
 
 A line above the page says when the server needs attention, and goes when it no longer does:
 
-- **The hub doesn't answer.** Either this device is offline or shoes-admin isn't running on the server. What's on the page may be out of date until it answers; then the line goes, and a page that couldn't load does.
+- **The hub doesn't answer.** Either this device is offline or signalbox isn't running on the server. What's on the page may be out of date until it answers; then the line goes, and a page that couldn't load does.
 - **shoes has stopped.** The hub keeps starting it again, at most 30 seconds apart, and the line shows the last thing shoes said. Usually that's a port something else took, or a file it can't read. Applying a change also starts shoes, so fix the listener it names, or restore an earlier revision in Config.
-- **shoes stopped by itself and is running again.** It says when, how and how many times in the last 24 hours, and stays for a day or until you press **Dismiss** in this browser. Signal 9 means something killed shoes, most often the system when memory ran out. **Open Logs** shows what shoes wrote before it stopped. The hub forgets both when it restarts; older lines are in its log on the server: `docker compose logs shoes-admin`, or `journalctl -u shoes-admin`.
+- **shoes stopped by itself and is running again.** It says when, how and how many times in the last 24 hours, and stays for a day or until you press **Dismiss** in this browser. Signal 9 means something killed shoes, most often the system when memory ran out. **Open Logs** shows what shoes wrote before it stopped. The hub forgets both when it restarts; older lines are in its log on the server: `docker compose logs signalbox`, or `journalctl -u signalbox`.
 - **panel.shoes.yaml was changed outside the panel.** See [Editing the config](#editing-the-config).
 
 ## Listeners
@@ -110,7 +110,7 @@ Every page warns from 14 days before a certificate expires, or in the last quart
 
 The **Config** page shows what shoes runs and edits the part of its config that you write by hand. It has three tabs:
 
-- **Running config:** the two files shoes loads, read-only. `main.yaml` holds the controller entry, is written by `init`, and its secret is hidden. `panel.shoes.yaml` is rendered by shoes-admin from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages, followed by your custom YAML; its passwords and keys stay hidden until **Show secrets**. Beside it, **In this file** lists the entries by the page that manages them. Don't edit either file by hand.
+- **Running config:** the two files shoes loads, read-only. `main.yaml` holds the controller entry, is written by `init`, and its secret is hidden. `panel.shoes.yaml` is rendered by signalbox from the listeners, exits, groups and certificates you manage on the Listeners, Exits, Routing, Certificates and Global pages, followed by your custom YAML; its passwords and keys stay hidden until **Show secrets**. Beside it, **In this file** lists the entries by the page that manages them. Don't edit either file by hand.
 - **Custom YAML:** a YAML editor for advanced scenarios: anything you would rather type than click, or that the forms don't cover yet. It is empty until you write something, since everything the forms make lives in their pages. Completion and hover help come from a schema of the shoes the hub runs, and the schema only gives hints: `shoes check` decides. **Apply** is above the editor. On a phone the config is read-only.
 - **History:** every change, described below.
 

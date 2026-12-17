@@ -274,7 +274,7 @@ describe('LogsView', () => {
       api.fetchConfigs.mockResolvedValueOnce({ mode: 'rule', 'mode-list': ['rule'], 'log-level': 'error' })
       const w = await setup()
       expect(w.find('[data-test="log-level"]').exists()).toBe(false)
-      expect(w.find('.note').text()).toContain("in shoes-admin's environment")
+      expect(w.find('.note').text()).toContain("in signalbox's environment")
       expect(hubFetch).not.toHaveBeenCalled()
     })
   })

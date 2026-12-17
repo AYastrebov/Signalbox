@@ -712,7 +712,7 @@ describe('RoutingView: apply results and changes to a group in use', () => {
     await hubWrite('/entries', 'POST', { entry: strict })
     await hubWrite('/entries', 'POST', { entry: { ...edge, dns: undefined } })
     // shoes refuses the reload, naming the hub's temp file by its absolute path.
-    const msg = 'Reload rejected: unknown rule group strict in /var/lib/shoes-admin/tmp/check-7f3a9c1e2b4d/panel.shoes.yaml'
+    const msg = 'Reload rejected: unknown rule group strict in /var/lib/signalbox/tmp/check-7f3a9c1e2b4d/panel.shoes.yaml'
     hub.fetch.mockImplementation(async (p: string, i?: RequestInit) =>
       i?.method === 'DELETE' && p === '/entries/1'
         ? new Response(JSON.stringify({ outcome: 'rejected', revision: null, problems: [], shoes_message: msg }), { status: 409 })

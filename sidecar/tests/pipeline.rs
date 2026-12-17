@@ -7,15 +7,15 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
-use shoes_admin::db::Db;
-use shoes_admin::panel_config::managed::ManagedEntry;
-use shoes_admin::panel_config::pipeline::{
+use signalbox::db::Db;
+use signalbox::panel_config::managed::ManagedEntry;
+use signalbox::panel_config::pipeline::{
     ApplyError, ApplyRequest, DriftResolution, Pipeline, PipelineDeps, PipelineTiming, Urgency,
 };
-use shoes_admin::panel_config::render::render;
-use shoes_admin::panel_config::store;
-use shoes_admin::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, Outcome, ProblemSource};
-use shoes_admin::supervisor::{ShoesState, Supervisor, SupervisorTiming};
+use signalbox::panel_config::render::render;
+use signalbox::panel_config::store;
+use signalbox::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, Outcome, ProblemSource};
+use signalbox::supervisor::{ShoesState, Supervisor, SupervisorTiming};
 
 const MAIN_YAML: &str = "- clash_api_address: \"127.0.0.1:1\"\n  secret: \"s\"\n";
 
@@ -889,7 +889,7 @@ fn seeded(custom: &str, outcome: Outcome) -> store::NewRevision {
         actor: "admin".into(),
         message: "seed".into(),
         custom_yaml: custom.into(),
-        rendered_hash: shoes_admin::panel_config::render::rendered_hash(&rendered),
+        rendered_hash: signalbox::panel_config::render::rendered_hash(&rendered),
         rendered_yaml: rendered,
         outcome,
         shoes_message: None,
@@ -1203,7 +1203,7 @@ async fn restore_without_prev_keeps_the_file_private() {
     let mut h = Harness::new().await;
     // No file: the swap has nothing to move to `.prev`.
     std::fs::remove_file(h.path("panel.shoes.yaml")).unwrap();
-    store::set_disk_hash(&h.db, &shoes_admin::panel_config::render::rendered_hash(""))
+    store::set_disk_hash(&h.db, &signalbox::panel_config::render::rendered_hash(""))
         .await
         .unwrap();
     // As after a hub restart, so the pipeline takes the stored hash.

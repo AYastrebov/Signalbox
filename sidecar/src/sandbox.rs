@@ -1,6 +1,6 @@
 //! Runs an agent's JavaScript for the MCP server (spec 34), away from the hub.
 //!
-//! Each run is a process of its own: this binary again, as `shoes-admin
+//! Each run is a process of its own: this binary again, as `signalbox
 //! sandbox`, with an empty environment and QuickJS inside. The code has the
 //! language and a few globals (`hub`, `spec`, `console`, `crypto`): no network,
 //! files, timers or modules. All it can do is ask for a method by name; the hub, on
@@ -61,7 +61,7 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    /// Runs code in `binary`, which must be shoes-admin.
+    /// Runs code in `binary`, which must be signalbox.
     pub fn new(binary: PathBuf) -> Self {
         Sandbox {
             binary,

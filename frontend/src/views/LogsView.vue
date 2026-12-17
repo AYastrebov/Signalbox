@@ -197,7 +197,7 @@ const statusText = computed(() => {
           {{ ' ' }}
           <i18n-t v-if="hub && !switchable" keypath="logs.quiet.fixHub" scope="global">
             <template #env><code>RUST_LOG=info</code></template>
-            <template #systemctl><code>systemctl edit shoes-admin</code></template>
+            <template #systemctl><code>systemctl edit signalbox</code></template>
             <template #compose><code>environment:</code></template>
           </i18n-t>
           <i18n-t v-else-if="!hub" keypath="logs.quiet.fixDirect" scope="global">

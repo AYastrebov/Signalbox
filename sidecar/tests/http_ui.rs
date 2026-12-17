@@ -5,11 +5,11 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, Response, StatusCode};
-use shoes_admin::config::AdminConfig;
-use shoes_admin::db::Db;
-use shoes_admin::http::{AppState, Assets, LoginLimiter, router};
-use shoes_admin::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
-use shoes_admin::supervisor::Supervisor;
+use signalbox::config::AdminConfig;
+use signalbox::db::Db;
+use signalbox::http::{AppState, Assets, LoginLimiter, router};
+use signalbox::panel_config::pipeline::{Pipeline, PipelineDeps, PipelineTiming};
+use signalbox::supervisor::Supervisor;
 use tower::ServiceExt;
 
 const INDEX: &str =
@@ -62,13 +62,13 @@ async fn app(dir: &tempfile::TempDir) -> Router {
         login_limiter: Arc::new(LoginLimiter::default()),
         token_limiter: Default::default(),
         uncounted: Default::default(),
-        certificates: shoes_admin::certificates::Certificates::new(dir.path().to_path_buf()),
-        http: shoes_admin::http::controller_client(),
-        session_recheck: shoes_admin::http::SESSION_RECHECK,
-        generate_timeout: shoes_admin::generate::GENERATE_TIMEOUT,
-        acme: shoes_admin::acme_terms::AcmeFetch::new(),
-        sandbox: shoes_admin::sandbox::Sandbox::new(env!("CARGO_BIN_EXE_shoes-admin").into()),
-        instance_id: shoes_admin::http::new_instance_id(),
+        certificates: signalbox::certificates::Certificates::new(dir.path().to_path_buf()),
+        http: signalbox::http::controller_client(),
+        session_recheck: signalbox::http::SESSION_RECHECK,
+        generate_timeout: signalbox::generate::GENERATE_TIMEOUT,
+        acme: signalbox::acme_terms::AcmeFetch::new(),
+        sandbox: signalbox::sandbox::Sandbox::new(env!("CARGO_BIN_EXE_signalbox").into()),
+        instance_id: signalbox::http::new_instance_id(),
     };
     router(state, Assets::Dir(dir.path().to_path_buf()))
 }

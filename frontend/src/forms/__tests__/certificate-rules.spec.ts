@@ -17,7 +17,7 @@ const acme = (extra: E = {}, name = 'le'): E => ({
   directory_url: LE,
   contacts: ['mailto:ops@example.com'],
   challenge: { type: 'http01', listen: ['0.0.0.0:80'] },
-  state_dir: `/var/lib/shoes-admin/acme/${name}`,
+  state_dir: `/var/lib/signalbox/acme/${name}`,
   ...extra,
 })
 const files = (extra: E = {}): E => ({ certificate_source: 'f', type: 'files', cert: '/etc/ssl/a.crt', key: '/etc/ssl/a.key', ...extra })

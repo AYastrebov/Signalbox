@@ -3,7 +3,7 @@
 # Listeners are reachable only on the ports below. Don't serve people with it:
 # every published port costs memory, and IPv6 clients all get one address.
 services:
-  shoes-admin:
+  signalbox:
     network_mode: !reset null
     hostname: localhost # for the URL in the log, which else has the container's id
     ports:

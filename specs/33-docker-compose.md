@@ -15,7 +15,7 @@ Compose support shipped in v0.1.0 and the image still builds and starts. What's 
 | # | Problem | Evidence |
 |---|---|---|
 | 1 | **The documented install can't work.** `:latest` is **0.2.0** (2026-11-05), the `0.4.2` in the README was never pushed, and the package is private. | GHCR; every release run from v0.3.4 to v0.4.2 failed. `:master` is current. |
-| 2 | **Docker 29 limits a container to 1024 open files**, and shoes doesn't raise its limit. At two per proxied connection, that's about 500 connections. | Measured: `Accept failed: No file descriptors available`. [Release notes](https://docs.docker.com/engine/release-notes/29/). `shoes-admin.service` sets no `LimitNOFILE`, so systemd installs likely have it too (not checked). |
+| 2 | **Docker 29 limits a container to 1024 open files**, and shoes doesn't raise its limit. At two per proxied connection, that's about 500 connections. | Measured: `Accept failed: No file descriptors available`. [Release notes](https://docs.docker.com/engine/release-notes/29/). `signalbox.service` sets no `LimitNOFILE`, so systemd installs likely have it too (not checked). |
 | 3 | **`no-new-privileges` breaks ports below 1024**, and only once someone adds such a listener. | Measured: shoes loops on `Permission denied`. The image relies on `setcap` on `shoes`, which that flag disables. |
 | 4 | **No `HEALTHCHECK`**, so Docker can't tell a hung hub from a good one. | `deploy/Dockerfile` |
 | 5 | **Logs grow without limit.** | Docker's `json-file` default |
@@ -25,7 +25,7 @@ Compose support shipped in v0.1.0 and the image still builds and starts. What's 
 
 ## Decision 1: one container, not a stack
 
-The hub stays one image, `signalbox`: `shoes-admin` with the panel embedded, running `shoes` as its child. One optional sidecar, Caddy, adds a real certificate.
+The hub stays one image, `signalbox`: the `signalbox` binary with the panel embedded, running `shoes` as its child. One optional sidecar, Caddy, adds a real certificate.
 
 | Split out | Gain | Cost | Verdict |
 |---|---|---|---|
@@ -91,18 +91,18 @@ COMPOSE_FILE=compose.yaml:compose.caddy.yaml
 name: signalbox
 
 services:
-  shoes-admin:
-    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/signalbox:${SHOES_ADMIN_VERSION:-latest}}
+  signalbox:
+    image: ${SIGNALBOX_IMAGE:-ghcr.io/ayastrebov/signalbox:${SIGNALBOX_VERSION:-latest}}
     # Listeners are added in the panel, so their ports can't be listed here.
     network_mode: host
     restart: unless-stopped
     stop_grace_period: 30s
     # Passed on only when set, here or in .env.
     environment:
-      - SHOES_ADMIN_LISTEN
+      - SIGNALBOX_LISTEN
       - RUST_LOG
     volumes:
-      - shoes-admin-data:/var/lib/shoes-admin
+      - signalbox-data:/var/lib/signalbox
       - shoes-config:/etc/shoes
     # Runs as uid 65532. Don't add `init: true`: the hub must be the first
     # process, or shoes can't use ports below 1024.
@@ -119,11 +119,11 @@ services:
       options: { max-size: 10m, max-file: "3" }
 
 volumes:
-  shoes-admin-data:
+  signalbox-data:
   shoes-config:
 ```
 
-Stage 1 ships it without `security_opt` and `SHOES_ADMIN_LISTEN`, which need stage 2.
+Stage 1 ships it without `security_opt` and `SIGNALBOX_LISTEN`, which need stage 2.
 
 No memory limit: the kernel would kill the proxy for everyone at its busiest. `name:` renames the volumes, so a Compose install made before this must put `COMPOSE_PROJECT_NAME=deploy` in `.env`, or it starts empty (measured: with it, the old data comes along). No such install is known; that makes now the time.
 
@@ -131,23 +131,23 @@ No memory limit: the kernel would kill the proxy for everyone at its busiest. `n
 
 ```yaml
 services:
-  shoes-admin:
+  signalbox:
     environment:
-      SHOES_ADMIN_LISTEN: unix:/run/shoes-admin/hub.sock
+      SIGNALBOX_LISTEN: unix:/run/signalbox/hub.sock
     volumes:
-      - hub-socket:/run/shoes-admin
+      - hub-socket:/run/signalbox
 
   caddy:
     image: caddy:2-alpine
     network_mode: host
     restart: unless-stopped
-    depends_on: [shoes-admin]
+    depends_on: [signalbox]
     environment:
       PANEL_DOMAIN: ${PANEL_DOMAIN:?set PANEL_DOMAIN in .env}
       PANEL_PORT: ${PANEL_PORT:-8443}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - hub-socket:/run/shoes-admin:ro
+      - hub-socket:/run/signalbox:ro
       - caddy-data:/data
       - caddy-config:/config
     read_only: true
@@ -172,7 +172,7 @@ https://{$PANEL_DOMAIN}:{$PANEL_PORT} {
 			disable_tlsalpn_challenge
 		}
 	}
-	reverse_proxy unix//run/shoes-admin/hub.sock
+	reverse_proxy unix//run/signalbox/hub.sock
 }
 ```
 
@@ -184,7 +184,7 @@ https://{$PANEL_DOMAIN}:{$PANEL_PORT} {
 
 ```yaml
 services:
-  shoes-admin:
+  signalbox:
     network_mode: !reset null
     hostname: localhost # for the URL in the log; otherwise it's the container's id
     ports:
@@ -197,8 +197,8 @@ services:
 
 ```yaml
 services:
-  shoes-admin:
-    image: shoes-admin:dev
+  signalbox:
+    image: signalbox:dev
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -217,10 +217,10 @@ services:
 ## Stage 2 — A hub that suits a container (Rust)
 
 1. **Open files:** at startup the hub raises its soft limit to the hard one; shoes inherits it. This also fixes systemd installs, and the file's `ulimits` becomes a second guard.
-2. **Low ports under `no-new-privileges`:** `setcap cap_net_bind_service=p` moves from `shoes` to `shoes-admin`, which puts the capabilities it was given into its ambient set before it starts any thread. shoes inherits them. `=p` and not `=ep`, so a container without the capability still starts. Needs Docker 24.0.6 or later ([moby#46221](https://github.com/moby/moby/pull/46221)). Measured with a stand-in for the hub: shoes binds 443 with `cap_drop: ALL`, `no-new-privileges` and a read-only root. Under systemd, which sets these itself, it changes nothing.
-3. **`serve --init`** runs `init` when there's no config yet. `docker-entrypoint-admin.sh` goes; the image has `ENTRYPOINT ["shoes-admin"]` and `CMD ["serve", "--init"]`. Item 2 needs the hub to be the first process.
-4. **`shoes-admin healthcheck`** asks the running hub for its `config.json` and exits 0 or 1. It's the hub's health, not shoes': a bad listener must not get the panel you'd fix it in restarted.
-5. **`SHOES_ADMIN_LISTEN`** overrides `listen` on every start, not only the first.
+2. **Low ports under `no-new-privileges`:** `setcap cap_net_bind_service=p` moves from `shoes` to `signalbox`, which puts the capabilities it was given into its ambient set before it starts any thread. shoes inherits them. `=p` and not `=ep`, so a container without the capability still starts. Needs Docker 24.0.6 or later ([moby#46221](https://github.com/moby/moby/pull/46221)). Measured with a stand-in for the hub: shoes binds 443 with `cap_drop: ALL`, `no-new-privileges` and a read-only root. Under systemd, which sets these itself, it changes nothing.
+3. **`serve --init`** runs `init` when there's no config yet. `docker-entrypoint-admin.sh` goes; the image has `ENTRYPOINT ["signalbox"]` and `CMD ["serve", "--init"]`. Item 2 needs the hub to be the first process.
+4. **`signalbox healthcheck`** asks the running hub for its `config.json` and exits 0 or 1. It's the hub's health, not shoes': a bad listener must not get the panel you'd fix it in restarted.
+5. **`SIGNALBOX_LISTEN`** overrides `listen` on every start, not only the first.
 
 The image stays on Alpine. Both binaries would run on distroless, but a shell is worth 4 MB to whoever debugs this, and TUN will need `nft`.
 
@@ -234,7 +234,7 @@ The image stays on Alpine. Both binaries would run on distroless, but a shell is
 
 | | |
 |---|---|
-| **First sign-in** | `docker compose logs shoes-admin` has the URL and password. The log keeps them: change the password, or `docker compose exec shoes-admin shoes-admin reset-password`. |
+| **First sign-in** | `docker compose logs signalbox` has the URL and password. The log keeps them: change the password, or `docker compose exec signalbox signalbox reset-password`. |
 | **Upgrade** | Set the version in `.env`, then `docker compose pull && docker compose up -d`. It cuts clients off for a moment. |
 | **Go back** | The old version, plus `admin.db.pre-v<N>` if the schema changed, as the README says now. |
 | **Back up** | `docker compose stop`, archive both volumes, `docker compose start`. The archive holds every key. Spec 24 §9's `backup` command would make it work without stopping. |
@@ -268,7 +268,7 @@ Docker in an Apple `container` VM (the Mac has no Docker):
 ```bash
 container run -d --name dind --cap-add ALL --memory 10g --cpus 6 -v "$PWD":/repo:ro --entrypoint sh docker:29-dind \
   -c 'mount -o remount,rw /proc/sys; mount -o remount,rw /sys/fs/cgroup; mount -t tmpfs tmpfs /run; exec dockerd --host=unix:///var/run/docker.sock'
-container exec dind docker build -f /repo/deploy/Dockerfile -t shoes-admin:lab /repo
+container exec dind docker build -f /repo/deploy/Dockerfile -t signalbox:lab /repo
 ```
 
 Not checked: x86_64, a real Let's Encrypt certificate, Docker on a systemd host, and stages 2 and 3 in the hub itself (a small C program and a Python server stood in for it).

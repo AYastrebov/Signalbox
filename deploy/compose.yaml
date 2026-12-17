@@ -2,8 +2,8 @@
 name: signalbox
 
 services:
-  shoes-admin:
-    image: ${SHOES_ADMIN_IMAGE:-ghcr.io/ayastrebov/signalbox:${SHOES_ADMIN_VERSION:-latest}}
+  signalbox:
+    image: ${SIGNALBOX_IMAGE:-ghcr.io/ayastrebov/signalbox:${SIGNALBOX_VERSION:-latest}}
     # Listeners are added in the panel, so their ports can't be listed here.
     network_mode: host
     restart: unless-stopped
@@ -13,7 +13,7 @@ services:
       - RUST_LOG
     # Host folders work too, if uid and gid 65532 own them (see docs/install.md).
     volumes:
-      - shoes-admin-data:/var/lib/shoes-admin
+      - signalbox-data:/var/lib/signalbox
       - shoes-config:/etc/shoes
     # The image runs as uid 65532. Only the volumes and /tmp (SQLite's
     # temporary files) are writable, and the one capability lets shoes use
@@ -39,5 +39,5 @@ services:
         max-file: "3"
 
 volumes:
-  shoes-admin-data:
+  signalbox-data:
   shoes-config:

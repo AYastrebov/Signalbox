@@ -6,7 +6,7 @@ Milestone 1 of [24-deep-integration.md](24-deep-integration.md) (§12). Research
 
 ## Goal
 
-A single host runs `shoes-admin` as a hub. It:
+A single host runs `signalbox` as a hub. It:
 
 - supervises stock shoes as a child process;
 - stores one admin account in SQLite;
@@ -19,7 +19,7 @@ The frontend gains a hub mode, read from `config.json`: the browser vault, welco
 ## Non-goals
 
 - Remote agents, config writes, TOTP, ACME, users, sharing.
-- Encryption of secrets at rest. No secret other than password hashes enters the DB in this milestone. The controller secret lives in the `0600` files `shoes-admin.toml` and `main.yaml`.
+- Encryption of secrets at rest. No secret other than password hashes enters the DB in this milestone. The controller secret lives in the `0600` files `signalbox.toml` and `main.yaml`.
 
 ## Implementation steps
 
@@ -40,7 +40,7 @@ The frontend gains a hub mode, read from `config.json`: the browser vault, welco
 
 ## Acceptance criteria
 
-- [x] A single host runs `shoes-admin` as a hub: it supervises stock shoes (pinned `v0.3.6`) as a child process, stores one admin account in SQLite, serves the panel under a random path over HTTPS, and proxies the controller (REST and WebSocket) to the local shoes controller.
+- [x] A single host runs `signalbox` as a hub: it supervises stock shoes (pinned `v0.3.6`) as a child process, stores one admin account in SQLite, serves the panel under a random path over HTTPS, and proxies the controller (REST and WebSocket) to the local shoes controller.
 - [x] It installs with Docker Compose and with `install.sh` (systemd). Image smoke test and `test-install.sh` pass locally; the install-script and multi-arch image jobs run in CI (`sidecar.yml`), and the release jobs (`sidecar-binary`, `package-sidecar`, `sidecar-image`) ran for v0.1.0.
 - [x] The proxy strips `Origin`, `Cookie`, any client `Authorization` header and the `token` query parameter, then adds `Authorization: Bearer <secret>`; shoes never sees browser headers (tested).
 - [x] A shoes that fails at startup (port taken, bad operator file) does not cause a tight restart loop: status shows `state: "exited"`, the restart count and the last stderr line, and the backoff caps at 30 s (tested).

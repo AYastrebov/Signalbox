@@ -1,6 +1,6 @@
 name: Hub image (reusable)
 
-# Builds ghcr.io/<owner>/signalbox (the hub, shoes-admin) for amd64 and arm64 on native runners
+# Builds ghcr.io/<owner>/signalbox, the hub, for amd64 and arm64 on native runners
 # (no QEMU: emulating the Rust release build takes an hour or more), pushes
 # each platform by digest, then joins them into one multi-arch tag set and
 # signs it keyless with cosign. Callers must grant `id-token: write`.
@@ -68,7 +68,7 @@ jobs:
           tags: ${{ inputs.tags }}
           flavor: latest=false
           labels: |
-            org.opencontainers.image.title=shoes-admin
+            org.opencontainers.image.title=signalbox
             org.opencontainers.image.description=Web panel and supervisor for the shoes proxy
             org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
 
@@ -81,8 +81,8 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=shoes-admin-${{ matrix.pair }}
-          cache-to: type=gha,mode=max,scope=shoes-admin-${{ matrix.pair }}
+          cache-from: type=gha,scope=signalbox-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=signalbox-${{ matrix.pair }}
 
       - name: Export digest
         env:
@@ -94,7 +94,7 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v7
         with:
-          name: shoes-admin-digest-${{ matrix.pair }}
+          name: signalbox-digest-${{ matrix.pair }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -113,7 +113,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
-          pattern: shoes-admin-digest-*
+          pattern: signalbox-digest-*
           merge-multiple: true
 
       - name: Set up Buildx

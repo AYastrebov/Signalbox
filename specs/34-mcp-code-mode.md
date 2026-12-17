@@ -59,7 +59,7 @@ The descriptions list each tool's methods with their arguments, so a plain quest
 
 ## The sandbox
 
-Each run is a process: the hub starts its own binary as `shoes-admin sandbox` (hidden), through `/proc/self/exe` on Linux so that it works after an upgrade has replaced the file. They talk in lines of JSON over its stdin and stdout: the program, then calls and answers, then the end.
+Each run is a process: the hub starts its own binary as `signalbox sandbox` (hidden), through `/proc/self/exe` on Linux so that it works after an upgrade has replaced the file. They talk in lines of JSON over its stdin and stdout: the program, then calls and answers, then the end.
 
 | Limit | |
 |---|---|

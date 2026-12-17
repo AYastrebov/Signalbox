@@ -26,7 +26,7 @@ export const shoesTrouble = computed<'down' | 'restarted' | null>(() => {
   return s.last_exit === undefined ? 'restarted' : null
 })
 
-const DISMISSED_KEY = 'shoes-panel:dismissed-stop'
+const DISMISSED_KEY = 'signalbox:dismissed-stop'
 function readDismissed(): number {
   try {
     return Number(localStorage.getItem(DISMISSED_KEY)) || 0

@@ -31,12 +31,12 @@ describe('mock hub auth and status', () => {
   })
 
   it('keeps the sign-in in sessionStorage across a reload', async () => {
-    expect(sessionStorage.getItem('shoes-panel.mock-hub.signed-in')).toBe('1')
+    expect(sessionStorage.getItem('signalbox.mock-hub.signed-in')).toBe('1')
     vi.resetModules()
     const reloaded = await import('../hub')
     expect((await reloaded.mockHubFetch('/auth/me')).status).toBe(200)
     await reloaded.mockHubFetch('/auth/logout', { method: 'POST' })
-    expect(sessionStorage.getItem('shoes-panel.mock-hub.signed-in')).toBeNull()
+    expect(sessionStorage.getItem('signalbox.mock-hub.signed-in')).toBeNull()
   })
 
   it('works without storage', async () => {

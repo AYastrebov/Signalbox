@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Build the shoes-admin image, run it, and check it comes up. With docker it
+# Build the signalbox image, run it, and check it comes up. With docker it
 # runs as deploy/compose.yaml says, and what that file promises is checked too.
 #   CONTAINER=docker (default, CI) or container (Apple's CLI, local macOS)
-#   IMAGE=<tag>       image tag to build and run (default shoes-admin:test)
+#   IMAGE=<tag>       image tag to build and run (default signalbox:test)
 #   PINS_FILE=<path>  override deploy/shoes-pins.env (used for the bad-sha check)
 #   SKIP_BUILD=1      reuse an already built image
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-docker}
-IMAGE=${IMAGE:-shoes-admin:test}
-PROJECT=shoes-admin-test-$$
+IMAGE=${IMAGE:-signalbox:test}
+PROJECT=signalbox-test-$$
 NAME=$PROJECT
-[ "$CONTAINER" != docker ] || NAME=$PROJECT-shoes-admin-1 # what compose calls it
+[ "$CONTAINER" != docker ] || NAME=$PROJECT-signalbox-1 # what compose calls it
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 # The shipped file, with nothing from the caller's shell or a local deploy/.env.
 compose() {
-  SHOES_ADMIN_IMAGE=$IMAGE docker compose -p "$PROJECT" --env-file /dev/null -f "$ROOT/deploy/compose.yaml" "$@"
+  SIGNALBOX_IMAGE=$IMAGE docker compose -p "$PROJECT" --env-file /dev/null -f "$ROOT/deploy/compose.yaml" "$@"
 }
 
 cleanup() {
@@ -99,11 +99,11 @@ code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://${HOST}:84
 [ "$code" = 200 ] || fail "GET ${path}/${js} returned $code, want 200"
 
 # 5. the controller secret init generated is nowhere in the log. It is read
-# from the container's shoes-admin.toml and never printed; a leak exits
+# from the container's signalbox.toml and never printed; a leak exits
 # without fail(), which would dump the log (and the secret) to CI output.
 secret=$("$CONTAINER" exec "$NAME" sed -n 's/^controller_secret *= *"\(.*\)"$/\1/p' \
-  /var/lib/shoes-admin/shoes-admin.toml) || fail "cannot read shoes-admin.toml"
-[ -n "$secret" ] || fail "no controller_secret in shoes-admin.toml"
+  /var/lib/signalbox/signalbox.toml) || fail "cannot read signalbox.toml"
+[ -n "$secret" ] || fail "no controller_secret in signalbox.toml"
 # (Captured first: with pipefail, grep -q closing the pipe early could fail
 # the pipeline and hide a match.)
 logs=$("$CONTAINER" logs "$NAME" 2>&1 || true)
@@ -147,7 +147,7 @@ YAML
   compose down || fail "docker compose down"
   compose up -d --pull never || fail "docker compose up, again"
   wait_log '127.0.0.1:843' 'Servers ready'
-  ! grep -qF 'shoes-admin initialized' <<<"$logs" || fail "a new container started over"
+  ! grep -qF 'signalbox initialized' <<<"$logs" || fail "a new container started over"
   body=$(curl -sk --max-time 10 "https://${HOST}:8443${path}/config.json") || fail "curl failed after starting again"
   [ "$body" = '{"mode":"hub"}' ] || fail "unexpected config.json after starting again: $body"
   curl -s --max-time 10 -o /dev/null -p -x http://127.0.0.1:843 "https://${HOST}:8443/" -k || fail "the listener on port 843 doesn't proxy"

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::{Ctx, Req, ctx_shoes, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::supervisor::ShoesState;
+use signalbox::supervisor::ShoesState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

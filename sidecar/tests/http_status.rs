@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{ctx, get, login, text};
-use shoes_admin::supervisor::ShoesState;
+use signalbox::supervisor::ShoesState;
 
 const STATUS: &str = "/abc123/api/v1/status";
 
@@ -101,8 +101,8 @@ async fn instance_id_is_stable_per_process_and_new_per_start() {
 #[tokio::test]
 async fn a_read_token_gets_no_text_of_shoes() {
     use common::post;
-    use shoes_admin::http::{Assets, router};
-    use shoes_admin::supervisor::{Supervisor, SupervisorTiming};
+    use signalbox::http::{Assets, router};
+    use signalbox::supervisor::{Supervisor, SupervisorTiming};
 
     let mut c = ctx(false).await;
     let t = login(&c).await;

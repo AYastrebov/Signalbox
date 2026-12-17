@@ -1,17 +1,17 @@
 #!/bin/sh
-# Bare-metal installer for the shoes-admin sidecar (panel hub + shoes supervisor).
+# Bare-metal installer for the signalbox sidecar (panel hub + shoes supervisor).
 #
 #   install.sh [--upgrade | --uninstall [--purge]] [--listen ADDR] [--no-systemd]
 #
-# Installs shoes and shoes-admin to /usr/local/bin (with shoes' licence files
+# Installs shoes and signalbox to /usr/local/bin (with shoes' licence files
 # in /usr/local/share/licenses/shoes), creates the `shoes` system user,
 # initialises the config (printing the panel URL and one-time admin password)
-# and enables the shoes-admin systemd unit.
+# and enables the signalbox systemd unit.
 #
 # Environment overrides (used by deploy/test-install.sh):
-#   SHOES_TARBALL, SHOES_ADMIN_TARBALL  local tarballs instead of downloads
-#   PREFIX                              install root (default /)
-#   SHOES_ADMIN_VERSION                 release to download (default: baked in)
+#   SHOES_TARBALL, SIGNALBOX_TARBALL  local tarballs instead of downloads
+#   PREFIX                            install root (default /)
+#   SIGNALBOX_VERSION                 release to download (default: baked in)
 #
 # Baking: the release step replaces the placeholder lines below (SHOES_REPO,
 # SHOES_VERSION, SHOES_SHA256_*, BAKED_ADMIN_VERSION) with the values from deploy/shoes-pins.env
@@ -22,7 +22,7 @@
 # download (curl | sh) only defines functions and runs nothing.
 #
 # The installer records what it created in
-# /var/lib/shoes-admin-installer/installed (`user shoes`, `dir /etc/shoes`,
+# /var/lib/signalbox-installer/installed (`user shoes`, `dir /etc/shoes`,
 # `bin /usr/local/bin/...`, `licenses /usr/local/share/licenses/shoes`,
 # `unit ...`; `group shoes kept` when the user joined an existing group), and --uninstall / --purge remove only what that marker lists.
 # The marker and its directory are root-owned, outside anything the shoes user
@@ -35,9 +35,9 @@ SHOES_VERSION="@SHOES_VERSION@"
 SHOES_SHA256_x86_64_unknown_linux_musl="@SHOES_SHA256_x86_64_unknown_linux_musl@"
 # shellcheck disable=SC2034
 SHOES_SHA256_aarch64_unknown_linux_musl="@SHOES_SHA256_aarch64_unknown_linux_musl@"
-BAKED_ADMIN_VERSION="@SHOES_ADMIN_VERSION@"
+BAKED_ADMIN_VERSION="@SIGNALBOX_VERSION@"
 
-SHOES_ADMIN_REPO="AYastrebov/signalbox"
+SIGNALBOX_REPO="AYastrebov/signalbox"
 SVC_USER=shoes
 
 die() { echo "install.sh: $*" >&2; exit 1; }
@@ -46,7 +46,7 @@ warn() { echo "install.sh: warning: $*" >&2; }
 
 usage() {
   cat <<'USAGE_EOF'
-Bare-metal installer for the shoes-admin sidecar (panel hub + shoes supervisor).
+Bare-metal installer for the signalbox sidecar (panel hub + shoes supervisor).
 
   install.sh [--upgrade | --uninstall [--purge]] [--listen ADDR] [--no-systemd]
 
@@ -64,16 +64,14 @@ USAGE_EOF
 # Only fixed, known lines are ever looked up, so the marker can never point
 # the uninstaller at an arbitrary path.
 #
-# $MARKER lives in a root-owned directory the service cannot write. Older
-# installers kept it in the shoes-owned data dir ($OLD_MARKER); that file is
-# only ever read (never written or chmodded) and only when it is a plain file.
-KNOWN_LINES="user shoes
-group shoes kept
-dir /etc/shoes
-bin /usr/local/bin/shoes
-bin /usr/local/bin/shoes-admin
-licenses /usr/local/share/licenses/shoes
-unit /etc/systemd/system/shoes-admin.service"
+# $MARKER lives in a root-owned directory the service cannot write. Its lines:
+#   user shoes
+#   group shoes kept
+#   dir /etc/shoes
+#   bin /usr/local/bin/shoes
+#   bin /usr/local/bin/signalbox
+#   licenses /usr/local/share/licenses/shoes
+#   unit /etc/systemd/system/signalbox.service
 
 # shoes' licence files (LICENSE, THIRD_PARTY_NOTICES.md, licenses/), which its
 # releases ask distributors to keep with the binary. The directory is recorded
@@ -101,20 +99,8 @@ check_marker() {
   check_root_path "$MARKER" file
 }
 
-old_marker_usable() { [ -f "$OLD_MARKER" ] && [ ! -L "$OLD_MARKER" ]; }
-
-# The marker that answers `owns`: the new one, else (read-only) the old one.
-marker_source() {
-  if [ -f "$MARKER" ]; then
-    echo "$MARKER"
-  elif old_marker_usable; then
-    echo "$OLD_MARKER"
-  fi
-}
-
 owns() {
-  src=$(marker_source)
-  [ -n "$src" ] && grep -qxF "$1" "$src"
+  [ -f "$MARKER" ] && grep -qxF "$1" "$MARKER"
 }
 
 # Replace $MARKER with its current lines plus $1 (temp file + rename in the
@@ -133,21 +119,11 @@ record() {
   write_marker "$1"
 }
 
-# Create the root-owned marker dir and move an old data-dir marker into it:
-# its known lines are copied as data, then the old path is unlinked.
+# Create the root-owned marker dir and an empty marker.
 prepare_marker() {
   check_marker
   install -d -m 0755 -o 0 -g 0 "$MARKER_DIR"
   check_marker
-  if [ -e "$OLD_MARKER" ] || [ -L "$OLD_MARKER" ]; then
-    if old_marker_usable; then
-      say "Moving the install record to $MARKER"
-      echo "$KNOWN_LINES" | while IFS= read -r line; do
-        if grep -qxF "$line" "$OLD_MARKER"; then record "$line"; fi
-      done
-    fi
-    rm -f "$OLD_MARKER"
-  fi
   [ -f "$MARKER" ] || write_marker ""
 }
 
@@ -194,7 +170,7 @@ run_as_svc() {
 # list it.
 refuse_foreign() { # path marker-line
   if { [ -e "$1" ] || [ -L "$1" ]; } && ! owns "$2"; then
-    die "$1 already exists and was not installed by shoes-admin; refusing to overwrite it"
+    die "$1 already exists and was not installed by signalbox; refusing to overwrite it"
   fi
 }
 
@@ -202,7 +178,7 @@ dir_is_empty() { [ -z "$(ls -A "$1" 2>/dev/null)" ]; }
 
 # One line per file the service runs from: its SHA-256, or "none".
 installed_state() {
-  for f in "$BIN_DIR/shoes" "$BIN_DIR/shoes-admin" "$UNIT"; do
+  for f in "$BIN_DIR/shoes" "$BIN_DIR/signalbox" "$UNIT"; do
     if [ -f "$f" ]; then sha256_of "$f"; else echo none; fi
   done
 }
@@ -287,10 +263,10 @@ on_signal() { # exit-status
 # --- uninstall ---------------------------------------------------------------
 uninstall() {
   check_marker
-  [ -n "$(marker_source)" ] || die "$MARKER not found: nothing here was installed by this script (nothing removed)"
-  if owns "unit /etc/systemd/system/shoes-admin.service"; then
+  [ -f "$MARKER" ] || die "$MARKER not found: nothing here was installed by this script (nothing removed)"
+  if owns "unit /etc/systemd/system/signalbox.service"; then
     if [ "$SYSTEMD" = 1 ]; then
-      systemctl disable --now shoes-admin 2>/dev/null || true
+      systemctl disable --now signalbox 2>/dev/null || true
     fi
     rm -f "${UNIT:?}"
     if [ "$SYSTEMD" = 1 ]; then
@@ -298,13 +274,13 @@ uninstall() {
     fi
   fi
   if owns "bin /usr/local/bin/shoes"; then rm -f "${BIN_DIR:?}/shoes"; fi
-  if owns "bin /usr/local/bin/shoes-admin"; then rm -f "${BIN_DIR:?}/shoes-admin"; fi
+  if owns "bin /usr/local/bin/signalbox"; then rm -f "${BIN_DIR:?}/signalbox"; fi
   if owns "$LIC_LINE"; then
     rm -rf "${LIC_DIR:?}"
     rmdir "$(dirname "$LIC_DIR")" 2>/dev/null || true
   fi
   if [ "$PURGE" = 0 ]; then
-    say "Removed shoes-admin and binaries; kept $DATA_DIR and $CONF_DIR (use --purge to delete)"
+    say "Removed signalbox and binaries; kept $DATA_DIR and $CONF_DIR (use --purge to delete)"
     return
   fi
   if owns "dir /etc/shoes"; then
@@ -328,7 +304,7 @@ uninstall() {
         echo "install.sh: warning: could not restore group $SVC_USER (gid $kept_gid)" >&2
     fi
   fi
-  say "Removed shoes-admin, binaries, data and config"
+  say "Removed signalbox, binaries, data and config"
 }
 
 # --- pins --------------------------------------------------------------------
@@ -356,7 +332,7 @@ write_unit() {
   install -d -m 0755 "$(dirname "$UNIT")"
   cat >"$UNIT" <<'UNIT_EOF'
 [Unit]
-Description=shoes-admin panel hub and shoes supervisor
+Description=signalbox panel hub and shoes supervisor
 Documentation=https://github.com/AYastrebov/signalbox
 After=network-online.target
 Wants=network-online.target
@@ -365,7 +341,7 @@ Wants=network-online.target
 Type=simple
 User=shoes
 Group=shoes
-ExecStart=/usr/local/bin/shoes-admin serve
+ExecStart=/usr/local/bin/signalbox serve
 Restart=on-failure
 RestartSec=2
 KillMode=mixed
@@ -375,7 +351,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/shoes-admin /etc/shoes
+ReadWritePaths=/var/lib/signalbox /etc/shoes
 ProtectHome=true
 PrivateTmp=true
 
@@ -414,13 +390,12 @@ main() {
   [ "$PURGE" = 0 ] || [ "$MODE" = uninstall ] || die "--purge only applies to --uninstall"
 
   BIN_DIR="$PREFIX/usr/local/bin"
-  DATA_DIR="$PREFIX/var/lib/shoes-admin"
+  DATA_DIR="$PREFIX/var/lib/signalbox"
   CONF_DIR="$PREFIX/etc/shoes"
-  UNIT="$PREFIX/etc/systemd/system/shoes-admin.service"
+  UNIT="$PREFIX/etc/systemd/system/signalbox.service"
   LIC_DIR="$PREFIX/usr/local/share/licenses/shoes"
-  MARKER_DIR="$PREFIX/var/lib/shoes-admin-installer"
+  MARKER_DIR="$PREFIX/var/lib/signalbox-installer"
   MARKER="$MARKER_DIR/installed"
-  OLD_MARKER="$DATA_DIR/.installed-by-shoes-admin"
 
   [ "$(uname -s)" = Linux ] || die "Linux only"
   [ "$(id -u)" = 0 ] || die "must run as root"
@@ -438,11 +413,11 @@ main() {
   esac
 
   load_pins
-  SHOES_ADMIN_VERSION=${SHOES_ADMIN_VERSION:-$BAKED_ADMIN_VERSION}
+  SIGNALBOX_VERSION=${SIGNALBOX_VERSION:-$BAKED_ADMIN_VERSION}
 
   # --- refuse to take over what is not ours, before anything is written ------
-  if [ "$MODE" = upgrade ] && [ ! -x "$BIN_DIR/shoes-admin" ]; then
-    die "nothing to upgrade: $BIN_DIR/shoes-admin not found"
+  if [ "$MODE" = upgrade ] && [ ! -x "$BIN_DIR/signalbox" ]; then
+    die "nothing to upgrade: $BIN_DIR/signalbox not found"
   fi
   if [ "$MODE" = install ] && [ -d "$CONF_DIR" ] && ! dir_is_empty "$CONF_DIR" &&
     ! owns "dir /etc/shoes"; then
@@ -450,13 +425,13 @@ main() {
   fi
   check_marker
   refuse_foreign "$BIN_DIR/shoes" "bin /usr/local/bin/shoes"
-  refuse_foreign "$BIN_DIR/shoes-admin" "bin /usr/local/bin/shoes-admin"
+  refuse_foreign "$BIN_DIR/signalbox" "bin /usr/local/bin/signalbox"
   refuse_foreign "$LIC_DIR" "$LIC_LINE"
-  refuse_foreign "$UNIT" "unit /etc/systemd/system/shoes-admin.service"
+  refuse_foreign "$UNIT" "unit /etc/systemd/system/signalbox.service"
 
   eval "SHOES_SHA=\${SHOES_SHA256_${ARCH}_unknown_linux_musl}"
   SHOES_ASSET="shoes-${ARCH}-unknown-linux-musl.tar.gz"
-  ADMIN_ASSET="shoes-admin-${SHOES_ADMIN_VERSION}-${ARCH}-unknown-linux-musl.tar.gz"
+  ADMIN_ASSET="signalbox-${SIGNALBOX_VERSION}-${ARCH}-unknown-linux-musl.tar.gz"
 
   WORK=$(mktemp -d)
   # dash runs the EXIT trap on exit but not when a signal kills it, so trap
@@ -476,32 +451,32 @@ main() {
   fi
   verify "$shoes_tgz" "$SHOES_SHA" "shoes"
 
-  if [ -n "${SHOES_ADMIN_TARBALL:-}" ]; then
-    admin_tgz=$SHOES_ADMIN_TARBALL
+  if [ -n "${SIGNALBOX_TARBALL:-}" ]; then
+    admin_tgz=$SIGNALBOX_TARBALL
     if [ -f "$admin_tgz.sha256" ]; then
-      verify "$admin_tgz" "$(cut -d' ' -f1 <"$admin_tgz.sha256")" "shoes-admin"
+      verify "$admin_tgz" "$(cut -d' ' -f1 <"$admin_tgz.sha256")" "signalbox"
     else
-      echo "install.sh: warning: no $admin_tgz.sha256, skipping shoes-admin checksum" >&2
+      echo "install.sh: warning: no $admin_tgz.sha256, skipping signalbox checksum" >&2
     fi
   else
-    case "$SHOES_ADMIN_VERSION" in
-      @*) die "shoes-admin version is not baked in; set SHOES_ADMIN_VERSION" ;;
+    case "$SIGNALBOX_VERSION" in
+      @*) die "signalbox version is not baked in; set SIGNALBOX_VERSION" ;;
     esac
-    say "Downloading shoes-admin $SHOES_ADMIN_VERSION"
-    base="https://github.com/${SHOES_ADMIN_REPO}/releases/download/v${SHOES_ADMIN_VERSION}"
+    say "Downloading signalbox $SIGNALBOX_VERSION"
+    base="https://github.com/${SIGNALBOX_REPO}/releases/download/v${SIGNALBOX_VERSION}"
     admin_tgz="$WORK/$ADMIN_ASSET"
     fetch "$base/$ADMIN_ASSET" "$admin_tgz"
     fetch "$base/$ADMIN_ASSET.sha256" "$WORK/admin.sha256"
-    verify "$admin_tgz" "$(cut -d' ' -f1 <"$WORK/admin.sha256")" "shoes-admin"
+    verify "$admin_tgz" "$(cut -d' ' -f1 <"$WORK/admin.sha256")" "signalbox"
   fi
 
   mkdir "$WORK/shoes" "$WORK/admin"
   safe_extract "$shoes_tgz" "$WORK/shoes"
   safe_extract "$admin_tgz" "$WORK/admin"
   shoes_bin=$(find "$WORK/shoes" -type f -name shoes | head -n1)
-  admin_bin=$(find "$WORK/admin" -type f -name shoes-admin | head -n1)
+  admin_bin=$(find "$WORK/admin" -type f -name signalbox | head -n1)
   [ -n "$shoes_bin" ] || die "no shoes binary in $shoes_tgz"
-  [ -n "$admin_bin" ] || die "no shoes-admin binary in $admin_tgz"
+  [ -n "$admin_bin" ] || die "no signalbox binary in $admin_tgz"
   check_licenses "$(dirname "$shoes_bin")" "$shoes_tgz"
 
   # --- install ---------------------------------------------------------------
@@ -540,8 +515,8 @@ main() {
   install -d -m 0755 "$BIN_DIR"
   install -m 0755 "$shoes_bin" "$BIN_DIR/shoes"
   record "bin /usr/local/bin/shoes"
-  install -m 0755 "$admin_bin" "$BIN_DIR/shoes-admin"
-  record "bin /usr/local/bin/shoes-admin"
+  install -m 0755 "$admin_bin" "$BIN_DIR/signalbox"
+  record "bin /usr/local/bin/signalbox"
   install_licenses "$(dirname "$shoes_bin")"
 
   # An --upgrade over a config dir this script did not set up leaves it as is.
@@ -551,50 +526,50 @@ main() {
   fi
 
   # --- init (first install only) ---------------------------------------------
-  if [ "$MODE" = install ] && [ ! -f "$DATA_DIR/shoes-admin.toml" ]; then
+  if [ "$MODE" = install ] && [ ! -f "$DATA_DIR/signalbox.toml" ]; then
     say "Initialising"
     if [ -n "$LISTEN" ]; then
-      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+      run_as_svc "$BIN_DIR/signalbox" --data-dir "$DATA_DIR" init \
         --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes" --listen "$LISTEN"
     else
-      run_as_svc "$BIN_DIR/shoes-admin" --data-dir "$DATA_DIR" init \
+      run_as_svc "$BIN_DIR/signalbox" --data-dir "$DATA_DIR" init \
         --config-dir "$CONF_DIR" --shoes-bin "$BIN_DIR/shoes"
     fi
   else
     if [ "$MODE" = install ]; then
       say "Existing configuration found in $DATA_DIR; skipping init"
     fi
-    # The address lives in shoes-admin.toml, which only init writes; the
+    # The address lives in signalbox.toml, which only init writes; the
     # installer never edits it.
     if [ -n "$LISTEN" ]; then
       warn "--listen $LISTEN is ignored: it only applies to a first install," \
-        "and the installer does not edit $DATA_DIR/shoes-admin.toml. To move" \
-        "the panel, set listen in that file and restart shoes-admin."
+        "and the installer does not edit $DATA_DIR/signalbox.toml. To move" \
+        "the panel, set listen in that file and restart signalbox."
     fi
   fi
 
   # --- unit ------------------------------------------------------------------
   write_unit
-  record "unit /etc/systemd/system/shoes-admin.service"
+  record "unit /etc/systemd/system/signalbox.service"
 
   if [ "$SYSTEMD" = 1 ]; then
     systemctl daemon-reload
     if [ "$MODE" = upgrade ]; then
-      systemctl restart shoes-admin
-      say "Upgraded and restarted shoes-admin"
-    elif systemctl is-active --quiet shoes-admin; then
+      systemctl restart signalbox
+      say "Upgraded and restarted signalbox"
+    elif systemctl is-active --quiet signalbox; then
       # A plain re-install over a running service: `enable --now` would leave
       # the old binaries running, so restart when anything it runs changed.
-      systemctl enable shoes-admin
+      systemctl enable signalbox
       if [ "$(installed_state)" != "$state_before" ]; then
-        systemctl restart shoes-admin
-        say "Restarted shoes-admin on the new binaries (journalctl -u shoes-admin)"
+        systemctl restart signalbox
+        say "Restarted signalbox on the new binaries (journalctl -u signalbox)"
       else
-        say "shoes-admin is running; nothing changed, so it was not restarted"
+        say "signalbox is running; nothing changed, so it was not restarted"
       fi
     else
-      systemctl enable --now shoes-admin
-      say "shoes-admin is running (journalctl -u shoes-admin)"
+      systemctl enable --now signalbox
+      say "signalbox is running (journalctl -u signalbox)"
     fi
   else
     say "Done (--no-systemd: unit installed but not enabled)"

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
-/// Persistent agent settings, stored as `shoes-admin.toml` in the data dir.
+/// Persistent agent settings, stored as `signalbox.toml` in the data dir.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminConfig {
     pub data_dir: PathBuf,
@@ -35,7 +35,7 @@ fn default_apply_batch_window_ms() -> u64 {
 
 impl AdminConfig {
     pub fn path_in(data_dir: &Path) -> PathBuf {
-        data_dir.join("shoes-admin.toml")
+        data_dir.join("signalbox.toml")
     }
 
     pub fn load(path: &Path) -> anyhow::Result<Self> {
@@ -56,7 +56,7 @@ impl AdminConfig {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "shoes-admin.toml".into());
+            .unwrap_or_else(|| "signalbox.toml".into());
         let suffix = hex::encode(crate::accounts::random_bytes(4));
         let tmp = dir.join(format!(".{name}.tmp-{suffix}"));
         let result = (|| -> anyhow::Result<()> {
@@ -98,7 +98,7 @@ mod tests {
 
     fn sample() -> AdminConfig {
         AdminConfig {
-            data_dir: "/var/lib/shoes-admin".into(),
+            data_dir: "/var/lib/signalbox".into(),
             config_dir: "/etc/shoes".into(),
             shoes_bin: "/usr/local/bin/shoes".into(),
             listen: "0.0.0.0:8443".parse().unwrap(),
@@ -134,7 +134,7 @@ mod tests {
     fn save_then_load_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         let path = AdminConfig::path_in(dir.path());
-        assert_eq!(path, dir.path().join("shoes-admin.toml"));
+        assert_eq!(path, dir.path().join("signalbox.toml"));
         let cfg = sample();
         cfg.save(&path).unwrap();
         assert_eq!(AdminConfig::load(&path).unwrap(), cfg);
@@ -200,7 +200,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
-        assert_eq!(names, ["shoes-admin.toml"]);
+        assert_eq!(names, ["signalbox.toml"]);
     }
 
     /// A failed save leaves the old file as it was and no temporary file.

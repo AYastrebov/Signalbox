@@ -4,10 +4,10 @@ mod common;
 use axum::http::StatusCode;
 use common::{Ctx, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::panel_config::managed::ManagedEntry;
-use shoes_admin::panel_config::pipeline::{ApplyRequest, Urgency};
-use shoes_admin::panel_config::render::{HEADER, MARKER};
-use shoes_admin::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, store};
+use signalbox::panel_config::managed::ManagedEntry;
+use signalbox::panel_config::pipeline::{ApplyRequest, Urgency};
+use signalbox::panel_config::render::{HEADER, MARKER};
+use signalbox::panel_config::{ApplyOutcome, ApplyResult, ImpactKind, store};
 
 const CONFIG: &str = "/abc123/api/v1/config";
 
@@ -316,7 +316,7 @@ async fn apply_refuses_duplicate_name() {
         .await
         .expect_err("a duplicate name is refused");
     match err {
-        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+        signalbox::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert!(
                 p[0].message
                     .contains("name `edge` is already defined by the panel's listener `edge`")
@@ -356,7 +356,7 @@ async fn apply_refuses_a_second_global_settings() {
         .await
         .expect_err("a second global_settings is refused");
     match err {
-        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+        signalbox::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert_eq!(
                 p[0].message,
                 "global_settings is already defined by the panel's global settings; shoes allows one"
@@ -397,7 +397,7 @@ async fn apply_refuses_a_rule_group_named_as_a_rule_set_group() {
         .await
         .expect_err("a shared name is refused");
     match err {
-        shoes_admin::panel_config::pipeline::ApplyError::Invalid(p) => {
+        signalbox::panel_config::pipeline::ApplyError::Invalid(p) => {
             assert_eq!(
                 p[0].message,
                 "rule group `lists` is already defined by the panel's rule-set group `lists`"
@@ -428,7 +428,7 @@ async fn check_reports_a_name_clash_without_running_shoes_check() {
     assert_eq!(res.problems.len(), 1, "{res:?}");
     assert_eq!(
         res.problems[0].source,
-        shoes_admin::panel_config::ProblemSource::Rules
+        signalbox::panel_config::ProblemSource::Rules
     );
     assert!(
         res.problems[0]

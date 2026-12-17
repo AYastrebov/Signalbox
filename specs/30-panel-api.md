@@ -183,7 +183,7 @@ Steps 1–3 can ship on their own (tokens for scripts), then 4, then 5–6.
 
 - Two scopes, `read` and `admin`, as 24 §8 says. A third, write-without-secrets, isn't worth it: an agent that edits listeners needs their passwords.
 - utoipa over a hand-written YAML: the document can't drift from the handlers, and the drift tests run without Actions. The cost is a derive on each request and response type.
-- The MCP switch lives in the database, not `shoes-admin.toml`, so it changes without a restart; the panel shows it.
+- The MCP switch lives in the database, not `signalbox.toml`, so it changes without a restart; the panel shows it.
 - Loopback is exempt from the token throttle, as in awg-manager.
 - `shp_` (shoes-panel) as the token prefix.
 

@@ -31,7 +31,7 @@ pub struct InitOutcome {
 }
 
 /// First line of the main.yaml init writes; marks the file as init's own.
-const MAIN_YAML_HEADER: &str = "# Written by shoes-admin init";
+const MAIN_YAML_HEADER: &str = "# Written by signalbox init";
 const CONTROLLER_ADDR: &str = "127.0.0.1:19090";
 const PANEL_PATH_ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -133,7 +133,7 @@ fn ensure_main_yaml_is_ours(path: &Path) -> anyhow::Result<()> {
     };
     if !text.starts_with(MAIN_YAML_HEADER.as_bytes()) {
         bail!(
-            "{} already exists and was not written by shoes-admin init; move it aside or adopt it later",
+            "{} already exists and was not written by signalbox init; move it aside or adopt it later",
             path.display()
         );
     }

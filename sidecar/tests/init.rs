@@ -7,7 +7,7 @@ fn mode(p: &Path) -> u32 {
 }
 
 fn init(root: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_shoes-admin"))
+    Command::new(env!("CARGO_BIN_EXE_signalbox"))
         .arg("--data-dir")
         .arg(root.join("data"))
         .arg("init")
@@ -29,7 +29,7 @@ fn init_writes_files_with_modes() {
     );
     let data = root.path().join("data");
     assert_eq!(mode(&data), 0o700);
-    assert_eq!(mode(&data.join("shoes-admin.toml")), 0o600);
+    assert_eq!(mode(&data.join("signalbox.toml")), 0o600);
     assert_eq!(mode(&data.join("admin.db")), 0o600);
     assert_eq!(mode(&data.join("tls/key.pem")), 0o600);
     assert!(data.join("tls/cert.pem").exists());
@@ -37,11 +37,11 @@ fn init_writes_files_with_modes() {
     assert_eq!(mode(&main_yaml), 0o600);
     let text = std::fs::read_to_string(&main_yaml).unwrap();
     assert!(text.contains("clash_api_address: \"127.0.0.1:19090\""));
-    assert!(text.starts_with("# Written by shoes-admin init. Restart-only; do not edit.\n- "));
+    assert!(text.starts_with("# Written by signalbox init. Restart-only; do not edit.\n- "));
     assert_eq!(mode(&root.path().join("etc/panel.shoes.yaml")), 0o600);
 
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("shoes-admin initialized."));
+    assert!(stdout.contains("signalbox initialized."));
     assert!(stdout.contains("Panel:    https://"));
     assert!(stdout.contains(":8443/"));
     assert!(stdout.contains("Username: admin"));
@@ -103,7 +103,7 @@ fn reset_password_prints_new_password_and_ends_sessions() {
         .build()
         .unwrap();
     let token = rt.block_on(async {
-        let db = shoes_admin::db::Db::open(&db_path).unwrap();
+        let db = signalbox::db::Db::open(&db_path).unwrap();
         let id: i64 = db
             .call(|c| {
                 c.query_row(
@@ -114,19 +114,19 @@ fn reset_password_prints_new_password_and_ends_sessions() {
             })
             .await
             .unwrap();
-        let now = shoes_admin::accounts::now_secs();
-        let token = shoes_admin::accounts::create_session(&db, id, now)
+        let now = signalbox::accounts::now_secs();
+        let token = signalbox::accounts::create_session(&db, id, now)
             .await
             .unwrap();
         assert!(
-            shoes_admin::accounts::session_account(&db, &token, now)
+            signalbox::accounts::session_account(&db, &token, now)
                 .await
                 .unwrap()
                 .is_some()
         );
         token
     });
-    let out = Command::new(env!("CARGO_BIN_EXE_shoes-admin"))
+    let out = Command::new(env!("CARGO_BIN_EXE_signalbox"))
         .arg("--data-dir")
         .arg(root.path().join("data"))
         .arg("reset-password")
@@ -145,10 +145,10 @@ fn reset_password_prints_new_password_and_ends_sessions() {
     assert_eq!(new.len(), 20);
     assert_ne!(new, old);
     rt.block_on(async {
-        let db = shoes_admin::db::Db::open(&db_path).unwrap();
-        let now = shoes_admin::accounts::now_secs();
+        let db = signalbox::db::Db::open(&db_path).unwrap();
+        let now = signalbox::accounts::now_secs();
         assert_eq!(
-            shoes_admin::accounts::session_account(&db, &token, now)
+            signalbox::accounts::session_account(&db, &token, now)
                 .await
                 .unwrap(),
             None,
@@ -203,7 +203,7 @@ fn init_refuses_an_operator_main_yaml_and_leaves_it_alone() {
     let err = stderr_of(&out);
     assert!(
         err.contains(&format!(
-            "{} already exists and was not written by shoes-admin init; move it aside or adopt it later",
+            "{} already exists and was not written by signalbox init; move it aside or adopt it later",
             etc.join("main.yaml").display()
         )),
         "{err}"
@@ -212,7 +212,7 @@ fn init_refuses_an_operator_main_yaml_and_leaves_it_alone() {
         std::fs::read_to_string(etc.join("main.yaml")).unwrap(),
         operator
     );
-    assert!(!root.path().join("data/shoes-admin.toml").exists());
+    assert!(!root.path().join("data/signalbox.toml").exists());
     assert!(!root.path().join("data/admin.db").exists());
 }
 
@@ -230,7 +230,7 @@ fn init_rewrites_its_own_main_yaml_and_keeps_panel_shoes_yaml() {
     let out = init(root.path(), &[]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let second_main = std::fs::read_to_string(etc.join("main.yaml")).unwrap();
-    assert!(second_main.starts_with("# Written by shoes-admin init"));
+    assert!(second_main.starts_with("# Written by signalbox init"));
     assert_ne!(second_main, first_main, "new secret written");
     assert_eq!(
         std::fs::read_to_string(etc.join("panel.shoes.yaml")).unwrap(),
@@ -243,7 +243,7 @@ fn init_refuses_an_admin_db_with_accounts_but_no_config() {
     let root = tempfile::tempdir().unwrap();
     assert!(init(root.path(), &[]).status.success());
     let data = root.path().join("data");
-    std::fs::remove_file(data.join("shoes-admin.toml")).unwrap();
+    std::fs::remove_file(data.join("signalbox.toml")).unwrap();
     let before = std::fs::read(data.join("admin.db")).unwrap();
 
     let out = init(root.path(), &[]);
@@ -253,7 +253,7 @@ fn init_refuses_an_admin_db_with_accounts_but_no_config() {
         err.contains(&format!(
             "{} already has accounts but {} is missing; restore the config or move the database aside",
             data.join("admin.db").display(),
-            data.join("shoes-admin.toml").display()
+            data.join("signalbox.toml").display()
         )),
         "{err}"
     );

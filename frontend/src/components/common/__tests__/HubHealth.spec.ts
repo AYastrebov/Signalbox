@@ -104,7 +104,7 @@ describe('HubHealth', () => {
       expect(w.text()).toBe('')
       expect(document.activeElement).toBe(heading)
       heading.remove()
-      expect(localStorage.getItem('shoes-panel:dismissed-stop')).toBe(String(exit.at))
+      expect(localStorage.getItem('signalbox:dismissed-stop')).toBe(String(exit.at))
       stopped({ at: exit.at + 1 })
       await w.vm.$nextTick()
       expect(w.find('[data-test="health-stopped"]').exists()).toBe(true)

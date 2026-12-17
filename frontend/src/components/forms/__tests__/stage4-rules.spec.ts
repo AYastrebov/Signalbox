@@ -298,7 +298,7 @@ describe('the rules form', () => {
 
 describe('the rule-set files form', () => {
   it('a rule-set source asks for a format for .dat and code for DAT', async () => {
-    const w = mountGroup({ rule_source_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/shoes-admin' } })
+    const w = mountGroup({ rule_source_group: 'geo', rules: ['geosite.dat', '/srv/rules/ads.yaml'] }, { dirs: { config: '/etc/shoes', data: '/var/lib/signalbox' } })
     expect(w.find('[data-rule-group-type]').exists()).toBe(false)
     expect(w.find('[data-rule]').exists()).toBe(false)
     expect(w.findAll('[data-source]')).toHaveLength(2)

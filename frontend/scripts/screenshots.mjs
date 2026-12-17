@@ -79,7 +79,7 @@ async function open({ theme = 'dark', width = 1360, height = 850, phone = false,
     ([theme, locale]) => {
       const settings = { theme, locale, dateFormat: 'relative', byteUnits: 'binary', idleTimeoutMinutes: 15, probeUrl: 'https://www.gstatic.com/generate_204' }
       localStorage.setItem('panel.settings.v1', JSON.stringify(settings))
-      localStorage.setItem('shoes-panel:share-host', 'proxy.example.com')
+      localStorage.setItem('signalbox:share-host', 'proxy.example.com')
     },
     [theme, locale],
   )

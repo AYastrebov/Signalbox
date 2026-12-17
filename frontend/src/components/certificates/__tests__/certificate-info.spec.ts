@@ -5,7 +5,7 @@ import { isPemFile, pemContents, pemFits, pemHolds, summary, usedBy } from '../c
 
 const row = (kind: string, entry: Record<string, unknown>, source: EntryRow['source'] = 'panel', id = 1): EntryRow =>
   ({ source, id, index: id - 1, kind, entry, enabled: true }) as EntryRow
-const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
 
 describe('certificate-info', () => {
   it('finds the entries that use a source or a PEM, by shape, never a certificate entry', () => {

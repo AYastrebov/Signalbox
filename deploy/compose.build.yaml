@@ -1,8 +1,8 @@
 # Build the image from this checkout instead of pulling it, from deploy/:
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
-  shoes-admin:
-    image: shoes-admin:dev
+  signalbox:
+    image: signalbox:dev
     build:
       context: ..
       dockerfile: deploy/Dockerfile

@@ -3,10 +3,10 @@ name: signalbox
 description: >
   Development guide for Signalbox (formerly shoes-panel) — a Vue 3 + TypeScript web panel for the shoes
   multi-protocol proxy, talking to its Clash-compatible controller and to the
-  shoes-admin hub. Use this skill whenever working on the frontend/ directory:
+  signalbox hub. Use this skill whenever working on the frontend/ directory:
   adding views, creating components, writing composables or streams, styling,
   routing, mock data, or modifying existing UI. Also trigger when the user mentions
-  "panel", "dashboard", "web UI", "frontend", "controller", "Clash API", "shoes-admin",
+  "panel", "dashboard", "web UI", "frontend", "controller", "Clash API", "signalbox",
   any Vue component name from this project (DataCard, TrafficCard, InstanceCard,
   RouteFlow, BrandMark, etc.), or features like connections, listeners,
   users, logs, health lines, traffic charts, the config editor, the Listeners page,
@@ -29,7 +29,7 @@ The panel lives in `frontend/` and talks to the shoes controller — the
 Clash-compatible HTTP + WebSocket API enabled by a `clash_api` block in the
 shoes config. It runs in two modes (`lib/app-mode.ts`): **direct**, where the
 browser holds controller URLs and secrets, and **hub**, where it is served by
-the `shoes-admin` sidecar (`sidecar/`), signs in with a cookie and reaches the
+the `signalbox` sidecar (`sidecar/`), signs in with a cookie and reaches the
 controller through the hub's proxy. In hub mode it also edits shoes' config: the
 YAML editor (`/config`, spec 26), the protocol forms on the Listeners page
 (`/listeners`, spec 27, stages 1–2: every server protocol and wrapper, and TUN)

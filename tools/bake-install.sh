@@ -3,7 +3,7 @@
 # Bake the pins and release version into deploy/install.sh.
 #
 #   tools/bake-install.sh <version> <pins-file> <in> <out>
-# Replaces the @SHOES_REPO@, @SHOES_VERSION@, @SHOES_SHA256_*@ and @SHOES_ADMIN_VERSION@
+# Replaces the @SHOES_REPO@, @SHOES_VERSION@, @SHOES_SHA256_*@ and @SIGNALBOX_VERSION@
 # placeholders; fails if the result still contains any @NAME@ sentinel.
 set -eu
 
@@ -25,7 +25,7 @@ sed \
   -e "s|@SHOES_VERSION@|${SHOES_VERSION}|g" \
   -e "s|@SHOES_SHA256_x86_64_unknown_linux_musl@|${SHOES_SHA256_x86_64_unknown_linux_musl}|g" \
   -e "s|@SHOES_SHA256_aarch64_unknown_linux_musl@|${SHOES_SHA256_aarch64_unknown_linux_musl}|g" \
-  -e "s|@SHOES_ADMIN_VERSION@|${version}|g" \
+  -e "s|@SIGNALBOX_VERSION@|${version}|g" \
   "$in" >"$out"
 chmod 0755 "$out"
 

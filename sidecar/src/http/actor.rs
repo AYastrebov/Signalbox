@@ -75,7 +75,7 @@ impl TokenLimiter {
         let now = Instant::now();
         if last.is_none_or(|t| now.duration_since(t) >= UNKNOWN_SCOPE_LOG_EVERY) {
             *last = Some(now);
-            eprintln!("shoes-admin: refused a token whose scope this build doesn't know ({name})");
+            eprintln!("signalbox: refused a token whose scope this build doesn't know ({name})");
         }
     }
 }
@@ -179,7 +179,7 @@ impl FromRequestParts<AppState> for Actor {
             Lookup::UnknownScope => {
                 limiter.log_unknown_scope(&token[..tokens::PREFIX.len().min(token.len())]);
                 Err(ApiError::BadToken(
-                    "This token was made by a newer shoes-admin; make a new one".into(),
+                    "This token was made by a newer signalbox; make a new one".into(),
                 ))
             }
         }

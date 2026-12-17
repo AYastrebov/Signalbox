@@ -127,7 +127,7 @@ describe('mock hub entries: mutations', () => {
   it('accepts stage 4 kinds and names their revisions', async () => {
     const status = await call('/status')
     expect(status.body.features).toEqual(expect.arrayContaining(['forms-routing', 'forms-certificates', 'forms-global']))
-    expect(status.body.dirs).toEqual({ config: '/etc/shoes', data: '/var/lib/shoes-admin' })
+    expect(status.body.dirs).toEqual({ config: '/etc/shoes', data: '/var/lib/signalbox' })
     const history = async () => (await call('/config/revisions')).body.map((r: { message: string }) => r.message)
     const entries: Array<[object, string]> = [
       [{ rule_group: 'web', rules: [{ masks: '0.0.0.0/0', action: 'allow' }] }, 'rule group web'],
@@ -235,7 +235,7 @@ describe('mock hub entries: mutations', () => {
     const settings = (extra: object) => ({ global_settings: { max_connections: 10, ...extra } })
     expect((await add(settings({}))).status).toBe(200)
     expect((await check(settings({ ntp: { server: 'time.example:123' } }), 1)).body.impact).toEqual({ kind: 'reload', dropped: [], downloads: false })
-    expect((await check(settings({ rule_cache_dir: '/var/lib/shoes-admin/rule-cache' }), 1)).body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
+    expect((await check(settings({ rule_cache_dir: '/var/lib/signalbox/rule-cache' }), 1)).body.impact).toEqual({ kind: 'restart', dropped: [], downloads: false })
   })
 
   it('a remote rule-set source downloads on its first apply only (spec 28 B11)', async () => {

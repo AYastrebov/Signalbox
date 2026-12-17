@@ -53,7 +53,7 @@ async function type(w: W, sel: string, text: string) {
 }
 
 const FEATURES = ['forms-listeners', 'forms-global', 'forms-adopt']
-const DIRS = { config: '/etc/shoes', data: '/var/lib/shoes-admin' }
+const DIRS = { config: '/etc/shoes', data: '/var/lib/signalbox' }
 
 async function mountView(features = FEATURES) {
   const session = useSessionStore()
@@ -150,15 +150,15 @@ describe('GlobalView', () => {
     await $(w, 'limits-add').trigger('click')
     await settle()
     // The folder offers the hub's data dir while it's empty, and says where a relative one lands.
-    expect(w.get('[data-rule-cache-dir]').attributes('placeholder')).toBe('/var/lib/shoes-admin/rule-cache')
+    expect(w.get('[data-rule-cache-dir]').attributes('placeholder')).toBe('/var/lib/signalbox/rule-cache')
     await w.get('[data-rule-cache-use]').trigger('click')
-    expect(valueOf(w, '[data-rule-cache-dir]')).toBe('/var/lib/shoes-admin/rule-cache')
+    expect(valueOf(w, '[data-rule-cache-dir]')).toBe('/var/lib/signalbox/rule-cache')
     expect(w.find('[data-rule-cache-use]').exists()).toBe(false)
     await type(w, '[data-rule-cache-dir]', 'cache/rules')
     expect(w.get('[data-rule-cache-resolved]').text()).toBe('Resolves to /etc/shoes/cache/rules')
     await type(w, '[data-rule-cache-dir]', '../rules')
     expect(w.get(field('rule_cache_dir')).text()).toContain('Use a folder path without ..')
-    await type(w, '[data-rule-cache-dir]', '/var/lib/shoes-admin/rule-cache')
+    await type(w, '[data-rule-cache-dir]', '/var/lib/signalbox/rule-cache')
     // NTP is off until switched on; on, it asks for a server with its port.
     const ntp = '[data-subgroup="global_settings.ntp"]'
     await w.get(`${ntp} input[type="checkbox"]`).setValue(true)
@@ -170,8 +170,8 @@ describe('GlobalView', () => {
     // A new cache folder restarts shoes.
     expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
     await confirmReview(w)
-    expect(posted()).toEqual([{ global_settings: { rule_cache_dir: '/var/lib/shoes-admin/rule-cache', ntp: { server: 'time.cloudflare.com:123' } } }])
-    expect(limitsOf(w)).toEqual(['NTP server time.cloudflare.com:123', 'Rule cache folder /var/lib/shoes-admin/rule-cache'])
+    expect(posted()).toEqual([{ global_settings: { rule_cache_dir: '/var/lib/signalbox/rule-cache', ntp: { server: 'time.cloudflare.com:123' } } }])
+    expect(limitsOf(w)).toEqual(['NTP server time.cloudflare.com:123', 'Rule cache folder /var/lib/signalbox/rule-cache'])
   })
 
   it('the default DNS: no default, or a DNS group every listener without dns inherits (spec 28 B4)', async () => {
@@ -356,13 +356,13 @@ describe('GlobalView', () => {
     const w = await mountView()
     const sw = () => w.get('[data-test="cache-switch"]')
     expect(sw().attributes('aria-checked')).toBe('false')
-    expect(w.get('[data-test="cache"]').text()).toContain('/var/lib/shoes-admin/selections.json')
+    expect(w.get('[data-test="cache"]').text()).toContain('/var/lib/signalbox/selections.json')
     await sw().trigger('click')
     await settle()
     expect(w.get('dialog[open] .review-title').text()).toBe('Turn on the selection cache')
     expect(w.get('dialog[open] [data-test="impact"]').text()).toContain('full restart')
     await confirmReview(w)
-    expect(posted()).toEqual([{ cache_file_path: '/var/lib/shoes-admin/selections.json' }])
+    expect(posted()).toEqual([{ cache_file_path: '/var/lib/signalbox/selections.json' }])
     expect(await history()).toContain('Add selection cache')
     expect(sw().attributes('aria-checked')).toBe('true')
 

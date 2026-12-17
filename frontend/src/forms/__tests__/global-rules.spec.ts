@@ -51,7 +51,7 @@ describe('globalSettingsRules: NTP and the rule cache directory (spec 28 B3)', (
 
   it('sound values pass: a host:port, an IPv4 and a bracketed IPv6 server, an absolute or relative folder', () => {
     for (const server of ['time.cloudflare.com:123', '162.159.200.1:123', '[2606:4700:f1::1]:123']) expect(keys({ ntp: { server } })).toEqual([])
-    for (const dir of ['/var/lib/shoes-admin/rule-cache', 'rule-cache', './cache']) expect(keys({ rule_cache_dir: dir })).toEqual([])
+    for (const dir of ['/var/lib/signalbox/rule-cache', 'rule-cache', './cache']) expect(keys({ rule_cache_dir: dir })).toEqual([])
     expect(keys({ ntp: null, rule_cache_dir: null })).toEqual([])
   })
 
@@ -98,23 +98,23 @@ describe('globalSettingsRules: the default DNS (spec 28 B4)', () => {
 
 describe('cacheFileRules', () => {
   const dnsGroups = (state_file: string) => new Map<string, E>([['fake', { dns_group: 'fake', fake_ip: { state_file }, dns_servers: 'udp://1.1.1.1' }]])
-  const keys = (path: unknown, groups = new Map<string, E>(), configDir = '/etc/shoes-admin') => show(cacheFileRules({ cache_file_path: path }, { dnsGroups: groups, configDir }))
+  const keys = (path: unknown, groups = new Map<string, E>(), configDir = '/etc/signalbox') => show(cacheFileRules({ cache_file_path: path }, { dnsGroups: groups, configDir }))
 
   it('a file in the data dir passes', () => {
-    expect(keys('/var/lib/shoes-admin/selections.json')).toEqual([])
+    expect(keys('/var/lib/signalbox/selections.json')).toEqual([])
   })
 
   it('"cache_file_path must name a nonempty file; the .lock suffix is reserved" (config/types/clash_api.rs:150-160)', () => {
     expect(keys('')).toEqual([`cache_file_path:${g('cacheName')}`])
-    expect(keys('/var/lib/shoes-admin/')).toEqual([`cache_file_path:${g('cacheName')}`])
+    expect(keys('/var/lib/signalbox/')).toEqual([`cache_file_path:${g('cacheName')}`])
     expect(keys('/var/lib/sel.json.lock')).toEqual(['cache_file_path:forms.problem.lockSuffix'])
   })
 
   it('"controller/cache/fake-IP paths or ownership locks overlap" (control/validation.rs:8-27), relative paths from the config dir', () => {
-    expect(keys('/var/lib/shoes-admin/fake.json', dnsGroups('/var/lib/shoes-admin/fake.json'))).toEqual([`cache_file_path:${g('cacheOverlap')}`])
-    expect(keys('./state/../fake.json', dnsGroups('/etc/shoes-admin/fake.json'))).toEqual([`cache_file_path:${g('cacheOverlap')}`])
-    expect(keys('fake.json', dnsGroups('fake.json'), '/etc/shoes-admin')).toEqual([`cache_file_path:${g('cacheOverlap')}`])
-    expect(keys('/var/lib/shoes-admin/selections.json', dnsGroups('/var/lib/shoes-admin/fake.json'))).toEqual([])
+    expect(keys('/var/lib/signalbox/fake.json', dnsGroups('/var/lib/signalbox/fake.json'))).toEqual([`cache_file_path:${g('cacheOverlap')}`])
+    expect(keys('./state/../fake.json', dnsGroups('/etc/signalbox/fake.json'))).toEqual([`cache_file_path:${g('cacheOverlap')}`])
+    expect(keys('fake.json', dnsGroups('fake.json'), '/etc/signalbox')).toEqual([`cache_file_path:${g('cacheOverlap')}`])
+    expect(keys('/var/lib/signalbox/selections.json', dnsGroups('/var/lib/signalbox/fake.json'))).toEqual([])
   })
 })
 

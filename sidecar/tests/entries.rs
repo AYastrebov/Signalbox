@@ -4,11 +4,11 @@ mod common;
 use axum::http::StatusCode;
 use common::{Ctx, SECRET, ctx, get, login, post, put, text};
 use serde_json::{Value, json};
-use shoes_admin::panel_config::managed::ManagedEntry;
-use shoes_admin::panel_config::pipeline::{ApplyRequest, Urgency};
-use shoes_admin::panel_config::render::render;
-use shoes_admin::panel_config::store::{self, NewRevision};
-use shoes_admin::panel_config::{ApplyOutcome, Outcome};
+use signalbox::panel_config::managed::ManagedEntry;
+use signalbox::panel_config::pipeline::{ApplyRequest, Urgency};
+use signalbox::panel_config::render::render;
+use signalbox::panel_config::store::{self, NewRevision};
+use signalbox::panel_config::{ApplyOutcome, Outcome};
 
 const ENTRIES: &str = "/abc123/api/v1/entries";
 
@@ -520,8 +520,8 @@ fn stage4_entries() -> Vec<(Value, Value, &'static str)> {
             "global settings",
         ),
         (
-            json!({ "cache_file_path": "/var/lib/shoes-admin/selections.json" }),
-            json!({ "cache_file_path": "/var/lib/shoes-admin/picks.json" }),
+            json!({ "cache_file_path": "/var/lib/signalbox/selections.json" }),
+            json!({ "cache_file_path": "/var/lib/signalbox/picks.json" }),
             "selection cache",
         ),
     ]
@@ -921,7 +921,7 @@ async fn check_reports_shoes_problem() {
             message: "seed".into(),
             custom_yaml: custom.clone(),
             rendered_yaml: rendered.clone(),
-            rendered_hash: shoes_admin::panel_config::render::rendered_hash(&rendered),
+            rendered_hash: signalbox::panel_config::render::rendered_hash(&rendered),
             outcome: Outcome::Applied,
             shoes_message: None,
             restored_from: None,
@@ -1039,7 +1039,7 @@ async fn stale_in_the_worker_is_412() {
     let c = ctx(false).await;
     let t = login(&c).await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while c.supervisor.status().state != shoes_admin::supervisor::ShoesState::Ready {
+    while c.supervisor.status().state != signalbox::supervisor::ShoesState::Ready {
         assert!(std::time::Instant::now() < deadline, "shoes never ready");
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }

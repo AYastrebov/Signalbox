@@ -71,7 +71,7 @@ const sha = typeof __GIT_SHA__ !== 'undefined' ? __GIT_SHA__ : 'dev'
       </div>
       <div v-if="adminVersion" class="about-row">
         <span class="about-label">{{ t('settings.about.sidecar') }}</span>
-        <span class="about-value">shoes-admin {{ adminVersion }}</span>
+        <span class="about-value">signalbox {{ adminVersion }}</span>
       </div>
       <div v-if="serverVersion" class="about-row">
         <span class="about-label">{{ t('settings.about.shoesActive') }}</span>
