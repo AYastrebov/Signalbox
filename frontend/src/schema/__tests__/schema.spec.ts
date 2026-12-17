@@ -37,7 +37,7 @@ describe('shoes config schema', () => {
   })
 
   it('has every example from the shoes release', () => {
-    // panel-0.3.8-5 ships 65: upstream 0.3.8's 62, two for AmneziaWG and one for Phobos.
+    // panel-0.3.8-6 ships 65: upstream 0.3.8's 62, two for AmneziaWG and one for Phobos.
     expect(fixtures.length).toBeGreaterThanOrEqual(65)
   })
 
@@ -116,6 +116,10 @@ describe('shoes config schema', () => {
     ['a pem with both path and data', [{ pem: 'p', path: 'a.pem', data: 'x' }], { instancePath: '/0', keyword: 'oneOf', params: { passingSchemas: [0, 1] } }],
     ['an unknown key in a DNS server', [{ dns_group: 'd', dns_servers: [{ url: 'udp://1.1.1.1', bogus: 1 }] }], extra('/0/dns_servers/0', 'bogus')],
     ['an unknown key in a certificate source', [{ certificate_source: 'c', type: 'files', cert: '/a.crt', key: '/a.key', bogus: 1 }], extra('/0', 'bogus')],
+    ['path_permissions: null', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: null }], { instancePath: '/0/path_permissions', keyword: 'type' }],
+    ['an unknown key in path_permissions', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: { owner: 'shoes' } }], extra('/0/path_permissions', 'owner')],
+    ['a mode that isn\'t octal', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: { mode: '0800' } }], { instancePath: '/0/path_permissions/mode', keyword: 'anyOf' }],
+    ['user: null in path_permissions', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: { user: null } }], { instancePath: '/0/path_permissions/user', keyword: 'anyOf' }],
     ['a string where a predicate needs a list', [{ ...socks, rules: [{ masks: { domain: 'example.com' } }] }], { instancePath: '/0/rules/0/masks/domain', keyword: 'type', params: { type: 'array' } }],
   ])('rejects %s', (_label, config, expected) => {
     expect(validate(config)).toBe(false)
@@ -148,6 +152,10 @@ describe('shoes config schema', () => {
     ['a {chain} member name as null', [{ client_group: 'g', client_chains: [{ name: null, chain: ['direct'] }] }]],
     ['optional hysteria2 fields as null', [{ client_group: 'g', client_chains: [{ address: 'h.example:443', protocol: { type: 'hysteria2', password: 'p', obfs: null, hopping: { ports: '443', interval_secs: null } } }] }]],
     ['optional rule-set source fields as null', [{ rule_group: 'g', rules: [{ path: 'a.srs', format: null, behavior: null, code: null, url: null, action: null }] }]],
+    ['path_permissions with a name, an ID and a quoted mode', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: { user: 'shoes', group: 1000, mode: '0660' } }]],
+    // shoes reads a plain 0660 as a string; YAML 1.2, as the editor's linter parses it, as 660.
+    ['a plain 0660 mode, read as a number', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: { user: '1000', mode: 660 } }]],
+    ['path_permissions: {}', [{ path: '/run/s.sock', protocol: { type: 'socks' }, path_permissions: {} }]],
   ])('accepts %s', (_label, config) => {
     validate(config)
     expect(validate.errors ?? null).toBeNull()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import shoes from '../../../../../schema/shoes-config.panel-0.3.8-5.json'
+import shoes from '../../../../../schema/shoes-config.panel-0.3.8-6.json'
 import en from '../../../i18n/locales/en/forms.json'
 import ru from '../../../i18n/locales/ru/forms.json'
 import { expand, propertiesOf, type Schema } from '../../../lib/schema-walk'
@@ -59,7 +59,7 @@ function schemaKeys(ref: string, type?: string, siblings?: Map<string, string>):
 
 /** Every field list the overlay has besides the protocols' own. */
 const LISTS: Array<[string, FieldSpec[], () => string[], string?]> = [
-  ['serverEntry', LISTENER_FIELDS, () => schemaKeys('serverEntry')],
+  ['serverEntry', LISTENER_FIELDS, () => schemaKeys('serverEntry'), 'serverEntry'],
   ['tlsServerTarget', TLS_TARGET_FIELDS, () => schemaKeys('tlsServerTarget')],
   ['realityServerTarget', REALITY_TARGET_FIELDS, () => schemaKeys('realityServerTarget')],
   ['serverQuicSettings', QUIC_SETTINGS_FIELDS, () => schemaKeys('serverQuicSettings')],
@@ -500,6 +500,11 @@ const COVERAGE_EXCEPTIONS: Array<{ def: string; property?: string; reason: strin
     property,
     reason: 'A flat rule-set source beside the action (types/rules.rs:300-322 at v0.3.7). The rule card writes a source as a condition, and a group with a flat source opens its items as YAML (spec 27, Stage 4; EntryForm `isRuleItem`). Sources, remote ones included, have their cards in a rule-set group (spec 28 B11).',
   })),
+  {
+    def: 'serverEntry',
+    property: 'path_permissions',
+    reason: "A Unix socket's owner, group and mode (panel-0.3.8-6, cfal/shoes#311). Only a listener on a `path` (under More options) takes it, and changing it on a running one restarts shoes; the form keeps it in Other fields, as written.",
+  },
   ...SPEC28_EXCEPTIONS(),
 ]
 
@@ -762,7 +767,7 @@ describe('every kind against the shoes 0.3.7 schema', () => {
     // shoes turns these on when the key is there, even empty (client.rs:18-50, shadowsocks.rs:180-192);
     // NTP is on when the key is there, with its required server (ntp.rs:8-16), and so are a
     // Hysteria2 client's Salamander and port hopping (quic_client.rs at v0.3.7), and WireGuard's
-    // AmneziaWG and Phobos (wireguard_obfuscation.rs at panel-0.3.8-5).
+    // AmneziaWG and Phobos (wireguard_obfuscation.rs at panel-0.3.8-6).
     expect(new Set(nested.filter((f) => f.presence).map((f) => f.key))).toEqual(new Set(['h2mux', 'shadowsocks', 'ntp', 'obfs', 'hopping', 'amnezia', 'phobos']))
     expect(new Set(nested.filter((f) => f.item).map((f) => f.key))).toEqual(new Set(['users']))
   })

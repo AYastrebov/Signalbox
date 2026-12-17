@@ -1,10 +1,10 @@
-// Generates schema/shoes-config.panel-0.3.8-5.json, the JSON Schema the panel's YAML
+// Generates schema/shoes-config.panel-0.3.8-6.json, the JSON Schema the panel's YAML
 // editor uses for hints. The generator is the source of truth: edit it, never
 // the JSON, and regenerate with
 //
 //   node tools/gen-shoes-schema.mjs [output-path]
 //
-// The default output is schema/shoes-config.panel-0.3.8-5.json in this repo. The
+// The default output is schema/shoes-config.panel-0.3.8-6.json in this repo. The
 // schema follows the serde types in shoes' src/config/ at the tag below;
 // schema/README.md has the procedure for a new shoes version.
 import { writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // SHOES_VERSION in deploy/shoes-pins.env.
-const SHOES_VERSION = 'panel-0.3.8-5'
+const SHOES_VERSION = 'panel-0.3.8-6'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const defaultOut = resolve(repoRoot, `schema/shoes-config.${SHOES_VERSION}.json`)
 
@@ -85,6 +85,30 @@ defs.resourceLimits = {
     max_udp_destinations: nullable(int('Maximum UDP destinations in total. Unlimited on a TUN when omitted, 4096 on WireGuard.', { minimum: 1 })),
     max_udp_destinations_per_session: nullable(int('Maximum UDP destinations per session. Unlimited on a TUN when omitted, 64 on WireGuard.', { minimum: 1 })),
     max_udp_queued_bytes: nullable(int('Shared outbound UDP payload allowance in bytes, at least 65535.')),
+  },
+}
+// PathPermissions (config/types/path_permissions.rs): only beside a Unix socket `path` on a TCP
+// server that isn't WireGuard (ServerConfig::check_permission_context, types/server.rs). The
+// struct denies unknown fields, its fields refuse null (`present`), and the block itself must be
+// a mapping, so `path_permissions: null` fails too. `{}` is the same as leaving it out.
+const principal = (what) => ({
+  description: `The socket's ${what}: a name, or a numeric ID as an integer or a decimal string. Names are looked up when shoes checks the config; 4294967295 is reserved.`,
+  anyOf: [{ type: 'integer', minimum: 0, maximum: 4294967294 }, { type: 'string', minLength: 1 }],
+})
+defs.pathPermissions = {
+  type: 'object',
+  description: 'Owner, group and mode for the Unix socket at `path`, set before it listens. Changing them on a running listener needs a restart of shoes.',
+  additionalProperties: false,
+  properties: {
+    user: principal('owner'),
+    group: principal('group'),
+    // shoes reads a plain 0660 as a string (serde_yaml keeps digits with a leading zero as
+    // one), while YAML 1.2 tools, this editor's linter included, read it as the number 660.
+    // So a number passes here; shoes refuses one without a leading zero, such as 660.
+    mode: {
+      description: 'Permission bits as a quoted octal string, "600" or "0660". shoes refuses a number such as 660.',
+      anyOf: [{ type: 'string', pattern: '^0?[0-7]{3}$' }, { type: 'integer', minimum: 0, maximum: 777 }],
+    },
   },
 }
 defs.h2mux = {
@@ -1339,6 +1363,7 @@ defs.serverEntry = discriminated('server', {
     address: { description: 'Listen address(es): ip:port, a port range, or a list.', anyOf: [ref('bindAddress'), { type: 'array', items: ref('bindAddress'), minItems: 1 }] },
     addresses: { description: 'Alias of `address`. Listen address(es).', anyOf: [ref('bindAddress'), { type: 'array', items: ref('bindAddress'), minItems: 1 }] },
     path: str('Unix socket path to listen on (transport tcp only).'),
+    path_permissions: ref('pathPermissions'),
     protocol: ref('serverProtocol'),
     transport: ref('transport'),
     tcp_settings: ref('tcpSettings'),

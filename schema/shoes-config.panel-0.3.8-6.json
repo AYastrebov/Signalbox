@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/AYastrebov/signalbox/schema/shoes-config.panel-0.3.8-5.json",
+  "$id": "https://github.com/AYastrebov/signalbox/schema/shoes-config.panel-0.3.8-6.json",
   "title": "shoes config",
-  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes panel-0.3.8-5. Hints only; shoes check is authoritative.",
-  "x-shoes-version": "panel-0.3.8-5",
+  "description": "A shoes config file: a list of entries (listeners, groups, DNS, certificates, controller). Written against shoes panel-0.3.8-6. Hints only; shoes check is authoritative.",
+  "x-shoes-version": "panel-0.3.8-6",
   "type": "array",
   "items": {
     "$ref": "#/$defs/entry"
@@ -157,6 +157,55 @@
           ],
           "minimum": 0,
           "description": "Shared outbound UDP payload allowance in bytes, at least 65535."
+        }
+      }
+    },
+    "pathPermissions": {
+      "type": "object",
+      "description": "Owner, group and mode for the Unix socket at `path`, set before it listens. Changing them on a running listener needs a restart of shoes.",
+      "additionalProperties": false,
+      "properties": {
+        "user": {
+          "description": "The socket's owner: a name, or a numeric ID as an integer or a decimal string. Names are looked up when shoes checks the config; 4294967295 is reserved.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967294
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "group": {
+          "description": "The socket's group: a name, or a numeric ID as an integer or a decimal string. Names are looked up when shoes checks the config; 4294967295 is reserved.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967294
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "mode": {
+          "description": "Permission bits as a quoted octal string, \"600\" or \"0660\". shoes refuses a number such as 660.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^0?[0-7]{3}$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 777
+            }
+          ]
         }
       }
     },
@@ -6733,6 +6782,9 @@
         "path": {
           "type": "string",
           "description": "Unix socket path to listen on (transport tcp only)."
+        },
+        "path_permissions": {
+          "$ref": "#/$defs/pathPermissions"
         },
         "protocol": {
           "$ref": "#/$defs/serverProtocol"

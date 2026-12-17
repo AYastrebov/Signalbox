@@ -39,7 +39,7 @@ export const GLOBAL_LIMIT_FIELDS: LimitField[] = [
   limit(more('quic_dns_memory_bytes', { help: true }), 'bytes', 1 * MiB, 1 * GiB, 16 * MiB),
   // 8 MiB since shoes 0.3.7 (src/config/types/global.rs:76).
   limit(more('quic_socket_buffer', { help: true }), 'bytes', 64 * KiB, 16 * MiB, 8 * MiB),
-  // The fork's (src/config/types/global.rs at panel-0.3.8-5): the UDP sockets of WireGuard listeners and exits.
+  // The fork's (src/config/types/global.rs at panel-0.3.8-6): the UDP sockets of WireGuard listeners and exits.
   limit(more('wireguard_socket_buffer', { help: true }), 'bytes', 64 * KiB, 16 * MiB, 4 * MiB),
 ]
 

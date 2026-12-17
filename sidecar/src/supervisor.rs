@@ -950,7 +950,7 @@ mod tests {
         assert_eq!(parse_line("something else"), OutputEvent::Other);
     }
 
-    // As panel-0.3.8-5 writes them (logging.rs, certificates/acme.rs `failure`
+    // As panel-0.3.8-6 writes them (logging.rs, certificates/acme.rs `failure`
     // and certificates/runtime.rs `watch_files`).
     const ACME_FAILED: &str = "[2026-12-15T16:47:27.432 ERROR shoes::certificates::acme] Certificate source web ACME attempt failed (state_dir '/etc/shoes/acme'): CA rejected request: rateLimited (status Some(429)); retry in 3600 seconds; retaining last good certificate";
     const FILES_FAILED: &str = "[2026-12-15T16:47:27.432 ERROR shoes::certificates::runtime] Certificate source @files-0 update failed: certificate file '/c.pem' and private key file '/k.pem': invalid or mismatched certificate/private key; retrying and retaining last good pair (expired certificates are not served)";
