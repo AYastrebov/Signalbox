@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] — 2026-12-17
+
 ### Changed
 
 - The hub runs **shoes [panel-0.3.8-6](https://github.com/AYastrebov/shoes/releases/tag/panel-0.3.8-6)**, the fork rebased on upstream master as of 2026-12-16. From upstream: fewer UDP replies lost in bursts, WireGuard exits that keep their connections when shoes reloads by itself (a downloaded rule source changing; a change from the panel still restarts them), WireGuard TCP timeouts reported as such, and Unix socket listeners that keep their socket through a reload.
@@ -387,7 +389,8 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - GitHub Releases automation: pushing a signed `v*.*.*` tag creates a release with bundled `dist/` archives, SHA-256 checksums, cosign signatures, and changelog highlights.
 - Healthcheck endpoint in the Docker image.
 
-[unreleased]: https://github.com/AYastrebov/signalbox/compare/v0.4.4...HEAD
+[unreleased]: https://github.com/AYastrebov/signalbox/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/AYastrebov/signalbox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/AYastrebov/signalbox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/AYastrebov/signalbox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/AYastrebov/signalbox/compare/v0.4.1...v0.4.2
