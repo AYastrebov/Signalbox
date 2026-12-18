@@ -24,6 +24,10 @@ on:
       - ".github/workflows/sidecar.yml"
       - ".github/workflows/signalbox-image-reusable.yml"
 
+# A job that needs more asks for it.
+permissions:
+  contents: read
+
 jobs:
   rust:
     runs-on: ubuntu-latest

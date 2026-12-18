@@ -58,7 +58,7 @@ Username: admin
 Password: <20 characters>          (shown once)
 ```
 
-Open it, sign in, and choose **Listeners → Add listener**. The VLESS + Reality and AmneziaWG presets need no domain or certificate. Open the panel's port (TCP 8443) and each listener's port in your firewall.
+Open it, sign in, and choose **Listeners → Add listener**. The VLESS + Reality and AmneziaWG presets need no domain or certificate of your own. Open the panel's port (TCP 8443) and each listener's port in your firewall.
 
 The certificate is self-signed unless you bring your own, so the browser warns on the first visit. [Installing](docs/install.md) covers that, settings, upgrades, backups and moving to another server.
 

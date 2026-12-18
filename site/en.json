@@ -16,7 +16,7 @@
   "board.out": "Exits",
   "board.setting": "Setting the route",
   "board.clear": "Line clear",
-  "in.reality": "Reality needs no domain and no certificate, and the panel makes its keys. People get a vless:// link or a QR code.",
+  "in.reality": "Reality passes for a real site you choose, so you need no domain or certificate of your own. The panel makes its keys. People get a vless:// link or a QR code.",
   "in.phones": "AmneziaWG disguises WireGuard on networks that block it. Every device gets its own QR code or .conf file.",
   "in.hy2": "Hysteria2 runs on QUIC, so it wants a UDP port and a certificate: your own files, or one from Let’s Encrypt.",
   "in.cdn": "A WebSocket listener can sit behind a CDN. Everyone shares its port, and each person gets a secret path.",
