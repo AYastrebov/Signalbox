@@ -123,7 +123,7 @@ async fn on_the_socket_the_proxy_names_the_client() {
     // The client can put anything before the address the proxy adds.
     let bad = "X-Forwarded-For: 198.51.100.7, 203.0.113.9\r\nX-Forwarded-Proto: https\r\n";
     for _ in 0..5 {
-        let a = sign_in(&socket, "wrong", bad).await;
+        let a = sign_in(&socket, &PW[1..], bad).await;
         assert!(a.starts_with("HTTP/1.1 401"), "{a}");
     }
     let spoofed = "X-Forwarded-For: 8.8.8.8, 203.0.113.9\r\nX-Forwarded-Proto: https\r\n";
