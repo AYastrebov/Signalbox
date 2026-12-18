@@ -41,7 +41,7 @@ docs/          user documentation and the README's screenshots (images/, retaken
 
 ## Landing page
 
-`site/` has no framework and no dependencies: `index.html` is a template, `en.json` and `ru.json` its text, `board.js` the route board at the top, `build.mjs` writes `site/dist`. A text goes in as `{{key}}`, escaped; only one with a link or tag of its own takes `{{{key}}}`. It loads nothing from other hosts and sets no cookies, and says so in its footer. It states facts about protocols, install commands and the project's status, so a change to those in the README usually belongs here too. Pages needs a public repository: while it's private, `pages.yml` only builds.
+`site/` has no framework and no dependencies: `index.html` is a template, `en.json` and `ru.json` its text, `board.js` the route board at the top, `build.mjs` writes `site/dist`. A text goes in as `{{key}}`, escaped; only one with a link or tag of its own takes `{{{key}}}`. It loads nothing from other hosts and sets no cookies, and says so in its footer. It states facts about protocols, install commands and the project's status, so a change to those in the README usually belongs here too. A push to `master` that touches it publishes it; a pull request only builds it.
 
 ## Setup and build
 
@@ -99,7 +99,7 @@ Every roadmap feature has a numbered spec in [`specs/`](specs/) and ships throug
 4. **Open a PR** with `Closes #<issue>` in the body.
 5. **After merge,** move the item to "Shipped" in `ROADMAP.md`.
 
-Never commit to `master` directly.
+Never commit to `master` directly. GitHub enforces it: a change lands through a pull request, squashed (a rebase on GitHub drops the signatures `master` requires), once `lint-and-typecheck` and `build / build-and-push` pass. The other checks run only for the paths they cover, so they aren't required: look at them before merging. A pushed `v*` tag can't be moved or deleted, and Actions refuses an action that isn't pinned to a commit hash.
 
 ## Releases
 
@@ -109,7 +109,7 @@ Push a signed `vX.Y.Z` tag on `master`. The version must match `frontend/package
 - the musl `signalbox` tarballs, a baked `install.sh`, and the Compose files pinned to the release;
 - the hub's cosign-signed `signalbox` image.
 
-To re-run a release for an existing tag, run `gh workflow run release.yml -f tag=vX.Y.Z`. Image references must be lowercase (the owner login isn't).
+To re-run a release for an existing tag, run `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`. It has to run on the tag: the images' version tags and their cosign identity (`…@refs/tags/vX.Y.Z`) come from the ref. Image references must be lowercase (the owner login isn't).
 
 ## Security considerations
 

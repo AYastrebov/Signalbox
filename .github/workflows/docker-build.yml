@@ -7,6 +7,10 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# A job that needs more asks for it.
+permissions:
+  contents: read
+
 jobs:
   lint-and-typecheck:
     runs-on: ubuntu-latest

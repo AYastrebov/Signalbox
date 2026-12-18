@@ -1,7 +1,7 @@
 name: Pages
 
-# The landing page (site/). Needs Settings → Pages → Source: GitHub Actions, and, on a free
-# plan, a public repository: while it's private this only builds.
+# The landing page (site/). Needs Settings → Pages → Source: GitHub Actions. A pull request,
+# or a private copy of the repository, only builds it.
 on:
   push:
     branches: [master]

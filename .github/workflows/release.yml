@@ -12,6 +12,10 @@ on:
 env:
   TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
 
+# A job that needs more asks for it.
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
