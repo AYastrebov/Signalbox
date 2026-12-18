@@ -12,7 +12,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | Forms | Every server protocol of shoes but `sudoku_mask`, exits and chains, routing, DNS, certificates and global settings | [27](specs/27-protocol-forms.md), [28](specs/28-shoes-0.3.7.md) |
 | Sharing a listener | A standard link and a QR code per credential | [29](specs/29-share-links.md) |
 | API and MCP | API tokens, an OpenAPI document, and an MCP server for AI agents | [30](specs/30-panel-api.md), [34](specs/34-mcp-code-mode.md) |
-| AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. Not yet tried with the phone app ([#149](https://github.com/AYastrebov/signalbox/issues/149)) | [32](specs/32-amneziawg.md) |
+| AmneziaWG servers | Clients with QR codes and `.conf` files, traffic per client, import of existing servers. | [32](specs/32-amneziawg.md) |
 | Users | Access per person on any listener, with expiry, usage and quotas | [31](specs/31-users.md) |
 | Shorter flows | A start dialog with four recommended presets and a short form for each, which an existing listener opens in too, a review that says the change in words, and the link or QR code right after a new listener. Sharing a listener from the Users page, and one access button per person. Not yet checked with a screen reader | [35](specs/35-simpler-flows.md) |
 | Exits and Routing | One page for every way out, with its latency, traffic and switch, and one for where each listener's traffic goes, with its rules and their groups | [37](specs/37-exits-and-routing.md) |
