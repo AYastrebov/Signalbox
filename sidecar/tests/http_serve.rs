@@ -92,8 +92,7 @@ impl Serving {
 }
 
 /// One sign-in over the socket, with these extra headers: the whole answer.
-async fn sign_in(socket: &Path, password: &str, headers: &str) -> String {
-    let body = format!(r#"{{"username":"admin","password":"{password}"}}"#);
+async fn sign_in(socket: &Path, body: &str, headers: &str) -> String {
     let request = format!(
         "POST {LOGIN} HTTP/1.1\r\nHost: panel.example:8443\r\nOrigin: https://panel.example:8443\r\n\
          Connection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}\r\n{body}",
@@ -122,21 +121,22 @@ async fn on_the_socket_the_proxy_names_the_client() {
 
     // The client can put anything before the address the proxy adds.
     let bad = "X-Forwarded-For: 198.51.100.7, 203.0.113.9\r\nX-Forwarded-Proto: https\r\n";
+    let wrong = good_login().replace(PW, "wrong");
     for _ in 0..5 {
-        let a = sign_in(&socket, &PW[1..], bad).await;
+        let a = sign_in(&socket, &wrong, bad).await;
         assert!(a.starts_with("HTTP/1.1 401"), "{a}");
     }
     let spoofed = "X-Forwarded-For: 8.8.8.8, 203.0.113.9\r\nX-Forwarded-Proto: https\r\n";
-    let a = sign_in(&socket, PW, spoofed).await;
+    let a = sign_in(&socket, &good_login(), spoofed).await;
     assert!(a.starts_with("HTTP/1.1 429"), "{a}");
 
     // Nobody else is locked out.
     let good = "X-Forwarded-For: 203.0.113.10\r\nX-Forwarded-Proto: https\r\n";
-    let a = sign_in(&socket, PW, good).await;
+    let a = sign_in(&socket, &good_login(), good).await;
     assert!(a.starts_with("HTTP/1.1 204"), "{a}");
     assert!(a.contains("; Secure\r\n"), "{a}");
     let plain = "X-Forwarded-For: 203.0.113.10\r\nX-Forwarded-Proto: http\r\n";
-    let a = sign_in(&socket, PW, plain).await;
+    let a = sign_in(&socket, &good_login(), plain).await;
     assert!(a.starts_with("HTTP/1.1 204"), "{a}");
     assert!(!a.contains("Secure"), "{a}");
 
