@@ -192,25 +192,62 @@ const SHOTS = {
     await save(card, 'phones', { omitBackground: true })
     await card.close()
   },
-  /** For the repository's Settings > Social preview: 1280 x 640. Needs the dashboard shot. */
+  /**
+   * For the repository's Settings > Social preview and the landing page's og:image: 1280 x 640.
+   * The landing page's route board, in sizes that still read when a chat shows it 400 px wide.
+   */
   async social(save) {
-    const [shot, icon] = await Promise.all([readFile(join(OUT, 'dashboard-dark.png')), readFile(join(ROOT, 'frontend/public/favicon.svg'), 'utf8')])
+    const font = async (file) => (await readFile(join(ROOT, 'site/fonts', file))).toString('base64')
+    const [outfit, mono] = await Promise.all([font('outfit-latin-wght-normal.woff2'), font('ibm-plex-mono-latin-500-normal.woff2')])
+    const ways = { in: ['VLESS + Reality', 'AmneziaWG', 'Hysteria2', 'Trojan'], out: ['this server', 'another server', 'fastest exit'] }
+    const lit = { in: 0, out: 2 }
+    // The yard is 276 px high: rows of 60 with 12 between them, and the track from x = 0 to 520.
+    const [width, run, main, rail] = [520, 34, 138, 14]
+    const y = (side, i) => main + (i - (ways[side].length - 1) / 2) * 72
+    const from = (i) => `M0 ${y('in', i)}H${run}L${run + Math.abs(y('in', i) - main)} ${main}`
+    const to = (i) => `H${width - run - Math.abs(y('out', i) - main)}L${width - run} ${y('out', i)}H${width}`
+    const idle = [...ways.in.map((_, i) => `${from(i)}H${run + y('in', 3) - main}`), ...ways.out.map((_, i) => `M${width / 2} ${main}${to(i)}`)]
+    const plates = (side) => ways[side].map((name, i) => `<b class="${i === lit[side] ? 'lit' : ''}">${name}</b>`).join('')
     const card = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1 })
-    await card.goto(URL_) // for the panel's fonts
-    await card.evaluate(
-      ([shot, icon]) => {
-        document.body.innerHTML = `<style>
-          .card { position: fixed; inset: 0; background: #070908; color: #eef2ea; font-family: 'Outfit Variable', Outfit, sans-serif; overflow: hidden }
-          .card .text { position: absolute; left: 72px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; gap: 22px }
-          .card svg { width: 84px; height: 84px }
-          .card h1 { font-size: 68px; line-height: 1; margin: 0; font-weight: 600; letter-spacing: -0.02em }
-          .card p { font-size: 29px; line-height: 1.35; margin: 0; color: #a9b3a3 }
-          .card img { position: absolute; left: 590px; top: 84px; width: 980px; border-radius: 14px; border: 1px solid #2a3127 }
-        </style><div class="card"><div class="text">${icon}<h1>Signalbox</h1><p>Run a multi-protocol proxy server from your browser or your phone</p></div><img src="data:image/png;base64,${shot}"></div>`
-      },
-      [shot.toString('base64'), icon],
-    )
-    await settle(card)
+    await card.setContent(`<style>
+      @font-face { font-family: Outfit; src: url(data:font/woff2;base64,${outfit}); font-weight: 100 900 }
+      @font-face { font-family: Mono; src: url(data:font/woff2;base64,${mono}); font-weight: 500 }
+      * { box-sizing: border-box; margin: 0 }
+      body { position: relative; height: 640px; overflow: hidden; background: #0b0e0c; color: #e6eae3; font-family: Outfit }
+      h1 { position: absolute; left: 64px; top: 56px; font-size: 98px; line-height: .98; font-weight: 600; letter-spacing: -.035em }
+      .name { position: absolute; right: 64px; top: 64px; display: flex; align-items: center; gap: 12px; font-size: 36px; font-weight: 600; letter-spacing: -.02em }
+      .name svg { width: 52px; color: #b8f34a }
+      .yard { position: absolute; left: 64px; top: 308px; display: grid; grid-template-columns: 330px 520px 302px; height: 276px }
+      .ways { display: grid; align-content: center; grid-auto-rows: 60px; gap: 12px }
+      b { display: flex; align-items: center; padding: 0 20px; font: 500 29px/1 Mono; letter-spacing: -.02em; white-space: nowrap; color: #a3ada0; background: #161b17; border: 2px solid #29322a; border-radius: 8px }
+      b.lit { color: #b8f34a; border-color: #b8f34a }
+      .track { overflow: visible }
+      .track path { fill: none; stroke-width: ${rail}; stroke-linejoin: bevel }
+    </style>
+    <h1>A signal box for<br>your proxy server</h1>
+    <div class="name"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-linecap="round">
+      <path d="M4.5 22.5h19M14.5 22.5c4 0 4-5.5 9-5.5" stroke-width="1.4" opacity=".45"/>
+      <path d="M9 22.5V5.5" stroke-width="1.8"/><path d="M9 9l10.5-4.7" stroke-width="4"/>
+      <circle cx="9" cy="15.5" r="2.5" fill="currentColor" stroke="none"/></svg>signalbox</div>
+    <div class="yard"><div class="ways">${plates('in')}</div>
+      <svg class="track" width="${width}" height="276">
+        <g stroke="#2b352c">${idle.map((d) => `<path d="${d}"/>`).join('')}</g>
+        <path stroke="#0b0e0c" style="stroke-width:${rail + 4}" d="${from(lit.in)}${to(lit.out)}"/>
+        <path class="sections" stroke="#b8f34a" d="${from(lit.in)}${to(lit.out)}"/>
+        <g stroke="#b8f34a" stroke-linecap="round">
+          <path style="stroke-width:8" d="M${width / 2} ${main - 20}V${main - 128}"/>
+          <path style="stroke-width:20" d="M${width / 2} ${main - 112}l64 -30"/>
+        </g>
+      </svg>
+      <div class="ways">${plates('out')}</div></div>`)
+    // Whole track sections from end to end, as on the landing page.
+    await card.evaluate(() => {
+      for (const path of document.querySelectorAll('.track > g:first-child path, .sections')) {
+        const length = path.getTotalLength() + 7
+        path.setAttribute('stroke-dasharray', `${length / Math.round(length / 58) - 7} 7`)
+      }
+      return document.fonts.ready
+    })
     await save(card, 'social-preview')
     await card.close()
   },
