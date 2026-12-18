@@ -52,6 +52,10 @@ utoipa-axum = { version = "0.3.0", default-features = false }
 rquickjs = { version = "0.15.0", default-features = false, features = ["std"] }
 rmcp = { version = "3.9.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Hands shoes the capability for ports below 1024 (limits.rs).
+caps = "0.5.6"
+
 [dev-dependencies]
 tempfile = "3.27.0"
 tower = { version = "0.5", features = ["util"] }

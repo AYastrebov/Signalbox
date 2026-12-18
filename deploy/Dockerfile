@@ -66,15 +66,21 @@ FROM base
 COPY --from=agent /signalbox /usr/local/bin/signalbox
 COPY --from=shoes /shoes /usr/local/bin/shoes
 COPY --from=shoes /licenses /usr/share/licenses/shoes
-COPY deploy/docker-entrypoint-admin.sh /usr/local/bin/docker-entrypoint-admin.sh
-# shoes binds the listener ports (including <1024) as a non-root user.
+# shoes uses ports below 1024 as a non-root user: the hub may (=p, which lets
+# it start without the capability too) and passes that on (limits.rs). On
+# shoes' own file it would be lost under no-new-privileges.
 RUN apk add --no-cache libcap \
- && setcap cap_net_bind_service=+ep /usr/local/bin/shoes \
+ && setcap cap_net_bind_service=p /usr/local/bin/signalbox \
  && apk del libcap \
- && chmod 0755 /usr/local/bin/docker-entrypoint-admin.sh \
  && install -d -o 65532 -g 65532 -m 0700 /var/lib/signalbox \
- && install -d -o 65532 -g 65532 -m 0700 /etc/signalbox
+ && install -d -o 65532 -g 65532 -m 0700 /etc/signalbox \
+ && install -d -o 65532 -g 65532 -m 0755 /run/signalbox
 USER 65532:65532
 VOLUME ["/var/lib/signalbox", "/etc/signalbox"]
 EXPOSE 8443
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint-admin.sh"]
+# The hub's health, not shoes': a bad listener doesn't make it unhealthy.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s \
+  CMD ["signalbox", "healthcheck"]
+# The hub has to be the first process, or the capability is lost on the way.
+ENTRYPOINT ["signalbox"]
+CMD ["serve", "--init"]

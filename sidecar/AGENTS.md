@@ -17,7 +17,10 @@ The toolchain is pinned at Rust 1.99.1 (`rust-version`, edition 2024). CI builds
 
 ```
 src/
-├── main.rs          CLI (clap): init, serve, reset-password, version; global --data-dir
+├── main.rs          CLI (clap): init, serve (`--init` sets up first when there's no config: the image's command), healthcheck, reset-password, version; global --data-dir
+├── limits.rs        what shoes inherits (spec 33), arranged before any thread starts: the open files limit up to the hard one, and ports below 1024 through the ambient capabilities (so the hub must be a container's first process). Linux only
+├── listen.rs        `Listen`: an address or `unix:/path`, from `listen` in signalbox.toml or `SIGNALBOX_LISTEN`, which wins on every start and is never written to the file
+├── healthcheck.rs   `signalbox healthcheck`: asks the running hub for its config.json; over TLS it accepts only the certificate in `tls_cert`, so the secret path goes to nobody else
 ├── lib.rs           module list (the integration tests use the library)
 ├── config.rs        AdminConfig ↔ signalbox.toml
 ├── db.rs            SQLite: one connection behind a mutex, numbered migrations (migrations/*.sql, PRAGMA user_version); a database newer than `LATEST_VERSION` is refused before any write, and an existing one is snapshotted to `admin.db.pre-v<N>` (online backup API, 0600, newest three kept) before it's migrated
@@ -45,7 +48,8 @@ src/
 ├── acme_terms.rs    an ACME directory's terms URL for the Certificates form: the hub's one outbound HTTPS request (https only, no redirects, 64 KiB, 5 s, an https terms URL only, rustls + ring with webpki-roots)
 ├── error.rs         ApiError → JSON { message } responses
 └── http/
-    ├── mod.rs       AppState, router, serve (axum-server + rustls)
+    ├── mod.rs       AppState, router, serve (axum-server: rustls, plain, or a Unix socket, whose stale file it replaces)
+    ├── forwarded.rs  a reverse proxy on the Unix socket (spec 33): there, and never on a TCP port, the last `X-Forwarded-For` address is the client and `X-Forwarded-Proto: https` makes the cookie `Secure` (`OverHttps`)
     ├── auth.rs      login/logout/me/password and `GET auth/session` (200 with `username` or null: the panel's check, so a signed-out load logs no 401), session extractor (refuses any request with an `Authorization` header: 403), same-origin guard, login rate limiter
     ├── actor.rs     who's calling (spec 30): `Actor` (a session, or a token from exactly one `Authorization: Bearer` header, which then never falls back to the cookie), `Need`, and the extractors a handler takes to say what it needs: `Reads` (any token; `GET entries`, `GET config` and the revisions mask secrets when `!sees_secrets()`, through `service::reads`), `ReadsSecrets` (admin tokens: checks, Share, the generators) and `Writes` (admin tokens); `audit_name()` is the username or `token:<name>`; `TokenLimiter`: 20 failed tokens a minute per IP, 429 with `Retry-After`, loopback exempt
     ├── tokens.rs    /api/v1/tokens: list, create (201, the token once, `no-store`; 409 for a name in use, 422 for a bad one), revoke (204, 404); session only; audited `token_created` / `token_revoked` with the name, never the token

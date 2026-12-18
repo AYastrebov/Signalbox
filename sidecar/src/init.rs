@@ -2,7 +2,6 @@
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::net::SocketAddr;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -12,12 +11,13 @@ use sha2::{Digest, Sha256};
 use crate::accounts;
 use crate::config::AdminConfig;
 use crate::db::Db;
+use crate::listen::Listen;
 
 pub struct InitOptions {
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
     pub shoes_bin: PathBuf,
-    pub listen: SocketAddr,
+    pub listen: Listen,
     pub insecure_http: bool,
 }
 

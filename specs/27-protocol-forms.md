@@ -1,6 +1,6 @@
 # Spec 27 — Protocol forms
 
-**Status:** all five stages merged; M3 complete except the real-client check on the test VPS · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
+**Status:** all five stages merged; M3 complete · **Priority:** P1 · **Difficulty:** XL · **Depends on:** [26](26-apply-pipeline.md) (shipped in v0.3.0)
 
 Milestone 3 of [24-deep-integration.md](24-deep-integration.md) (§5, §12). What shoes accepts, field by field: [research/shoes-protocols.md](research/shoes-protocols.md) and [research/shoes-config-model.md](research/shoes-config-model.md). Everything here targets the pinned shoes (`deploy/shoes-pins.env`, 0.3.7 today, see [28-shoes-0.3.7.md](28-shoes-0.3.7.md)); fields newer than the pin stay out until the pin moves.
 
@@ -511,7 +511,7 @@ Follow-ups (minor or polish, recorded rather than fixed here):
 
 Ticked boxes are met by stages 1 to 5 and say how they are checked.
 
-- [ ] Stage 1's presets each produce a listener that `shoes check` accepts and real clients connect to on the test VPS: VLESS + Reality + Vision, Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022, AnyTLS. *`shoes check` half is met: `presets_pass_shoes_check` (`sidecar/tests/e2e_config.rs`, against the pinned shoes, with a throwaway certificate filled into the presets that come without one) runs all eight fixtures that `frontend/src/forms/__tests__/presets.spec.ts` writes. Real clients on the VPS haven't been tried: that half needs the owner on the test VPS, with real client apps, after merge, so this box stays open when stage 5 closes the rest of M3. On 2026-11-10 the owner connected a real client through the VLESS + Reality + Vision listener on the test VPS (TCP 2083; a hub built from master 48f39ec with shoes 0.3.7): shoes' log showed the client's connections rising from 0 to 350 with none refused, UDP over XUDP in use, and only the client's own unclean closes as errors. The link and QR were made by hand from the config, which spec 29 replaces; later that day the same client connected from the QR the panel's own Share dialog drew, with no value typed by hand. Still untried with a real client: Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022 and AnyTLS (from outside, the VPS answers on TCP 2083, 2087 and 2096; 20002 to 20004 are filtered before the host).*
+- [x] Stage 1's presets each produce a listener that `shoes check` accepts and real clients connect to on the test VPS: VLESS + Reality + Vision, Hysteria2, TUIC, Trojan + TLS, Shadowsocks 2022, AnyTLS. *`shoes check` half is met: `presets_pass_shoes_check` (`sidecar/tests/e2e_config.rs`, against the pinned shoes, with a throwaway certificate filled into the presets that come without one) runs all eight fixtures that `frontend/src/forms/__tests__/presets.spec.ts` writes. Real clients: on 2026-11-10 the owner connected a real client through the VLESS + Reality + Vision listener on the test VPS (TCP 2083; a hub built from master 48f39ec with shoes 0.3.7): shoes' log showed the client's connections rising from 0 to 350 with none refused, UDP over XUDP in use, and only the client's own unclean closes as errors. The link and QR were made by hand from the config, which spec 29 replaces; later that day the same client connected from the QR the panel's own Share dialog drew, with no value typed by hand. The other five, and Reality again, were tried on 2026-12-18 in a lab rather than on the VPS, where no TCP port is open for them: mihomo 1.19.35 downloaded 3 MB through a listener made from each preset's fixture, with only the hub's share link to go by ([spec 29](29-share-links.md#acceptance-criteria)).*
 - [x] A form save, an Adopt and an Edit as YAML each record one revision; restoring the revision before it brings back both the managed rows and the custom text. *`add_edit_disable_delete` and `adopt_then_to_yaml_records_two_revisions` (`sidecar/tests/entries.rs`), `restore_brings_back_managed` (`sidecar/tests/config_managed.rs`).*
 - [x] Adopting an entry keeps every other line of the custom text byte-identical, and the adopted entry's fields round-trip: Adopt then Edit as YAML yields an equivalent entry. *`adopt_keeps_neighbours_comments`, `adopt_then_to_yaml_round_trips` and `adopt_then_to_yaml_keeps_shoes_values` in `sidecar/src/panel_config/adopt.rs`.*
 - [x] An unknown field on an adopted entry survives a form save. *`keeps an unknown key untouched when another field changes` and `keeps unknown keys on a target and on the protocol inside it` (`EntryForm.spec.ts`).*
@@ -566,11 +566,11 @@ Ticked boxes are met by stages 1 to 5 and say how they are checked.
 3. Panel: ShadowTLS targets and handshake, WebSocket targets, XHTTP's inner protocol, the WireGuard peers editor and public key.
 4. Panel: the routing and DNS choices; the field rules for the new kinds.
 5. Panel: TUN on the Listeners page (Add dialog, TUN form, Adopt), the mock hub, the layer labels.
-6. Design pass at 375 px in both languages for the new forms (done). The VPS check with real clients is open, as for stage 1.
+6. Design pass at 375 px in both languages for the new forms (done). No real client has tried stage 2's protocols.
 
 ## Implementation steps (stage 1)
 
-Steps 1–5 and the design pass are done. The check with real clients on the test VPS is open and happens after merge.
+Steps 1–5 and the design pass are done. The check with real clients is in the acceptance criteria above.
 
 1. Sidecar: migration `0003`, managed rows in the store, deterministic rendering, revisions with `managed_json` and restore, the name check.
 2. Sidecar: the entries routes on the existing pipeline, Adopt and Edit as YAML on the custom text with saphyr spans, the generators, the feature flags.

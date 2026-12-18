@@ -7,7 +7,7 @@ What Signalbox does today, what comes next, and what it needs from [shoes](https
 | Area | What it does | Design |
 |---|---|---|
 | Monitoring | Dashboard with traffic and the route flow, connections, logs | – |
-| The hub | `signalbox` supervises shoes, serves the panel with sign-in and keeps the controller's secret. Docker Compose or `install.sh` | [24](specs/24-deep-integration.md), [25](specs/25-sidecar-foundation.md) |
+| The hub | `signalbox` supervises shoes, serves the panel with sign-in and keeps the controller's secret. Docker Compose, with Caddy for a trusted certificate if you want one, or `install.sh` | [24](specs/24-deep-integration.md), [25](specs/25-sidecar-foundation.md), [33](specs/33-docker-compose.md) |
 | Safe changes | Every change is checked by shoes, reviewed as a diff, applied, confirmed and rolled back if it fails. History with restore, and a YAML editor | [26](specs/26-apply-pipeline.md) |
 | Forms | Every server protocol of shoes but `sudoku_mask`, exits and chains, routing, DNS, certificates and global settings | [27](specs/27-protocol-forms.md), [28](specs/28-shoes-0.3.7.md) |
 | Sharing a listener | A standard link and a QR code per credential | [29](specs/29-share-links.md) |
@@ -27,10 +27,6 @@ One link per user that keeps itself up to date: a subscription the client app re
 ### Fleet · spec to write
 
 One hub for several servers: agents that enroll with it, a server switcher and an overview, listeners placed on groups of hosts, and usage collected from all of them. The design so far is in [24](specs/24-deep-integration.md).
-
-### Docker Compose · [33](specs/33-docker-compose.md)
-
-Stage 1, the Compose files, is in the repository since 0.4.3, which was published without them and without images. The next release built by `release.yml` publishes both. Left: a hub that suits a container better, with a health status, and Caddy as an option, for a real certificate.
 
 ## Later
 

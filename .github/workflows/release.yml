@@ -299,5 +299,7 @@ jobs:
             release/install.sh
             release/compose.yaml
             release/compose.bridge.yaml
+            release/compose.caddy.yaml
+            release/Caddyfile
             release/env.example
             release/SHA256SUMS

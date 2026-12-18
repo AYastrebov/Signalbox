@@ -40,7 +40,7 @@ The page lists every listener shoes runs. One that isn't the panel's own says wh
 
 Two things a preset can't do for you:
 
-- Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate. Fill in the flagged field.
+- Hysteria2, TUIC, Trojan and AnyTLS need a TLS certificate. Fill in the flagged field. For TUIC get one from a public authority: Clash clients (mihomo) ignore the mark in a TUIC link that the certificate is self-signed, and refuse to connect.
 - The Reality preset borrows `www.google.com` as its target. Choose a site of your own.
 
 The dialog asks where the listener's traffic goes only when there's a rule group or an exit to send it through.

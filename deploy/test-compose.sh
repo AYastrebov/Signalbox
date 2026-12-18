@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Nothing from the caller's shell or a local deploy/.env.
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME SIGNALBOX_IMAGE SIGNALBOX_VERSION
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME SIGNALBOX_IMAGE SIGNALBOX_VERSION SIGNALBOX_LISTEN PANEL_DOMAIN PANEL_PORT
 config() { # config <file>...
   local args=() f
   for f in "$@"; do args+=(-f "$f"); done
@@ -19,6 +19,7 @@ config() { # config <file>...
 
 base=$(config "$DEPLOY/compose.yaml") || fail "compose.yaml"
 grep -q 'network_mode: host' <<<"$base" || fail "compose.yaml: not on the host network"
+grep -q 'no-new-privileges:true' <<<"$base" || fail "compose.yaml: new privileges are allowed"
 
 bridge=$(config "$DEPLOY/compose.yaml" "$DEPLOY/compose.bridge.yaml") || fail "compose.bridge.yaml"
 ! grep -q network_mode <<<"$bridge" || fail "compose.bridge.yaml: still has a network_mode"
@@ -27,6 +28,12 @@ grep -q 'host_ip: 127.0.0.1' <<<"$bridge" || fail "compose.bridge.yaml: the pane
 build=$(config "$DEPLOY/compose.yaml" "$DEPLOY/compose.build.yaml") || fail "compose.build.yaml"
 grep -q 'image: signalbox:dev' <<<"$build" || fail "compose.build.yaml: wrong image"
 config "$DEPLOY/compose.yaml" "$DEPLOY/compose.bridge.yaml" "$DEPLOY/compose.build.yaml" >/dev/null || fail "bridge + build"
+
+caddy=$(PANEL_DOMAIN=panel.test config "$DEPLOY/compose.yaml" "$DEPLOY/compose.caddy.yaml") || fail "compose.caddy.yaml"
+grep -q 'SIGNALBOX_LISTEN: unix:/run/signalbox/hub.sock' <<<"$caddy" || fail "compose.caddy.yaml: the hub isn't on the socket"
+grep -q 'PANEL_PORT: "8443"' <<<"$caddy" || fail "compose.caddy.yaml: the panel isn't on 8443"
+! config "$DEPLOY/compose.yaml" "$DEPLOY/compose.caddy.yaml" >/dev/null 2>&1 || fail "compose.caddy.yaml: no PANEL_DOMAIN, and no complaint"
+PANEL_DOMAIN=panel.test config "$DEPLOY/compose.yaml" "$DEPLOY/compose.caddy.yaml" "$DEPLOY/compose.build.yaml" >/dev/null || fail "caddy + build"
 
 # env.example is valid with everything in it uncommented (settings start a
 # line with "#NAME="; prose has a space after the #).
@@ -42,5 +49,7 @@ got=$(SIGNALBOX_VERSION=1.2.3 image)
 got=$(SIGNALBOX_IMAGE=mirror/x:1 image)
 [ "$got" = mirror/x:1 ] || fail "SIGNALBOX_IMAGE gave $got"
 config "$TMP/out/compose.yaml" "$TMP/out/compose.bridge.yaml" >/dev/null || fail "a release's files"
+PANEL_DOMAIN=panel.test config "$TMP/out/compose.yaml" "$TMP/out/compose.caddy.yaml" >/dev/null || fail "a release's files with Caddy"
+[ -f "$TMP/out/Caddyfile" ] || fail "a release has no Caddyfile"
 
 echo "PASS: Compose files"

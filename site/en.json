@@ -72,7 +72,7 @@
   "install.copied": "Copied",
   "install.after": "On first start, Signalbox prints the panel’s address and password. Sign in and add a listener: a preset such as VLESS + Reality comes filled in, keys included, so you apply it and copy the link or QR code. To give other people access of their own, share the listener on the Users page.",
   "status.title": "Where it stands",
-  "status.body": "Signalbox hasn’t reached 1.0 and has one maintainer. Every release is tested against the real shoes, but things still change between releases, so read the changelog before you upgrade. VLESS + Reality is the only protocol tried from a phone app so far. AmneziaWG, Hysteria2, and VLESS over WebSocket and XHTTP have carried traffic on a live server with desktop clients: amneziawg-go, Xray and shoes itself. Next come subscriptions, one link per person that keeps itself up to date, and then one hub for several servers.",
+  "status.body": "Signalbox hasn’t reached 1.0 and has one maintainer. Every release is tested against the real shoes, but things still change between releases, so read the changelog before you upgrade. VLESS + Reality is the only protocol tried from a phone app so far. AmneziaWG, Hysteria2, and VLESS over WebSocket and XHTTP have carried traffic on a live server with desktop clients: amneziawg-go, Xray and shoes itself. TUIC, Trojan, AnyTLS and Shadowsocks 2022 have done it in a lab, with mihomo. Next come subscriptions, one link per person that keeps itself up to date, and then one hub for several servers.",
   "foot.label": "Project",
   "foot.changelog": "Changelog",
   "foot.roadmap": "Roadmap",

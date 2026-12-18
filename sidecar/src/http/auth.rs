@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::AppState;
+use super::forwarded::OverHttps;
 use super::openapi::ErrorBody;
 use crate::accounts;
 use crate::error::ApiError;
@@ -115,12 +116,12 @@ impl FromRequestParts<AppState> for Session {
     }
 }
 
-fn cookie(state: &AppState, value: &str, max_age: u64) -> HeaderValue {
+fn cookie(state: &AppState, https: OverHttps, value: &str, max_age: u64) -> HeaderValue {
     let mut c = format!(
         "{COOKIE_NAME}={value}; HttpOnly; SameSite=Strict; Path=/{}/; Max-Age={max_age}",
         state.config.panel_path
     );
-    if state.config.uses_tls() {
+    if https.0 {
         c.push_str("; Secure");
     }
     HeaderValue::from_str(&c).expect("cookie is ascii")
@@ -157,6 +158,7 @@ struct LoginBody {
 async fn login(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    https: OverHttps,
     body: Result<Json<LoginBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let body = json_body(body)?;
@@ -187,7 +189,7 @@ async fn login(
         StatusCode::NO_CONTENT,
         [(
             header::SET_COOKIE,
-            cookie(&state, &token, accounts::SESSION_TTL_SECS as u64),
+            cookie(&state, https, &token, accounts::SESSION_TTL_SECS as u64),
         )],
     )
         .into_response())
@@ -202,13 +204,17 @@ async fn login(
     ),
     security(())
 )]
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn logout(
+    State(state): State<AppState>,
+    https: OverHttps,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     if let Some(token) = token_from_headers(&headers) {
         accounts::delete_session(&state.db, &token).await?;
     }
     Ok((
         StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, cookie(&state, "", 0))],
+        [(header::SET_COOKIE, cookie(&state, https, "", 0))],
     )
         .into_response())
 }

@@ -1,13 +1,15 @@
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
 use signalbox::http::{self, AppState, Assets};
+use signalbox::listen::{LISTEN_ENV, Listen};
 use signalbox::supervisor::Supervisor;
 use signalbox::usage::Meter;
-use signalbox::{accounts, config, db, init};
+use signalbox::{accounts, config, db, healthcheck, init, limits};
+
+const DEFAULT_LISTEN: &str = "0.0.0.0:8443";
 
 #[derive(Parser)]
 #[command(name = "signalbox", about = "Admin agent for the shoes proxy panel")]
@@ -23,8 +25,11 @@ struct Cli {
 enum Command {
     /// First-time setup: write config, create the admin account.
     Init(InitArgs),
-    /// Run the panel server and supervise shoes.
-    Serve,
+    /// Run the panel server and supervise shoes. SIGNALBOX_LISTEN, when set,
+    /// is used instead of the config's `listen`.
+    Serve(ServeArgs),
+    /// Ask the running hub whether it answers: exit code 0 or 1.
+    Healthcheck,
     /// Generate a new admin password.
     ResetPassword,
     /// Print the version.
@@ -34,14 +39,32 @@ enum Command {
     Sandbox,
 }
 
+/// What a first start needs to know, for `init` and `serve --init`.
 #[derive(Args)]
-struct InitArgs {
+struct FirstStart {
     #[arg(long, default_value = "/etc/signalbox")]
     config_dir: PathBuf,
     #[arg(long, default_value = "/usr/local/bin/shoes")]
     shoes_bin: PathBuf,
-    #[arg(long, default_value = "0.0.0.0:8443")]
-    listen: SocketAddr,
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    /// Set up first, if that hasn't been done, as `init` does. The two
+    /// options below are only for that.
+    #[arg(long)]
+    init: bool,
+    #[command(flatten)]
+    first: FirstStart,
+}
+
+#[derive(Args)]
+struct InitArgs {
+    #[command(flatten)]
+    first: FirstStart,
+    /// An address, or unix:/path for a reverse proxy on this machine.
+    #[arg(long, default_value = DEFAULT_LISTEN)]
+    listen: Listen,
     /// Serve plain HTTP even on a non-loopback address.
     #[arg(long)]
     insecure_http: bool,
@@ -67,19 +90,34 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Init(args) => {
             let outcome = runtime()?.block_on(init::run_init(init::InitOptions {
                 data_dir: cli.data_dir,
-                config_dir: args.config_dir,
-                shoes_bin: args.shoes_bin,
+                config_dir: args.first.config_dir,
+                shoes_bin: args.first.shoes_bin,
                 listen: args.listen,
                 insecure_http: args.insecure_http,
             }))?;
-            print_init_outcome(&outcome);
+            print_init_outcome(&outcome, None);
         }
         Command::ResetPassword => {
             let password = runtime()?.block_on(reset_password(&cli.data_dir))?;
             println!("New password for admin: {password}");
         }
-        Command::Serve => {
-            runtime()?.block_on(serve(&cli.data_dir))?;
+        Command::Serve(args) => {
+            limits::raise_open_files();
+            limits::pass_on_low_ports();
+            let listen = Listen::from_env()?;
+            runtime()?.block_on(async {
+                if args.init && !config::AdminConfig::path_in(&cli.data_dir).exists() {
+                    set_up(&cli.data_dir, args.first, listen.as_ref()).await?;
+                }
+                serve(&cli.data_dir, listen).await
+            })?;
+        }
+        Command::Healthcheck => {
+            let mut config = load(&cli.data_dir)?;
+            if let Some(listen) = Listen::from_env()? {
+                config.listen = listen;
+            }
+            runtime()?.block_on(healthcheck::run(&config))?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -94,14 +132,43 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 /// How long the last reading of users' traffic may take.
 const LAST_READING: std::time::Duration = std::time::Duration::from_secs(2);
 
-async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
+/// The config of a hub that was set up.
+fn load(data_dir: &std::path::Path) -> anyhow::Result<config::AdminConfig> {
     let config_path = config::AdminConfig::path_in(data_dir);
     anyhow::ensure!(
         config_path.exists(),
         "not initialized ({} not found); run `signalbox init` first",
         config_path.display()
     );
-    let mut config = config::AdminConfig::load(&config_path)?;
+    config::AdminConfig::load(&config_path)
+}
+
+/// The first start of `serve --init`. The config keeps the default address
+/// whatever SIGNALBOX_LISTEN says, so the panel still has one (and its
+/// certificate) once the variable goes.
+async fn set_up(
+    data_dir: &std::path::Path,
+    first: FirstStart,
+    listen: Option<&Listen>,
+) -> anyhow::Result<()> {
+    let outcome = init::run_init(init::InitOptions {
+        data_dir: data_dir.into(),
+        config_dir: first.config_dir,
+        shoes_bin: first.shoes_bin,
+        listen: DEFAULT_LISTEN.parse()?,
+        insecure_http: false,
+    })
+    .await?;
+    print_init_outcome(&outcome, listen);
+    Ok(())
+}
+
+async fn serve(data_dir: &std::path::Path, listen: Option<Listen>) -> anyhow::Result<()> {
+    let mut config = load(data_dir)?;
+    if let Some(listen) = listen {
+        println!("signalbox: listening on {listen}, as {LISTEN_ENV} says");
+        config.listen = listen;
+    }
     // Absolute, resolved dirs: shoes gets them as arguments, and the panel
     // shows them (`/status`) as the base of relative paths.
     for dir in [&mut config.config_dir, &mut config.data_dir] {
@@ -219,12 +286,7 @@ async fn serve(data_dir: &std::path::Path) -> anyhow::Result<()> {
 }
 
 async fn reset_password(data_dir: &std::path::Path) -> anyhow::Result<String> {
-    let config_path = config::AdminConfig::path_in(data_dir);
-    anyhow::ensure!(
-        config_path.exists(),
-        "not initialized ({} not found); run `signalbox init` first",
-        config_path.display()
-    );
+    load(data_dir)?;
     let db = db::Db::open(&data_dir.join("admin.db"))?;
     let account_id = db
         .call(|conn| {
@@ -242,26 +304,33 @@ async fn reset_password(data_dir: &std::path::Path) -> anyhow::Result<String> {
     Ok(password)
 }
 
-fn print_init_outcome(outcome: &init::InitOutcome) {
-    let cfg = &outcome.config;
-    let host = if cfg.listen.ip().is_unspecified() {
-        init::hostname().unwrap_or_else(|| "localhost".to_string())
-    } else {
-        match cfg.listen.ip() {
-            std::net::IpAddr::V6(ip) => format!("[{ip}]"),
-            ip => ip.to_string(),
-        }
-    };
-    let scheme = if cfg.uses_tls() { "https" } else { "http" };
+/// Tells the operator how to sign in. `listen` is what SIGNALBOX_LISTEN makes
+/// of the address, when it's set.
+fn print_init_outcome(outcome: &init::InitOutcome, listen: Option<&Listen>) {
+    let mut cfg = outcome.config.clone();
+    if let Some(listen) = listen {
+        cfg.listen = listen.clone();
+    }
     println!("signalbox initialized.");
-    println!(
-        "Panel:    {scheme}://{host}:{}{}",
-        cfg.listen.port(),
-        outcome.panel_url_path
-    );
+    println!("Panel:    {}{}", origin(&cfg), outcome.panel_url_path);
     println!("Username: admin");
     println!("Password: {}          (shown once)", outcome.admin_password);
-    if let Some(fp) = &outcome.tls_fingerprint {
+    if let Some(fp) = outcome.tls_fingerprint.as_ref().filter(|_| cfg.uses_tls()) {
         println!("TLS SHA-256 fingerprint: {fp}");
     }
+}
+
+/// `scheme://host[:port]` of the panel, as far as the hub can tell.
+fn origin(cfg: &config::AdminConfig) -> String {
+    let addr = match &cfg.listen {
+        Listen::Tcp(addr) => addr,
+        Listen::Unix(_) => return "https://<your proxy's address>".into(),
+    };
+    let host = match addr.ip() {
+        ip if ip.is_unspecified() => init::hostname().unwrap_or_else(|| "localhost".to_string()),
+        std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+        ip => ip.to_string(),
+    };
+    let scheme = if cfg.uses_tls() { "https" } else { "http" };
+    format!("{scheme}://{host}:{}", addr.port())
 }

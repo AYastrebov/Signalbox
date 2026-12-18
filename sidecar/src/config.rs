@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
+use crate::listen::Listen;
+
 /// Persistent agent settings, stored as `signalbox.toml` in the data dir.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdminConfig {
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
     pub shoes_bin: PathBuf,
-    pub listen: SocketAddr,
+    pub listen: Listen,
     pub insecure_http: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<PathBuf>,
@@ -84,9 +86,13 @@ impl AdminConfig {
         result.with_context(|| format!("writing {}", path.display()))
     }
 
-    /// TLS is used unless the listen IP is loopback or plain HTTP was requested.
+    /// TLS is used unless the listen IP is loopback, plain HTTP was requested
+    /// or a proxy on this machine comes in by a socket.
     pub fn uses_tls(&self) -> bool {
-        !(self.insecure_http || self.listen.ip().is_loopback())
+        match &self.listen {
+            Listen::Tcp(addr) => !(self.insecure_http || addr.ip().is_loopback()),
+            Listen::Unix(_) => false,
+        }
     }
 }
 
@@ -178,6 +184,7 @@ mod tests {
         assert!(!c("0.0.0.0:8443", true).uses_tls());
         assert!(!c("[::1]:8443", false).uses_tls());
         assert!(c("[::]:8443", false).uses_tls());
+        assert!(!c("unix:/run/hub.sock", false).uses_tls());
     }
 
     /// The old file is replaced, never truncated in place: a reader holding
