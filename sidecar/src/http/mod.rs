@@ -7,6 +7,7 @@ mod certificates;
 mod clients;
 mod config;
 mod entries;
+mod forwarded;
 mod generate;
 mod logs;
 mod mcp;
@@ -19,6 +20,9 @@ mod ui;
 mod users;
 
 use std::net::SocketAddr;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::UnixListener;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +41,7 @@ use utoipa_axum::routes;
 use crate::config::AdminConfig;
 use crate::db::Db;
 use crate::error::ApiError;
+use crate::listen::Listen;
 use crate::panel_config::pipeline::Pipeline;
 use crate::supervisor::Supervisor;
 use crate::usage::Uncounted;
@@ -203,6 +208,39 @@ pub fn shutdown_signals() -> anyhow::Result<impl Future<Output = ()> + Send + 's
     })
 }
 
+/// How long open connections get once the hub is told to stop.
+const DRAIN: Duration = Duration::from_secs(10);
+
+/// A handle that stops its server once `shutdown` resolves.
+fn stopped_by<A: axum_server::Address>(
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> axum_server::Handle<A>
+where
+    axum_server::Handle<A>: Clone + Send + 'static,
+{
+    let handle = axum_server::Handle::new();
+    let h = handle.clone();
+    tokio::spawn(async move {
+        shutdown.await;
+        h.graceful_shutdown(Some(DRAIN));
+    });
+    handle
+}
+
+/// Takes the socket at `path`, in place of one a killed hub left there. Any
+/// local program may open it, so its folder decides who can.
+fn bind_socket(path: &Path) -> anyhow::Result<UnixListener> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_socket() => std::fs::remove_file(path)?,
+        Ok(_) => anyhow::bail!("a file that isn't a socket is in the way"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let listener = UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
+    Ok(listener)
+}
+
 /// Serve until `shutdown` resolves (see [`shutdown_signals`]), then stop
 /// accepting and drain.
 pub async fn serve(
@@ -211,19 +249,33 @@ pub async fn serve(
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     let config = state.config.clone();
-    let app = router(state, assets).into_make_service_with_connect_info::<SocketAddr>();
+    let app = router(state, assets);
     tokio::task::spawn_blocking(crate::accounts::warm_dummy_hash);
+    let serving = || format!("serving on {}", config.listen);
 
-    let handle = axum_server::Handle::new();
-    let h = handle.clone();
-    tokio::spawn(async move {
-        shutdown.await;
-        h.graceful_shutdown(Some(Duration::from_secs(10)));
-    });
-
+    let addr = match &config.listen {
+        Listen::Tcp(addr) => *addr,
+        Listen::Unix(path) => {
+            let app = app.layer(middleware::from_fn(forwarded::believe_the_proxy));
+            let listener = bind_socket(path).with_context(serving)?;
+            let result = axum_server::from_unix(listener)
+                .with_context(serving)?
+                .handle(stopped_by(shutdown))
+                .serve(app.into_make_service())
+                .await;
+            let _ = std::fs::remove_file(path);
+            return result.with_context(serving);
+        }
+    };
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
+    let handle = stopped_by(shutdown);
     if config.uses_tls() {
-        let cert = config.tls_cert.clone().context("tls_cert is not set")?;
-        let key = config.tls_key.clone().context("tls_key is not set")?;
+        let missing = |what| format!("{what} is not set, and {} needs HTTPS", config.listen);
+        let cert = config
+            .tls_cert
+            .clone()
+            .with_context(|| missing("tls_cert"))?;
+        let key = config.tls_key.clone().with_context(|| missing("tls_key"))?;
         let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
             .await
             .with_context(|| {
@@ -233,15 +285,12 @@ pub async fn serve(
                     key.display()
                 )
             })?;
-        axum_server::bind_rustls(config.listen, tls)
+        axum_server::bind_rustls(addr, tls)
             .handle(handle)
             .serve(app)
             .await
     } else {
-        axum_server::bind(config.listen)
-            .handle(handle)
-            .serve(app)
-            .await
+        axum_server::bind(addr).handle(handle).serve(app).await
     }
-    .with_context(|| format!("serving on {}", config.listen))
+    .with_context(serving)
 }

@@ -10,6 +10,7 @@ services:
     stop_grace_period: 30s
     # Passed on only when set, in .env or the shell.
     environment:
+      - SIGNALBOX_LISTEN
       - RUST_LOG
     # Host folders work too, if uid and gid 65532 own them (see docs/install.md).
     volumes:
@@ -17,7 +18,8 @@ services:
       - signalbox-config:/etc/signalbox
     # The image runs as uid 65532. Only the volumes and /tmp (SQLite's
     # temporary files) are writable, and the one capability lets shoes use
-    # ports below 1024. no-new-privileges would take it away again.
+    # ports below 1024. Don't add `init: true`: the hub has to be the first
+    # process to pass that on.
     read_only: true
     tmpfs:
       - /tmp
@@ -25,6 +27,8 @@ services:
       - ALL
     cap_add:
       - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     # Docker 29 allows 1024 open files unless told otherwise, and each proxied
     # connection takes two.
     ulimits:

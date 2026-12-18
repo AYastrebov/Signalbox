@@ -1,0 +1,14 @@
+# The panel behind Caddy (compose.caddy.yaml). Port 443 stays free for shoes'
+# listeners, so the certificate comes by port 80.
+{
+	admin off
+}
+
+https://{$PANEL_DOMAIN}:{$PANEL_PORT} {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	reverse_proxy unix//run/signalbox/hub.sock
+}

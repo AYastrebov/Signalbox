@@ -27,6 +27,12 @@ updates:
 
   # Base images. Their digests are always kept current; Rust's and Node's
   # versions are also set elsewhere (Cargo.toml, CI), so they move by hand.
+  # Caddy, in deploy/compose.caddy.yaml.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+
   - package-ecosystem: docker
     directories: [/, /deploy]
     schedule:

@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A trusted certificate for the panel with Docker Compose.** `compose.caddy.yaml` and its `Caddyfile`, now in every release, put Caddy in front with a certificate from Let's Encrypt. It comes through port 80, so 443 stays free for your listeners. [How](docs/install.md#docker-compose).
+- **The hub can stand behind a reverse proxy.** `SIGNALBOX_LISTEN=unix:/run/signalbox/hub.sock` (or `listen` in `signalbox.toml`) makes it listen on a Unix socket, and there it takes the client's address and HTTPS from the proxy: the sign-in limit and the audit log see the real client, and the cookie stays `Secure`. On a TCP port it ignores those headers, as before. [How](docs/install.md#behind-a-reverse-proxy).
+- **`SIGNALBOX_LISTEN` moves the panel to another address or port** without editing a file in the volume.
+- **Docker says whether the panel answers.** The image has a health check, `signalbox healthcheck`, which works on a systemd install too.
+
 - **Share links for XHTTP listeners.** VLESS and Trojan over XHTTP get a link in Xray's form (`type=xhttp` with the path, host and mode), in TLS, Reality, on HTTP/3 or in the clear. When the listener requires headers or padding and POST sizes of its clients, the link carries them in `extra`. An XHTTP listener can be shared with users now too: each gets a copy on a port of their own.
 
 - **An agent sees why shoes stopped, and which certificates need you.** MCP's `get_status` now has what the panel's status line shows: the last time shoes stopped by itself (when, its exit code or signal, how many times in the last day, and what it said), the certificates that expired or will soon with the one to look at first, and what the hub can do. Its summary says so too.
 
+### Changed
+
+- **The container runs with `no-new-privileges`,** and shoes can still use ports below 1024: the hub passes it that one right instead of a mark on shoes' own file, which the flag disables. Take the new `compose.yaml` together with the new image. With 0.4.5's image it would leave shoes without those ports, and 0.4.5's `compose.yaml` works with both.
+- The image starts `signalbox serve --init` (`init` on the first start, when there's no config yet) in place of a shell script.
+
 ### Fixed
 
+- **shoes is no longer held to 1,024 open files,** about 500 connections, on a systemd install: the hub raises its limit as far as it may, and shoes inherits it.
 - **A read-only MCP token no longer gets shoes' own words.** shoes can quote a value mistyped into a file by hand, which the hub doesn't know to hide. Over HTTP a read-only token already got none of it; over MCP, `get_logs` now needs an admin token, and `get_status` leaves out shoes' last error and messages for a read-only one.
 - **Moving an expired user's expiry later through MCP lets them in again**, as the panel does. Before, `update_user` stored the new date and they stayed off unless the agent also sent `enabled: true`.
 - **`crypto.getRandomValues` in an agent's code throws for more than 64 KiB, or an array that isn't of integers,** as a browser does. Before, it filled the first 64 KiB of a larger array and left the rest as zeros.

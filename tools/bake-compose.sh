@@ -1,6 +1,7 @@
 #!/bin/sh
 # Write the Compose files a release ships: compose.yaml pinned to the release
-# (SIGNALBOX_VERSION still overrides it), compose.bridge.yaml and env.example.
+# (SIGNALBOX_VERSION still overrides it), the overlays, the Caddyfile and
+# env.example.
 #
 #   tools/bake-compose.sh <version> <outdir>
 set -eu
@@ -16,4 +17,4 @@ grep -qF "{SIGNALBOX_VERSION:-${version}}" "$outdir/compose.yaml" || {
   echo "deploy/compose.yaml has no {SIGNALBOX_VERSION:-latest} to pin" >&2
   exit 1
 }
-cp "$deploy/compose.bridge.yaml" "$deploy/env.example" "$outdir/"
+cp "$deploy/compose.bridge.yaml" "$deploy/compose.caddy.yaml" "$deploy/Caddyfile" "$deploy/env.example" "$outdir/"
