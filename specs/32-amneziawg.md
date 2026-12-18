@@ -1,6 +1,6 @@
 # Spec 32 — AmneziaWG servers
 
-**Status:** all four stages built, released in 0.4.3 (tracking issue #149); a phone app is left to try · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 (panel-0.3.8-2 for stage 3) · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
+**Status:** all four stages built, released in 0.4.3 (issue #149); tried with the Android apps on an emulated phone · **Priority:** P1 · **Difficulty:** XL (panel, hub and the shoes fork) · **Depends on:** [27](27-protocol-forms.md), [29](29-share-links.md), [30](30-panel-api.md) (all merged), the shoes pin panel-0.3.8-1 (panel-0.3.8-2 for stage 3) · **Milestone:** 8 of [ROADMAP](../ROADMAP.md), ahead of milestone 4 ([31](31-users.md))
 
 Facts about shoes are from the fork at tag `panel-0.3.8-1` (`docs/src/content/docs/protocols/wireguard.md`, `src/wireguard/mod.rs`, `src/process.rs`). Facts about AmneziaWG parameters are from the owner's docker-amneziawg (`.agents/skills/amneziawg-config/references/`, `.agents/skills/deploy-amneziawg/scripts/gen-awg-params.sh`).
 
@@ -104,7 +104,17 @@ With shoes' defaults, 194 of the 450 were refused: 256 is a hard limit. So the p
 - **A listener in the YAML editor** shows its clients and their configs, and renames them. Adopt it to add or remove one.
 - On a WireGuard row, **Clients** takes Share's place.
 
-Checked 2026-12-07 in a Linux VM with shoes panel-0.3.8-1, the hub and amneziawg-go v3.1.20261116 as the client, given the hub's configs as they came (2.0, 3.1 and plain WireGuard; a 2.0 config also through amneziawg-tools v1.0.20260618-2, from before 3.x): two clients connected at once and Connections showed each one's tunnel address; a removed client was cut off; restoring brought back its name and the same config, which connected again. The clients' private keys were in the hub's table of them and in no log, audit row, revision or read token's answer. Not yet checked: a phone app.
+Checked 2026-12-07 in a Linux VM with shoes panel-0.3.8-1, the hub and amneziawg-go v3.1.20261116 as the client, given the hub's configs as they came (2.0, 3.1 and plain WireGuard; a 2.0 config also through amneziawg-tools v1.0.20260618-2, from before 3.x): two clients connected at once and Connections showed each one's tunnel address; a removed client was cut off; restoring brought back its name and the same config, which connected again. The clients' private keys were in the hub's table of them and in no log, audit row, revision or read token's answer.
+
+Checked 2026-12-18 with the apps people use, on Android 16 in the emulator (a Pixel 9a whose camera looks into a drawn room, with the panel's QR code on its wall) and a fresh hub from master (b457807) in a VM. In the panel, only the client's name was typed. Each app scanned that one code and connected, and shoes' own count for the client grew with each:
+
+| App | Through the tunnel |
+|---|---|
+| AmneziaWG 3.1.20260814 | 5 MB |
+| AmneziaVPN 5.1.1.10 ("AmneziaWG (version 2)") | 5 MB |
+| KVN 0.4.0-dev+5997da6 | 18 MB |
+
+AmneziaWG's scanner needs the code closer than KVN's: it didn't read it across the room, where KVN did, and did a step nearer, where AmneziaVPN was tried too. Not checked: a phone in the hand, iOS, and a 3.1 listener with these apps (amneziawg-go covers 3.1).
 
 **Automated** on 2026-12-11 (`sidecar/tests/e2e_amneziawg.rs`): amneziawg-go v3.1.20261116 connects to the preset with the hub's 2.0 and 3.1 configs as they come and moves data both ways. With 3.1 also: traffic and last handshake per client, a client that stays connected while another is added and removed, the removed one cut off, a wrong header protection key refused, and private networks out of reach.
 
@@ -154,7 +164,7 @@ Each stage is its own PR. Stages 1 and 2 ship together.
 
 ## Acceptance criteria
 
-- [ ] From a fresh hub: the preset, one client, its QR code scanned by the AmneziaWG app on a phone, and traffic through the tunnel, with nothing typed but names. The same config imported by the AmneziaVPN app and by KVN.
+- [x] From a fresh hub: the preset, one client, its QR code scanned by the AmneziaWG app on a phone, and traffic through the tunnel, with nothing typed but names. The same config imported by the AmneziaVPN app and by KVN. *All three by QR code on an emulated Android phone, 2026-12-18 (above).*
 - [x] Every set the generator makes, a thousand of each version, satisfies its constraints, and `shoes check` accepts a sample of each.
 - [x] Two clients on one listener work at once, and Connections tells them apart.
 - [x] A client can't reach the hub's own loopback services through the preset.

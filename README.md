@@ -150,7 +150,7 @@ Already running shoes, and only want to watch it? The panel also works on its ow
 
 ## Project status
 
-Signalbox hasn't reached 1.0 and has one maintainer. Every release is tested against the real shoes binary, but things still change between releases, so read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality is the only protocol tried from a phone app so far. AmneziaWG ([#149](https://github.com/AYastrebov/signalbox/issues/149)), Hysteria2, and VLESS over WebSocket and XHTTP have carried traffic on a live server with desktop clients: amneziawg-go, Xray and shoes itself. TUIC, Trojan, AnyTLS and Shadowsocks 2022 have done it in a lab, with mihomo.
+Signalbox hasn't reached 1.0 and has one maintainer. Every release is tested against the real shoes binary, but things still change between releases, so read the [changelog](CHANGELOG.md) before upgrading. VLESS + Reality has been used from a phone. The AmneziaWG, AmneziaVPN and KVN apps connect from the panel's AmneziaWG QR code, tried on an emulated Android phone. AmneziaWG, Hysteria2, and VLESS over WebSocket and XHTTP have carried traffic on a live server with desktop clients: amneziawg-go, Xray and shoes itself. TUIC, Trojan, AnyTLS and Shadowsocks 2022 have done it in a lab, with mihomo.
 
 Next are subscriptions (one link per user that keeps itself up to date), then one hub for several servers. See the [roadmap](ROADMAP.md).
 
