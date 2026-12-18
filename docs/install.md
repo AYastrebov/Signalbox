@@ -29,7 +29,7 @@ The container uses the host's network, so a listener you add is reachable at onc
 
 **Settings** go in a `.env` file beside `compose.yaml`; [`env.example`](../deploy/env.example) lists them. Anything else goes in a `compose.override.yaml`, which Compose reads on its own. To move the panel to another port, set `SIGNALBOX_LISTEN=0.0.0.0:9443`.
 
-**A trusted certificate.** Caddy can stand in front of the panel with a certificate from Let's Encrypt, so the browser has nothing to warn about. You need a domain that points to the server, and port 80 free and reachable: the certificate comes that way, and port 443 stays free for your listeners. Put two more files beside `compose.yaml` (releases after 0.4.5 have them):
+**A trusted certificate.** Caddy can stand in front of the panel with a certificate from Let's Encrypt, so the browser has nothing to warn about. You need a domain that points to the server, and port 80 free and reachable: the certificate comes that way, and port 443 stays free for your listeners. Put two more files beside `compose.yaml` (releases have them since 0.4.6):
 
 ```bash
 curl -fsSLO https://github.com/AYastrebov/signalbox/releases/latest/download/compose.caddy.yaml
@@ -45,7 +45,7 @@ PANEL_DOMAIN=panel.example.com
 
 After `docker compose up -d` the panel is at `https://panel.example.com:8443/<random-path>/`; `PANEL_PORT` changes the port. Caddy reaches the panel through a Unix socket that only the two containers share. `docker compose logs caddy` says why a certificate didn't come.
 
-**Upgrade.** A release's `compose.yaml` is pinned to that release. Set the new one in `.env` (`SIGNALBOX_VERSION=0.4.5`), or download the new file, then:
+**Upgrade.** A release's `compose.yaml` is pinned to that release. Set the new one in `.env` (`SIGNALBOX_VERSION=0.4.6`), or download the new file, then:
 
 ```bash
 docker compose pull && docker compose up -d
