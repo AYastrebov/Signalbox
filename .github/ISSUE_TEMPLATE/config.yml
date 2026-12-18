@@ -1,8 +1,6 @@
-blank_issues_enabled: true
+# GitHub adds its own entry for private security reports.
+blank_issues_enabled: false
 contact_links:
-  - name: Report a security problem
-    url: https://github.com/AYastrebov/signalbox/security/advisories/new
-    about: Privately, to the maintainer
   - name: A problem in shoes itself
     url: https://github.com/cfal/shoes/issues
     about: The proxy has its own tracker
