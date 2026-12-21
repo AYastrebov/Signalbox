@@ -7,15 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.6] — 2026-12-18
+
 ### Added
 
 - **A trusted certificate for the panel with Docker Compose.** `compose.caddy.yaml` and its `Caddyfile`, now in every release, put Caddy in front with a certificate from Let's Encrypt. It comes through port 80, so 443 stays free for your listeners. [How](docs/install.md#docker-compose).
 - **The hub can stand behind a reverse proxy.** `SIGNALBOX_LISTEN=unix:/run/signalbox/hub.sock` (or `listen` in `signalbox.toml`) makes it listen on a Unix socket, and there it takes the client's address and HTTPS from the proxy: the sign-in limit and the audit log see the real client, and the cookie stays `Secure`. On a TCP port it ignores those headers, as before. [How](docs/install.md#behind-a-reverse-proxy).
 - **`SIGNALBOX_LISTEN` moves the panel to another address or port** without editing a file in the volume.
 - **Docker says whether the panel answers.** The image has a health check, `signalbox healthcheck`, which works on a systemd install too.
-
 - **Share links for XHTTP listeners.** VLESS and Trojan over XHTTP get a link in Xray's form (`type=xhttp` with the path, host and mode), in TLS, Reality, on HTTP/3 or in the clear. When the listener requires headers or padding and POST sizes of its clients, the link carries them in `extra`. An XHTTP listener can be shared with users now too: each gets a copy on a port of their own.
-
 - **An agent sees why shoes stopped, and which certificates need you.** MCP's `get_status` now has what the panel's status line shows: the last time shoes stopped by itself (when, its exit code or signal, how many times in the last day, and what it said), the certificates that expired or will soon with the one to look at first, and what the hub can do. Its summary says so too.
 
 ### Changed
@@ -414,6 +414,7 @@ The panel now targets upstream [shoes](https://github.com/cfal/shoes) instead of
 - Healthcheck endpoint in the Docker image.
 
 [unreleased]: https://github.com/AYastrebov/signalbox/compare/v0.4.5...HEAD
+[0.4.6]: https://github.com/AYastrebov/signalbox/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/AYastrebov/signalbox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/AYastrebov/signalbox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/AYastrebov/signalbox/compare/v0.4.2...v0.4.3
